@@ -1,0 +1,15 @@
+{
+  "name": "@casimir-gpu/gpu",
+  "version": "2.0.0",
+  "license": "(MIT OR Apache-2.0)",
+  "type": "module",
+  "main": "index.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "description": "Casimir Tier 1 W3C-WebGPU-idiomatic low-level atomic Native GPU API (DX12 / DXR 1.1 / HLSL SM 6.5+ JIT / DLSS-RR / FSR 3.1) with zero-error fallback in standard browsers."
+}

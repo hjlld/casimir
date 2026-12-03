@@ -1,3 +1,3 @@
-export { CasimirThreeAdapter, ChromeUnlimitedThreeAdapter } from './three.mjs';
-export { CasimirBabylonAdapter } from './babylon.mjs';
-export { CasimirPlayCanvasAdapter } from './playcanvas.mjs';
+export { CasimirThreeAdapter, CasimirThreePipeline, ChromeUnlimitedThreeAdapter } from './three.mjs';
+export { CasimirBabylonAdapter, CasimirBabylonPipeline } from './babylon.mjs';
+export { CasimirPlayCanvasAdapter, CasimirPlayCanvasPipeline } from './playcanvas.mjs';

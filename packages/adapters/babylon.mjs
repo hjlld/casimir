@@ -1,5 +1,6 @@
-// @casimir-gpu/adapters/babylon — Zero-Invasive Babylon.js Adapter for Casimir
+// @casimir-gpu/adapters/babylon — Tier 2 Zero-Abstraction-Cliff Babylon.js Pipeline & Adapter
 import { createCasimirClient, CASIMIR_LEVEL, CASIMIR_FEAT } from '../sdk/index.mjs';
+import { NativeRayTracedShadowPass } from './rt_shadow_pass.mjs';
 
 function mat4ColMajorToRow3x4(m) {
   return [
@@ -101,6 +102,114 @@ export class CasimirBabylonAdapter {
     if (babylonScene.activeCamera) this.syncCamera(babylonScene.activeCamera, opts);
     this.client.scene.flush();
     return { nativeSynced: true, instances: instances.length, level: CASIMIR_LEVEL.TRACK2_PATHTRACE };
+  }
+}
+
+export class CasimirBabylonPipeline {
+  constructor(engine, scene, camera = null) {
+    this.engine = engine;
+    this.scene = scene;
+    this.camera = camera;
+    this.adapter = new CasimirBabylonAdapter();
+    this.shadowPass = new NativeRayTracedShadowPass();
+    this.isNative = this.adapter.isNative;
+    this._mode = 'off';
+    this._shadowOpts = null;
+    this._ptOpts = null;
+    this._ptBuilt = false;
+  }
+
+  enableHybridGI({ ao = true, bounceGI = true, reflections = true, temporal = true } = {}) {
+    if (!this.isNative) return this;
+    this.shadowPass.gpu.createCommandEncoder().submit(false);
+    this.adapter.client.scene.deactivate?.();
+    let mask = 0;
+    if (ao) mask |= CASIMIR_FEAT.DXR_AO;
+    if (bounceGI) mask |= CASIMIR_FEAT.DXR_GI;
+    if (reflections) mask |= CASIMIR_FEAT.DXR_REFL;
+    if (temporal) mask |= CASIMIR_FEAT.TEMPORAL;
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR, mask);
+    this._mode = 'hybrid_gi';
+    return this;
+  }
+
+  enableRayTracedShadows({ light = null, softness = 0.35, bias = 0.025, strength = 0.85 } = {}) {
+    if (!this.isNative) return this;
+    this.adapter.client.scene.deactivate?.();
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this._shadowOpts = { light, softness, bias, strength };
+    this._mode = 'rt_shadows';
+    return this;
+  }
+
+  enablePathTracing({ bounces = 4, spp = 2, denoiser = 'dlss_rr' } = {}) {
+    if (!this.isNative) return this;
+    this.shadowPass.gpu.createCommandEncoder().submit(false);
+    const feat = CASIMIR_FEAT.PATH_TRACE | (denoiser === 'fsr3' ? CASIMIR_FEAT.FSR3_SR : CASIMIR_FEAT.DLSS_RR);
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.TRACK2_PATHTRACE, feat);
+    this._ptOpts = { maxBounces: bounces, spp };
+    this._ptBuilt = false;
+    this._mode = 'pathtrace';
+    return this;
+  }
+
+  disable() {
+    if (!this.isNative) return this;
+    this.shadowPass.gpu.createCommandEncoder().submit(false);
+    this.adapter.client.scene.deactivate?.();
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this._mode = 'off';
+    return this;
+  }
+
+  update() {
+    if (!this.isNative || !this.scene) return false;
+    const cam = this.camera || this.scene.activeCamera;
+    if (!cam) return false;
+    if (this._mode === 'hybrid_gi') return this.adapter.syncCamera(cam);
+    if (this._mode === 'pathtrace') {
+      this.adapter.syncScene(this.scene, Object.assign({ rebuild: !this._ptBuilt }, this._ptOpts));
+      this._ptBuilt = true;
+      return true;
+    }
+    if (this._mode === 'rt_shadows') {
+      const instances = [];
+      for (const mesh of this.scene.meshes || []) {
+        if (!mesh.isVisible || !mesh.isEnabled?.()) continue;
+        const pos = mesh.getVerticesData?.('position');
+        const idx = mesh.getIndices?.();
+        if (!pos || !idx || idx.length === 0) continue;
+        const blas = this.shadowPass.getOrCreateBlas(mesh, pos, idx);
+        const wm = mesh.getWorldMatrix?.()?.m;
+        if (blas && wm) instances.push({ blas, instanceId: instances.length, transform: mat4ColMajorToRow3x4(wm) });
+      }
+      const view = cam.getViewMatrix?.()?.m;
+      const proj = cam.getProjectionMatrix?.()?.m;
+      const cp = cam.globalPosition || cam.position || { x: 0, y: 2, z: 6 };
+      const light = this._shadowOpts?.light || (this.scene.lights && this.scene.lights[0]);
+      const lp = light?.position || { x: 2, y: 5, z: 2 };
+      const w = this.engine?.getRenderWidth?.() || 1280;
+      const h = this.engine?.getRenderHeight?.() || 720;
+      if (!view || !proj) return false;
+      return this.shadowPass.submitFrame({
+        instances,
+        viewMatrix: view,
+        projMatrix: proj,
+        cameraPos: [cp.x || 0, cp.y || 0, cp.z || 0],
+        lightPos: [lp.x || 0, lp.y || 5, lp.z || 0],
+        softness: this._shadowOpts?.softness ?? 0.35,
+        bias: this._shadowOpts?.bias ?? 0.025,
+        strength: this._shadowOpts?.strength ?? 0.85,
+        width: w,
+        height: h,
+      });
+    }
+    return false;
+  }
+
+  dispose() {
+    this.disable();
+    this.shadowPass.dispose();
   }
 }
 

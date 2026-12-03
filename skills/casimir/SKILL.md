@@ -46,7 +46,47 @@ if (casimir.isNative) {
 }
 ```
 
-Or drop in `@casimir-gpu/adapters/three`, `@casimir-gpu/adapters/babylon`, or `@casimir-gpu/adapters/playcanvas` to sync existing engine scenes in one call.
+Or drop in `@casimir-gpu/adapters/three`, `@casimir-gpu/adapters/babylon`, or `@casimir-gpu/adapters/playcanvas` (**Tier 2 Zero-Abstraction-Cliff Pipelines**) so engine code stays 100% idiomatic without ever touching raw GPU handles or HLSL:
+
+```js
+import { CasimirThreePipeline } from '@casimir-gpu/adapters/three';
+
+const pipeline = new CasimirThreePipeline(renderer, scene, camera);
+pipeline.enableRayTracedShadows({ light: keyLight, softness: 0.35 });
+// or: pipeline.enableHybridGI({ ao: true, bounceGI: true, reflections: true });
+// or: pipeline.enablePathTracing({ bounces: 4, spp: 2, denoiser: 'dlss_rr' });
+// In your render loop:
+renderer.render(scene, camera);
+pipeline.update();
+```
+
+## 2b. Authoring Custom Native Shaders & DXR Passes (Tier 1 `@casimir-gpu/gpu`)
+
+For custom ray-traced effects, volumetric passes, or custom path tracers beyond WebGL/WebGPU, use the W3C-WebGPU-idiomatic Tier 1 API (`@casimir-gpu/gpu` / `window.casimir.gpu`):
+
+```js
+import { requestCasimirGpuDevice } from '@casimir-gpu/gpu';
+
+const gpu = requestCasimirGpuDevice();
+if (gpu.isNative) {
+  gpu.pushErrorScope('validation');
+  const vb = gpu.createBuffer({ data: new Float32Array(positions), usage: 0xF });
+  const ib = gpu.createBuffer({ data: new Uint32Array(indices), usage: 0xF });
+  const blas = gpu.createBLAS({ vertexBuffer: vb, vertexCount, vertexStride: 12, indexBuffer: ib, indexCount });
+  const tlas = gpu.createTLAS({ instances: [{ blas, transform: [1,0,0,0, 0,1,0,0, 0,0,1,0] }] });
+  const shader = gpu.createShaderModule({ hlsl: myRayQueryHlsl, entryPoint: 'CSMain', target: 'cs_6_5' });
+  const pipeline = gpu.createComputePipeline({ shader });
+  const outTex = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
+
+  const enc = gpu.createCommandEncoder();
+  enc
+    .dispatchCompute({ pipeline, srvs: [tlas, gpu.CANVAS_COLOR, gpu.CANVAS_DEPTH], uavs: [outTex], workgroups: [w/8, h/8, 1], constants })
+    .runDenoiserPass({ backend: 'dlss_rr', colorIn: outTex, colorOut: denoisedTex })
+    .compositeToCanvas({ source: denoisedTex, mode: 'replace', opacity: 1.0 })
+    .submit(true);
+  const err = await gpu.popErrorScope();
+}
+```
 
 ## 3. Deterministic Code-to-Video Production
 

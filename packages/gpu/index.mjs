@@ -1,0 +1,251 @@
+// @casimir-gpu/gpu — Tier 1 W3C-WebGPU-Idiomatic Atomic Native GPU API
+// Exposes direct DX12 / DXR 1.1 / HLSL SM 6.5+ JIT / DLSS-RR / FSR 3.1 primitives.
+// Graceful zero-error no-op fallback in standard browsers.
+
+export const CASIMIR_GPU_USAGE = Object.freeze({
+  STORAGE: 1 << 0,
+  INDEX: 1 << 1,
+  VERTEX: 1 << 2,
+  RT_BUILD: 1 << 3,
+  COPY_DST: 1 << 4,
+});
+
+const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
+const CANVAS_DEPTH_FALLBACK = 0xFFFFFF02;
+
+function getRawGpu() {
+  if (typeof globalThis === 'undefined') return null;
+  const c = globalThis.casimir || globalThis.chromeUnlimited;
+  return c && c.gpu ? c.gpu : null;
+}
+
+function unwrap(res) {
+  if (res && typeof res === 'object' && typeof res.handle === 'number') {
+    return res.handle;
+  }
+  return typeof res === 'number' ? res : 0;
+}
+
+function makeResource(raw, kind, handle) {
+  let destroyed = false;
+  return {
+    get handle() { return handle; },
+    get kind() { return kind; },
+    destroy() {
+      if (destroyed || !handle) return false;
+      destroyed = true;
+      return raw ? !!raw.destroy(handle) : false;
+    },
+  };
+}
+
+export function isNativeGpuAvailable() {
+  return !!getRawGpu();
+}
+
+export function requestCasimirGpuDevice() {
+  const raw = getRawGpu();
+  const isNative = !!raw;
+  const fallbackScopes = [];
+
+  const device = {
+    isNative,
+    CANVAS_COLOR: raw ? raw.CANVAS_COLOR : CANVAS_COLOR_FALLBACK,
+    CANVAS_DEPTH: raw ? raw.CANVAS_DEPTH : CANVAS_DEPTH_FALLBACK,
+
+    reset() {
+      return raw ? !!raw.reset() : false;
+    },
+
+    getAdapterInfo() {
+      if (raw) return raw.getAdapterInfo();
+      return {
+        valid: false,
+        vendorId: 0,
+        api: 'none',
+        dxrTier: 0,
+        shaderModel: 0,
+        maxBufferBytesMB: 0,
+        activeResourceCount: 0,
+        framesExecuted: 0,
+        deviceName: 'Standard Browser (Native GPU Unavailable)',
+        features: {
+          dxr: false,
+          dlss: false,
+          dlssRayReconstruction: false,
+          fsr3: false,
+          fsr3FrameGen: false,
+          dxcJit: false,
+          meshShader: false,
+        },
+      };
+    },
+
+    getLastShaderDiag() {
+      if (raw) return raw.getLastShaderDiag();
+      return { seq: 0, shaderHandle: 0, ok: true, warningCount: 0, message: '' };
+    },
+
+    getLastError() {
+      if (raw) return raw.getLastError();
+      return { seq: 0, message: '' };
+    },
+
+    pushErrorScope(filter = 'validation') {
+      if (raw && typeof raw.pushErrorScope === 'function') {
+        raw.pushErrorScope(filter);
+      } else {
+        fallbackScopes.push(filter);
+      }
+    },
+
+    popErrorScope(waitFrames = 3) {
+      if (raw && typeof raw.popErrorScope === 'function') {
+        return raw.popErrorScope(waitFrames);
+      }
+      fallbackScopes.pop();
+      return Promise.resolve(null);
+    },
+
+    createBuffer(desc = {}) {
+      const h = raw ? raw.createBuffer(desc) : 0;
+      return makeResource(raw, 'buffer', h);
+    },
+
+    writeBuffer(buffer, offsetBytes, data) {
+      if (!raw) return false;
+      return !!raw.writeBuffer(unwrap(buffer), offsetBytes || 0, data);
+    },
+
+    createTexture(desc = {}) {
+      const h = raw ? raw.createTexture(desc) : 0;
+      return makeResource(raw, 'texture', h);
+    },
+
+    createShaderModule(desc = {}) {
+      const h = raw ? raw.createShaderModule(desc) : 0;
+      return makeResource(raw, 'shader', h);
+    },
+
+    createBLAS(desc = {}) {
+      const h = raw
+        ? raw.createBLAS({
+            vertexBuffer: unwrap(desc.vertexBuffer),
+            vertexCount: desc.vertexCount || 0,
+            vertexStride: desc.vertexStride || 12,
+            indexBuffer: unwrap(desc.indexBuffer),
+            indexCount: desc.indexCount || 0,
+            flags: desc.flags || 0,
+          })
+        : 0;
+      return makeResource(raw, 'blas', h);
+    },
+
+    createTLAS(desc = {}) {
+      const instances = (desc.instances || []).map((inst) => ({
+        blas: unwrap(inst.blas),
+        instanceId: inst.instanceId ?? 0,
+        mask: inst.mask ?? 0xFF,
+        flags: inst.flags ?? 0,
+        transform: inst.transform ? Array.from(inst.transform) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+      }));
+      const h = raw ? raw.createTLAS({ instances }) : 0;
+      return makeResource(raw, 'tlas', h);
+    },
+
+    updateTLAS(tlas, instances = []) {
+      if (!raw) return false;
+      const mapped = instances.map((inst) => ({
+        blas: unwrap(inst.blas),
+        instanceId: inst.instanceId ?? 0,
+        mask: inst.mask ?? 0xFF,
+        flags: inst.flags ?? 0,
+        transform: inst.transform ? Array.from(inst.transform) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+      }));
+      return !!raw.updateTLAS(unwrap(tlas), mapped);
+    },
+
+    createComputePipeline(desc = {}) {
+      const h = raw ? raw.createComputePipeline({ shader: unwrap(desc.shader) }) : 0;
+      return makeResource(raw, 'pipeline', h);
+    },
+
+    destroy(resource) {
+      if (!resource) return false;
+      if (typeof resource === 'object' && typeof resource.destroy === 'function') {
+        return resource.destroy();
+      }
+      return raw ? !!raw.destroy(unwrap(resource)) : false;
+    },
+
+    createCommandEncoder() {
+      const ops = [];
+      const enc = {
+        updateTLAS(tlas, instances = []) {
+          ops.push({
+            op: 'updateTLAS',
+            handle: unwrap(tlas),
+            instances: instances.map((inst) => ({
+              blas: unwrap(inst.blas),
+              instanceId: inst.instanceId ?? 0,
+              mask: inst.mask ?? 0xFF,
+              flags: inst.flags ?? 0,
+              transform: inst.transform ? Array.from(inst.transform) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+            })),
+          });
+          return enc;
+        },
+        dispatchCompute(desc = {}) {
+          const wg = desc.workgroups || [desc.x || 1, desc.y || 1, desc.z || 1];
+          ops.push({
+            op: 'dispatch',
+            pipeline: unwrap(desc.pipeline),
+            srvs: (desc.srvs || []).map(unwrap),
+            uavs: (desc.uavs || []).map(unwrap),
+            x: Math.max(1, wg[0] | 0),
+            y: Math.max(1, wg[1] | 0),
+            z: Math.max(1, wg[2] | 0),
+            constants: desc.constants || null,
+          });
+          return enc;
+        },
+        runDenoiserPass(desc = {}) {
+          ops.push({
+            op: 'denoise',
+            backend: desc.backend || 'temporal',
+            colorIn: unwrap(desc.colorIn),
+            depth: unwrap(desc.depth),
+            mvec: unwrap(desc.mvec),
+            diffAlbedo: unwrap(desc.diffAlbedo),
+            specAlbedo: unwrap(desc.specAlbedo),
+            normalRough: unwrap(desc.normalRough),
+            colorOut: unwrap(desc.colorOut),
+            resetHistory: desc.resetHistory ? 1 : 0,
+            jitterX: desc.jitterX || 0,
+            jitterY: desc.jitterY || 0,
+            frameTimeDeltaMs: desc.frameTimeDeltaMs || 16.67,
+          });
+          return enc;
+        },
+        compositeToCanvas(desc = {}) {
+          ops.push({
+            op: 'composite',
+            source: unwrap(desc.source),
+            mode: desc.mode || 'replace',
+            opacity: desc.opacity === undefined ? 1.0 : desc.opacity,
+          });
+          return enc;
+        },
+        submit(active = true) {
+          if (!raw) return false;
+          return !!raw.submitCommands(ops, !!active);
+        },
+      };
+      return enc;
+    },
+  };
+
+  return device;
+}
+
+export default requestCasimirGpuDevice;

@@ -1,5 +1,6 @@
-// @casimir-gpu/adapters/playcanvas — Zero-Invasive PlayCanvas Adapter for Casimir
-import { createCasimirClient, CASIMIR_FEAT } from '../sdk/index.mjs';
+// @casimir-gpu/adapters/playcanvas — Tier 2 Zero-Abstraction-Cliff PlayCanvas Pipeline & Adapter
+import { createCasimirClient, CASIMIR_LEVEL, CASIMIR_FEAT } from '../sdk/index.mjs';
+import { NativeRayTracedShadowPass } from './rt_shadow_pass.mjs';
 
 function mat4ColMajorToRow3x4(d) {
   return [
@@ -96,6 +97,114 @@ export class CasimirPlayCanvasAdapter {
     if (cameraEntity) this.syncCamera(cameraEntity, opts);
     this.client.scene.flush();
     return { nativeSynced: true, instances: instances.length };
+  }
+}
+
+export class CasimirPlayCanvasPipeline {
+  constructor(app, cameraEntity) {
+    this.app = app;
+    this.cameraEntity = cameraEntity;
+    this.adapter = new CasimirPlayCanvasAdapter();
+    this.shadowPass = new NativeRayTracedShadowPass();
+    this.isNative = this.adapter.isNative;
+    this._mode = 'off';
+    this._shadowOpts = null;
+    this._ptOpts = null;
+    this._ptBuilt = false;
+  }
+
+  enableHybridGI({ ao = true, bounceGI = true, reflections = true, temporal = true } = {}) {
+    if (!this.isNative) return this;
+    this.shadowPass.gpu.createCommandEncoder().submit(false);
+    this.adapter.client.scene.deactivate?.();
+    let mask = 0;
+    if (ao) mask |= CASIMIR_FEAT.DXR_AO;
+    if (bounceGI) mask |= CASIMIR_FEAT.DXR_GI;
+    if (reflections) mask |= CASIMIR_FEAT.DXR_REFL;
+    if (temporal) mask |= CASIMIR_FEAT.TEMPORAL;
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR, mask);
+    this._mode = 'hybrid_gi';
+    return this;
+  }
+
+  enableRayTracedShadows({ lightEntity = null, softness = 0.35, bias = 0.025, strength = 0.85 } = {}) {
+    if (!this.isNative) return this;
+    this.adapter.client.scene.deactivate?.();
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this._shadowOpts = { lightEntity, softness, bias, strength };
+    this._mode = 'rt_shadows';
+    return this;
+  }
+
+  enablePathTracing({ bounces = 4, spp = 2, denoiser = 'dlss_rr' } = {}) {
+    if (!this.isNative) return this;
+    this.shadowPass.gpu.createCommandEncoder().submit(false);
+    const feat = CASIMIR_FEAT.PATH_TRACE | (denoiser === 'fsr3' ? CASIMIR_FEAT.FSR3_SR : CASIMIR_FEAT.DLSS_RR);
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.TRACK2_PATHTRACE, feat);
+    this._ptOpts = { maxBounces: bounces, spp };
+    this._ptBuilt = false;
+    this._mode = 'pathtrace';
+    return this;
+  }
+
+  disable() {
+    if (!this.isNative) return this;
+    this.shadowPass.gpu.createCommandEncoder().submit(false);
+    this.adapter.client.scene.deactivate?.();
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this._mode = 'off';
+    return this;
+  }
+
+  update(meshInstances = null) {
+    if (!this.isNative || !this.cameraEntity) return false;
+    const list = meshInstances || this.app?.scene?.drawCalls || [];
+    if (this._mode === 'hybrid_gi') return this.adapter.syncCamera(this.cameraEntity);
+    if (this._mode === 'pathtrace') {
+      this.adapter.syncMeshInstances(list, this.cameraEntity, Object.assign({ rebuild: !this._ptBuilt }, this._ptOpts));
+      this._ptBuilt = true;
+      return true;
+    }
+    if (this._mode === 'rt_shadows') {
+      const instances = [];
+      for (const mi of list) {
+        if (!mi || !mi.visible || !mi.mesh || typeof mi.mesh.getPositions !== 'function') continue;
+        const pos = [];
+        const idx = [];
+        mi.mesh.getPositions(pos);
+        if (typeof mi.mesh.getIndices === 'function') mi.mesh.getIndices(idx);
+        if (!pos.length || !idx.length) continue;
+        const blas = this.shadowPass.getOrCreateBlas(mi.mesh, pos, idx);
+        const wm = mi.node?.getWorldTransform?.()?.data;
+        if (blas && wm) instances.push({ blas, instanceId: instances.length, transform: mat4ColMajorToRow3x4(wm) });
+      }
+      const camComp = this.cameraEntity.camera;
+      const view = camComp?.viewMatrix?.data;
+      const proj = camComp?.projectionMatrix?.data;
+      const cp = this.cameraEntity.getPosition?.() || { x: 0, y: 2, z: 6 };
+      const lp = this._shadowOpts?.lightEntity?.getPosition?.() || { x: 2, y: 5, z: 2 };
+      const w = this.app?.graphicsDevice?.width || 1280;
+      const h = this.app?.graphicsDevice?.height || 720;
+      if (!view || !proj) return false;
+      return this.shadowPass.submitFrame({
+        instances,
+        viewMatrix: view,
+        projMatrix: proj,
+        cameraPos: [cp.x || 0, cp.y || 0, cp.z || 0],
+        lightPos: [lp.x || 0, lp.y || 5, lp.z || 0],
+        softness: this._shadowOpts?.softness ?? 0.35,
+        bias: this._shadowOpts?.bias ?? 0.025,
+        strength: this._shadowOpts?.strength ?? 0.85,
+        width: w,
+        height: h,
+      });
+    }
+    return false;
+  }
+
+  dispose() {
+    this.disable();
+    this.shadowPass.dispose();
   }
 }
 
