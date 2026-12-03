@@ -1,0 +1,14 @@
+{
+  "name": "casimir-open-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "license": "(MIT OR Apache-2.0)",
+  "description": "Casimir Open-Source Ecosystem: JS/TS SDK, Engine Adapters (Three.js, Babylon.js, PlayCanvas), AI Agent MCP Server, Skill, and Asset Plugin ABI.",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "mcp": "node packages/mcp-server/bin/casimir-mcp.mjs",
+    "mcp:http": "node packages/mcp-server/bin/casimir-mcp.mjs --http --port=3190"
+  }
+}

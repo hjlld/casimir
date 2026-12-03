@@ -1,0 +1,14 @@
+{
+  "name": "@casimir-gpu/adapters",
+  "version": "1.0.0",
+  "license": "(MIT OR Apache-2.0)",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./three": "./three.mjs",
+    "./babylon": "./babylon.mjs",
+    "./playcanvas": "./playcanvas.mjs"
+  },
+  "description": "Zero-invasive Casimir Track 2 & Track 1 adapters for Three.js, Babylon.js, and PlayCanvas."
+}

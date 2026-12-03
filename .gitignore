@@ -1,0 +1,12 @@
+# Casimir Open-Source Ecosystem (.gitignore)
+node_modules/
+dist/
+build/
+*.tgz
+*.log
+*.dll
+*.lib
+*.exp
+*.pdb
+.DS_Store
+Thumbs.db

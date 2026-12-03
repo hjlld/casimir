@@ -1,0 +1,133 @@
+// @casimir-gpu/sdk — TypeScript Definitions (MIT OR Apache-2.0)
+
+export declare const CASIMIR_LEVEL: Readonly<{
+  L0_PASSTHROUGH: 0;
+  L1_TRUE_DEPTH: 1;
+  L2_HYBRID_DXR: 2;
+  TRACK2_PATHTRACE: 3;
+}>;
+
+export declare const CASIMIR_FEAT: Readonly<{
+  GTAO: number;
+  SSGI: number;
+  SSR: number;
+  DXR_AO: number;
+  DXR_GI: number;
+  DXR_REFL: number;
+  FSR3_SR: number;
+  FSR3_FG: number;
+  DLSS_RR: number;
+  TONEMAP: number;
+  TEMPORAL: number;
+  PATH_TRACE: number;
+  AI_AUTOTUNE: number;
+  DLSS_FG: number;
+}>;
+
+export declare const CASIMIR_DEBUG_VIEW: Readonly<{
+  FINAL: 0;
+  LINEAR_DEPTH: 1;
+  RECON_NORMALS: 2;
+  AO_ONLY: 3;
+  GI_ONLY: 4;
+  REFL_ONLY: 5;
+}>;
+
+export interface CasimirMaterialDesc {
+  baseColor?: [number, number, number, number];
+  emissive?: [number, number, number, number];
+  metallic?: number;
+  roughness?: number;
+  ior?: number;
+  transmission?: number;
+  clearcoat?: number;
+  flags?: number;
+}
+
+export interface CasimirLightDesc {
+  type?: 0 | 1 | 2; // 0=directional, 1=point, 2=area
+  position: [number, number, number];
+  direction?: [number, number, number];
+  color?: [number, number, number];
+  intensity?: number;
+  radius?: number;
+}
+
+export interface CasimirInstanceDesc {
+  mesh: number;
+  material: number;
+  transform: Float32Array | number[]; // 12 floats row-major 3x4 affine matrix
+}
+
+export interface CasimirCameraDesc {
+  viewMatrix: Float32Array | number[]; // 16 floats column-major
+  projMatrix: Float32Array | number[]; // 16 floats column-major
+  cameraPos: [number, number, number];
+  fovY?: number;
+  nearPlane?: number;
+  farPlane?: number;
+  spp?: number;
+  maxBounces?: number;
+  enableSky?: boolean;
+  exposure?: number;
+  resetAccum?: boolean;
+}
+
+export interface CasimirCapabilities {
+  isNative: boolean;
+  backend: string;
+  dxr11: boolean;
+  pathTracing: boolean;
+  dlssRR: boolean;
+  fsr31: boolean;
+  fsr31FrameGen: boolean;
+  nvenc: boolean;
+  directStorage: boolean;
+  virtualMounts: boolean;
+}
+
+export interface CasimirMountEntry {
+  mountId: string;
+  label: string;
+  schemeUri: string;
+  authorized: boolean;
+}
+
+export interface CasimirSceneAPI {
+  clear(): boolean;
+  addMesh(
+    positions: Float32Array | number[],
+    normals: Float32Array | number[],
+    uvs: Float32Array | number[],
+    indices: Uint32Array | number[]
+  ): number;
+  addMaterial(desc: CasimirMaterialDesc): number;
+  addLight(desc: CasimirLightDesc): number;
+  setInstances(instances: CasimirInstanceDesc[]): boolean;
+  setCamera(camera: CasimirCameraDesc): boolean;
+  flush(): boolean;
+}
+
+export interface CasimirMountsAPI {
+  list(): Promise<CasimirMountEntry[]>;
+  requestMount(mountId: string): Promise<{ ok: boolean; authorized: boolean; schemeUri?: string }>;
+  fetchAsset(virtualUri: string): Promise<ArrayBuffer>;
+}
+
+export interface CasimirClient {
+  readonly isNative: boolean;
+  readonly version: string;
+  getCapabilities(): CasimirCapabilities;
+  setEnhanceLevel(level: number, featureMask?: number): boolean;
+  setDebugView(debugView: number): boolean;
+  setSplitCompare(enabled: boolean, ratio?: number): boolean;
+  setIntensities(opts: { ao?: number; gi?: number; ssr?: number; exposure?: number }): boolean;
+  setCameraMetadata(meta: Partial<CasimirCameraDesc> & { jitterX?: number; jitterY?: number }): boolean;
+  getStats(): Record<string, unknown> | null;
+  readonly scene: CasimirSceneAPI;
+  readonly mounts: CasimirMountsAPI;
+}
+
+export declare function createCasimirClient(): CasimirClient;
+export declare const casimir: CasimirClient;
+export default casimir;
