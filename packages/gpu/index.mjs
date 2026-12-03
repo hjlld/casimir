@@ -122,6 +122,22 @@ export function requestCasimirGpuDevice() {
       return makeResource(raw, 'texture', h);
     },
 
+    importWebGPUTexture(gpuTexture) {
+      if (!raw || !gpuTexture) return makeResource(raw, 'texture', 0);
+      const h = typeof raw.importWebGPUTexture === 'function'
+        ? raw.importWebGPUTexture(gpuTexture)
+        : 0;
+      return makeResource(raw, 'texture', h);
+    },
+
+    importWebGPUBuffer(gpuBuffer) {
+      if (!raw || !gpuBuffer) return makeResource(raw, 'buffer', 0);
+      const h = typeof raw.importWebGPUBuffer === 'function'
+        ? raw.importWebGPUBuffer(gpuBuffer)
+        : 0;
+      return makeResource(raw, 'buffer', h);
+    },
+
     createShaderModule(desc = {}) {
       const h = raw ? raw.createShaderModule(desc) : 0;
       return makeResource(raw, 'shader', h);
@@ -224,6 +240,44 @@ export function requestCasimirGpuDevice() {
             jitterX: desc.jitterX || 0,
             jitterY: desc.jitterY || 0,
             frameTimeDeltaMs: desc.frameTimeDeltaMs || 16.67,
+          });
+          return enc;
+        },
+        runRestirDiPass(desc = {}) {
+          ops.push({
+            op: 'restirDi',
+            tlas: unwrap(desc.tlas),
+            lightsBuffer: unwrap(desc.lightsBuffer),
+            colorOut: unwrap(desc.colorOut),
+            lightCount: desc.lightCount || 1,
+            invViewProj: desc.invViewProj ? Array.from(desc.invViewProj) : [],
+            cameraPos: desc.cameraPos ? Array.from(desc.cameraPos) : [0, 2, 6],
+            useCanvasDepth: desc.useCanvasDepth ? 1 : 0,
+            resetHistory: desc.resetHistory ? 1 : 0,
+            splitCompare: desc.splitCompare ? 1 : 0,
+            splitRatio: desc.splitRatio ?? 0.35,
+            ambient: desc.ambient ?? 0.04,
+            exposure: desc.exposure ?? 1.15,
+            bias: desc.bias ?? 0.03,
+          });
+          return enc;
+        },
+        runRestirGiPass(desc = {}) {
+          ops.push({
+            op: 'restirGi',
+            tlas: unwrap(desc.tlas),
+            colorOut: unwrap(desc.colorOut),
+            invViewProj: desc.invViewProj ? Array.from(desc.invViewProj) : [],
+            cameraPos: desc.cameraPos ? Array.from(desc.cameraPos) : [0, 2, 6],
+            sunDir: desc.sunDir ? Array.from(desc.sunDir) : [0.35, 0.85, 0.35],
+            skyIntensity: desc.skyIntensity ?? 0.4,
+            giStrength: desc.giStrength ?? 1.15,
+            useCanvasDepth: desc.useCanvasDepth ? 1 : 0,
+            resetHistory: desc.resetHistory ? 1 : 0,
+            splitCompare: desc.splitCompare ? 1 : 0,
+            splitRatio: desc.splitRatio ?? 0.38,
+            exposure: desc.exposure ?? 1.05,
+            bias: desc.bias ?? 0.025,
           });
           return enc;
         },

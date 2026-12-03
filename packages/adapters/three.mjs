@@ -2,7 +2,7 @@
 // Built on top of Tier 1 (@casimir-gpu/gpu) and Track 2 Path Tracing so Three.js developers
 // never drop down to raw GPU handles, byte-strides, or HLSL strings.
 import { createCasimirClient, CASIMIR_LEVEL, CASIMIR_FEAT } from '../sdk/index.mjs';
-import { NativeRayTracedShadowPass } from './rt_shadow_pass.mjs';
+import { NativeRayTracedShadowPass, invertMat4ColMajor, mulMat4ColMajor } from './rt_shadow_pass.mjs';
 
 function mat4ColMajorToRow3x4(e) {
   return [
@@ -196,6 +196,10 @@ export class CasimirThreePipeline {
     this.isNative = this.adapter.isNative;
     this._mode = 'off';
     this._shadowOpts = null;
+    this._megaLightOpts = null;
+    this._restirGiOpts = null;
+    this._lightsBuf = null;
+    this._sotaOutTex = null;
     this._ptOpts = null;
     this._ptBuilt = false;
   }
@@ -227,6 +231,31 @@ export class CasimirThreePipeline {
     return this;
   }
 
+  /**
+   * UE5 MegaLights / ReSTIR DI: evaluates up to 256 dynamic Three.js PointLights / AreaLights
+   * with hardware DXR shadows at 1 shadow ray/pixel!
+   */
+  enableMegaLights({ lights = null, ambient = 0.04, exposure = 1.15, bias = 0.03, splitCompare = false, splitRatio = 0.35 } = {}) {
+    if (!this.isNative) return this;
+    this.adapter.client.scene.deactivate?.();
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this._megaLightOpts = { lights, ambient, exposure, bias, splitCompare, splitRatio };
+    this._mode = 'megalights';
+    return this;
+  }
+
+  /**
+   * ReSTIR GI / World-Space Radiance Cache: real-time 1-SPP spatiotemporal multi-bounce GI.
+   */
+  enableRestirGI({ giStrength = 1.15, exposure = 1.05, bias = 0.025, splitCompare = false, splitRatio = 0.38 } = {}) {
+    if (!this.isNative) return this;
+    this.adapter.client.scene.deactivate?.();
+    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this._restirGiOpts = { giStrength, exposure, bias, splitCompare, splitRatio };
+    this._mode = 'restir_gi';
+    return this;
+  }
+
   enablePathTracing({ bounces = 4, spp = 2, denoiser = 'dlss_rr', exposure = 1.0, enableSky = true } = {}) {
     if (!this.isNative) return this;
     this._stopTier1Shadow();
@@ -248,7 +277,7 @@ export class CasimirThreePipeline {
   }
 
   _stopTier1Shadow() {
-    if (this._mode === 'rt_shadows') {
+    if (this._mode === 'rt_shadows' || this._mode === 'megalights' || this._mode === 'restir_gi') {
       this.shadowPass.gpu.createCommandEncoder().submit(false);
     }
   }
@@ -319,6 +348,93 @@ export class CasimirThreePipeline {
         width: w,
         height: h,
       });
+    }
+
+    if (this._mode === 'megalights' || this._mode === 'restir_gi') {
+      const gpu = this.shadowPass.gpu;
+      const instances = [];
+      const sceneLights = [];
+      this.scene.traverse((obj) => {
+        if (!obj || obj.visible === false) return;
+        if (obj.isLight) sceneLights.push(obj);
+        if (!obj.isMesh || !obj.geometry) return;
+        const posAttr = obj.geometry.attributes?.position;
+        if (!posAttr || !posAttr.array) return;
+        let idx = obj.geometry.index ? obj.geometry.index.array : null;
+        if (!idx) {
+          idx = new Uint32Array(posAttr.count);
+          for (let i = 0; i < posAttr.count; ++i) idx[i] = i;
+        }
+        const blas = this.shadowPass.getOrCreateBlas(obj.geometry, posAttr.array, idx);
+        if (blas && obj.matrixWorld?.elements) {
+          instances.push({ blas, instanceId: instances.length, transform: mat4ColMajorToRow3x4(obj.matrixWorld.elements) });
+        }
+      });
+      if (!instances.length) return false;
+      if (!this._sotaOutTex) this._sotaOutTex = gpu.createTexture({ width: 0, height: 0, format: 'rgba8unorm', usage: 3 });
+      const enc = gpu.createCommandEncoder();
+      if (!this.shadowPass._tlas) {
+        this.shadowPass._tlas = gpu.createTLAS({ instances });
+        this.shadowPass._ownedResources.push(this.shadowPass._tlas);
+      } else {
+        enc.updateTLAS(this.shadowPass._tlas, instances);
+      }
+      const vp = mulMat4ColMajor(this.camera.projectionMatrix.elements, this.camera.matrixWorldInverse.elements);
+      const inv = invertMat4ColMajor(vp);
+      const invRow = [
+        inv[0], inv[4], inv[8], inv[12],
+        inv[1], inv[5], inv[9], inv[13],
+        inv[2], inv[6], inv[10], inv[14],
+        inv[3], inv[7], inv[11], inv[15],
+      ];
+      const cp = this.camera.position || { x: 0, y: 2, z: 6 };
+
+      if (this._mode === 'megalights') {
+        const list = (this._megaLightOpts?.lights && this._megaLightOpts.lights.length) ? this._megaLightOpts.lights : sceneLights;
+        const count = Math.min(Math.max(list.length, 1), 256);
+        const packed = new Float32Array(count * 8);
+        for (let i = 0; i < count; ++i) {
+          const l = list[i] || { position: { x: 0, y: 4, z: 0 }, color: { r: 1, g: 1, b: 1 }, intensity: 12 };
+          const p = l.position || { x: 0, y: 4, z: 0 };
+          const c = l.color || { r: 1, g: 1, b: 1 };
+          packed[i * 8 + 0] = p.x || 0; packed[i * 8 + 1] = p.y || 0; packed[i * 8 + 2] = p.z || 0; packed[i * 8 + 3] = l.radius || 0.25;
+          packed[i * 8 + 4] = c.r ?? 1; packed[i * 8 + 5] = c.g ?? 1; packed[i * 8 + 6] = c.b ?? 1; packed[i * 8 + 7] = l.intensity ?? 10;
+        }
+        if (!this._lightsBuf) {
+          this._lightsBuf = gpu.createBuffer({ size: 256 * 32, usage: 0x1F, data: packed });
+        } else {
+          gpu.writeBuffer(this._lightsBuf, 0, packed);
+        }
+        enc.runRestirDiPass({
+          tlas: this.shadowPass._tlas,
+          lightsBuffer: this._lightsBuf,
+          colorOut: this._sotaOutTex,
+          lightCount: count,
+          invViewProj: invRow,
+          cameraPos: [cp.x || 0, cp.y || 0, cp.z || 0],
+          useCanvasDepth: true,
+          ambient: this._megaLightOpts?.ambient ?? 0.04,
+          exposure: this._megaLightOpts?.exposure ?? 1.15,
+          bias: this._megaLightOpts?.bias ?? 0.03,
+          splitCompare: !!this._megaLightOpts?.splitCompare,
+          splitRatio: this._megaLightOpts?.splitRatio ?? 0.35,
+        });
+      } else {
+        enc.runRestirGiPass({
+          tlas: this.shadowPass._tlas,
+          colorOut: this._sotaOutTex,
+          invViewProj: invRow,
+          cameraPos: [cp.x || 0, cp.y || 0, cp.z || 0],
+          useCanvasDepth: true,
+          giStrength: this._restirGiOpts?.giStrength ?? 1.15,
+          exposure: this._restirGiOpts?.exposure ?? 1.05,
+          bias: this._restirGiOpts?.bias ?? 0.025,
+          splitCompare: !!this._restirGiOpts?.splitCompare,
+          splitRatio: this._restirGiOpts?.splitRatio ?? 0.38,
+        });
+      }
+      enc.compositeToCanvas({ source: this._sotaOutTex, mode: 'replace', opacity: 1.0 }).submit(true);
+      return true;
     }
 
     return false;

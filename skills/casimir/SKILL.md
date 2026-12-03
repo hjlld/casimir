@@ -53,6 +53,8 @@ import { CasimirThreePipeline } from '@casimir-gpu/adapters/three';
 
 const pipeline = new CasimirThreePipeline(renderer, scene, camera);
 pipeline.enableRayTracedShadows({ light: keyLight, softness: 0.35 });
+// or: pipeline.enableMegaLights({ lights: my128Lights }); // ReSTIR DI stochastic 1-ray/pixel shadows!
+// or: pipeline.enableRestirGI({ giStrength: 1.2 });       // Spatiotemporal ReSTIR GI!
 // or: pipeline.enableHybridGI({ ao: true, bounceGI: true, reflections: true });
 // or: pipeline.enablePathTracing({ bounces: 4, spp: 2, denoiser: 'dlss_rr' });
 // In your render loop:
@@ -85,6 +87,14 @@ if (gpu.isNative) {
     .compositeToCanvas({ source: denoisedTex, mode: 'replace', opacity: 1.0 })
     .submit(true);
   const err = await gpu.popErrorScope();
+
+  // Stage 2 Zero-Copy WebGPU Import (reads live Dawn VRAM GPUTexture/GPUBuffer directly):
+  const importedTex = gpu.importWebGPUTexture(myWebGpuTexture);
+  const importedBuf = gpu.importWebGPUBuffer(myWebGpuBuffer);
+
+  // SOTA Built-in Atomic Passes (1-ray/px ReSTIR DI MegaLights & ReSTIR GI):
+  enc.runRestirDiPass({ tlas, lightsBuffer, colorOut, lightCount: 128, invViewProj, cameraPos }).submit(true);
+  enc.runRestirGiPass({ tlas, colorOut, invViewProj, cameraPos, giStrength: 1.2 }).submit(true);
 }
 ```
 

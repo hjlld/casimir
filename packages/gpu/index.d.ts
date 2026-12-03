@@ -126,6 +126,38 @@ export interface CasimirDenoiserPassDescriptor {
   frameTimeDeltaMs?: number;
 }
 
+export interface CasimirRestirDiPassDescriptor {
+  tlas: number | CasimirGpuResource;
+  lightsBuffer: number | CasimirGpuResource;
+  colorOut: number | CasimirGpuResource;
+  lightCount: number;
+  invViewProj: number[] | Float32Array;
+  cameraPos: [number, number, number];
+  useCanvasDepth?: boolean;
+  resetHistory?: boolean;
+  splitCompare?: boolean;
+  splitRatio?: number;
+  ambient?: number;
+  exposure?: number;
+  bias?: number;
+}
+
+export interface CasimirRestirGiPassDescriptor {
+  tlas: number | CasimirGpuResource;
+  colorOut: number | CasimirGpuResource;
+  invViewProj: number[] | Float32Array;
+  cameraPos: [number, number, number];
+  sunDir?: [number, number, number];
+  skyIntensity?: number;
+  giStrength?: number;
+  useCanvasDepth?: boolean;
+  resetHistory?: boolean;
+  splitCompare?: boolean;
+  splitRatio?: number;
+  exposure?: number;
+  bias?: number;
+}
+
 export interface CasimirCompositeDescriptor {
   source: number | CasimirGpuResource;
   mode?: CasimirCompositeMode;
@@ -136,6 +168,8 @@ export interface CasimirCommandEncoder {
   updateTLAS(tlas: number | CasimirGpuResource, instances: CasimirTlasInstance[]): this;
   dispatchCompute(desc: CasimirDispatchComputeDescriptor): this;
   runDenoiserPass(desc: CasimirDenoiserPassDescriptor): this;
+  runRestirDiPass(desc: CasimirRestirDiPassDescriptor): this;
+  runRestirGiPass(desc: CasimirRestirGiPassDescriptor): this;
   compositeToCanvas(desc: CasimirCompositeDescriptor): this;
   submit(active?: boolean): boolean;
 }
@@ -155,6 +189,8 @@ export interface CasimirNativeGpuDevice {
   createBuffer(desc: CasimirBufferDescriptor): CasimirGpuResource;
   writeBuffer(buffer: number | CasimirGpuResource, offsetBytes: number, data: ArrayBuffer | ArrayBufferView | number[]): boolean;
   createTexture(desc?: CasimirTextureDescriptor): CasimirGpuResource;
+  importWebGPUTexture(gpuTexture: { label?: string }): CasimirGpuResource;
+  importWebGPUBuffer(gpuBuffer: { label?: string }): CasimirGpuResource;
   createShaderModule(desc: CasimirShaderModuleDescriptor): CasimirGpuResource;
   createBLAS(desc: CasimirBlasDescriptor): CasimirGpuResource;
   createTLAS(desc: CasimirTlasDescriptor): CasimirGpuResource;
