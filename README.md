@@ -1,25 +1,314 @@
-# Casimir Open-Source Ecosystem (`open_sdk`)
+# Casimir Open SDK
 
 Dual-licensed under **MIT OR Apache-2.0**.
 
-Casimir brings native DirectX 12 / Vulkan / Metal graphics — hardware DXR 1.1 multi-bounce Path Tracing, NVIDIA DLSS Ray Reconstruction, AMD FSR 3.1 Super Resolution & Frame Generation, Deterministic Code-to-Video (NVENC / LGPL FFmpeg), and DirectStorage 1.2 streaming — to the Web platform.
+Casimir brings native DirectX 12 and DXR 1.1 to the web platform. A thin-patched CEF host
+(`Casimir.exe`) exposes hardware depth, ray tracing, AMD FSR 3.1, NVIDIA DLSS, deterministic
+code-to-video and DirectStorage asset streaming to ordinary web pages. This repository holds the
+JavaScript side: the native GPU bindings, the engine adapters, the MCP server for AI agents, and the
+pluggable asset-importer ABI.
+
+This file is the SDK reference. Architecture, process model and known gaps live in
+[`../docs/ARCHITECTURE.html`](../docs/ARCHITECTURE.html).
 
 ## Packages
 
-| Package | Description |
-| :--- | :--- |
-| `@casimir-gpu/sdk` | TypeScript/JS SDK wrapping `window.casimir` with zero-error graceful fallback in standard browsers. |
-| `@casimir-gpu/adapters` | Zero-invasive adapters for **Three.js**, **Babylon.js**, and **PlayCanvas** syncing cameras, PBR materials, lights, and instanced geometry into Casimir Track 2. |
-| `@casimir-gpu/mcp` | Model Context Protocol (MCP) server (Stdio + Streamable-HTTP) connecting AI Agents directly to Casimir via `\\.\pipe\casimir_control_v1`. |
-| `packages/asset-plugin-abi` | Pure C ABI (`casimir_asset_plugin_abi.h`) for community local-only game/archive importers. |
-| `skills/casimir/SKILL.md` | Agent Skill guiding visual-feedback 3D authoring and deterministic Code-to-Video rendering. |
+| Package | Version | Entry | Purpose |
+| :--- | :--- | :--- | :--- |
+| `@casimir-gpu/gpu` | 2.0.0 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
+| `@casimir-gpu/sdk` | 1.0.0 | `packages/sdk/index.mjs` | Track 2 scene, mounts and graphics level control |
+| `@casimir-gpu/adapters` | 1.0.0 | `packages/adapters/index.mjs` | Three.js, Babylon.js and PlayCanvas adapters |
+| `@casimir-gpu/mcp` | 1.0.0 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
+| `packages/asset-plugin-abi` | n/a | `casimir_asset_plugin_abi.h` | C ABI for local archive importers |
 
-## Quick Start (MCP Server)
+Nothing is published to npm yet. Import from this repository:
+`import { requestCasimirGpuDevice } from './open_sdk/packages/gpu/index.mjs'`.
+Inside Casimir, pages can import over the app protocol:
+`import { CasimirThreePipeline } from 'casimir://open-sdk/packages/adapters/three.mjs'`.
 
-```bash
-# Stdio MCP transport (Claude Code, Cursor, Antigravity, Windsurf, etc.)
-node packages/mcp-server/bin/casimir-mcp.mjs
+## Running environment
 
-# Streamable-HTTP transport
-node packages/mcp-server/bin/casimir-mcp.mjs --http --port=3190
+| Runtime | Native path | Result |
+| :--- | :--- | :--- |
+| Windows 11 + `Casimir.exe` + DX12 GPU | yes | full API, DXR when the GPU supports tier 1.1 |
+| Any standard browser | no | `isNative === false`, every call is a safe no-op |
+
+The SDK never throws because the host is missing. Guard once with `isNative`, or use an adapter and
+keep your existing render loop untouched.
+
+## 1. The native global
+
+`Casimir.exe` injects `window.casimir` into every frame through V8 bindings. `window.chromeUnlimited`
+points at the same object and is kept only for compatibility; new code must use `window.casimir`.
+
+| Member | Signature | Notes |
+| :--- | :--- | :--- |
+| `brand` | string | `"Casimir"` |
+| `version` | string | host build version, currently `1.0.0-alpha.1` |
+| `isNative` | boolean | always `true` inside Casimir, the object does not exist elsewhere |
+| `capabilities` | object | `backend`, `dxr11`, `pathTracing`, `dlss`, `dlssRayReconstruction`, `fsr31`, `fsr31FrameGen`, `aiAutoTune`, `maxInstances`, `track2SceneStore`, `nativeGpuTier1` |
+| `setEnhanceLevel(level, mask)` | boolean | apply level and feature mask to the shared engine config |
+| `getStats()` | object | live frame timing, resolutions, fps, per-stage microseconds |
+| `submitCamera(meta)` | void | Track 1 camera injection for pages without a recognized engine handle |
+| `registerBatch(batchId, meshCount, instanceCount, isStatic)` | object | feed static or dynamic instanced geometry into the C++ SceneStore |
+| `flushScene()` | object | merge dirty batches, returns instance counts and merged draw calls |
+| `scene.*` | object | Track 2 path-traced scene API, see section 3 |
+| `gpu.*` | object | Tier 1 native GPU API, see section 2 |
+
+`submitCamera({ viewMatrix, projMatrix, prevViewMatrix, prevProjMatrix, cameraPos, near, far, fovY,
+jitterX, jitterY })` takes column-major matrices. Missing fields fall back to defaults.
+
+## 2. Tier 1: `@casimir-gpu/gpu`
+
+Low-level, atomic, native. Use it when WebGL or WebGPU cannot express the effect: custom DXR passes,
+volumetric work, a hand-written path tracer, or a compute pass that must read the live canvas depth.
+
+```js
+import { requestCasimirGpuDevice, CASIMIR_GPU_USAGE } from '@casimir-gpu/gpu';
+
+const gpu = requestCasimirGpuDevice();
+if (gpu.isNative) {
+  gpu.pushErrorScope('shader-compilation');
+  const vb = gpu.createBuffer({ data: new Float32Array(positions), usage: CASIMIR_GPU_USAGE.VERTEX });
+  const ib = gpu.createBuffer({ data: new Uint32Array(indices), usage: CASIMIR_GPU_USAGE.INDEX });
+  const blas = gpu.createBLAS({ vertexBuffer: vb, vertexCount, vertexStride: 12, indexBuffer: ib, indexCount });
+  const tlas = gpu.createTLAS({ instances: [{ blas, transform: [1,0,0,0, 0,1,0,0, 0,0,1,0] }] });
+  const shader = gpu.createShaderModule({ hlsl, entryPoint: 'CSMain', target: 'cs_6_5' });
+  const pipeline = gpu.createComputePipeline({ shader });
+  const out = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
+
+  gpu.createCommandEncoder()
+    .dispatchCompute({ pipeline, srvs: [tlas, gpu.CANVAS_COLOR, gpu.CANVAS_DEPTH], uavs: [out],
+                       workgroups: [Math.ceil(w / 8), Math.ceil(h / 8), 1] })
+    .compositeToCanvas({ source: out, mode: 'replace' })
+    .submit(true);
+
+  const err = await gpu.popErrorScope();
+  gpu.destroy(out);
+}
 ```
+
+### Device members
+
+| Member | Returns | Notes |
+| :--- | :--- | :--- |
+| `isNative` | boolean | false in a standard browser |
+| `CANVAS_COLOR`, `CANVAS_DEPTH` | handle | reserved handles for the live canvas color and hardware depth |
+| `reset()` | boolean | drop every resource owned by this page |
+| `getAdapterInfo()` | object | `api`, `dxrTier`, `shaderModel`, `vendorId`, `features`, `deviceName` |
+| `getLastShaderDiag()` | object | last DXC result with line and column in `message` |
+| `getLastError()` | object | `{ seq, message }`, monotonically increasing |
+| `pushErrorScope(filter)` / `popErrorScope(waitFrames)` | void / Promise | WebGPU style, resolves the first error or `null` |
+| `createBuffer({ size, usage, data })` | resource | `usage` from `CASIMIR_GPU_USAGE` |
+| `writeBuffer(buffer, offset, data)` | boolean | typed arrays or plain arrays |
+| `createTexture({ width, height, format, usage })` | resource | `0` width or height follows the live canvas |
+| `createShaderModule({ hlsl, dxil, entryPoint, target })` | resource | HLSL source or precompiled DXIL |
+| `createBLAS({ vertexBuffer, vertexCount, vertexStride, indexBuffer, indexCount, flags })` | resource | position is read from vertex offset 0 |
+| `createTLAS({ instances })` | resource | each instance has `blas`, `instanceId`, `mask`, `flags`, `transform` |
+| `updateTLAS(tlas, instances)` | boolean | rebuild instances without recreating the TLAS |
+| `createComputePipeline({ shader })` | resource | one pipeline per shader module |
+| `createCommandEncoder()` | encoder | records one frame, submit once |
+| `destroy(resourceOrHandle)` | boolean | explicit lifetime, nothing is garbage collected for you |
+
+Formats: `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`.
+Usage bits: `STORAGE 1`, `INDEX 2`, `VERTEX 4`, `RT_BUILD 8`, `COPY_DST 16`.
+
+### Encoder commands
+
+| Command | Arguments |
+| :--- | :--- |
+| `updateTLAS` | `(tlas, instances)` |
+| `dispatchCompute` | `{ pipeline, srvs, uavs, workgroups, constants }`, up to 8 SRVs, 4 UAVs, 60 constants |
+| `runDenoiserPass` | `{ backend, colorIn, depth, mvec, diffAlbedo, specAlbedo, normalRough, colorOut, resetHistory, jitterX, jitterY, frameTimeDeltaMs }` |
+| `runRestirDiPass` | `{ tlas, lightsBuffer, colorOut, lightCount, invViewProj, cameraPos, useCanvasDepth, resetHistory, splitCompare, splitRatio, ambient, exposure, bias }` |
+| `runRestirGiPass` | `{ tlas, colorOut, invViewProj, cameraPos, sunDir, skyIntensity, giStrength, useCanvasDepth, resetHistory, splitCompare, exposure, bias }` |
+| `compositeToCanvas` | `{ source, mode, opacity }`, mode is `replace`, `alpha`, `additive` or `multiply` |
+| `submit(active)` | `true` schedules the frame, `false` disables the stream |
+
+Denoiser backends are `dlss_rr`, `fsr3` and `temporal`. `dlss_rr` needs an RTX GPU, otherwise it
+falls back to FSR 3.1 or the temporal filter.
+
+### Zero-copy WebGPU import
+
+`importWebGPUTexture(gpuTexture)` and `importWebGPUBuffer(gpuBuffer)` bind a live Dawn resource by
+label. Name the resource `casimir:import:<id>` if you label it yourself; the SDK labels it for you
+otherwise. No pixels are copied.
+
+## 3. Tier 2: `@casimir-gpu/sdk`
+
+The ergonomic layer. It wraps the global, normalizes argument types, and returns safe defaults when
+the host is absent.
+
+```js
+import { casimir, CASIMIR_LEVEL, CASIMIR_FEAT } from '@casimir-gpu/sdk';
+
+casimir.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR,
+  CASIMIR_FEAT.DXR_AO | CASIMIR_FEAT.DXR_GI | CASIMIR_FEAT.DXR_REFL |
+  CASIMIR_FEAT.FSR3_SR | CASIMIR_FEAT.TEMPORAL);
+```
+
+### Levels and feature bits
+
+| Level | Value | Meaning |
+| :--- | :--- | :--- |
+| `L0_PASSTHROUGH` | 0 | no GPU work, default |
+| `L1_TRUE_DEPTH` | 1 | depth AO, screen-space GI, reflections, temporal, upscaling |
+| `L2_HYBRID_DXR` | 2 | L1 plus depth proxy geometry and hardware ray queries |
+| `TRACK2_PATHTRACE` | 3 | page-owned scene, full-screen path tracing |
+
+`GTAO 0`, `SSGI 1`, `SSR 2`, `DXR_AO 3`, `DXR_GI 4`, `DXR_REFL 5`, `FSR3_SR 6`, `FSR3_FG 7`,
+`DLSS_RR 8`, `TONEMAP 9`, `TEMPORAL 10`, `PATH_TRACE 11`, `AI_AUTOTUNE 12`, `DLSS_FG 13`.
+Values in the table are bit indices; the constants are `1 << index`.
+
+`CASIMIR_DEBUG_VIEW` maps `FINAL 0`, `LINEAR_DEPTH 1`, `RECON_NORMALS 2`, `AO_ONLY 3`,
+`GI_ONLY 4`, `REFL_ONLY 5`.
+
+### Client members
+
+| Member | Works today | Notes |
+| :--- | :--- | :--- |
+| `isNative` | yes | |
+| `getCapabilities()` | yes | merges host capabilities with SDK defaults |
+| `setEnhanceLevel(level, mask)` | yes | |
+| `getStats()` | yes | `null` in a standard browser |
+| `scene.*` | yes | see below |
+| `setDebugView(view)` | no | calls `native.setConfig`, which the host does not expose yet |
+| `setSplitCompare(enabled, ratio)` | no | same gap |
+| `setIntensities({ ao, gi, ssr, exposure })` | no | same gap, use `casimir_set_graphics` over MCP instead |
+| `setCameraMetadata(meta)` | no | same gap, use `scene.setCamera` or the Three.js adapter |
+| `mounts.list/requestMount/fetchAsset` | no | `native.mounts` is not bound; `fetchAsset` still works for a known `casimir-asset://` URI |
+
+These five gaps are tracked in [the architecture doc](../docs/ARCHITECTURE.html#s13). Until they are
+wired, treat the return value as authoritative: `false` means the call did not reach the engine.
+
+### Scene API
+
+```js
+const mesh = casimir.scene.addMesh(positions, normals, uvs, indices); // Float32Array, Float32Array, Float32Array, Uint32Array
+const glass = casimir.scene.addMaterial({ baseColor: [0.92, 0.98, 1, 1], roughness: 0.03, ior: 1.52, transmission: 0.95 });
+casimir.scene.addLight({ type: 0, position: [4, 8, 4], direction: [-1, -2, -1], color: [1, 0.96, 0.9], intensity: 6 });
+casimir.scene.setInstances([{ mesh, material: glass, transform: rowMajor3x4 }]);
+casimir.scene.setCamera({ viewMatrix, projMatrix, cameraPos, fovY: 0.85, spp: 2, maxBounces: 4 });
+casimir.scene.commit();
+```
+
+`addMaterial` accepts `baseColor`, `emissive`, `metallic`, `roughness`, `ior`, `transmission`,
+`clearcoat`, `flags`. Light `type` is `0` directional, `1` point, `2` area. `setInstances` takes a
+12 float row-major affine transform per instance. `commit()` pushes the pending scene to the GPU
+process; `deactivate()` releases it. `clear()` drops meshes and materials.
+
+## 4. Tier 2 adapters: `@casimir-gpu/adapters`
+
+Each adapter syncs an existing engine scene into the native pipeline without changing how you write
+that engine.
+
+| Import | Classes |
+| :--- | :--- |
+| `@casimir-gpu/adapters/three` | `CasimirThreeAdapter`, `CasimirThreePipeline` |
+| `@casimir-gpu/adapters/babylon` | `CasimirBabylonAdapter`, `CasimirBabylonPipeline` |
+| `@casimir-gpu/adapters/playcanvas` | `CasimirPlayCanvasAdapter`, `CasimirPlayCanvasPipeline` |
+| `@casimir-gpu/adapters` | all of the above |
+
+`ChromeUnlimitedThreeAdapter` is still exported as an alias of `CasimirThreeAdapter`. It is not a
+second implementation.
+
+### CasimirThreeAdapter
+
+| Member | Notes |
+| :--- | :--- |
+| `new CasimirThreeAdapter({ preset })` | optional preset applied on construction |
+| `isNative` | |
+| `getCapabilities()` | |
+| `enablePreset(name)` | `native`, `l0`, `l1_balanced`, `dxr_ultra`, `l2_dxr`, `pathtrace`, `pathtrace_rr` |
+| `syncCamera(camera, { spp, maxBounces, enableSky, exposure })` | pushes matrices and path-tracing options |
+| `syncScene(scene, camera, { rebuild })` | meshes, materials, lights, instances, then commit |
+
+### CasimirThreePipeline
+
+```js
+const pipeline = new CasimirThreePipeline(renderer, scene, camera);
+pipeline.enableRayTracedShadows({ light: keyLight, softness: 0.35 });
+// render loop
+renderer.render(scene, camera);
+pipeline.update();
+```
+
+| Method | What it drives |
+| :--- | :--- |
+| `enableHybridGI({ ao, bounceGI, reflections, temporal })` | L2 depth proxy plus DXR AO, GI and reflections |
+| `enableRayTracedShadows({ light, softness, bias, strength })` | Tier 1 BLAS/TLAS from mesh geometry, one shadow ray per pixel |
+| `enableMegaLights({ lights, ambient, exposure, bias, splitCompare, splitRatio })` | ReSTIR DI over up to 256 dynamic lights |
+| `enableRestirGI({ giStrength, exposure, bias, splitCompare, splitRatio })` | ReSTIR GI with a world-space radiance cache |
+| `enablePathTracing({ bounces, spp, denoiser, exposure, enableSky })` | Track 2 full path tracing, `denoiser` is `dlss_rr` or `fsr3` |
+| `update()` | per-mode sync: camera only for hybrid GI, scene rebuild for path tracing, BLAS/TLAS submit for the ray-traced modes |
+| `disable()` | stop the native passes and return to L0 |
+| `dispose()` | release every resource the pipeline created |
+| `mode` | current mode string |
+
+Preset names accepted by `enablePreset`: `native`, `l0`, `l1_balanced`, `dxr_ultra`, `l2_dxr`,
+`pathtrace`, `pathtrace_rr`.
+
+## 5. MCP server: `@casimir-gpu/mcp`
+
+Model Context Protocol `2024-11-05`, stdio by default, Streamable HTTP with `--http --port=3190`.
+The server talks to a running `Casimir.exe` over `\\.\pipe\casimir_control_v1`, so the app must be
+open before a tool call.
+
+| Tool | Arguments |
+| :--- | :--- |
+| `casimir_open_scene` | `url` (required), `newTab`, `mode` (`play`, `studio`, `render`) |
+| `casimir_set_graphics` | `enhanceLevel` 0-3, `featureMask`, `debugView` 0-5, `splitCompare` 0-1, `splitRatio`, `aoIntensity`, `giIntensity`, `ssrIntensity`, `exposure` |
+| `casimir_capture_frame` | `view` (`final`, `depth`, `normals`, `ao`, `gi`, `refl`, `split`), `splitRatio`, `waitMs`; returns a base64 PNG |
+| `casimir_get_diagnostics` | `exportBundle`; returns telemetry, tabs, console logs and auto-tune classification |
+| `casimir_list_mounted_assets` | none; returns mount ids and `casimir-asset://` URIs, never disk paths |
+| `casimir_render_video` | `mode` (`offline`, `realtime`), `codec` (`hevc10`, `h264`, `av1`, `prores`, `ffv1`, `png`), `res`, `fps`, `duration`, `spp`, `out`, `waitForCompletion` |
+
+Start it with `node packages/mcp-server/bin/casimir-mcp.mjs`, or `--http --port=3190` for a
+long-lived server.
+
+## 6. Agent skill
+
+`skills/casimir/SKILL.md` is the agent-facing playbook: the mandatory capture-and-inspect loop,
+level and feature recipes, headless video flags, and the failure modes worth checking before a
+scene is declared done. Load it when an agent is asked to author or debug a 3D scene on Casimir.
+
+## 7. Examples
+
+All examples ship as `casimir://examples/<file>` inside Casimir and as files under
+[`../examples/`](../examples).
+
+| File | Covers |
+| :--- | :--- |
+| `01_cornell_box_plain_webgl.html` | Track 1 L1 and L2 on bare WebGL2 |
+| `02_multipass_depth_safety.html` | main-scene depth selection across passes |
+| `03_gpu_adapter_and_error_scope.html` | `getAdapterInfo`, DXC diagnostics, error scopes |
+| `04_gpu_buffer_texture_compute.html` | buffers, textures, compute, all four composite modes |
+| `05_gpu_canvas_depth_interop.html` | `CANVAS_COLOR`, `CANVAS_DEPTH` in custom HLSL |
+| `06_gpu_dxr_blas_tlas_rayquery.html` | BLAS, TLAS, animated instances, RayQuery |
+| `07_gpu_custom_pathtracer_denoiser.html` | custom tracer piped into `runDenoiserPass` |
+| `08_threejs_adapter_hybrid_dxr.html` | `CasimirThreePipeline` end to end |
+| `09_webgpu_zero_copy_import.html` | `importWebGPUTexture`, `importWebGPUBuffer` |
+| `10_sota_restir_megalights.html` | `runRestirDiPass` with 128 lights |
+| `11_sota_restir_gi_radiance_cache.html` | `runRestirGiPass` on a Cornell Box |
+
+## 8. Fallback contract
+
+- `isNativeGpuAvailable()` and `client.isNative` are the only supported guards.
+- With no host, every method returns `false`, `0`, `null`, an empty array or a resource with
+  `handle === 0`. No exception is thrown.
+- `mounts.fetchAsset` throws for a URI that is not `casimir-asset://`, in both native and fallback
+  mode. That is a security rule, not a missing feature.
+- Pipelines keep running: `pipeline.update()` returns `false` and your own `renderer.render` still
+  draws the scene.
+
+## 9. Known gaps
+
+| Gap | Effect |
+| :--- | :--- |
+| `setDebugView`, `setSplitCompare`, `setIntensities`, `setCameraMetadata` | return `false`, the native config entry points are not bound |
+| `mounts.list`, `mounts.requestMount` | return empty, `native.mounts` is not bound |
+| Vulkan and Metal backends | interfaces only, no rendering |
+| npm publish | not configured, import from the repository |
+
+The authoritative list with file references is in
+[`../docs/ARCHITECTURE.html#s13`](../docs/ARCHITECTURE.html#s13).

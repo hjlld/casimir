@@ -21,8 +21,10 @@ export const CASIMIR_FEAT = Object.freeze({
   TONEMAP: 1 << 9,
   TEMPORAL: 1 << 10,
   PATH_TRACE: 1 << 11,
-  AI_AUTOTUNE: 1 << 12,
+  RESTIR_GI: 1 << 12,
   DLSS_FG: 1 << 13,
+  REFLEX: 1 << 14,
+  AI_AUTOTUNE: 1 << 15,
 });
 
 export const CASIMIR_DEBUG_VIEW = Object.freeze({
@@ -44,6 +46,14 @@ function getNativeHost() {
 export function createCasimirClient() {
   const native = getNativeHost();
   const isNative = !!native;
+
+  // The native scene API commits with commit(); flush() is kept as an alias.
+  function commitScene() {
+    if (!isNative || !native.scene) return false;
+    if (typeof native.scene.commit === 'function') return !!native.scene.commit();
+    if (typeof native.scene.flush === 'function') return !!native.scene.flush();
+    return false;
+  }
 
   const scene = {
     clear() {
@@ -75,10 +85,11 @@ export function createCasimirClient() {
       if (!isNative || !native.scene || typeof native.scene.setCamera !== 'function') return false;
       return !!native.scene.setCamera(camera);
     },
+    commit() {
+      return commitScene();
+    },
     flush() {
-      if (!isNative || !native.scene) return false;
-      if (typeof native.scene.flush === 'function') return !!native.scene.flush();
-      return true;
+      return commitScene();
     },
   };
 
@@ -110,7 +121,7 @@ export function createCasimirClient() {
 
   return {
     isNative,
-    version: '1.0.0',
+    version: (isNative && native.version) ? String(native.version) : '1.0.0-alpha.1',
     getCapabilities() {
       if (!isNative) {
         return {

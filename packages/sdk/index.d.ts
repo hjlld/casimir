@@ -105,6 +105,7 @@ export interface CasimirSceneAPI {
   addLight(desc: CasimirLightDesc): number;
   setInstances(instances: CasimirInstanceDesc[]): boolean;
   setCamera(camera: CasimirCameraDesc): boolean;
+  commit(): boolean;
   flush(): boolean;
 }
 

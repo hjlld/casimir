@@ -1,29 +1,51 @@
 ---
 name: casimir
-description: Build, visually debug, and render cinema-grade 3D WebGPU/WebGL scenes and deterministic Code-to-Video outputs using Casimir's native DXR 1.1 Path Tracer, DLSS Ray Reconstruction, FSR 3.1, and MCP visual-feedback loop.
+description: Build, visually debug, and render cinema-grade 3D WebGPU/WebGL scenes and deterministic Code-to-Video outputs using Casimir's native DXR 1.1 path tracer, DLSS Ray Reconstruction, FSR 3.1, and the MCP visual-feedback loop.
 ---
 
-# Casimir AI Agent Skill
+# Casimir Agent Skill
 
-Use this skill when authoring high-craft 3D web experiences, shader scenes, Three.js / Babylon.js / PlayCanvas apps, or deterministic **Code-to-Video** renders backed by **Casimir** (`Casimir.exe` + `@casimir-gpu/mcp` + `@casimir-gpu/sdk`).
+Use this skill when authoring a 3D web scene, a shader scene, a Three.js / Babylon.js / PlayCanvas
+app, or a deterministic Code-to-Video render that should run inside `Casimir.exe`.
 
-## 1. Visual-Feedback Authoring Loop (Mandatory)
+Casimir is a CEF-based browser with a native GPU engine attached. Existing WebGL and WebGPU pages get
+hardware depth, ambient occlusion, ray tracing and upscaling without code changes. New pages can call
+`window.casimir` to drive the GPU directly. Outside Casimir the same code must keep working in a
+standard browser, so every entry point is guarded.
 
-Never code 3D scenes blind. Connect to `@casimir-gpu/mcp` and iterate with real GPU frame captures:
+## 1. Never code a 3D scene blind
 
-1. **Open the scene** via `casimir_open_scene({ url: "http://localhost:5173" })` (or `casimir://pathtrace/`).
-2. **Set the graphics pipeline** via `casimir_set_graphics`:
-   - `enhanceLevel: 3, featureMask: (1<<11) | (1<<8)` for Track 2 Hardware DXR Path Tracing + NVIDIA DLSS Ray Reconstruction.
-   - `enhanceLevel: 2, featureMask: (1<<3)|(1<<4)|(1<<5)|(1<<6)|(1<<10)` for Track 1 Hybrid DXR + FSR 3.1 on existing WebGL/WebGPU apps.
-3. **Inspect intermediate buffers** via `casimir_capture_frame`:
-   - Call `{ view: "final" }` to inspect lighting, composition, reflections, and exposure.
-   - Call `{ view: "normals" }` and `{ view: "depth" }` if geometry looks flat or AO looks wrong.
-   - Call `{ view: "split", splitRatio: 0.5 }` for instant A/B before-and-after verification.
-4. **Check telemetry & console logs** via `casimir_get_diagnostics` to catch WebGL/WebGPU shader errors, FPS drops, or AI Auto-Tuner classifications.
+Start `Casimir.exe`, then drive it through the MCP server. Inspect real frames before you change
+lighting, materials or camera.
 
-## 2. Authoring Track 2 Native Path-Traced Web Apps
+1. Open the scene with `casimir_open_scene({ url: "http://localhost:5173" })`. Local URLs work, so
+   does `casimir://pathtrace/` and `casimir://demo/`.
+2. Set the pipeline with `casimir_set_graphics({...})`.
+3. Capture with `casimir_capture_frame({ view: "final" })`. Read the returned PNG. For geometry that
+   looks flat, capture `view: "normals"` or `view: "depth"`. For an A/B, capture `view: "split"`.
+4. Read telemetry and page errors with `casimir_get_diagnostics({})`. Check `inputFps`, per-stage
+   microseconds, and the `logs` array for shader or runtime errors.
+5. Export a bundle before reporting a problem: `casimir_get_diagnostics({ exportBundle: true })`.
 
-Import `@casimir-gpu/sdk` (gracefully falls back to standard WebGL/WebGPU in Chrome/Firefox/Safari with zero errors):
+The MCP server talks to the app over `\\.\pipe\casimir_control_v1`. If a tool call fails, the app is
+not running or the pipe is owned by another instance. Start it and retry.
+
+## 2. Pick a graphics level
+
+| Goal | Level | Feature mask |
+| :--- | :--- | :--- |
+| Prove the page is untouched | 0 | `0` |
+| Contact shadows and color bleed on an existing page | 1 | `GTAO \| SSGI \| TEMPORAL` |
+| Ray-traced AO, GI and reflections on an existing page | 2 | `DXR_AO \| DXR_GI \| DXR_REFL \| FSR3_SR \| TEMPORAL` |
+| Page-owned scene, full path tracing | 3 | `PATH_TRACE \| DLSS_RR` (or `FSR3_SR` on a non-RTX GPU) |
+
+Feature bits are `1 << n`: GTAO 0, SSGI 1, SSR 2, DXR_AO 3, DXR_GI 4, DXR_REFL 5, FSR3_SR 6, FSR3_FG 7,
+DLSS_RR 8, TONEMAP 9, TEMPORAL 10, PATH_TRACE 11, AI_AUTOTUNE 12, DLSS_FG 13.
+
+Prefer AMD FSR 3.1 as the upscaler. It behaves the same on AMD and NVIDIA. Use DLSS Ray
+Reconstruction only when the GPU is RTX and the scene is not already GPU-bound.
+
+## 3. Author a path-traced scene
 
 ```js
 import { casimir, CASIMIR_LEVEL, CASIMIR_FEAT } from '@casimir-gpu/sdk';
@@ -33,82 +55,105 @@ if (casimir.isNative) {
     CASIMIR_LEVEL.TRACK2_PATHTRACE,
     CASIMIR_FEAT.PATH_TRACE | CASIMIR_FEAT.DLSS_RR
   );
-  // Register meshes, PBR materials (metallic, roughness, ior, transmission, emissive), lights, and instances:
-  const meshId = casimir.scene.addMesh(positions, normals, uvs, indices);
-  const glassMat = casimir.scene.addMaterial({
+
+  const mesh = casimir.scene.addMesh(positions, normals, uvs, indices);
+  const glass = casimir.scene.addMaterial({
     baseColor: [0.92, 0.98, 1.0, 1.0],
     roughness: 0.03,
     ior: 1.52,
     transmission: 0.95,
   });
-  casimir.scene.setInstances([{ mesh: meshId, material: glassMat, transform: rowMajor3x4 }]);
+  casimir.scene.addLight({ type: 0, position: [4, 8, 4], direction: [-1, -2, -1], intensity: 6 });
+  casimir.scene.setInstances([{ mesh, material: glass, transform: rowMajor3x4 }]);
   casimir.scene.setCamera({ viewMatrix, projMatrix, cameraPos, fovY: 0.85, spp: 2, maxBounces: 4 });
+  casimir.scene.commit();
 }
 ```
 
-Or drop in `@casimir-gpu/adapters/three`, `@casimir-gpu/adapters/babylon`, or `@casimir-gpu/adapters/playcanvas` (**Tier 2 Zero-Abstraction-Cliff Pipelines**) so engine code stays 100% idiomatic without ever touching raw GPU handles or HLSL:
+Call `commit()` after the scene changes, not every frame. Call `deactivate()` when leaving the page.
+
+## 4. Use an engine adapter
+
+Keep the engine's own API and let the adapter mirror the scene into the native pipeline.
 
 ```js
 import { CasimirThreePipeline } from '@casimir-gpu/adapters/three';
 
 const pipeline = new CasimirThreePipeline(renderer, scene, camera);
 pipeline.enableRayTracedShadows({ light: keyLight, softness: 0.35 });
-// or: pipeline.enableMegaLights({ lights: my128Lights }); // ReSTIR DI stochastic 1-ray/pixel shadows!
-// or: pipeline.enableRestirGI({ giStrength: 1.2 });       // Spatiotemporal ReSTIR GI!
 // or: pipeline.enableHybridGI({ ao: true, bounceGI: true, reflections: true });
+// or: pipeline.enableMegaLights({ lights: myLights });   // ReSTIR DI, up to 256 lights
+// or: pipeline.enableRestirGI({ giStrength: 1.15 });     // ReSTIR GI radiance cache
 // or: pipeline.enablePathTracing({ bounces: 4, spp: 2, denoiser: 'dlss_rr' });
-// In your render loop:
-renderer.render(scene, camera);
-pipeline.update();
+
+function animate() {
+  renderer.render(scene, camera);
+  pipeline.update();
+  requestAnimationFrame(animate);
+}
 ```
 
-## 2b. Authoring Custom Native Shaders & DXR Passes (Tier 1 `@casimir-gpu/gpu`)
+`pipeline.update()` syncs the camera for hybrid GI, rebuilds the scene for path tracing, and submits
+the BLAS/TLAS shadow pass for the ray-traced modes. Call `pipeline.dispose()` on teardown.
 
-For custom ray-traced effects, volumetric passes, or custom path tracers beyond WebGL/WebGPU, use the W3C-WebGPU-idiomatic Tier 1 API (`@casimir-gpu/gpu` / `window.casimir.gpu`):
+## 5. Write a custom native shader
+
+Use Tier 1 when the effect needs a custom compute pass, a hand-written DXR shader, or the live canvas
+depth. Full signatures are in `../../README.md` section 2.
 
 ```js
 import { requestCasimirGpuDevice } from '@casimir-gpu/gpu';
 
 const gpu = requestCasimirGpuDevice();
-if (gpu.isNative) {
-  gpu.pushErrorScope('validation');
-  const vb = gpu.createBuffer({ data: new Float32Array(positions), usage: 0xF });
-  const ib = gpu.createBuffer({ data: new Uint32Array(indices), usage: 0xF });
-  const blas = gpu.createBLAS({ vertexBuffer: vb, vertexCount, vertexStride: 12, indexBuffer: ib, indexCount });
-  const tlas = gpu.createTLAS({ instances: [{ blas, transform: [1,0,0,0, 0,1,0,0, 0,0,1,0] }] });
-  const shader = gpu.createShaderModule({ hlsl: myRayQueryHlsl, entryPoint: 'CSMain', target: 'cs_6_5' });
-  const pipeline = gpu.createComputePipeline({ shader });
-  const outTex = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
-
-  const enc = gpu.createCommandEncoder();
-  enc
-    .dispatchCompute({ pipeline, srvs: [tlas, gpu.CANVAS_COLOR, gpu.CANVAS_DEPTH], uavs: [outTex], workgroups: [w/8, h/8, 1], constants })
-    .runDenoiserPass({ backend: 'dlss_rr', colorIn: outTex, colorOut: denoisedTex })
-    .compositeToCanvas({ source: denoisedTex, mode: 'replace', opacity: 1.0 })
-    .submit(true);
-  const err = await gpu.popErrorScope();
-
-  // Stage 2 Zero-Copy WebGPU Import (reads live Dawn VRAM GPUTexture/GPUBuffer directly):
-  const importedTex = gpu.importWebGPUTexture(myWebGpuTexture);
-  const importedBuf = gpu.importWebGPUBuffer(myWebGpuBuffer);
-
-  // SOTA Built-in Atomic Passes (1-ray/px ReSTIR DI MegaLights & ReSTIR GI):
-  enc.runRestirDiPass({ tlas, lightsBuffer, colorOut, lightCount: 128, invViewProj, cameraPos }).submit(true);
-  enc.runRestirGiPass({ tlas, colorOut, invViewProj, cameraPos, giStrength: 1.2 }).submit(true);
-}
+gpu.pushErrorScope('shader-compilation');
+const shader = gpu.createShaderModule({ hlsl, entryPoint: 'CSMain', target: 'cs_6_5' });
+const pipeline = gpu.createComputePipeline({ shader });
+const out = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
+gpu.createCommandEncoder()
+  .dispatchCompute({ pipeline, srvs: [gpu.CANVAS_DEPTH], uavs: [out], workgroups: [w / 8, h / 8, 1] })
+  .compositeToCanvas({ source: out, mode: 'replace' })
+  .submit(true);
+const err = await gpu.popErrorScope();
 ```
 
-## 3. Deterministic Code-to-Video Production
+`Canvas` handles are `gpu.CANVAS_COLOR` and `gpu.CANVAS_DEPTH`. Destroy every resource you create.
 
-Always drive animation from the `requestAnimationFrame(timestampMs)` parameter (or `performance.now()`) rather than wall-clock deltas so Casimir's Virtual Clock produces 100% deterministic frames:
+## 6. Deterministic Code-to-Video
 
-- **Via MCP**: `casimir_render_video({ mode: "offline", codec: "hevc10", res: "1920x1080", fps: 60, duration: 5, spp: 16, out: "C:\\cu_x\\captures\\shot.mp4" })`
-- **Via Headless CLI**:
-  ```powershell
-  Casimir.exe --headless-render --url="http://localhost:5173" --res=1920x1080 --fps=60 --duration=5 --spp=16 --codec=hevc10 --out="C:\cu_x\captures\shot.mp4"
-  ```
-- **Supported Codecs (Hardware NVENC + LGPL-only)**: `hevc10` (10-bit HDR NVENC), `h264` (NVENC), `av1` (NVENC), `prores` (LGPL ProRes 422 HQ `.mov`), `ffv1` (LGPL lossless `.mkv`), `png` (lossless PNG sequence).
+Drive animation from the `requestAnimationFrame` timestamp argument, not from wall clock deltas.
+Casimir's virtual clock then produces identical frames on every run.
 
-## 4. Authorized Local DirectStorage Assets
+- MCP: `casimir_render_video({ mode: "offline", codec: "hevc10", res: "1920x1080", fps: 60, duration: 5, spp: 16, out: "C:\\cu_x\\captures\\shot.mp4" })`
+- CLI: `Casimir.exe --headless-render --url="http://localhost:5173" --res=1920x1080 --fps=60 --duration=5 --spp=16 --codec=hevc10 --out="C:\cu_x\captures\shot.mp4"`
 
-Never hardcode local filesystem paths in web code. Discover user-authorized mounts via `casimir_list_mounted_assets` and load assets strictly through `casimir-asset://<mount-id>/<relative-path>` via `casimir.mounts.fetchAsset(...)`.
+Allowed codecs are `hevc10`, `h264`, `av1`, `prores`, `ffv1`, `png`. Hardware encoders plus LGPL
+software encoders only. Never propose a GPL encoder.
+
+## 7. Local assets
+
+Never hardcode a filesystem path. Ask the host what the user authorized with
+`casimir_list_mounted_assets({})`, then load through `casimir-asset://<mount-id>/<relative-path>`.
+
+```js
+const mounts = await casimir.mounts.list();          // empty until the native binding lands
+const bytes = await casimir.mounts.fetchAsset('casimir-asset://my-assets/hero.glb');
+```
+
+`fetchAsset` throws for any other scheme. That is the security boundary, not a bug.
+
+## 8. Failure modes to check before reporting done
+
+| Symptom | Check |
+| :--- | :--- |
+| Nothing changes on screen | Was `setEnhanceLevel` called with a non-zero level and mask? Is `depthValid` 1 in diagnostics? |
+| AO looks wrong or hollow | Is the page writing depth for opaque geometry? Check `view: "depth"` and `view: "normals"`. |
+| Shader error | Read the line and column from `getLastShaderDiag().message`, fix the HLSL, rebuild the module. |
+| Pipeline did nothing in a standard browser | Expected. `isNative` is false and every call is a no-op. |
+| A feature silently vanished | Not allowed. Any fallback must be visible in diagnostics; report it instead of multiplying the effect by zero. |
+| Video is not deterministic | Animation read `performance.now()` deltas instead of the rAF timestamp. |
+
+## 9. References
+
+- SDK reference: `../../README.md`
+- Architecture, process model, known gaps: `../../../docs/ARCHITECTURE.html`
+- Atomic examples: `casimir://examples/` or `../../../examples/`
