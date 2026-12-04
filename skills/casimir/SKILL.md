@@ -40,7 +40,8 @@ not running or the pipe is owned by another instance. Start it and retry.
 | Page-owned scene, full path tracing | 3 | `PATH_TRACE \| DLSS_RR` (or `FSR3_SR` on a non-RTX GPU) |
 
 Feature bits are `1 << n`: GTAO 0, SSGI 1, SSR 2, DXR_AO 3, DXR_GI 4, DXR_REFL 5, FSR3_SR 6, FSR3_FG 7,
-DLSS_RR 8, TONEMAP 9, TEMPORAL 10, PATH_TRACE 11, AI_AUTOTUNE 12, DLSS_FG 13.
+DLSS_RR 8, TONEMAP 9, TEMPORAL 10, PATH_TRACE 11, AI_AUTOTUNE 12, DLSS_FG 13, DLSS_SR 16.
+DLSS_RR is Track 2 only; use DLSS_SR for Track 1 DLSS on an RTX GPU.
 
 Prefer AMD FSR 3.1 as the upscaler. It behaves the same on AMD and NVIDIA. Use DLSS Ray
 Reconstruction only when the GPU is RTX and the scene is not already GPU-bound.

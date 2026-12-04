@@ -25,6 +25,7 @@ export const CASIMIR_FEAT = Object.freeze({
   DLSS_FG: 1 << 13,
   REFLEX: 1 << 14,
   AI_AUTOTUNE: 1 << 15,
+  DLSS_SR: 1 << 16,
 });
 
 export const CASIMIR_DEBUG_VIEW = Object.freeze({

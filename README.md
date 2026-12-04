@@ -157,7 +157,8 @@ casimir.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR,
 | `TRACK2_PATHTRACE` | 3 | page-owned scene, full-screen path tracing |
 
 `GTAO 0`, `SSGI 1`, `SSR 2`, `DXR_AO 3`, `DXR_GI 4`, `DXR_REFL 5`, `FSR3_SR 6`, `FSR3_FG 7`,
-`DLSS_RR 8`, `TONEMAP 9`, `TEMPORAL 10`, `PATH_TRACE 11`, `AI_AUTOTUNE 12`, `DLSS_FG 13`.
+`DLSS_RR 8`, `TONEMAP 9`, `TEMPORAL 10`, `PATH_TRACE 11`, `AI_AUTOTUNE 12`, `DLSS_FG 13`,
+`DLSS_SR 16`.
 Values in the table are bit indices; the constants are `1 << index`.
 
 `CASIMIR_DEBUG_VIEW` maps `FINAL 0`, `LINEAR_DEPTH 1`, `RECON_NORMALS 2`, `AO_ONLY 3`,

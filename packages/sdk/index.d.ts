@@ -17,6 +17,7 @@ export declare const CASIMIR_FEAT: Readonly<{
   FSR3_SR: number;
   FSR3_FG: number;
   DLSS_RR: number;
+  DLSS_SR: number;
   TONEMAP: number;
   TEMPORAL: number;
   PATH_TRACE: number;
