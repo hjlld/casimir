@@ -107,6 +107,12 @@ export interface CasimirGraphicsConfig {
   contrast: number;
   saturation: number;
   renderScale: number;
+  aoQuality: number;
+  giQuality: number;
+  reflQuality: number;
+  upscalerSharpness: number;
+  reflexBoost: number;
+  dlssRrMode: number;
 }
 
 export interface CasimirMountEntry {

@@ -164,6 +164,10 @@ Values in the table are bit indices; the constants are `1 << index`.
 `CASIMIR_DEBUG_VIEW` maps `FINAL 0`, `LINEAR_DEPTH 1`, `RECON_NORMALS 2`, `AO_ONLY 3`,
 `GI_ONLY 4`, `REFL_ONLY 5`.
 
+`getConfig()` also exposes the Phase C tuning fields: `aoQuality`, `giQuality`,
+`reflQuality` (`1=Low, 2=Medium, 3=High`), `upscalerSharpness`, `reflexBoost`, and
+`dlssRrMode` (`1=DLAA, 2=Quality, 3=Balanced` for Track 2).
+
 ### Client members
 
 | Member | Works today | Notes |
