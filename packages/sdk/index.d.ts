@@ -115,6 +115,35 @@ export interface CasimirGraphicsConfig {
   dlssRrMode: number;
 }
 
+export interface CasimirGraphicsSettings {
+  preset: 'native' | 'low' | 'medium' | 'high' | 'custom';
+  upscaler: 'off' | 'fsr' | 'dlss';
+  renderScale: number;
+  sharpness: number;
+  reflex: 'off' | 'on' | 'boost';
+  ao: 'off' | 'gtao' | 'dxr';
+  aoQuality: 'low' | 'medium' | 'high';
+  aoIntensity: number;
+  gi: 'off' | 'ssgi' | 'dxr';
+  giQuality: 'low' | 'medium' | 'high';
+  giIntensity: number;
+  reflections: 'off' | 'ssr' | 'dxr';
+  reflQuality: 'low' | 'medium' | 'high';
+  reflIntensity: number;
+  temporal: 'auto' | 'off' | 'on';
+  tonemap: boolean;
+  exposure: number;
+  contrast: number;
+  saturation: number;
+  highlightGuardLow: number;
+  highlightGuardHigh: number;
+  autoTune: boolean;
+  pathTracing: boolean;
+  dlssRr: 'off' | 'dlaa' | 'quality' | 'balanced';
+}
+
+export type CasimirGraphicsSettingsPatch = Partial<CasimirGraphicsSettings>;
+
 export interface CasimirMountEntry {
   mountId: string;
   label: string;
@@ -149,6 +178,8 @@ export interface CasimirClient {
   readonly version: string;
   getCapabilities(): CasimirCapabilities;
   getConfig(): CasimirGraphicsConfig | null;
+  setGraphicsSettings(opts: CasimirGraphicsSettingsPatch): boolean;
+  getGraphicsSettings(): CasimirGraphicsSettings | null;
   setEnhanceLevel(level: number, featureMask?: number): boolean;
   setDebugView(debugView: number): boolean;
   setSplitCompare(enabled: boolean, ratio?: number): boolean;

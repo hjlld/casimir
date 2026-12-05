@@ -179,6 +179,14 @@ export function createCasimirClient() {
       if (!isNative || typeof native.getConfig !== 'function') return null;
       return native.getConfig();
     },
+    setGraphicsSettings(opts) {
+      if (!isNative || typeof native.setGraphicsSettings !== 'function') return false;
+      return !!native.setGraphicsSettings(opts);
+    },
+    getGraphicsSettings() {
+      if (!isNative || typeof native.getGraphicsSettings !== 'function') return null;
+      return native.getGraphicsSettings();
+    },
     setEnhanceLevel(level, featureMask = 0) {
       if (!isNative || typeof native.setEnhanceLevel !== 'function') return false;
       native.setEnhanceLevel(level, featureMask);

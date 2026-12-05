@@ -168,6 +168,25 @@ Values in the table are bit indices; the constants are `1 << index`.
 `reflQuality` (`1=Low, 2=Medium, 3=High`), `upscalerSharpness`, `reflexBoost`, and
 `dlssRrMode` (`1=DLAA, 2=Quality, 3=Balanced` for Track 2).
 
+Use the semantic API for new code. It accepts a partial patch, preserves every omitted field,
+and marks the resulting configuration as `custom`:
+
+```js
+casimir.setGraphicsSettings({
+  upscaler: 'dlss',
+  renderScale: 0.67,
+  sharpness: 0.35,
+  ao: 'dxr',
+  aoQuality: 'high',
+  gi: 'ssgi',
+  reflections: 'ssr',
+  temporal: 'auto',
+});
+
+casimir.setGraphicsSettings({ gi: 'off' }); // DLSS, scale, AO, and SSR remain unchanged
+const desired = casimir.getGraphicsSettings();
+```
+
 ### Client members
 
 | Member | Works today | Notes |
@@ -175,6 +194,8 @@ Values in the table are bit indices; the constants are `1 << index`.
 | `isNative` | yes | |
 | `getCapabilities()` | yes | live engine capability truth; unknown/unimplemented features are `false` |
 | `getConfig()` | yes | returns the current requested graphics configuration |
+| `setGraphicsSettings(opts)` | yes | semantic partial patch; omitted fields are preserved |
+| `getGraphicsSettings()` | yes | returns the normalized requested settings, or `null` without a native host |
 | `setEnhanceLevel(level, mask)` | yes | |
 | `getStats()` | yes | `null` in a standard browser |
 | `scene.*` | yes | see below |
