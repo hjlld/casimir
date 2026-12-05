@@ -149,31 +149,25 @@ export function createCasimirClient() {
         (typeof native.getCapabilities === 'function' && native.getCapabilities()) ||
         native.capabilities ||
         {};
-      return Object.assign(
-        {
-          isNative: true,
-          backend: 'd3d12',
-          probeState: 0,
-          vendorId: 0,
-          dxr11: false,
-          pathTracing: false,
-          dlssSr: false,
-          dlssRR: false,
-          fsr31: false,
-          fsr31FrameGen: false,
-          dlssFrameGeneration: false,
-          reflex: false,
-          aiAutoTune: false,
-          nativeGpuTier1: false,
-          nvenc: false,
-          directStorage: false,
-          virtualMounts: true,
-        },
-        probed,
-        // These capabilities remain unavailable until the presentation-layer
-        // SwapChain is implemented and passes real-display validation.
-        { fsr31FrameGen: false, dlssFrameGeneration: false }
-      );
+      return Object.assign({
+        isNative: true,
+        backend: 'd3d12',
+        probeState: 0,
+        vendorId: 0,
+        dxr11: false,
+        pathTracing: false,
+        dlssSr: false,
+        dlssRR: false,
+        fsr31: false,
+        fsr31FrameGen: false,
+        dlssFrameGeneration: false,
+        reflex: false,
+        aiAutoTune: false,
+        nativeGpuTier1: false,
+        nvenc: false,
+        directStorage: false,
+        virtualMounts: true,
+      }, probed);
     },
     getConfig() {
       if (!isNative || typeof native.getConfig !== 'function') return null;
