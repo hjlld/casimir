@@ -128,31 +128,56 @@ export function createCasimirClient() {
         return {
           isNative: false,
           backend: 'standard-web-fallback',
+          probeState: 0,
+          vendorId: 0,
           dxr11: false,
           pathTracing: false,
+          dlssSr: false,
           dlssRR: false,
           fsr31: false,
           fsr31FrameGen: false,
+          dlssFrameGeneration: false,
+          reflex: false,
+          aiAutoTune: false,
+          nativeGpuTier1: false,
           nvenc: false,
           directStorage: false,
           virtualMounts: false,
         };
       }
+      const probed =
+        (typeof native.getCapabilities === 'function' && native.getCapabilities()) ||
+        native.capabilities ||
+        {};
       return Object.assign(
         {
           isNative: true,
-          backend: 'dx12',
-          dxr11: true,
-          pathTracing: true,
-          dlssRR: true,
-          fsr31: true,
-          fsr31FrameGen: true,
-          nvenc: true,
-          directStorage: true,
+          backend: 'd3d12',
+          probeState: 0,
+          vendorId: 0,
+          dxr11: false,
+          pathTracing: false,
+          dlssSr: false,
+          dlssRR: false,
+          fsr31: false,
+          fsr31FrameGen: false,
+          dlssFrameGeneration: false,
+          reflex: false,
+          aiAutoTune: false,
+          nativeGpuTier1: false,
+          nvenc: false,
+          directStorage: false,
           virtualMounts: true,
         },
-        native.capabilities || {}
+        probed,
+        // These capabilities remain unavailable until the presentation-layer
+        // SwapChain is implemented and passes real-display validation.
+        { fsr31FrameGen: false, dlssFrameGeneration: false }
       );
+    },
+    getConfig() {
+      if (!isNative || typeof native.getConfig !== 'function') return null;
+      return native.getConfig();
     },
     setEnhanceLevel(level, featureMask = 0) {
       if (!isNative || typeof native.setEnhanceLevel !== 'function') return false;

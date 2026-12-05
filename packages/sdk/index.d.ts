@@ -77,14 +77,36 @@ export interface CasimirCameraDesc {
 export interface CasimirCapabilities {
   isNative: boolean;
   backend: string;
+  probeState: number;
+  vendorId: number;
   dxr11: boolean;
   pathTracing: boolean;
+  dlssSr: boolean;
   dlssRR: boolean;
   fsr31: boolean;
   fsr31FrameGen: boolean;
+  dlssFrameGeneration: boolean;
+  reflex: boolean;
+  aiAutoTune: boolean;
+  nativeGpuTier1: boolean;
   nvenc: boolean;
   directStorage: boolean;
   virtualMounts: boolean;
+}
+
+export interface CasimirGraphicsConfig {
+  enhanceLevel: number;
+  featureMask: number;
+  debugView: number;
+  splitCompare: number;
+  splitRatio: number;
+  aoIntensity: number;
+  giIntensity: number;
+  ssrIntensity: number;
+  exposure: number;
+  contrast: number;
+  saturation: number;
+  renderScale: number;
 }
 
 export interface CasimirMountEntry {
@@ -120,6 +142,7 @@ export interface CasimirClient {
   readonly isNative: boolean;
   readonly version: string;
   getCapabilities(): CasimirCapabilities;
+  getConfig(): CasimirGraphicsConfig | null;
   setEnhanceLevel(level: number, featureMask?: number): boolean;
   setDebugView(debugView: number): boolean;
   setSplitCompare(enabled: boolean, ratio?: number): boolean;

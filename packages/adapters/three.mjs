@@ -12,6 +12,12 @@ function mat4ColMajorToRow3x4(e) {
   ];
 }
 
+function preserveTrack1Upscaler(client, passMask) {
+  const cfg = client.getConfig?.();
+  const requested = Number(cfg?.featureMask) || 0;
+  return passMask | (requested & (CASIMIR_FEAT.FSR3_SR | CASIMIR_FEAT.DLSS_SR));
+}
+
 export class CasimirThreeAdapter {
   constructor(options = {}) {
     this.client = createCasimirClient();
@@ -217,7 +223,10 @@ export class CasimirThreePipeline {
     if (bounceGI) mask |= CASIMIR_FEAT.DXR_GI;
     if (reflections) mask |= CASIMIR_FEAT.DXR_REFL;
     if (temporal) mask |= CASIMIR_FEAT.TEMPORAL;
-    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR, mask);
+    this.adapter.client.setEnhanceLevel(
+      CASIMIR_LEVEL.L2_HYBRID_DXR,
+      preserveTrack1Upscaler(this.adapter.client, mask),
+    );
     this._mode = 'hybrid_gi';
     return this;
   }
@@ -225,7 +234,10 @@ export class CasimirThreePipeline {
   enableRayTracedShadows({ light = null, softness = 0.35, bias = 0.025, strength = 0.85 } = {}) {
     if (!this.isNative) return this;
     this.adapter.client.scene.deactivate?.();
-    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this.adapter.client.setEnhanceLevel(
+      CASIMIR_LEVEL.L0_PASSTHROUGH,
+      preserveTrack1Upscaler(this.adapter.client, 0),
+    );
     this._shadowOpts = { light, softness, bias, strength };
     this._mode = 'rt_shadows';
     return this;
@@ -238,7 +250,10 @@ export class CasimirThreePipeline {
   enableMegaLights({ lights = null, ambient = 0.04, exposure = 1.15, bias = 0.03, splitCompare = false, splitRatio = 0.35 } = {}) {
     if (!this.isNative) return this;
     this.adapter.client.scene.deactivate?.();
-    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this.adapter.client.setEnhanceLevel(
+      CASIMIR_LEVEL.L0_PASSTHROUGH,
+      preserveTrack1Upscaler(this.adapter.client, 0),
+    );
     this._megaLightOpts = { lights, ambient, exposure, bias, splitCompare, splitRatio };
     this._mode = 'megalights';
     return this;
@@ -250,7 +265,10 @@ export class CasimirThreePipeline {
   enableRestirGI({ giStrength = 1.15, exposure = 1.05, bias = 0.025, splitCompare = false, splitRatio = 0.38 } = {}) {
     if (!this.isNative) return this;
     this.adapter.client.scene.deactivate?.();
-    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this.adapter.client.setEnhanceLevel(
+      CASIMIR_LEVEL.L0_PASSTHROUGH,
+      preserveTrack1Upscaler(this.adapter.client, 0),
+    );
     this._restirGiOpts = { giStrength, exposure, bias, splitCompare, splitRatio };
     this._mode = 'restir_gi';
     return this;

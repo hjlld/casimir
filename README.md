@@ -157,8 +157,8 @@ casimir.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR,
 | `TRACK2_PATHTRACE` | 3 | page-owned scene, full-screen path tracing |
 
 `GTAO 0`, `SSGI 1`, `SSR 2`, `DXR_AO 3`, `DXR_GI 4`, `DXR_REFL 5`, `FSR3_SR 6`, `FSR3_FG 7`,
-`DLSS_RR 8`, `TONEMAP 9`, `TEMPORAL 10`, `PATH_TRACE 11`, `AI_AUTOTUNE 12`, `DLSS_FG 13`,
-`DLSS_SR 16`.
+`DLSS_RR 8`, `TONEMAP 9`, `TEMPORAL 10`, `PATH_TRACE 11`, `RESTIR_GI 12`, `DLSS_FG 13`,
+`REFLEX 14`, `AI_AUTOTUNE 15`, `DLSS_SR 16`.
 Values in the table are bit indices; the constants are `1 << index`.
 
 `CASIMIR_DEBUG_VIEW` maps `FINAL 0`, `LINEAR_DEPTH 1`, `RECON_NORMALS 2`, `AO_ONLY 3`,
@@ -169,18 +169,20 @@ Values in the table are bit indices; the constants are `1 << index`.
 | Member | Works today | Notes |
 | :--- | :--- | :--- |
 | `isNative` | yes | |
-| `getCapabilities()` | yes | merges host capabilities with SDK defaults |
+| `getCapabilities()` | yes | live engine capability truth; unknown/unimplemented features are `false` |
+| `getConfig()` | yes | returns the current requested graphics configuration |
 | `setEnhanceLevel(level, mask)` | yes | |
 | `getStats()` | yes | `null` in a standard browser |
 | `scene.*` | yes | see below |
-| `setDebugView(view)` | no | calls `native.setConfig`, which the host does not expose yet |
-| `setSplitCompare(enabled, ratio)` | no | same gap |
-| `setIntensities({ ao, gi, ssr, exposure })` | no | same gap, use `casimir_set_graphics` over MCP instead |
-| `setCameraMetadata(meta)` | no | same gap, use `scene.setCamera` or the Three.js adapter |
-| `mounts.list/requestMount/fetchAsset` | no | `native.mounts` is not bound; `fetchAsset` still works for a known `casimir-asset://` URI |
+| `setDebugView(view)` | yes | calls the native partial-config API |
+| `setSplitCompare(enabled, ratio)` | yes | calls the native partial-config API |
+| `setIntensities({ ao, gi, ssr, exposure })` | yes | calls the native partial-config API |
+| `setCameraMetadata(meta)` | yes | same payload used by the Three.js adapter |
+| `mounts.list/requestMount/fetchAsset` | yes | strict virtual-mount bridge; `fetchAsset` accepts only `casimir-asset://` URIs |
 
-These five gaps are tracked in [the architecture doc](../docs/ARCHITECTURE.html#s13). Until they are
-wired, treat the return value as authoritative: `false` means the call did not reach the engine.
+`getCapabilities()` is authoritative for hardware/plugin availability. Unknown capabilities and
+features that require the future presentation-layer SwapChain remain `false`; treat a `false`
+boolean return from a mutating call as "the request did not reach the native host".
 
 ### Scene API
 
@@ -306,8 +308,6 @@ All examples ship as `casimir://examples/<file>` inside Casimir and as files und
 
 | Gap | Effect |
 | :--- | :--- |
-| `setDebugView`, `setSplitCompare`, `setIntensities`, `setCameraMetadata` | return `false`, the native config entry points are not bound |
-| `mounts.list`, `mounts.requestMount` | return empty, `native.mounts` is not bound |
 | Vulkan and Metal backends | interfaces only, no rendering |
 | npm publish | not configured, import from the repository |
 

@@ -1,5 +1,11 @@
 // @casimir-gpu/adapters/babylon — Tier 2 Zero-Abstraction-Cliff Babylon.js Pipeline & Adapter
 import { createCasimirClient, CASIMIR_LEVEL, CASIMIR_FEAT } from '../sdk/index.mjs';
+
+function preserveTrack1Upscaler(client, passMask) {
+  const cfg = client.getConfig?.();
+  const requested = Number(cfg?.featureMask) || 0;
+  return passMask | (requested & (CASIMIR_FEAT.FSR3_SR | CASIMIR_FEAT.DLSS_SR));
+}
 import { NativeRayTracedShadowPass } from './rt_shadow_pass.mjs';
 
 function mat4ColMajorToRow3x4(m) {
@@ -128,7 +134,10 @@ export class CasimirBabylonPipeline {
     if (bounceGI) mask |= CASIMIR_FEAT.DXR_GI;
     if (reflections) mask |= CASIMIR_FEAT.DXR_REFL;
     if (temporal) mask |= CASIMIR_FEAT.TEMPORAL;
-    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L2_HYBRID_DXR, mask);
+    this.adapter.client.setEnhanceLevel(
+      CASIMIR_LEVEL.L2_HYBRID_DXR,
+      preserveTrack1Upscaler(this.adapter.client, mask),
+    );
     this._mode = 'hybrid_gi';
     return this;
   }
@@ -136,7 +145,10 @@ export class CasimirBabylonPipeline {
   enableRayTracedShadows({ light = null, softness = 0.35, bias = 0.025, strength = 0.85 } = {}) {
     if (!this.isNative) return this;
     this.adapter.client.scene.deactivate?.();
-    this.adapter.client.setEnhanceLevel(CASIMIR_LEVEL.L0_PASSTHROUGH, 0);
+    this.adapter.client.setEnhanceLevel(
+      CASIMIR_LEVEL.L0_PASSTHROUGH,
+      preserveTrack1Upscaler(this.adapter.client, 0),
+    );
     this._shadowOpts = { light, softness, bias, strength };
     this._mode = 'rt_shadows';
     return this;
