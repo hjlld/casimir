@@ -79,8 +79,8 @@ function makeHardwareRecorder(raw, handle) {
       if (!raw || typeof raw.getRecorderStats !== 'function' ||
           !resource.handle) {
         return {
-          backend:'nvenc-d3d11-shared-bridge',
-          zeroCopyInput:true,
+          backend:'unavailable',
+          zeroCopyInput:false,
           cpuPixelReadback:false,
           encodedFrames:0,
           droppedFrames:0,
@@ -165,6 +165,8 @@ export function requestCasimirGpuDevice() {
           videoDecode: false,
           rtpso: false,
           rtExtensions: { ser:false, omm:false },
+          directStorageBackend: 'unavailable',
+          gdeflateSupported: false,
         },
         limits: {
           maxBufferBytesMB: 0,
@@ -193,6 +195,11 @@ export function requestCasimirGpuDevice() {
         context: '',
         message: '',
       };
+    },
+
+    clearLastError() {
+      if (!raw || typeof raw.clearLastError !== 'function') return false;
+      return !!raw.clearLastError();
     },
 
     getDescriptorIndex(handle, viewType = 'srv') {

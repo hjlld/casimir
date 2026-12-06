@@ -116,7 +116,7 @@ const TOOLS = [
         fps: { type: 'integer', minimum: 1, maximum: 240, default: 30 },
         duration: { type: 'integer', minimum: 1, maximum: 600, default: 2 },
         spp: { type: 'integer', minimum: 1, maximum: 64, default: 4 },
-        out: { type: 'string', default: 'C:\\cu_x\\captures\\casimir_mcp_render.mp4' },
+        out: { type: 'string', default: 'captures/casimir_mcp_render.mp4' },
         waitForCompletion: { type: 'boolean', default: true },
       },
     },
@@ -253,7 +253,7 @@ async function executeTool(name, args = {}) {
         fps: args.fps || 30,
         duration: args.duration || 2,
         spp: args.spp || 4,
-        out: args.out || 'C:\\cu_x\\captures\\casimir_mcp_render.mp4',
+        out: args.out || 'captures/casimir_mcp_render.mp4',
       };
       const started = await callCasimirPipe(startPayload);
       if (!started.ok) {

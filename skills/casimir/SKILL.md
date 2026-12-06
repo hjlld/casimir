@@ -152,10 +152,10 @@ Read `getMemoryStats()` instead of assuming reuse occurred.
 Drive animation from the `requestAnimationFrame` timestamp argument, not from wall clock deltas.
 Casimir's virtual clock then produces identical frames on every run.
 
-- MCP: `casimir_render_video({ mode: "offline", codec: "hevc10", res: "1920x1080", fps: 60, duration: 5, spp: 16, out: "C:\\cu_x\\captures\\shot.mp4" })`
-- CLI: `Casimir.exe --headless-render --url="http://localhost:5173" --res=1920x1080 --fps=60 --duration=5 --spp=16 --codec=hevc10 --out="C:\cu_x\captures\shot.mp4"`
+- MCP: `casimir_render_video({ mode: "offline", codec: "hevc10", res: "1920x1080", fps: 60, duration: 5, spp: 16, out: "captures/shot.mp4" })`
+- CLI: `Casimir.exe --headless-render --url="http://localhost:5173" --res=1920x1080 --fps=60 --duration=5 --spp=16 --codec=hevc10 --out="captures/shot.mp4"`
 
-Allowed codecs are `hevc10`, `h264`, `av1`, `prores`, `ffv1`, `png`. Hardware encoders plus LGPL
+Allowed codecs are `hevc`, `hevc10`, `h264`, `av1`, `prores`, `ffv1`, `png`. Hardware encoders plus LGPL
 software encoders only. Never propose a GPL encoder.
 
 For direct native recording, call `gpu.createHardwareRecorder()`, submit completed textures with
@@ -168,7 +168,7 @@ Never hardcode a filesystem path. Ask the host what the user authorized with
 `casimir_list_mounted_assets({})`, then load through `casimir-asset://<mount-id>/<relative-path>`.
 
 ```js
-const mounts = await casimir.mounts.list();          // empty until the native binding lands
+const mounts = await casimir.mounts.list();
 const bytes = await casimir.mounts.fetchAsset('casimir-asset://my-assets/hero.glb');
 ```
 
@@ -196,5 +196,4 @@ Do not pass local filesystem paths to these APIs.
 ## 9. References
 
 - SDK reference: `../../README.md`
-- Architecture, process model, known gaps: `../../../docs/ARCHITECTURE.html`
-- Atomic examples: `casimir://examples/` or `../../../examples/`
+- Atomic examples: `casimir://examples/`

@@ -4,6 +4,7 @@ import {
   CASIMIR_TEXTURE_USAGE,
   isNativeGpuAvailable,
   requestCasimirGpuDevice,
+  type CasimirAnyHandle,
   type CasimirErrorCode,
   type CasimirGpuError,
   type CasimirRecorderStats,
@@ -20,12 +21,18 @@ const bufferUavApi: boolean = adapter.apiSupport.bufferUav;
 const textureWriteApi: boolean = adapter.apiSupport.textureWrite;
 const constantsLimit: number = adapter.limits.maxConstantDwords;
 const bindlessLimit: number = adapter.limits.maxBindlessResources;
+const serAvailable: boolean = adapter.apiSupport.rtExtensions.ser;
+const directStorageBackend: string = adapter.apiSupport.directStorageBackend;
+const gdeflateSupported: boolean = adapter.apiSupport.gdeflateSupported;
 void bindlessHardware;
 void bindlessApi;
 void bufferUavApi;
 void textureWriteApi;
 void constantsLimit;
 void bindlessLimit;
+void serAvailable;
+void directStorageBackend;
+void gdeflateSupported;
 
 const vertices = new Float32Array([
   -1, -1, 0,
@@ -95,6 +102,16 @@ const meshPipeline = gpu.createMeshPipeline({
   depthFormat: 'depth32float',
   rasterFlags: CASIMIR_RASTER_FLAGS.ROV | CASIMIR_RASTER_FLAGS.CONSERVATIVE,
 });
+const anyHandles: CasimirAnyHandle[] = [
+  vertexBuffer.handle,
+  hdr.handle,
+  shader.handle,
+  blas.handle,
+  tlas.handle,
+  pipeline.handle,
+  meshPipeline.handle,
+];
+void anyHandles;
 const rtPipeline = gpu.createRtPipeline({
   rayGenShader: shader,
   missShader: shader,
@@ -128,6 +145,12 @@ const videoTexture = gpu.createVideoTexture(
     },
   },
 );
+const extendedHandles: CasimirAnyHandle[] = [
+  rtPipeline.handle,
+  hardwareRecorder.handle,
+  videoTexture.handle,
+];
+void extendedHandles;
 gpu.createCommandEncoder()
   .compositeToCanvas({ source: videoTexture, mode: 'replace' })
   .submit(false);
@@ -246,6 +269,8 @@ void videoTexture;
 if (window.casimir?.gpu) {
   window.casimir.gpu.pushErrorScope('shader-compilation');
 }
+const clearedLastError: boolean = gpu.clearLastError();
+void clearedLastError;
 
 gpu.destroy(hdr);
 gpu.destroy(albedo);

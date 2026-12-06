@@ -8,8 +8,8 @@ code-to-video and DirectStorage asset streaming to ordinary web pages. This repo
 JavaScript side: the native GPU bindings, the engine adapters, the MCP server for AI agents, and the
 pluggable asset-importer ABI.
 
-This file is the SDK reference. Architecture, process model and known gaps live in
-[`../docs/ARCHITECTURE.html`](../docs/ARCHITECTURE.html).
+This file is the SDK reference, including the public API contract, examples, fallback behavior, and
+known limitations.
 
 ## Packages
 
@@ -313,8 +313,7 @@ scene is declared done. Load it when an agent is asked to author or debug a 3D s
 
 ## 7. Examples
 
-All examples ship as `casimir://examples/<file>` inside Casimir and as files under
-[`../examples/`](../examples).
+All examples ship as `casimir://examples/<file>` inside Casimir.
 
 | File | Covers |
 | :--- | :--- |
@@ -329,8 +328,11 @@ All examples ship as `casimir://examples/<file>` inside Casimir and as files und
 | `09_webgpu_zero_copy_import.html` | `importWebGPUTexture`, `importWebGPUBuffer` |
 | `10_sota_restir_megalights.html` | `runRestirDiPass` with 128 lights |
 | `11_sota_restir_gi_radiance_cache.html` | `runRestirGiPass` on a Cornell Box |
+| `12_webgpu_render_scale.html` | continuous dual-canvas WebGPU presentation |
 | `13_gpu_sm66_bindless_64bit_atomics.html` | SM 6.6 Bindless 64-bit visibility buffer and Wave statistics |
 | `14_gpu_mesh_shader_indirect_vrs.html` | Mesh shader, GPU count-buffer indirect dispatch, and VRS Tier 2 |
+| `15_gpu_async_compute_transient_pool.html` | async timeline, transient aliasing, and DirectStorage status |
+| `16_gpu_video_zerocopy_and_rtpso.html` | RTPSO, hardware video, and NVENC recording |
 
 ## 8. Fallback contract
 
@@ -348,6 +350,3 @@ All examples ship as `casimir://examples/<file>` inside Casimir and as files und
 | :--- | :--- |
 | Vulkan and Metal backends | interfaces only, no rendering |
 | npm publish | not configured, import from the repository |
-
-The authoritative list with file references is in
-[`../docs/ARCHITECTURE.html#s13`](../docs/ARCHITECTURE.html#s13).

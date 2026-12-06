@@ -10,6 +10,8 @@ corresponding `apiSupport` entry is true.
 | `requestCasimirGpuDevice()` | Returns the native device or a no-throw fallback |
 | `isNativeGpuAvailable()` | Checks whether the native device exists |
 | `CASIMIR_GPU_USAGE` | Buffer usage bits |
+| `CASIMIR_TEXTURE_USAGE` | Texture binding, attachment, VRS, and upload bits |
+| `CASIMIR_RASTER_FLAGS` | Independent conservative, ROV, and wireframe flags |
 
 ## Adapter contract
 
@@ -18,6 +20,9 @@ corresponding `apiSupport` entry is true.
 
 `features` is hardware truth. `apiSupport` is implementation truth. `limits.maxConstantDwords` is
 64. `limits.maxBindlessResources` is 16,383 when the stable Bindless pool is available.
+`apiSupport.rtExtensions` reports driver-queried `ser` and `omm` support,
+`apiSupport.directStorageBackend` is `directstorage-dma`, `win32-overlapped-fallback`, or
+`unavailable`, and `apiSupport.gdeflateSupported` is false on the fallback path.
 
 ## Methods
 
@@ -27,6 +32,7 @@ corresponding `apiSupport` entry is true.
 | `getAdapterInfo()` | adapter | Hardware, API support, and limits |
 | `getLastShaderDiag()` | diagnostic | DXC status, warning count, source positions |
 | `getLastError()` | error record | `seq`, `code`, `category`, `phase`, `context`, `message` |
+| `clearLastError()` | `boolean` | Clears handled diagnostic state without repairing GPU work |
 | `getDescriptorIndex(resource, viewType?)` | descriptor index | Stable SRV/UAV heap index; synchronous |
 | `pushErrorScope(filter?)` | `void` | Pushes exact-category error routing |
 | `popErrorScope(waitFrames?)` | `Promise<error| null>` | Resolves the first matching error |
@@ -100,9 +106,10 @@ copyable footprint pitch. BC6H and BC7 require 4x4 block-aligned rectangles.
 ## Video
 
 `createHardwareRecorder` accepts an authorized `casimir-asset://` output URI and supports `h264`,
-10-bit `hevc`, and `av1` when the runtime encoder GUID query reports support. Frames cross from
-D3D12 to D3D11 through a two-slot shared-texture ring and shared fence. The returned recorder has
-`recordTexture(texture)`, `getStats()`, and `finish()`.
+8-bit `hevc`, 10-bit `hevc` with `hdr10Bit: true`, and `av1` when the runtime encoder GUID query
+reports support. Frames cross from D3D12 to D3D11 through a NT-handle shared-texture ring and
+shared fences. RGB input is converted on the GPU to NV12 or P010 before NVENC. The returned
+recorder has `recordTexture(texture)`, `getStats()`, and `finish()`.
 
 `createVideoTexture` accepts an authorized `casimir-asset://` URI, creates D3D12 video decoder
 objects in the GPU process, decodes one hardware frame, and returns a sampled Bindless texture. It
@@ -140,7 +147,8 @@ or `multiply`.
 
 The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
 `runRestirGiPass`, `compositeToCanvas`, `beginRenderPass`, `endRenderPass`, `dispatchMesh`,
-`executeIndirect`, `dispatchAsyncCompute`, `queueSignal`, `queueWait`, and `submit`.
+`executeIndirect`, `dispatchRays`, `dispatchAsyncCompute`, `queueSignal`, `queueWait`,
+`acquireTransientTexture`, `releaseTransientTexture`, and `submit`.
 
 `dispatchRays(desc)` records a full DXR dispatch through `createRtPipeline()`. The runtime creates
 the state object, shader export associations, aligned shader records, and `DispatchRays` descriptor.

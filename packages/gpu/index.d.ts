@@ -20,17 +20,17 @@ export type CasimirBlasHandle = CasimirBrandedHandle<'blas'>;
 export type CasimirTlasHandle = CasimirBrandedHandle<'tlas'>;
 /** Handle for a compute pipeline created with the legacy fixed binding layout. */
 export type CasimirComputePipelineHandle = CasimirBrandedHandle<'compute-pipeline'>;
-/** Handle for a mesh/amplification pipeline. Reserved for Phase G2. */
+/** Handle for a mesh/amplification pipeline. */
 export type CasimirMeshPipelineHandle = CasimirBrandedHandle<'mesh-pipeline'>;
-/** Handle for a full DXR state object. Reserved for Phase G4. */
+/** Handle for a full DXR state object. */
 export type CasimirRtPipelineHandle = CasimirBrandedHandle<'rt-pipeline'>;
-/** Handle for a timeline fence. Reserved for Phase G3. */
+/** Handle for a timeline fence. */
 export type CasimirFenceHandle = CasimirBrandedHandle<'fence'>;
-/** Handle for a hardware-decoded video texture. Reserved for Phase G4. */
+/** Handle for a hardware-decoded video texture. */
 export type CasimirVideoTextureHandle = CasimirBrandedHandle<'video-texture'>;
-/** Handle for a hardware recorder. Reserved for Phase G4. */
+/** Handle for a hardware recorder. */
 export type CasimirRecorderHandle = CasimirBrandedHandle<'recorder'>;
-/** Stable index passed to HLSL `ResourceDescriptorHeap[index]`. Reserved for Phase G1.2. */
+/** Stable index passed to HLSL `ResourceDescriptorHeap[index]`. */
 export type CasimirDescriptorIndex = CasimirBrandedHandle<'descriptor-index'>;
 
 /** Any native resource handle currently returned by the API. */
@@ -41,8 +41,12 @@ export type CasimirAnyHandle =
   | CasimirBlasHandle
   | CasimirTlasHandle
   | CasimirComputePipelineHandle
+  | CasimirMeshPipelineHandle
   | CasimirRtPipelineHandle
-  | CasimirFenceHandle;
+  | CasimirFenceHandle
+  | CasimirVideoTextureHandle
+  | CasimirRecorderHandle
+  | CasimirDescriptorIndex;
 
 /** Logical resource category reported by a resource wrapper. */
 export type CasimirGpuResourceKind =
@@ -119,7 +123,7 @@ export interface CasimirHardwareRecorderResource
 
 /** Runtime telemetry for the D3D12-to-D3D11 NVENC bridge. */
 export interface CasimirRecorderStats {
-  /** Always `nvenc-d3d11-shared-bridge` for this implementation. */
+  /** Active zero-copy encoder bridge, or `unavailable` in fallback mode. */
   backend: 'nvenc-d3d11-shared-bridge' | string;
   /** True when textures cross APIs through shared VRAM. */
   zeroCopyInput: boolean;
@@ -280,6 +284,17 @@ export interface CasimirApiSupport {
   videoDecode: boolean;
   /** Full DXR state-object pipeline. */
   rtpso: boolean;
+  /** Optional ray-tracing execution extensions queried from the driver. */
+  rtExtensions: {
+    /** Shader execution reordering is available. */
+    ser: boolean;
+    /** Opacity micromaps are available. */
+    omm: boolean;
+  };
+  /** Backend selected for mounted-asset transfer. */
+  directStorageBackend: 'directstorage-dma' | 'win32-overlapped-fallback' | 'unavailable' | string;
+  /** True when the active DirectStorage queue reports GDeflate support. */
+  gdeflateSupported: boolean;
 }
 
 /** Device limits relevant to Tier 1 dispatch and Phase G expansions. */
@@ -923,6 +938,11 @@ export interface CasimirNativeGpuDevice {
   getLastShaderDiag(): CasimirShaderDiagnostics;
   /** Returns the most recent structured host error plus `seq` and `message` compatibility fields. */
   getLastError(): CasimirGpuError & { seq: number };
+  /**
+   * Clears the page-owned last-error record after the caller has handled it.
+   * @remarks This is diagnostic state only; it does not repair failed GPU work.
+   */
+  clearLastError(): boolean;
   /**
    * Returns the stable heap index for a resource view.
    * @remarks Indices are stable until the resource is destroyed. The call is synchronous.
