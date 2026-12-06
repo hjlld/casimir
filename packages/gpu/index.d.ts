@@ -40,7 +40,8 @@ export type CasimirAnyHandle =
   | CasimirShaderHandle
   | CasimirBlasHandle
   | CasimirTlasHandle
-  | CasimirComputePipelineHandle;
+  | CasimirComputePipelineHandle
+  | CasimirFenceHandle;
 
 /** Logical resource category reported by a resource wrapper. */
 export type CasimirGpuResourceKind =
@@ -49,7 +50,8 @@ export type CasimirGpuResourceKind =
   | 'shader'
   | 'blas'
   | 'tlas'
-  | 'pipeline';
+  | 'pipeline'
+  | 'fence';
 
 /**
  * A native GPU resource with explicit lifetime management.
@@ -85,6 +87,8 @@ export type CasimirComputePipelineResource =
 /** Mesh/amplification pipeline returned by {@link CasimirNativeGpuDevice.createMeshPipeline}. */
 export type CasimirMeshPipelineResource =
   CasimirGpuResource<'pipeline', CasimirMeshPipelineHandle>;
+/** Timeline fence resource. */
+export type CasimirFenceResource = CasimirGpuResource<'fence', CasimirFenceHandle>;
 
 /** Handles that own persistent bindless descriptors. */
 export type CasimirBindableHandle =
@@ -340,6 +344,73 @@ export interface CasimirTextureDescriptor {
   arrayLayers?: number;
 }
 
+/** Explicit-lifetime transient texture descriptor. */
+export interface CasimirTransientTextureDescriptor extends CasimirTextureDescriptor {
+  /** Resources with the same alias group may share physical memory. */
+  aliasGroup: number;
+  /** First pass/lifetime marker using this resource. */
+  lifetimeStartPass: number;
+  /** Last pass/lifetime marker using this resource. */
+  lifetimeEndPass: number;
+}
+
+/** Physical memory accounting returned by {@link CasimirNativeGpuDevice.getMemoryStats}. */
+export interface CasimirMemoryStats {
+  /** True when the native executor published statistics. */
+  valid: boolean;
+  /** Physical bytes allocated to explicit transient heaps. */
+  transientHeapBytes: number;
+  /** Bytes saved by non-overlapping aliasing. */
+  transientSavedBytes: number;
+  /** Bytes owned by ordinary committed textures. */
+  textureCommittedBytes: number;
+  /** Local video-memory budget from DXGI where available. */
+  videoMemoryBudgetBytes: number;
+  /** Current local video-memory usage from DXGI where available. */
+  videoMemoryUsageBytes: number;
+}
+
+/** Options for a DirectStorage-backed mounted asset transfer. */
+export interface CasimirAssetBufferLoadOptions {
+  /** Destination byte offset. D3D12 buffer copies require 4-byte alignment. */
+  bufferOffset?: number;
+  /** Source file byte offset. */
+  fileOffset?: number;
+  /** Bytes to read. Zero reads the remaining destination capacity. */
+  byteSize?: number;
+  /** Source compression. `gdeflate` is only valid when the driver reports support. */
+  compression?: 'none' | 'gdeflate';
+  /** Required uncompressed byte count when `compression` is `gdeflate`. */
+  uncompressedSize?: number;
+}
+
+/** Options for a DirectStorage-backed mounted texture transfer. */
+export interface CasimirAssetTextureLoadOptions {
+  /** Destination mip level. */
+  mipLevel?: number;
+  /** Destination array layer. */
+  arrayLayer?: number;
+  /** Destination texel origin within the selected mip. */
+  originX?: number;
+  originY?: number;
+  /** Width and height in texels. */
+  width: number;
+  height: number;
+  /**
+   * Source row pitch in bytes. When omitted, the D3D12 copyable footprint
+   * row pitch is used and the source data must already match that layout.
+   */
+  bytesPerRow?: number;
+  /** Source file byte offset. */
+  fileOffset?: number;
+  /** Source byte count before decompression. */
+  byteSize: number;
+  /** Source compression. */
+  compression?: 'none' | 'gdeflate';
+  /** Required uncompressed byte count when `compression` is `gdeflate`. */
+  uncompressedSize?: number;
+}
+
 /** Subresource rectangle and row layout for {@link CasimirNativeGpuDevice.writeTexture}. */
 export interface CasimirTextureWriteDescriptor {
   /** Mip level to update. */
@@ -541,6 +612,19 @@ export interface CasimirExecuteIndirectDescriptor {
   constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
 }
 
+/** Queue names for timeline operations. */
+export type CasimirQueueName = 'direct' | 'async';
+
+/** Async compute dispatch descriptor. */
+export interface CasimirDispatchAsyncComputeDescriptor {
+  /** Bindless compute pipeline. */
+  pipeline: CasimirComputePipelineResource | CasimirComputePipelineHandle;
+  /** Workgroup count in X, Y, and Z. */
+  workgroups: [number, number, number];
+  /** Up to 64 root-constant DWORDs. */
+  constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
+}
+
 /** Denoiser or upscaler pass descriptor. */
 export interface CasimirDenoiserPassDescriptor {
   /** Requested backend. */
@@ -670,6 +754,12 @@ export interface CasimirCommandEncoder {
   dispatchMesh(desc: CasimirDispatchMeshDescriptor): this;
   /** Executes GPU-authored compute or mesh dispatch arguments. */
   executeIndirect(desc: CasimirExecuteIndirectDescriptor): this;
+  /** Queues a timeline signal on the selected queue. */
+  queueSignal(queue: CasimirQueueName, fence: CasimirFenceResource | CasimirFenceHandle, value?: number): this;
+  /** Queues a timeline wait on the selected queue. */
+  queueWait(queue: CasimirQueueName, fence: CasimirFenceResource | CasimirFenceHandle, value: number): this;
+  /** Dispatches Bindless compute on the async queue. Outputs are next-frame visible. */
+  dispatchAsyncCompute(desc: CasimirDispatchAsyncComputeDescriptor): this;
   /** Queues the temporal, FSR, or DLSS-RR denoiser/upscaler pass. */
   runDenoiserPass(desc: CasimirDenoiserPassDescriptor): this;
   /** Queues ReSTIR direct lighting. */
@@ -740,11 +830,42 @@ export interface CasimirNativeGpuDevice {
     data: ArrayBuffer | ArrayBufferView | number[],
   ): boolean;
   /**
+   * Streams an authorized `casimir-asset://` URI into an existing GPU buffer.
+   *
+   * @remarks The Renderer sends only the URI and page origin. The Browser mount
+   * broker validates access and returns the canonical path directly to the GPU
+   * process over its private control channel. The Renderer never receives a disk path.
+   */
+  loadAssetToBuffer(
+    assetUri: `casimir-asset://${string}`,
+    dstBuffer: CasimirBufferResource | CasimirBufferHandle,
+    options?: CasimirAssetBufferLoadOptions,
+  ): boolean;
+  /**
+   * Streams an authorized `casimir-asset://` URI into a COPY_DST texture.
+   *
+   * @remarks The source rows use `bytesPerRow` when provided, otherwise the
+   * D3D12 copyable footprint row pitch. Compressed BC formats require 4x4 block
+   * alignment. Authorization follows the same Browser-to-GPU private path as
+   * {@link loadAssetToBuffer}.
+   */
+  loadAssetToTexture(
+    assetUri: `casimir-asset://${string}`,
+    dstTexture: CasimirTextureResource | CasimirTextureHandle,
+    options: CasimirAssetTextureLoadOptions,
+  ): boolean;
+  /** Creates a CPU-addressable timeline fence. */
+  createFence(initialValue?: number): CasimirFenceResource;
+  /**
    * Creates a native texture.
    * @example
    * const hdr = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
    */
   createTexture(desc?: CasimirTextureDescriptor): CasimirTextureResource;
+  /** Creates a texture with explicit alias-group and lifetime metadata. */
+  createTransientTexture(desc: CasimirTransientTextureDescriptor): CasimirTextureResource;
+  /** Returns transient-pool and DXGI video-memory accounting. */
+  getMemoryStats(): CasimirMemoryStats;
   /**
    * Uploads bytes into one texture mip/array slice.
    *

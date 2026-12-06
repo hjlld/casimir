@@ -1,7 +1,7 @@
 # Tier 1 API reference
 
-This reference describes the G1.1 API contract. Methods marked future are declared in the type
-skeleton but report `apiSupport` false until their execution slice lands.
+This reference describes the current Phase G API contract. A method is usable only when its
+corresponding `apiSupport` entry is true.
 
 ## Module exports
 
@@ -33,7 +33,11 @@ skeleton but report `apiSupport` false until their execution slice lands.
 | `createBuffer(desc)` | buffer resource | Size, usage, and optional initial bytes |
 | `writeBuffer(buffer, offset, data)` | `boolean` | CPU upload to an existing buffer |
 | `createTexture(desc?)` | texture resource | Canvas-sized textures use width/height 0 |
+| `createTransientTexture(desc)` | texture resource | Explicit alias group and pass lifetime |
+| `getMemoryStats()` | memory statistics | Transient, committed texture, and DXGI memory |
 | `writeTexture(texture, desc, data)` | `boolean` | Uploads one mip/array layer rectangle |
+| `loadAssetToBuffer(uri, buffer, options?)` | `boolean` | Authorized DirectStorage transfer |
+| `loadAssetToTexture(uri, texture, options)` | `boolean` | Authorized DirectStorage texture transfer |
 | `importWebGPUTexture(texture)` | texture resource | Zero-copy Dawn import by label |
 | `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
 | `importWebGpuResource(label, isBuffer?)` | resource | Raw import protocol |
@@ -43,6 +47,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 | `updateTLAS(tlas, instances)` | `boolean` | Rebuilds instances for later frames |
 | `createComputePipeline(desc)` | pipeline resource | Legacy `t0..t7` / `u0..u3` layout |
 | `createMeshPipeline(desc)` | pipeline resource | Mesh/amplification + pixel shader |
+| `createFence(initialValue?)` | fence resource | CPU-addressable timeline fence |
 | `createCommandEncoder()` | encoder | Records one frame |
 | `submitCommands(commands, active?)` | `boolean` | Raw command-stream entry |
 | `destroy(resource)` | `boolean` | Explicit native lifetime |
@@ -74,6 +79,17 @@ Texture usage bits are `SAMPLED=1`, `STORAGE=2`, `RENDER_ATTACHMENT=4`,
 block-aligned rectangle. The texture must include `COPY_DST` usage.
 `depth32float` cannot be a storage texture, and `r8uint` is required for
 shading-rate images.
+
+## Mounted asset transfers
+
+`loadAssetToBuffer(uri, buffer, options)` and `loadAssetToTexture(uri, texture, options)` accept only
+`casimir-asset://` URLs. The Browser mount broker performs authorization; the Renderer never
+receives a filesystem path. Set `compression: 'gdeflate'` and `uncompressedSize` for GDeflate data.
+The transfer is rejected if the live DirectStorage queue does not report compression support.
+
+Texture loads require `COPY_DST`, a non-empty destination rectangle, and valid mip/layer indices.
+Pass `bytesPerRow` when the file is tightly packed. Otherwise the source rows must match the D3D12
+copyable footprint pitch. BC6H and BC7 require 4x4 block-aligned rectangles.
 
 ## Compute dispatch
 
@@ -107,7 +123,7 @@ or `multiply`.
 
 The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
 `runRestirGiPass`, `compositeToCanvas`, `beginRenderPass`, `endRenderPass`, `dispatchMesh`,
-`executeIndirect`, and `submit`.
+`executeIndirect`, `dispatchAsyncCompute`, `queueSignal`, `queueWait`, and `submit`.
 
 Pass `{ shader, bindless: true }` to `createComputePipeline` when
 `features.bindlessSm66 && apiSupport.bindlessSm66` is true. The shader can then access

@@ -142,6 +142,11 @@ and `apiSupport.vrsTier2`. Use `beginRenderPass()` before `dispatchMesh()` or me
 `executeIndirect()`, then call `endRenderPass()` before compositing. VRS image dimensions are in
 shading-rate tiles, not pixels. ROV and conservative rasterization are independent feature checks.
 
+For parallel work, require `features.asyncCompute` and `apiSupport.asyncCompute`. Signal an
+explicit timeline fence on `async`, wait on `direct`, and consume the result on the following
+frame. Transient textures require non-overlapping pass intervals inside the same `aliasGroup`.
+Read `getMemoryStats()` instead of assuming reuse occurred.
+
 ## 6. Deterministic Code-to-Video
 
 Drive animation from the `requestAnimationFrame` timestamp argument, not from wall clock deltas.
@@ -164,6 +169,10 @@ const bytes = await casimir.mounts.fetchAsset('casimir-asset://my-assets/hero.gl
 ```
 
 `fetchAsset` throws for any other scheme. That is the security boundary, not a bug.
+
+To send an authorized mounted asset into VRAM, use `gpu.loadAssetToBuffer(uri, buffer, options)` or
+`gpu.loadAssetToTexture(uri, texture, options)`. Check `apiSupport.directStorage` first. Mark
+GDeflate content explicitly with `compression: 'gdeflate'` and `uncompressedSize`.
 
 ## 8. Failure modes to check before reporting done
 

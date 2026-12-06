@@ -187,9 +187,69 @@ export function requestCasimirGpuDevice() {
       return !!raw.writeBuffer(unwrap(buffer), offsetBytes || 0, data);
     },
 
+    loadAssetToBuffer(assetUri, dstBuffer, options = {}) {
+      if (!raw || typeof raw.loadAssetToBuffer !== 'function') return false;
+      return !!raw.loadAssetToBuffer(
+        String(assetUri || ''),
+        unwrap(dstBuffer),
+        {
+          bufferOffset: options.bufferOffset || 0,
+          fileOffset: options.fileOffset || 0,
+          byteSize: options.byteSize || 0,
+          compression: options.compression || 'none',
+          uncompressedSize: options.uncompressedSize || 0,
+        },
+      );
+    },
+
+    loadAssetToTexture(assetUri, dstTexture, options = {}) {
+      if (!raw || typeof raw.loadAssetToTexture !== 'function') return false;
+      return !!raw.loadAssetToTexture(
+        String(assetUri || ''),
+        unwrap(dstTexture),
+        {
+          mipLevel: options.mipLevel || 0,
+          arrayLayer: options.arrayLayer || 0,
+          originX: options.originX || 0,
+          originY: options.originY || 0,
+          width: options.width || 0,
+          height: options.height || 0,
+          bytesPerRow: options.bytesPerRow || 0,
+          fileOffset: options.fileOffset || 0,
+          byteSize: options.byteSize || 0,
+          compression: options.compression || 'none',
+          uncompressedSize: options.uncompressedSize || 0,
+        },
+      );
+    },
+
+    createFence(initialValue = 0) {
+      const h = raw && typeof raw.createFence === 'function'
+        ? raw.createFence(initialValue) : 0;
+      return makeResource(raw, 'fence', h);
+    },
+
     createTexture(desc = {}) {
       const h = raw ? raw.createTexture(desc) : 0;
       return makeResource(raw, 'texture', h);
+    },
+
+    createTransientTexture(desc = {}) {
+      const h = raw && typeof raw.createTransientTexture === 'function'
+        ? raw.createTransientTexture(desc) : 0;
+      return makeResource(raw, 'texture', h);
+    },
+
+    getMemoryStats() {
+      if (raw && typeof raw.getMemoryStats === 'function') return raw.getMemoryStats();
+      return {
+        valid: false,
+        transientHeapBytes: 0,
+        transientSavedBytes: 0,
+        textureCommittedBytes: 0,
+        videoMemoryBudgetBytes: 0,
+        videoMemoryUsageBytes: 0,
+      };
     },
 
     writeTexture(texture, desc = {}, data) {
@@ -381,6 +441,26 @@ export function requestCasimirGpuDevice() {
             countBuffer: unwrap(desc.countBuffer),
             countOffsetBytes: desc.countOffsetBytes || 0,
             constants: desc.constants || null,
+          });
+          return enc;
+        },
+        queueSignal(queue, fence, value = 0) {
+          ops.push({ op:'queueSignal', queue, fence:unwrap(fence), value });
+          return enc;
+        },
+        queueWait(queue, fence, value) {
+          ops.push({ op:'queueWait', queue, fence:unwrap(fence), value:value || 0 });
+          return enc;
+        },
+        dispatchAsyncCompute(desc = {}) {
+          const wg = desc.workgroups || [1, 1, 1];
+          ops.push({
+            op:'dispatchAsync',
+            pipeline:unwrap(desc.pipeline),
+            x:wg[0] || 1,
+            y:wg[1] || 1,
+            z:wg[2] || 1,
+            constants:desc.constants || null,
           });
           return enc;
         },

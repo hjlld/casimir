@@ -94,6 +94,36 @@ const meshPipeline = gpu.createMeshPipeline({
   depthFormat: 'depth32float',
   rasterFlags: CASIMIR_RASTER_FLAGS.ROV | CASIMIR_RASTER_FLAGS.CONSERVATIVE,
 });
+const asyncFence = gpu.createFence(0);
+const transientA = gpu.createTransientTexture({
+  width: 256, height: 256, format: 'rgba8unorm',
+  usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.STORAGE,
+  aliasGroup: 1, lifetimeStartPass: 0, lifetimeEndPass: 2,
+});
+const transientB = gpu.createTransientTexture({
+  width: 256, height: 256, format: 'rgba8unorm',
+  usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.STORAGE,
+  aliasGroup: 1, lifetimeStartPass: 3, lifetimeEndPass: 5,
+});
+const memoryStats = gpu.getMemoryStats();
+const transientSaved: number = memoryStats.transientSavedBytes;
+const assetQueued: boolean = gpu.loadAssetToBuffer(
+  'casimir-asset://test/hero.bin',
+  storage,
+  { bufferOffset: 0, fileOffset: 0, byteSize: 64 },
+);
+const assetTextureQueued: boolean = gpu.loadAssetToTexture(
+  'casimir-asset://test/hero.rgba',
+  hdr,
+  {
+    width: 16,
+    height: 16,
+    bytesPerRow: 256,
+    byteSize: 4096,
+    compression: 'gdeflate',
+    uncompressedSize: 4096,
+  },
+);
 const bindlessSrv: number = gpu.getDescriptorIndex(tlas, 'srv');
 const bindlessUav: number = gpu.getDescriptorIndex(hdr, 'uav');
 // @ts-expect-error Shader modules do not own bindless resource descriptors.
@@ -114,6 +144,12 @@ gpu.createCommandEncoder()
   .updateTLAS(tlas, [{ blas }])
   .dispatchCompute({ pipeline, srvs: [tlas], uavs: [hdr], workgroups: [8, 8, 1] })
   .compositeToCanvas({ source: hdr, mode: 'replace', opacity: 1 })
+  .submit(true);
+
+gpu.createCommandEncoder()
+  .dispatchAsyncCompute({ pipeline: bindlessPipeline, workgroups: [1,1,1] })
+  .queueSignal('async', asyncFence, 1)
+  .queueWait('direct', asyncFence, 1)
   .submit(true);
 
 gpu.createCommandEncoder()
@@ -146,6 +182,9 @@ void code;
 void native;
 void bindlessSrv;
 void bindlessUav;
+void transientSaved;
+void assetQueued;
+void assetTextureQueued;
 
 if (window.casimir?.gpu) {
   window.casimir.gpu.pushErrorScope('shader-compilation');
@@ -157,6 +196,9 @@ gpu.destroy(storage);
 gpu.destroy(pipeline);
 gpu.destroy(bindlessPipeline);
 gpu.destroy(meshPipeline);
+gpu.destroy(asyncFence);
+gpu.destroy(transientA);
+gpu.destroy(transientB);
 gpu.destroy(meshShader);
 gpu.destroy(pixelShader);
 gpu.destroy(shader);
