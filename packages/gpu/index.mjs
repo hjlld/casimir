@@ -75,6 +75,22 @@ function makeHardwareRecorder(raw, handle) {
       }
       return !!raw.finishHardwareRecorder(resource.handle);
     },
+    getStats() {
+      if (!raw || typeof raw.getRecorderStats !== 'function' ||
+          !resource.handle) {
+        return {
+          backend:'nvenc-d3d11-shared-bridge',
+          zeroCopyInput:true,
+          cpuPixelReadback:false,
+          encodedFrames:0,
+          droppedFrames:0,
+          avgEncodeMs:0,
+          codec:'',
+          hdr10Bit:false,
+        };
+      }
+      return raw.getRecorderStats(resource.handle);
+    },
   };
 }
 
@@ -268,6 +284,11 @@ export function requestCasimirGpuDevice() {
     finishHardwareRecorder(recorder) {
       if (!raw || typeof raw.finishHardwareRecorder !== 'function') return false;
       return !!raw.finishHardwareRecorder(unwrap(recorder));
+    },
+
+    getRecorderStats(recorder) {
+      if (!raw || typeof raw.getRecorderStats !== 'function') return null;
+      return raw.getRecorderStats(unwrap(recorder));
     },
 
     createVideoTexture(assetUri, desc = {}) {

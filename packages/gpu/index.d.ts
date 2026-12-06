@@ -113,6 +113,23 @@ export interface CasimirHardwareRecorderResource
   ): boolean;
   /** Flushes packets, remuxes the output, and releases the session. */
   finish(): boolean;
+  /** Returns authoritative shared-bridge encoder telemetry. */
+  getStats(): CasimirRecorderStats;
+}
+
+/** Runtime telemetry for the D3D12-to-D3D11 NVENC bridge. */
+export interface CasimirRecorderStats {
+  /** Always `nvenc-d3d11-shared-bridge` for this implementation. */
+  backend: 'nvenc-d3d11-shared-bridge' | string;
+  /** True when textures cross APIs through shared VRAM. */
+  zeroCopyInput: boolean;
+  /** Must be false for the production recorder path. */
+  cpuPixelReadback: boolean;
+  encodedFrames: number;
+  droppedFrames: number;
+  avgEncodeMs: number;
+  codec: 'h264' | 'hevc' | 'av1' | string;
+  hdr10Bit: boolean;
 }
 
 /** Handles that own persistent bindless descriptors. */
@@ -581,10 +598,14 @@ export interface CasimirHardwareRecorderDescriptor {
   height: number;
   /** Frame rate stored in the output. Defaults to 60. */
   fps?: number;
-  /** H.264, 10-bit HEVC, or 10-bit AV1. */
-  codec?: 'h264' | 'hevc10' | 'av1';
-  /** `.mp4` or `.mkv` output path. */
-  outputPath: string;
+  /** H.264, HEVC, or AV1. AV1 is accepted only when NVENC exposes its GUID. */
+  codec?: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1-10';
+  /** Encodes HEVC Main10 through the shared RGB10A2 bridge. */
+  hdr10Bit?: boolean;
+  /** Target bitrate in megabits per second. Zero keeps the preset value. */
+  bitrateMbps?: number;
+  /** Authorized mounted `.mp4` or `.mkv` output URI. */
+  outputUri: `casimir-asset://${string}`;
 }
 
 /** Static HDR color metadata retained with a decoded video texture. */
@@ -974,6 +995,10 @@ export interface CasimirNativeGpuDevice {
   finishHardwareRecorder(
     recorder: CasimirHardwareRecorderResource | CasimirRecorderHandle,
   ): boolean;
+  /** Reads the latest shared-bridge recorder telemetry. */
+  getRecorderStats(
+    recorder: CasimirHardwareRecorderResource | CasimirRecorderHandle,
+  ): CasimirRecorderStats;
   /** Decodes one hardware video frame from an authorized mounted asset. */
   createVideoTexture(
     assetUri: `casimir-asset://${string}`,

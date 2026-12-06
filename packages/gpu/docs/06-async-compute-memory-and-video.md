@@ -92,8 +92,9 @@ never mislabeled as a successful compressed transfer.
 
 ## Hardware recording
 
-`createHardwareRecorder()` opens a real NVENC session, registers an input texture, submits frames,
-locks the output bitstream, and remuxes it without a GPL encoder.
+`createHardwareRecorder()` opens a real D3D11 NVENC session. D3D12 frames are copied through a
+two-slot shared-handle texture ring and synchronized with shared fences, so the bridge performs no
+CPU pixel readback. The encoded packets are remuxed without a GPL encoder.
 
 ```ts
 const recorder = gpu.createHardwareRecorder({
@@ -101,15 +102,21 @@ const recorder = gpu.createHardwareRecorder({
   height: 1080,
   fps: 60,
   codec: 'hevc10',
-  outputPath: 'captures/hardware.mp4',
+  hdr10Bit: true,
+  bitrateMbps: 24,
+  outputUri: 'casimir-asset://captures/hardware.mp4',
 });
 
-recorder.recordTexture(hdrTexture, frameIndex);
+recorder.recordTexture(hdrTexture);
+const stats = recorder.getStats();
 recorder.finish();
 ```
 
-Supported codecs are H.264, 10-bit HEVC, and 10-bit AV1 when the installed NVENC hardware supports
-them. `apiSupport.videoEncode` becomes true only after a live session initializes successfully.
+Supported codecs are H.264, 10-bit HEVC, and AV1 only when runtime `NvEncGetEncodeGUIDs` reports
+them. An unavailable AV1 encoder returns `E_UNSUPPORTED_FEATURE`; it never silently falls back to
+another codec. `apiSupport.videoEncode` becomes true only after a live shared-bridge session
+initializes successfully. `stats.backend` is `nvenc-d3d11-shared-bridge`, `zeroCopyInput` is true,
+and `cpuPixelReadback` is false.
 
 ## Hardware video textures
 

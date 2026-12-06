@@ -41,6 +41,7 @@ corresponding `apiSupport` entry is true.
 | `createHardwareRecorder(desc)` | recorder | Live NVENC session and muxed output |
 | `recordTexture(recorder, texture, frame?)` | `boolean` | Submits a completed texture to NVENC |
 | `finishHardwareRecorder(recorder)` | `boolean` | Flushes and remuxes the output |
+| `getRecorderStats(recorder)` | recorder stats | Shared-bridge zero-copy telemetry |
 | `createVideoTexture(uri, desc)` | video texture | Hardware-decoded authorized video frame |
 | `importWebGPUTexture(texture)` | texture resource | Zero-copy Dawn import by label |
 | `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
@@ -98,8 +99,10 @@ copyable footprint pitch. BC6H and BC7 require 4x4 block-aligned rectangles.
 
 ## Video
 
-`createHardwareRecorder` supports `h264`, `hevc10`, and `av1`. The returned recorder has
-`recordTexture(texture, frameIndex?)` and `finish()` convenience methods.
+`createHardwareRecorder` accepts an authorized `casimir-asset://` output URI and supports `h264`,
+10-bit `hevc`, and `av1` when the runtime encoder GUID query reports support. Frames cross from
+D3D12 to D3D11 through a two-slot shared-texture ring and shared fence. The returned recorder has
+`recordTexture(texture)`, `getStats()`, and `finish()`.
 
 `createVideoTexture` accepts an authorized `casimir-asset://` URI, creates D3D12 video decoder
 objects in the GPU process, decodes one hardware frame, and returns a sampled Bindless texture. It

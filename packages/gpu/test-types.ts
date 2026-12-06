@@ -6,6 +6,7 @@ import {
   requestCasimirGpuDevice,
   type CasimirErrorCode,
   type CasimirGpuError,
+  type CasimirRecorderStats,
   type CasimirRawGpuCommand,
 } from './index.js';
 
@@ -106,9 +107,14 @@ const hardwareRecorder = gpu.createHardwareRecorder({
   width: 256,
   height: 256,
   fps: 60,
-  codec: 'hevc10',
-  outputPath: 'C:\\cu_x\\captures\\type-test.mp4',
+  codec: 'hevc',
+  hdr10Bit: true,
+  bitrateMbps: 18,
+  outputUri: 'casimir-asset://test/type-test.mp4',
 });
+const recorderStats: CasimirRecorderStats =
+  hardwareRecorder.getStats();
+const zeroCopy: boolean = recorderStats.zeroCopyInput;
 const videoTexture = gpu.createVideoTexture(
   'casimir-asset://test/clip.mp4',
   {
@@ -179,6 +185,8 @@ gpu.createCommandEncoder()
 
 const recorderAccepted: boolean = hardwareRecorder.recordTexture(hdr, 1);
 const recorderFinished: boolean = hardwareRecorder.finish();
+// @ts-expect-error Shader handles cannot be submitted as recorder frames.
+hardwareRecorder.recordTexture(shader);
 
 gpu.createCommandEncoder()
   .dispatchAsyncCompute({ pipeline: bindlessPipeline, workgroups: [1,1,1] })
@@ -232,6 +240,7 @@ void assetQueued;
 void assetTextureQueued;
 void recorderAccepted;
 void recorderFinished;
+void zeroCopy;
 void videoTexture;
 
 if (window.casimir?.gpu) {
