@@ -1,6 +1,6 @@
 # Tier 1 API reference
 
-This reference describes the G1.0 API contract. Methods marked future are declared in the type
+This reference describes the G1.1 API contract. Methods marked future are declared in the type
 skeleton but report `apiSupport` false until their execution slice lands.
 
 ## Module exports
@@ -17,7 +17,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 `features`, `apiSupport`, and `limits`.
 
 `features` is hardware truth. `apiSupport` is implementation truth. `limits.maxConstantDwords` is
-64 in G1.0.
+64.
 
 ## Methods
 
@@ -32,6 +32,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 | `createBuffer(desc)` | buffer resource | Size, usage, and optional initial bytes |
 | `writeBuffer(buffer, offset, data)` | `boolean` | CPU upload to an existing buffer |
 | `createTexture(desc?)` | texture resource | Canvas-sized textures use width/height 0 |
+| `writeTexture(texture, desc, data)` | `boolean` | Uploads one mip/array layer rectangle |
 | `importWebGPUTexture(texture)` | texture resource | Zero-copy Dawn import by label |
 | `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
 | `importWebGpuResource(label, isBuffer?)` | resource | Raw import protocol |
@@ -46,21 +47,31 @@ skeleton but report `apiSupport` false until their execution slice lands.
 
 ## Buffer descriptor
 
-`createBuffer({ size, usage, data })`
+`createBuffer({ size, usage, data, structureStride })`
 
 - `size` is in bytes.
 - `usage` is a bit mask from `CASIMIR_GPU_USAGE`.
 - `data` may be an `ArrayBuffer`, typed-array view, or number array.
+- `structureStride` creates StructuredBuffer SRV/UAV views; omit it or use `0` for raw views.
 
-Usage bits are `STORAGE=1`, `INDEX=2`, `VERTEX=4`, `RT_BUILD=8`, and `COPY_DST=16`.
+Usage bits are `STORAGE=1`, `INDEX=2`, `VERTEX=4`, `RT_BUILD=8`, `COPY_DST=16`,
+`COPY_SRC=32`, and `INDIRECT_ARGUMENT=64`.
 
 ## Texture descriptor
 
 `createTexture({ width, height, format, usage, mipLevels, arrayLayers })`
 
-Current formats are `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, and `bgra8unorm`.
-The G1.1 formats are declared ahead of execution: `r32uint`, `rg32uint`, `r8uint`,
-`depth32float`, `bc6h-uf16`, and `bc7-unorm`.
+Formats are `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`,
+`r32uint`, `rg32uint`, `r8uint`, `depth32float`, `bc6h-uf16`, and `bc7-unorm`.
+
+Texture usage bits are `SAMPLED=1`, `STORAGE=2`, `RENDER_ATTACHMENT=4`,
+`DEPTH_STENCIL=8`, `SHADING_RATE=16`, and `COPY_DST=32`.
+
+`writeTexture` accepts `mipLevel`, `arrayLayer`, `originX`, `originY`, `width`,
+`height`, and an optional `bytesPerRow`. BC6H and BC7 writes require a 4x4
+block-aligned rectangle. The texture must include `COPY_DST` usage.
+`depth32float` cannot be a storage texture, and `r8uint` is required for
+shading-rate images.
 
 ## Compute dispatch
 

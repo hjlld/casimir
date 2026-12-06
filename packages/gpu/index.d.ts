@@ -97,6 +97,9 @@ export type CasimirTextureFormat =
   | 'bc6h-uf16'
   | 'bc7-unorm';
 
+/** Binding usage bits for {@link CasimirTextureDescriptor.usage}. */
+export type CasimirTextureUsage = number;
+
 /** Composition operation used when writing a texture into the live canvas. */
 export type CasimirCompositeMode = 'replace' | 'alpha' | 'additive' | 'multiply';
 /** Denoiser/upscaler backend requested for a denoiser pass. */
@@ -184,6 +187,10 @@ export interface CasimirGpuAdapterFeatures {
 export interface CasimirApiSupport {
   /** Legacy fixed-slot compute pipeline path. */
   compute: boolean;
+  /** Storage buffers can be bound as UAVs and consumed as SRVs. */
+  bufferUav: boolean;
+  /** Texture mip/array-slice upload through `writeTexture`. */
+  textureWrite: boolean;
   /** Inline RayQuery through BLAS, TLAS, and a compute shader. */
   dxrRayQuery: boolean;
   /** Zero-copy import of live Dawn textures and buffers. */
@@ -294,6 +301,8 @@ export interface CasimirBufferDescriptor {
   size?: number;
   /** Bit mask from {@link CASIMIR_GPU_USAGE}. */
   usage?: number;
+  /** Structure stride in bytes for StructuredBuffer views. `0` selects raw ByteAddressBuffer views. */
+  structureStride?: number;
   /** Initial bytes. Binary typed arrays are copied into the command stream. */
   data?: ArrayBuffer | ArrayBufferView | number[];
 }
@@ -308,10 +317,28 @@ export interface CasimirTextureDescriptor {
   format?: CasimirTextureFormat;
   /** Binding usage mask. */
   usage?: number;
-  /** Mip count. Defaults to 1 in the G1.0 implementation. */
+  /** Mip count. Defaults to 1. */
   mipLevels?: number;
-  /** Array layer count. Defaults to 1 in the G1.0 implementation. */
+  /** Array layer count. Defaults to 1. */
   arrayLayers?: number;
+}
+
+/** Subresource rectangle and row layout for {@link CasimirNativeGpuDevice.writeTexture}. */
+export interface CasimirTextureWriteDescriptor {
+  /** Mip level to update. */
+  mipLevel?: number;
+  /** Array layer to update. */
+  arrayLayer?: number;
+  /** Left texel coordinate. BC formats require a multiple of 4. */
+  originX?: number;
+  /** Top texel coordinate. BC formats require a multiple of 4. */
+  originY?: number;
+  /** Rectangle width in texels. BC formats require a multiple of 4. */
+  width: number;
+  /** Rectangle height in texels. BC formats require a multiple of 4. */
+  height: number;
+  /** Source row pitch in bytes. Zero derives the tightly packed pitch. */
+  bytesPerRow?: number;
 }
 
 /** Shader source descriptor. Provide exactly one of `hlsl` or `dxil`. */
@@ -322,7 +349,7 @@ export interface CasimirShaderModuleDescriptor {
   dxil?: Uint8Array | ArrayBuffer;
   /** Entry point name. Defaults to `CSMain`. */
   entryPoint?: string;
-  /** DXC target profile. The G1.0 implementation accepts compute profiles such as `cs_6_5`. */
+  /** DXC target profile. The G1.1 implementation accepts compute profiles such as `cs_6_5`. */
   target?: string;
 }
 
@@ -568,6 +595,20 @@ export interface CasimirNativeGpuDevice {
    * const hdr = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
    */
   createTexture(desc?: CasimirTextureDescriptor): CasimirTextureResource;
+  /**
+   * Uploads bytes into one texture mip/array slice.
+   *
+   * @remarks BC6H and BC7 require aligned 4x4 block origins and dimensions.
+   * The upload is copied by the engine and has no CPU readback. The texture
+   * must include `CASIMIR_TEXTURE_USAGE.COPY_DST`.
+   * @example
+   * gpu.writeTexture(albedo, { width: 32, height: 32 }, pixels);
+   */
+  writeTexture(
+    texture: CasimirTextureResource | CasimirTextureHandle,
+    desc: CasimirTextureWriteDescriptor,
+    data: ArrayBuffer | ArrayBufferView | number[],
+  ): boolean;
   /** Imports a live Dawn texture by the `casimir:import:` label convention. */
   importWebGPUTexture(gpuTexture: { label?: string }): CasimirTextureResource;
   /** Imports a live Dawn buffer by the `casimir:import:` label convention. */
@@ -611,6 +652,26 @@ export declare const CASIMIR_GPU_USAGE: {
   /** Ray-tracing geometry build capability. */
   readonly RT_BUILD: number;
   /** Copy destination capability. */
+  readonly COPY_DST: number;
+  /** Copy source capability. */
+  readonly COPY_SRC: number;
+  /** Buffer can be used as an indirect argument stream. */
+  readonly INDIRECT_ARGUMENT: number;
+};
+
+/** Texture usage bits accepted by {@link CasimirTextureDescriptor.usage}. */
+export declare const CASIMIR_TEXTURE_USAGE: {
+  /** Texture can be sampled. */
+  readonly SAMPLED: number;
+  /** Texture can be bound as a UAV. */
+  readonly STORAGE: number;
+  /** Texture can be used as a color render target. */
+  readonly RENDER_ATTACHMENT: number;
+  /** Texture is a depth/stencil attachment. */
+  readonly DEPTH_STENCIL: number;
+  /** Texture is a variable-rate shading-rate image. */
+  readonly SHADING_RATE: number;
+  /** Texture accepts copy destination operations. */
   readonly COPY_DST: number;
 };
 

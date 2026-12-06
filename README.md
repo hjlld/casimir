@@ -102,6 +102,7 @@ if (gpu.isNative) {
 | `createBuffer({ size, usage, data })` | resource | `usage` from `CASIMIR_GPU_USAGE` |
 | `writeBuffer(buffer, offset, data)` | boolean | typed arrays or plain arrays |
 | `createTexture({ width, height, format, usage })` | resource | `0` width or height follows the live canvas |
+| `writeTexture(texture, desc, data)` | boolean | Uploads a mip/array rectangle, including BC6H/BC7 |
 | `createShaderModule({ hlsl, dxil, entryPoint, target })` | resource | HLSL source or precompiled DXIL |
 | `createBLAS({ vertexBuffer, vertexCount, vertexStride, indexBuffer, indexCount, flags })` | resource | position is read from vertex offset 0 |
 | `createTLAS({ instances })` | resource | each instance has `blas`, `instanceId`, `mask`, `flags`, `transform` |
@@ -110,8 +111,11 @@ if (gpu.isNative) {
 | `createCommandEncoder()` | encoder | records one frame, submit once |
 | `destroy(resourceOrHandle)` | boolean | explicit lifetime, nothing is garbage collected for you |
 
-Formats: `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`.
-Usage bits: `STORAGE 1`, `INDEX 2`, `VERTEX 4`, `RT_BUILD 8`, `COPY_DST 16`.
+Formats: `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`,
+`r32uint`, `rg32uint`, `r8uint`, `depth32float`, `bc6h-uf16`, `bc7-unorm`.
+Buffer usage bits: `STORAGE 1`, `INDEX 2`, `VERTEX 4`, `RT_BUILD 8`, `COPY_DST 16`,
+`COPY_SRC 32`, `INDIRECT_ARGUMENT 64`. Texture usage bits are documented in the
+[GPU package guide](packages/gpu/README.md).
 
 ### Encoder commands
 

@@ -128,6 +128,9 @@ const err = await gpu.popErrorScope();
 `Canvas` handles are `gpu.CANVAS_COLOR` and `gpu.CANVAS_DEPTH`. Destroy every resource you create.
 Compute pipelines currently accept at most 64 root-constant DWORDs. Structured errors expose
 `code`, `category`, `phase`, and `context`; use those fields instead of parsing the message text.
+Storage buffers can be written as UAVs and read as SRVs. Use `writeTexture()` for mip/array-slice
+uploads; BC6H/BC7 rectangles must be aligned to 4x4 blocks and `depth32float` is not a storage
+texture.
 
 ## 6. Deterministic Code-to-Video
 

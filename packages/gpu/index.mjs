@@ -8,6 +8,17 @@ export const CASIMIR_GPU_USAGE = Object.freeze({
   VERTEX: 1 << 2,
   RT_BUILD: 1 << 3,
   COPY_DST: 1 << 4,
+  COPY_SRC: 1 << 5,
+  INDIRECT_ARGUMENT: 1 << 6,
+});
+
+export const CASIMIR_TEXTURE_USAGE = Object.freeze({
+  SAMPLED: 1 << 0,
+  STORAGE: 1 << 1,
+  RENDER_ATTACHMENT: 1 << 2,
+  DEPTH_STENCIL: 1 << 3,
+  SHADING_RATE: 1 << 4,
+  COPY_DST: 1 << 5,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -93,6 +104,8 @@ export function requestCasimirGpuDevice() {
         },
         apiSupport: {
           compute: false,
+          bufferUav: false,
+          textureWrite: false,
           dxrRayQuery: false,
           webGpuZeroCopy: false,
           restirDi: false,
@@ -165,6 +178,25 @@ export function requestCasimirGpuDevice() {
     createTexture(desc = {}) {
       const h = raw ? raw.createTexture(desc) : 0;
       return makeResource(raw, 'texture', h);
+    },
+
+    writeTexture(texture, desc = {}, data) {
+      if (!raw) return false;
+      const rawWrite = raw.writeTexture;
+      if (typeof rawWrite !== 'function') return false;
+      return !!rawWrite(
+        unwrap(texture),
+        {
+          mipLevel: desc.mipLevel || 0,
+          arrayLayer: desc.arrayLayer || 0,
+          originX: desc.originX || 0,
+          originY: desc.originY || 0,
+          width: desc.width || 0,
+          height: desc.height || 0,
+          bytesPerRow: desc.bytesPerRow || 0,
+        },
+        data,
+      );
     },
 
     importWebGPUTexture(gpuTexture) {

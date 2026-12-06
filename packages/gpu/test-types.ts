@@ -1,5 +1,6 @@
 import {
   CASIMIR_GPU_USAGE,
+  CASIMIR_TEXTURE_USAGE,
   isNativeGpuAvailable,
   requestCasimirGpuDevice,
   type CasimirErrorCode,
@@ -13,9 +14,13 @@ const native = isNativeGpuAvailable();
 const adapter = gpu.getAdapterInfo();
 const bindlessHardware: boolean = adapter.features.bindlessSm66;
 const bindlessApi: boolean = adapter.apiSupport.bindlessSm66;
+const bufferUavApi: boolean = adapter.apiSupport.bufferUav;
+const textureWriteApi: boolean = adapter.apiSupport.textureWrite;
 const constantsLimit: number = adapter.limits.maxConstantDwords;
 void bindlessHardware;
 void bindlessApi;
+void bufferUavApi;
+void textureWriteApi;
 void constantsLimit;
 
 const vertices = new Float32Array([
@@ -40,6 +45,12 @@ const storage = gpu.createBuffer({
   usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
 });
 const hdr = gpu.createTexture({ width: 64, height: 64, format: 'rgba16float' });
+const albedo = gpu.createTexture({
+  width: 32,
+  height: 32,
+  format: 'bc7-unorm',
+  usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.COPY_DST,
+});
 
 const blas = gpu.createBLAS({
   vertexBuffer,
@@ -66,6 +77,7 @@ const commands: CasimirRawGpuCommand[] = [{
   constants: new Uint32Array(64),
 }];
 gpu.submitCommands(commands, true);
+gpu.writeTexture(albedo, { width: 32, height: 32, bytesPerRow: 128 }, new Uint8Array(1024));
 
 gpu.createCommandEncoder()
   .updateTLAS(tlas, [{ blas }])
@@ -92,6 +104,7 @@ if (window.casimir?.gpu) {
 }
 
 gpu.destroy(hdr);
+gpu.destroy(albedo);
 gpu.destroy(storage);
 gpu.destroy(pipeline);
 gpu.destroy(shader);

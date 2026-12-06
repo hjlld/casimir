@@ -1,7 +1,14 @@
 # HLSL SM 6.6 and bindless guide
 
-G1.0 launches the contract and diagnostics needed for SM 6.6 work. Bindless execution is enabled in
-G1.2 only when both hardware and `apiSupport.bindlessSm66` are true.
+G1.0 launched the contract and diagnostics needed for SM 6.6 work. G1.1 adds DEFAULT-heap buffer
+UAVs and texture upload. Bindless execution is enabled in G1.2 only when both hardware and
+`apiSupport.bindlessSm66` are true.
+
+## Buffer UAV and SRV
+
+A storage buffer is created with `CASIMIR_GPU_USAGE.STORAGE`. The compute shader can write it through
+`RWByteAddressBuffer` on a UAV slot and consume it through `ByteAddressBuffer` on a later SRV slot.
+The native executor performs the buffer-state transition and UAV barrier automatically.
 
 ## Current fixed layout
 
