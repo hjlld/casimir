@@ -1,5 +1,6 @@
 import {
   CASIMIR_GPU_USAGE,
+  CASIMIR_RASTER_FLAGS,
   CASIMIR_TEXTURE_USAGE,
   isNativeGpuAvailable,
   requestCasimirGpuDevice,
@@ -76,6 +77,23 @@ const halfShader = gpu.createShaderModule({
 });
 const pipeline = gpu.createComputePipeline({ shader });
 const bindlessPipeline = gpu.createComputePipeline({ shader, bindless: true });
+const meshShader = gpu.createShaderModule({
+  hlsl: '[outputtopology("triangle")] [numthreads(1,1,1)] void MSMain() {}',
+  entryPoint: 'MSMain',
+  target: 'ms_6_6',
+});
+const pixelShader = gpu.createShaderModule({
+  hlsl: 'float4 PSMain() : SV_Target { return 1; }',
+  entryPoint: 'PSMain',
+  target: 'ps_6_6',
+});
+const meshPipeline = gpu.createMeshPipeline({
+  meshShader,
+  pixelShader,
+  colorFormats: ['rgba8unorm'],
+  depthFormat: 'depth32float',
+  rasterFlags: CASIMIR_RASTER_FLAGS.ROV | CASIMIR_RASTER_FLAGS.CONSERVATIVE,
+});
 const bindlessSrv: number = gpu.getDescriptorIndex(tlas, 'srv');
 const bindlessUav: number = gpu.getDescriptorIndex(hdr, 'uav');
 // @ts-expect-error Shader modules do not own bindless resource descriptors.
@@ -96,6 +114,21 @@ gpu.createCommandEncoder()
   .updateTLAS(tlas, [{ blas }])
   .dispatchCompute({ pipeline, srvs: [tlas], uavs: [hdr], workgroups: [8, 8, 1] })
   .compositeToCanvas({ source: hdr, mode: 'replace', opacity: 1 })
+  .submit(true);
+
+gpu.createCommandEncoder()
+  .beginRenderPass({
+    colors: [{ texture: hdr, loadOp: 'clear', clear: [0, 0, 0, 1] }],
+    depth: { texture: albedo, loadOp: 'clear', clear: 1 },
+  })
+  .dispatchMesh({ pipeline: meshPipeline, workgroups: [1, 1, 1] })
+  .executeIndirect({
+    kind: 'mesh',
+    pipeline: meshPipeline,
+    argsBuffer: storage,
+    maxCommandCount: 8,
+  })
+  .endRenderPass()
   .submit(true);
 
 // @ts-expect-error A texture handle cannot be passed to writeBuffer.
@@ -123,6 +156,9 @@ gpu.destroy(albedo);
 gpu.destroy(storage);
 gpu.destroy(pipeline);
 gpu.destroy(bindlessPipeline);
+gpu.destroy(meshPipeline);
+gpu.destroy(meshShader);
+gpu.destroy(pixelShader);
 gpu.destroy(shader);
 gpu.destroy(halfShader);
 gpu.destroy(tlas);

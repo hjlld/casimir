@@ -42,6 +42,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 | `createTLAS(desc)` | TLAS resource | Row-major 3x4 instance transforms |
 | `updateTLAS(tlas, instances)` | `boolean` | Rebuilds instances for later frames |
 | `createComputePipeline(desc)` | pipeline resource | Legacy `t0..t7` / `u0..u3` layout |
+| `createMeshPipeline(desc)` | pipeline resource | Mesh/amplification + pixel shader |
 | `createCommandEncoder()` | encoder | Records one frame |
 | `submitCommands(commands, active?)` | `boolean` | Raw command-stream entry |
 | `destroy(resource)` | `boolean` | Explicit native lifetime |
@@ -105,7 +106,8 @@ position, and HDR output.
 or `multiply`.
 
 The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
-`runRestirGiPass`, `compositeToCanvas`, and `submit`.
+`runRestirGiPass`, `compositeToCanvas`, `beginRenderPass`, `endRenderPass`, `dispatchMesh`,
+`executeIndirect`, and `submit`.
 
 Pass `{ shader, bindless: true }` to `createComputePipeline` when
 `features.bindlessSm66 && apiSupport.bindlessSm66` is true. The shader can then access

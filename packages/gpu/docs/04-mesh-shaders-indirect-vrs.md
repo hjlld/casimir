@@ -1,39 +1,111 @@
 # Mesh shaders, indirect dispatch, VRS, and ROV
 
-This chapter is the Phase G2 contract. `apiSupport.meshShader`,
-`apiSupport.executeIndirectCount`, and `apiSupport.vrsTier2` remain false until their execution
-slices ship.
+G2 exposes a GPU-driven raster path. Check all three API gates before using it:
+
+```ts
+const info = gpu.getAdapterInfo();
+const ready =
+  info.features.meshShader && info.apiSupport.meshShader &&
+  info.features.executeIndirectCount && info.apiSupport.executeIndirectCount &&
+  info.features.vrsTier2 && info.apiSupport.vrsTier2;
+```
 
 ## Mesh pipeline
 
-The planned descriptor contains an optional amplification shader, a required mesh shader, a pixel
-shader, up to four color formats, a depth format, blend/cull/depth state, and raster flags.
+Compile mesh and pixel shaders for `ms_6_6` and `ps_6_6`. An amplification shader for `as_6_6` is
+optional.
+
+```ts
+const pipeline = gpu.createMeshPipeline({
+  meshShader,
+  pixelShader,
+  colorFormats: ['rgba8unorm'],
+  depthFormat: 'depth32float',
+  cullMode: 'none',
+  depthWrite: true,
+  depthCompare: 'less-equal',
+  rasterFlags: CASIMIR_RASTER_FLAGS.ROV |
+    CASIMIR_RASTER_FLAGS.CONSERVATIVE,
+});
+```
+
+The executor builds a `D3D12_PIPELINE_STATE_STREAM_DESC` with the Bindless root signature. It
+validates ROV and conservative rasterization independently.
+
+## Render pass
+
+```ts
+encoder.beginRenderPass({
+  colors: [{
+    texture: colorTarget,
+    loadOp: 'clear',
+    clear: [0, 0, 0, 1],
+  }],
+  depth: {
+    texture: depthTarget,
+    loadOp: 'clear',
+    clear: 0,
+  },
+  vrs: {
+    texture: vrsImage,
+    baseRate: '2x2',
+  },
+});
+```
+
+The native executor owns RTV/DSV creation, attachment state transitions, viewport/scissor setup, and
+state restoration in `endRenderPass()`. JavaScript never submits a D3D12 barrier.
+
+## DispatchMesh
+
+`dispatchMesh()` records a direct mesh dispatch inside the active pass:
+
+```ts
+encoder.dispatchMesh({
+  pipeline,
+  workgroups: [1, 1, 1],
+  constants: new Uint32Array(64),
+});
+```
 
 ## ExecuteIndirect with a GPU count
 
-Compute writes both an argument buffer and a count buffer. `executeIndirect` reads
-`maxCommandCount` from the argument buffer and clamps it with the optional count buffer.
+Compute writes a `D3D12_DISPATCH_ARGUMENTS` stream and an optional count value. Both buffers must
+include `CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT`.
 
-Both resources must be moved to the indirect-argument state by the native executor. Applications do
-not submit barriers.
+```ts
+encoder.executeIndirect({
+  kind: 'mesh',
+  pipeline,
+  argsBuffer,
+  maxCommandCount: 1,
+  countBuffer,
+});
+```
 
-## VRS tier 2
+The executor transitions argument and count buffers to the indirect state and restores their prior
+states after execution.
 
-The shading-rate image is an `R8_UINT` texture. The executor must validate:
+## VRS Tier 2
 
-- `features.vrsTier2` is true.
-- Image width and height align to `limits.shadingRateImageTileSize`.
-- The image is in the shading-rate source state while bound.
+The shading-rate image is an `r8uint` texture. Its format values use the D3D12 shading-rate encoding
+(`0 = 1x1`, `5 = 2x2`, and so on). Its dimensions must be:
 
-The example will show a heat-map overlay so rate changes are visible rather than silent.
+```text
+width  = ceil(renderTargetWidth  / limits.shadingRateImageTileSize)
+height = ceil(renderTargetHeight / limits.shadingRateImageTileSize)
+```
+
+The executor binds it in `D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE` and restores it on pass end.
 
 ## ROV and conservative rasterization
 
-ROV and conservative rasterization are independent capabilities. Enabling one must not require the
-other. Unsupported combinations return structured errors and a visible fallback reason.
+ROV support is checked through `features.rov`; conservative rasterization through
+`features.conservativeRaster`. Turning one on does not require the other. Example 14 validates both
+flags independently and renders overlapping translucent mesh output. A shader that declares
+`RasterizerOrderedTexture2D` can use ROV for order-independent translucent accumulation.
 
 ## Performance expectations
 
-Mesh and indirect rendering reduce CPU draw submission, but can still become pixel-bound. Compare
-the mesh path against the existing WebGL path with identical resolution and post effects before
-claiming a speedup.
+Mesh and indirect rendering reduce CPU draw submission but can still be pixel-bound. Compare the
+mesh path at the same resolution, post effects, and VRS policy before claiming a speedup.

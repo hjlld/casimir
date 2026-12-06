@@ -109,6 +109,7 @@ if (gpu.isNative) {
 | `createTLAS({ instances })` | resource | each instance has `blas`, `instanceId`, `mask`, `flags`, `transform` |
 | `updateTLAS(tlas, instances)` | boolean | rebuild instances without recreating the TLAS |
 | `createComputePipeline({ shader, bindless? })` | resource | fixed-slot or SM 6.6 Bindless pipeline |
+| `createMeshPipeline(desc)` | resource | Mesh/amplification shader pipeline |
 | `createCommandEncoder()` | encoder | records one frame, submit once |
 | `destroy(resourceOrHandle)` | boolean | explicit lifetime, nothing is garbage collected for you |
 
@@ -329,6 +330,7 @@ All examples ship as `casimir://examples/<file>` inside Casimir and as files und
 | `10_sota_restir_megalights.html` | `runRestirDiPass` with 128 lights |
 | `11_sota_restir_gi_radiance_cache.html` | `runRestirGiPass` on a Cornell Box |
 | `13_gpu_sm66_bindless_64bit_atomics.html` | SM 6.6 Bindless 64-bit visibility buffer and Wave statistics |
+| `14_gpu_mesh_shader_indirect_vrs.html` | Mesh shader, GPU count-buffer indirect dispatch, and VRS Tier 2 |
 
 ## 8. Fallback contract
 

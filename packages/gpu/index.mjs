@@ -21,6 +21,12 @@ export const CASIMIR_TEXTURE_USAGE = Object.freeze({
   COPY_DST: 1 << 5,
 });
 
+export const CASIMIR_RASTER_FLAGS = Object.freeze({
+  CONSERVATIVE: 1 << 0,
+  ROV: 1 << 1,
+  WIREFRAME: 1 << 2,
+});
+
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
 const CANVAS_DEPTH_FALLBACK = 0xFFFFFF02;
 
@@ -272,6 +278,22 @@ export function requestCasimirGpuDevice() {
       return makeResource(raw, 'pipeline', h);
     },
 
+    createMeshPipeline(desc = {}) {
+      const h = raw ? raw.createMeshPipeline({
+        asShader: unwrap(desc.asShader),
+        meshShader: unwrap(desc.meshShader),
+        pixelShader: unwrap(desc.pixelShader),
+        colorFormats: desc.colorFormats || ['bgra8unorm'],
+        depthFormat: desc.depthFormat || 'invalid',
+        blendMode: desc.blendMode || 'replace',
+        cullMode: desc.cullMode || 'none',
+        depthWrite: !!desc.depthWrite,
+        depthCompare: desc.depthCompare || 'less',
+        rasterFlags: desc.rasterFlags || 0,
+      }) : 0;
+      return makeResource(raw, 'pipeline', h);
+    },
+
     destroy(resource) {
       if (!resource) return false;
       if (typeof resource === 'object' && typeof resource.destroy === 'function') {
@@ -307,6 +329,57 @@ export function requestCasimirGpuDevice() {
             x: Math.max(1, wg[0] | 0),
             y: Math.max(1, wg[1] | 0),
             z: Math.max(1, wg[2] | 0),
+            constants: desc.constants || null,
+          });
+          return enc;
+        },
+        beginRenderPass(desc = {}) {
+          ops.push({
+            op: 'beginPass',
+            colors: (desc.colors || []).map((c) => ({
+              texture: unwrap(c.texture),
+              loadOp: c.loadOp || 'load',
+              clear: c.clear || [0, 0, 0, 1],
+            })),
+            depth: desc.depth ? {
+              texture: unwrap(desc.depth.texture),
+              loadOp: desc.depth.loadOp || 'load',
+              clear: desc.depth.clear ?? 1,
+            } : null,
+            vrs: desc.vrs ? {
+              texture: unwrap(desc.vrs.texture),
+              baseRate: desc.vrs.baseRate || '1x1',
+              combiner: desc.vrs.combiner || 0,
+            } : null,
+          });
+          return enc;
+        },
+        endRenderPass() {
+          ops.push({ op: 'endPass' });
+          return enc;
+        },
+        dispatchMesh(desc = {}) {
+          const wg = desc.workgroups || [1, 1, 1];
+          ops.push({
+            op: 'dispatchMesh',
+            pipeline: unwrap(desc.pipeline),
+            x: wg[0] || 1,
+            y: wg[1] || 1,
+            z: wg[2] || 1,
+            constants: desc.constants || null,
+          });
+          return enc;
+        },
+        executeIndirect(desc = {}) {
+          ops.push({
+            op: 'executeIndirect',
+            kind: desc.kind || 'compute',
+            pipeline: unwrap(desc.pipeline),
+            argsBuffer: unwrap(desc.argsBuffer),
+            argsOffsetBytes: desc.argsOffsetBytes || 0,
+            maxCommandCount: desc.maxCommandCount || 1,
+            countBuffer: unwrap(desc.countBuffer),
+            countOffsetBytes: desc.countOffsetBytes || 0,
             constants: desc.constants || null,
           });
           return enc;

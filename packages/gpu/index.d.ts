@@ -82,6 +82,9 @@ export type CasimirTlasResource = CasimirGpuResource<'tlas', CasimirTlasHandle>;
 /** Compute pipeline returned by {@link CasimirNativeGpuDevice.createComputePipeline}. */
 export type CasimirComputePipelineResource =
   CasimirGpuResource<'pipeline', CasimirComputePipelineHandle>;
+/** Mesh/amplification pipeline returned by {@link CasimirNativeGpuDevice.createMeshPipeline}. */
+export type CasimirMeshPipelineResource =
+  CasimirGpuResource<'pipeline', CasimirMeshPipelineHandle>;
 
 /** Handles that own persistent bindless descriptors. */
 export type CasimirBindableHandle =
@@ -426,6 +429,70 @@ export interface CasimirComputePipelineDescriptor {
   bindless?: boolean;
 }
 
+/** Mesh or amplification pipeline descriptor using the Bindless root signature. */
+export interface CasimirMeshPipelineDescriptor {
+  /** Optional amplification shader compiled for `as_6_6`. */
+  asShader?: CasimirShaderResource | CasimirShaderHandle;
+  /** Required mesh shader compiled for `ms_6_6`. */
+  meshShader: CasimirShaderResource | CasimirShaderHandle;
+  /** Required pixel shader compiled for `ps_6_6`. */
+  pixelShader: CasimirShaderResource | CasimirShaderHandle;
+  /** Color attachment formats, up to four. */
+  colorFormats: CasimirTextureFormat[];
+  /** Depth format, or `'invalid'`/omitted for no depth attachment. */
+  depthFormat?: CasimirTextureFormat | 'invalid';
+  /** Color blend mode. */
+  blendMode?: 'replace' | 'alpha' | 'additive';
+  /** Cull mode. */
+  cullMode?: 'none' | 'front' | 'back';
+  /** Enables depth writes. */
+  depthWrite?: boolean;
+  /** Depth comparison. */
+  depthCompare?: 'less' | 'equal' | 'always' | 'less-equal' | 'greater';
+  /** Bits from {@link CASIMIR_RASTER_FLAGS}. */
+  rasterFlags?: number;
+}
+
+/** One render-pass color attachment. */
+export interface CasimirRenderPassColorAttachment {
+  /** Render-target texture. */
+  texture: CasimirTextureResource | CasimirTextureHandle;
+  /** Loads the existing contents or clears to `clear`. */
+  loadOp?: 'load' | 'clear';
+  /** Clear color in RGBA order, each component 0..1. */
+  clear?: [number, number, number, number];
+}
+
+/** Optional depth attachment for a render pass. */
+export interface CasimirRenderPassDepthAttachment {
+  /** Depth texture. */
+  texture: CasimirTextureResource | CasimirTextureHandle;
+  /** Loads existing depth or clears it. */
+  loadOp?: 'load' | 'clear';
+  /** Clear value, normally 0 for reversed-Z and 1 for standard depth. */
+  clear?: number;
+}
+
+/** VRS Tier 2 configuration. */
+export interface CasimirRenderPassVrs {
+  /** R8_UINT shading-rate image sized in shading-rate tiles. */
+  texture: CasimirTextureResource | CasimirTextureHandle;
+  /** Base shading rate. */
+  baseRate?: '1x1' | '1x2' | '2x1' | '2x2' | '2x4' | '4x2' | '4x4';
+  /** Reserved combiner mode; the native executor currently uses override. */
+  combiner?: number;
+}
+
+/** Native render-pass attachment setup. */
+export interface CasimirRenderPassDescriptor {
+  /** Up to four color targets. */
+  colors?: CasimirRenderPassColorAttachment[];
+  /** Optional depth target. */
+  depth?: CasimirRenderPassDepthAttachment;
+  /** Optional VRS Tier 2 state. */
+  vrs?: CasimirRenderPassVrs;
+}
+
 /** A single compute dispatch. */
 export interface CasimirDispatchComputeDescriptor {
   /** Compute pipeline. */
@@ -440,6 +507,37 @@ export interface CasimirDispatchComputeDescriptor {
    * Up to 64 32-bit constants bound to `register(b0)`.
    * Values are copied as little-endian words.
    */
+  constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
+}
+
+/** Mesh dispatch inside an active render pass. */
+export interface CasimirDispatchMeshDescriptor {
+  /** Mesh pipeline. */
+  pipeline: CasimirMeshPipelineResource | CasimirMeshPipelineHandle;
+  /** Workgroup count in X, Y, and Z. */
+  workgroups: [number, number, number];
+  /** Up to 64 root-constant DWORDs. */
+  constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
+}
+
+/** ExecuteIndirect with optional GPU-authored command count. */
+export interface CasimirExecuteIndirectDescriptor {
+  /** Dispatch type encoded by the argument buffer. */
+  kind: 'compute' | 'mesh';
+  /** Matching compute or mesh pipeline. */
+  pipeline: CasimirComputePipelineResource | CasimirMeshPipelineResource |
+    CasimirComputePipelineHandle | CasimirMeshPipelineHandle;
+  /** Buffer containing indirect dispatch arguments. */
+  argsBuffer: CasimirBufferResource | CasimirBufferHandle;
+  /** Argument byte offset. */
+  argsOffsetBytes?: number;
+  /** Upper bound used when no count buffer is present. */
+  maxCommandCount: number;
+  /** Optional GPU count buffer. */
+  countBuffer?: CasimirBufferResource | CasimirBufferHandle;
+  /** Count buffer byte offset. */
+  countOffsetBytes?: number;
+  /** Up to 64 root-constant DWORDs. */
   constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
 }
 
@@ -548,6 +646,10 @@ export type CasimirRawGpuCommand =
   | ({ op: 'restirDi' } & CasimirRestirDiPassDescriptor)
   | ({ op: 'restirGi' } & CasimirRestirGiPassDescriptor)
   | ({ op: 'composite' } & CasimirCompositeDescriptor)
+  | ({ op: 'beginPass' } & CasimirRenderPassDescriptor)
+  | { op: 'endPass' }
+  | ({ op: 'dispatchMesh' } & CasimirDispatchMeshDescriptor)
+  | ({ op: 'executeIndirect' } & CasimirExecuteIndirectDescriptor)
   | { op: 'updateTLAS'; handle: CasimirTlasResource | CasimirTlasHandle; instances: CasimirTlasInstance[] };
 
 /**
@@ -560,6 +662,14 @@ export interface CasimirCommandEncoder {
   updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): this;
   /** Queues a compute dispatch. */
   dispatchCompute(desc: CasimirDispatchComputeDescriptor): this;
+  /** Begins a native render pass with color/depth/VRS attachments. */
+  beginRenderPass(desc: CasimirRenderPassDescriptor): this;
+  /** Ends the active render pass and restores attachment states. */
+  endRenderPass(): this;
+  /** Dispatches a mesh pipeline inside the active render pass. */
+  dispatchMesh(desc: CasimirDispatchMeshDescriptor): this;
+  /** Executes GPU-authored compute or mesh dispatch arguments. */
+  executeIndirect(desc: CasimirExecuteIndirectDescriptor): this;
   /** Queues the temporal, FSR, or DLSS-RR denoiser/upscaler pass. */
   runDenoiserPass(desc: CasimirDenoiserPassDescriptor): this;
   /** Queues ReSTIR direct lighting. */
@@ -673,6 +783,8 @@ export interface CasimirNativeGpuDevice {
   updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): boolean;
   /** Creates a compute pipeline using the legacy fixed descriptor tables. */
   createComputePipeline(desc: CasimirComputePipelineDescriptor): CasimirComputePipelineResource;
+  /** Creates a mesh/amplification pipeline using the Bindless root signature. */
+  createMeshPipeline(desc: CasimirMeshPipelineDescriptor): CasimirMeshPipelineResource;
   /** Creates a frame command encoder. */
   createCommandEncoder(): CasimirCommandEncoder;
   /** Low-level raw command submission used by the encoder. */
@@ -713,6 +825,16 @@ export declare const CASIMIR_TEXTURE_USAGE: {
   readonly SHADING_RATE: number;
   /** Texture accepts copy destination operations. */
   readonly COPY_DST: number;
+};
+
+/** Mesh-pipeline rasterization flags. */
+export declare const CASIMIR_RASTER_FLAGS: {
+  /** Enables conservative rasterization. */
+  readonly CONSERVATIVE: number;
+  /** Declares that the pipeline may use RasterizerOrdered resources. */
+  readonly ROV: number;
+  /** Draws mesh output as wireframe. */
+  readonly WIREFRAME: number;
 };
 
 /** Returns true when `window.casimir.gpu` exists. */

@@ -137,6 +137,11 @@ SM 6.6 work is capability-gated: check `features.bindlessSm66`, `apiSupport.bind
 pipeline with `{ bindless: true }` and pass `getDescriptorIndex(resource, 'srv' | 'uav')` indices
 through root constants. Native `float16_t` also requires `options.enable16BitTypes`.
 
+For GPU-driven rasterization, require `apiSupport.meshShader`, `apiSupport.executeIndirectCount`,
+and `apiSupport.vrsTier2`. Use `beginRenderPass()` before `dispatchMesh()` or mesh
+`executeIndirect()`, then call `endRenderPass()` before compositing. VRS image dimensions are in
+shading-rate tiles, not pixels. ROV and conservative rasterization are independent feature checks.
+
 ## 6. Deterministic Code-to-Video
 
 Drive animation from the `requestAnimationFrame` timestamp argument, not from wall clock deltas.
