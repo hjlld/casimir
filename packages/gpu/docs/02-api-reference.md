@@ -101,8 +101,9 @@ copyable footprint pitch. BC6H and BC7 require 4x4 block-aligned rectangles.
 `createHardwareRecorder` supports `h264`, `hevc10`, and `av1`. The returned recorder has
 `recordTexture(texture, frameIndex?)` and `finish()` convenience methods.
 
-`createVideoTexture` accepts an authorized `casimir-asset://` URI, decodes one frame through the
-GPU process, and returns a sampled Bindless texture. It also retains optional HDR color metadata.
+`createVideoTexture` accepts an authorized `casimir-asset://` URI, creates D3D12 video decoder
+objects in the GPU process, decodes one hardware frame, and returns a sampled Bindless texture. It
+also retains optional HDR color metadata.
 
 ## Compute dispatch
 

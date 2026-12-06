@@ -114,9 +114,9 @@ them. `apiSupport.videoEncode` becomes true only after a live session initialize
 ## Hardware video textures
 
 `createVideoTexture()` accepts only an authorized `casimir-asset://` URI. The Browser mount broker
-resolves the file outside the Renderer, and the GPU process performs a D3D12VA hardware decode,
-converts the frame to BGRA, creates a DEFAULT-heap texture with a Bindless SRV, and uploads the
-decoded frame.
+resolves the file outside the Renderer. The GPU process creates an `ID3D12VideoDecoder` plus decoder
+heap for the H.264/NV12 profile, performs a D3D12VA hardware decode, converts the frame to BGRA,
+creates a DEFAULT-heap texture with a Bindless SRV, and uploads the decoded frame.
 
 ```ts
 const frame = gpu.createVideoTexture('casimir-asset://media/clip.mp4', {
