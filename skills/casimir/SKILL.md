@@ -13,6 +13,14 @@ hardware depth, ambient occlusion, ray tracing and upscaling without code change
 `window.casimir` to drive the GPU directly. Outside Casimir the same code must keep working in a
 standard browser, so every entry point is guarded.
 
+For Tier 1, read both capability layers from `gpu.getAdapterInfo()`:
+
+- `features` is hardware and driver truth.
+- `apiSupport` is what this Casimir build actually implements.
+
+Use a Phase G path only when both the physical feature and its `apiSupport` entry are true. Do not
+infer an exposed API from the GPU model.
+
 ## 1. Never code a 3D scene blind
 
 Start `Casimir.exe`, then drive it through the MCP server. Inspect real frames before you change
@@ -118,6 +126,8 @@ const err = await gpu.popErrorScope();
 ```
 
 `Canvas` handles are `gpu.CANVAS_COLOR` and `gpu.CANVAS_DEPTH`. Destroy every resource you create.
+Compute pipelines currently accept at most 64 root-constant DWORDs. Structured errors expose
+`code`, `category`, `phase`, and `context`; use those fields instead of parsing the message text.
 
 ## 6. Deterministic Code-to-Video
 

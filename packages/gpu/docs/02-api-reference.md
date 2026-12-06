@@ -1,0 +1,115 @@
+# Tier 1 API reference
+
+This reference describes the G1.0 API contract. Methods marked future are declared in the type
+skeleton but report `apiSupport` false until their execution slice lands.
+
+## Module exports
+
+| Export | Purpose |
+| :--- | :--- |
+| `requestCasimirGpuDevice()` | Returns the native device or a no-throw fallback |
+| `isNativeGpuAvailable()` | Checks whether the native device exists |
+| `CASIMIR_GPU_USAGE` | Buffer usage bits |
+
+## Adapter contract
+
+`getAdapterInfo()` returns `valid`, `vendorId`, `api`, `dxrTier`, `shaderModel`, `deviceName`,
+`features`, `apiSupport`, and `limits`.
+
+`features` is hardware truth. `apiSupport` is implementation truth. `limits.maxConstantDwords` is
+64 in G1.0.
+
+## Methods
+
+| Method | Returns | Notes |
+| :--- | :--- | :--- |
+| `reset()` | `boolean` | Drops all page-owned GPU resources |
+| `getAdapterInfo()` | adapter | Hardware, API support, and limits |
+| `getLastShaderDiag()` | diagnostic | DXC status, warning count, source positions |
+| `getLastError()` | error record | `seq`, `code`, `category`, `phase`, `context`, `message` |
+| `pushErrorScope(filter?)` | `void` | Pushes exact-category error routing |
+| `popErrorScope(waitFrames?)` | `Promise<error| null>` | Resolves the first matching error |
+| `createBuffer(desc)` | buffer resource | Size, usage, and optional initial bytes |
+| `writeBuffer(buffer, offset, data)` | `boolean` | CPU upload to an existing buffer |
+| `createTexture(desc?)` | texture resource | Canvas-sized textures use width/height 0 |
+| `importWebGPUTexture(texture)` | texture resource | Zero-copy Dawn import by label |
+| `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
+| `importWebGpuResource(label, isBuffer?)` | resource | Raw import protocol |
+| `createShaderModule(desc)` | shader resource | HLSL or DXIL |
+| `createBLAS(desc)` | BLAS resource | Vertex positions at offset 0 |
+| `createTLAS(desc)` | TLAS resource | Row-major 3x4 instance transforms |
+| `updateTLAS(tlas, instances)` | `boolean` | Rebuilds instances for later frames |
+| `createComputePipeline(desc)` | pipeline resource | Legacy `t0..t7` / `u0..u3` layout |
+| `createCommandEncoder()` | encoder | Records one frame |
+| `submitCommands(commands, active?)` | `boolean` | Raw command-stream entry |
+| `destroy(resource)` | `boolean` | Explicit native lifetime |
+
+## Buffer descriptor
+
+`createBuffer({ size, usage, data })`
+
+- `size` is in bytes.
+- `usage` is a bit mask from `CASIMIR_GPU_USAGE`.
+- `data` may be an `ArrayBuffer`, typed-array view, or number array.
+
+Usage bits are `STORAGE=1`, `INDEX=2`, `VERTEX=4`, `RT_BUILD=8`, and `COPY_DST=16`.
+
+## Texture descriptor
+
+`createTexture({ width, height, format, usage, mipLevels, arrayLayers })`
+
+Current formats are `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, and `bgra8unorm`.
+The G1.1 formats are declared ahead of execution: `r32uint`, `rg32uint`, `r8uint`,
+`depth32float`, `bc6h-uf16`, and `bc7-unorm`.
+
+## Compute dispatch
+
+```ts
+gpu.createCommandEncoder().dispatchCompute({
+  pipeline,
+  srvs: [gpu.CANVAS_DEPTH, tlas],
+  uavs: [output],
+  workgroups: [120, 68, 1],
+  constants: new Uint32Array(64),
+}).submit();
+```
+
+The encoder accepts at most eight SRVs, four UAVs, and 64 32-bit root constants. Exceeding a limit
+produces `E_LIMIT_EXCEEDED`; values are never silently truncated.
+
+## Denoiser and ReSTIR methods
+
+`runDenoiserPass(desc)` selects `temporal`, `fsr3`, or `dlss_rr`.
+
+`runRestirDiPass(desc)` consumes a TLAS, packed lights, inverse view-projection matrix, camera
+position, and HDR output.
+
+`runRestirGiPass(desc)` consumes a TLAS, camera metadata, sun data, and HDR output.
+
+`compositeToCanvas(desc)` writes a texture into the live canvas with `replace`, `alpha`, `additive`,
+or `multiply`.
+
+The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
+`runRestirGiPass`, `compositeToCanvas`, and `submit`.
+
+## Errors
+
+| Code | Typical cause |
+| :--- | :--- |
+| `E_UNSUPPORTED_FEATURE` | Hardware or runtime cannot execute the request |
+| `E_INVALID_ALIGNMENT` | Row pitch, offset, or compressed block alignment is invalid |
+| `E_LIMIT_EXCEEDED` | Constant, descriptor, or workgroup limit exceeded |
+| `E_SHADER_COMPILE` | DXC rejected the shader |
+| `E_MISSING_BINDING` | Required pipeline or resource binding is absent |
+| `E_OUT_OF_MEMORY` | Native allocation failed |
+| `E_INVALID_FORMAT` | Texture format or usage is invalid |
+| `E_INTERNAL` | Unclassified backend failure |
+
+Error categories used by scopes are `validation`, `out-of-memory`, `shader-compilation`,
+`unsupported-feature`, and `internal`.
+
+## Lifecycle
+
+Buffers, textures, shaders, acceleration structures, and pipelines are explicit resources. Call
+`destroy()` when the owner leaves the page or recreates the effect. Do not retain a handle after a
+page navigation reset.

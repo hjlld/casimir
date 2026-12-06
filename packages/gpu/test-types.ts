@@ -1,0 +1,101 @@
+import {
+  CASIMIR_GPU_USAGE,
+  isNativeGpuAvailable,
+  requestCasimirGpuDevice,
+  type CasimirErrorCode,
+  type CasimirGpuError,
+  type CasimirRawGpuCommand,
+} from './index.js';
+
+const gpu = requestCasimirGpuDevice();
+const native = isNativeGpuAvailable();
+
+const adapter = gpu.getAdapterInfo();
+const bindlessHardware: boolean = adapter.features.bindlessSm66;
+const bindlessApi: boolean = adapter.apiSupport.bindlessSm66;
+const constantsLimit: number = adapter.limits.maxConstantDwords;
+void bindlessHardware;
+void bindlessApi;
+void constantsLimit;
+
+const vertices = new Float32Array([
+  -1, -1, 0,
+   1, -1, 0,
+   0,  1, 0,
+]);
+const indices = new Uint32Array([0, 1, 2]);
+
+const vertexBuffer = gpu.createBuffer({
+  size: vertices.byteLength,
+  usage: CASIMIR_GPU_USAGE.VERTEX | CASIMIR_GPU_USAGE.RT_BUILD,
+  data: vertices,
+});
+const indexBuffer = gpu.createBuffer({
+  size: indices.byteLength,
+  usage: CASIMIR_GPU_USAGE.INDEX | CASIMIR_GPU_USAGE.RT_BUILD,
+  data: indices,
+});
+const storage = gpu.createBuffer({
+  size: 256,
+  usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+});
+const hdr = gpu.createTexture({ width: 64, height: 64, format: 'rgba16float' });
+
+const blas = gpu.createBLAS({
+  vertexBuffer,
+  vertexCount: 3,
+  indexBuffer,
+  indexCount: 3,
+});
+const tlas = gpu.createTLAS({
+  instances: [{ blas, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }],
+});
+const shader = gpu.createShaderModule({
+  hlsl: '[numthreads(8,8,1)] void CSMain() {}',
+  entryPoint: 'CSMain',
+  target: 'cs_6_5',
+});
+const pipeline = gpu.createComputePipeline({ shader });
+
+const commands: CasimirRawGpuCommand[] = [{
+  op: 'dispatch',
+  pipeline,
+  srvs: [tlas],
+  uavs: [hdr],
+  workgroups: [8, 8, 1],
+  constants: new Uint32Array(64),
+}];
+gpu.submitCommands(commands, true);
+
+gpu.createCommandEncoder()
+  .updateTLAS(tlas, [{ blas }])
+  .dispatchCompute({ pipeline, srvs: [tlas], uavs: [hdr], workgroups: [8, 8, 1] })
+  .compositeToCanvas({ source: hdr, mode: 'replace', opacity: 1 })
+  .submit(true);
+
+// @ts-expect-error A texture handle cannot be passed to writeBuffer.
+gpu.writeBuffer(hdr, 0, new Uint8Array(4));
+// @ts-expect-error A texture handle cannot be used as BLAS vertex data.
+gpu.createBLAS({ vertexBuffer: hdr, vertexCount: 3, indexCount: 0 });
+// @ts-expect-error A buffer handle cannot be used as a compute shader.
+gpu.createComputePipeline({ shader: storage });
+// @ts-expect-error Workgroups require exactly three entries.
+commands.push({ op: 'dispatch', pipeline, workgroups: [1, 1] });
+
+const error: CasimirGpuError | null = await gpu.popErrorScope(3);
+const code: CasimirErrorCode | undefined = error?.code;
+void code;
+void native;
+
+if (window.casimir?.gpu) {
+  window.casimir.gpu.pushErrorScope('shader-compilation');
+}
+
+gpu.destroy(hdr);
+gpu.destroy(storage);
+gpu.destroy(pipeline);
+gpu.destroy(shader);
+gpu.destroy(tlas);
+gpu.destroy(blas);
+gpu.destroy(indexBuffer);
+gpu.destroy(vertexBuffer);

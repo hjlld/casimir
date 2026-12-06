@@ -1,212 +1,638 @@
-// @casimir-gpu/gpu — Tier 1 Low-Level Atomic Native GPU API (W3C WebGPU-Idiomatic)
+// @casimir-gpu/gpu — Tier 1 low-level native GPU API.
 // Dual-licensed under MIT OR Apache-2.0.
 
+declare const casimirHandleBrand: unique symbol;
+
+/** Creates a compile-time-only branded number so resource handles cannot be mixed accidentally. */
+type CasimirBrandedHandle<TKind extends string> = number & {
+  readonly [casimirHandleBrand]: TKind;
+};
+
+/** Handle for a native storage, vertex, index, or ray-tracing buffer. */
+export type CasimirBufferHandle = CasimirBrandedHandle<'buffer'>;
+/** Handle for a sampled, storage, render-target, or depth texture. */
+export type CasimirTextureHandle = CasimirBrandedHandle<'texture'>;
+/** Handle for an HLSL/DXIL shader module. */
+export type CasimirShaderHandle = CasimirBrandedHandle<'shader'>;
+/** Handle for a bottom-level acceleration structure. */
+export type CasimirBlasHandle = CasimirBrandedHandle<'blas'>;
+/** Handle for a top-level acceleration structure. */
+export type CasimirTlasHandle = CasimirBrandedHandle<'tlas'>;
+/** Handle for a compute pipeline created with the legacy fixed binding layout. */
+export type CasimirComputePipelineHandle = CasimirBrandedHandle<'compute-pipeline'>;
+/** Handle for a mesh/amplification pipeline. Reserved for Phase G2. */
+export type CasimirMeshPipelineHandle = CasimirBrandedHandle<'mesh-pipeline'>;
+/** Handle for a full DXR state object. Reserved for Phase G4. */
+export type CasimirRtPipelineHandle = CasimirBrandedHandle<'rt-pipeline'>;
+/** Handle for a timeline fence. Reserved for Phase G3. */
+export type CasimirFenceHandle = CasimirBrandedHandle<'fence'>;
+/** Handle for a hardware-decoded video texture. Reserved for Phase G4. */
+export type CasimirVideoTextureHandle = CasimirBrandedHandle<'video-texture'>;
+/** Handle for a hardware recorder. Reserved for Phase G4. */
+export type CasimirRecorderHandle = CasimirBrandedHandle<'recorder'>;
+/** Stable index passed to HLSL `ResourceDescriptorHeap[index]`. Reserved for Phase G1.2. */
+export type CasimirDescriptorIndex = CasimirBrandedHandle<'descriptor-index'>;
+
+/** Any native resource handle currently returned by the API. */
+export type CasimirAnyHandle =
+  | CasimirBufferHandle
+  | CasimirTextureHandle
+  | CasimirShaderHandle
+  | CasimirBlasHandle
+  | CasimirTlasHandle
+  | CasimirComputePipelineHandle;
+
+/** Logical resource category reported by a resource wrapper. */
+export type CasimirGpuResourceKind =
+  | 'buffer'
+  | 'texture'
+  | 'shader'
+  | 'blas'
+  | 'tlas'
+  | 'pipeline';
+
+/**
+ * A native GPU resource with explicit lifetime management.
+ *
+ * @remarks Call {@link destroy} when the resource is no longer needed. Resources
+ * are not garbage-collected automatically.
+ */
+export interface CasimirGpuResource<
+  TKind extends CasimirGpuResourceKind = CasimirGpuResourceKind,
+  THandle extends number = number,
+> {
+  /** Branded native handle. Pass the resource object when possible. */
+  readonly handle: THandle;
+  /** Resource category. */
+  readonly kind: TKind;
+  /** Releases the native resource. Returns false when it was already destroyed or the host is absent. */
+  destroy(): boolean;
+}
+
+/** Buffer resource returned by {@link CasimirNativeGpuDevice.createBuffer}. */
+export type CasimirBufferResource = CasimirGpuResource<'buffer', CasimirBufferHandle>;
+/** Texture resource returned by {@link CasimirNativeGpuDevice.createTexture}. */
+export type CasimirTextureResource = CasimirGpuResource<'texture', CasimirTextureHandle>;
+/** Shader module returned by {@link CasimirNativeGpuDevice.createShaderModule}. */
+export type CasimirShaderResource = CasimirGpuResource<'shader', CasimirShaderHandle>;
+/** BLAS returned by {@link CasimirNativeGpuDevice.createBLAS}. */
+export type CasimirBlasResource = CasimirGpuResource<'blas', CasimirBlasHandle>;
+/** TLAS returned by {@link CasimirNativeGpuDevice.createTLAS}. */
+export type CasimirTlasResource = CasimirGpuResource<'tlas', CasimirTlasHandle>;
+/** Compute pipeline returned by {@link CasimirNativeGpuDevice.createComputePipeline}. */
+export type CasimirComputePipelineResource =
+  CasimirGpuResource<'pipeline', CasimirComputePipelineHandle>;
+
+/** Texture formats understood by the Tier 1 contract. */
 export type CasimirTextureFormat =
   | 'rgba8unorm'
   | 'rgba16float'
   | 'r32float'
   | 'rg16float'
-  | 'bgra8unorm';
+  | 'bgra8unorm'
+  | 'r32uint'
+  | 'rg32uint'
+  | 'r8uint'
+  | 'depth32float'
+  | 'bc6h-uf16'
+  | 'bc7-unorm';
 
+/** Composition operation used when writing a texture into the live canvas. */
 export type CasimirCompositeMode = 'replace' | 'alpha' | 'additive' | 'multiply';
+/** Denoiser/upscaler backend requested for a denoiser pass. */
 export type CasimirDenoiserBackend = 'dlss_rr' | 'fsr3' | 'temporal';
 
+/**
+ * Error filters accepted by {@link CasimirNativeGpuDevice.pushErrorScope}.
+ * The category must match exactly; non-matching errors remain available to an outer scope.
+ */
+export type CasimirErrorFilter =
+  | 'validation'
+  | 'out-of-memory'
+  | 'shader-compilation'
+  | 'unsupported-feature'
+  | 'internal';
+
+/** Stable machine-readable error codes reported by the host. */
+export type CasimirErrorCode =
+  | 'E_OK'
+  | 'E_UNSUPPORTED_FEATURE'
+  | 'E_INVALID_ALIGNMENT'
+  | 'E_LIMIT_EXCEEDED'
+  | 'E_SHADER_COMPILE'
+  | 'E_MISSING_BINDING'
+  | 'E_OUT_OF_MEMORY'
+  | 'E_INVALID_FORMAT'
+  | 'E_INTERNAL'
+  | 'E_UNKNOWN';
+
+/**
+ * Physical GPU and driver capabilities.
+ *
+ * @remarks These fields report hardware truth only. Use {@link CasimirApiSupport}
+ * to decide whether this Casimir build actually exposes a JavaScript path.
+ */
 export interface CasimirGpuAdapterFeatures {
+  /** DXR ray tracing is available. */
   dxr: boolean;
+  /** NVIDIA DLSS super resolution is available. */
   dlss: boolean;
+  /** NVIDIA DLSS Ray Reconstruction is available. */
   dlssRayReconstruction: boolean;
+  /** AMD FidelityFX Super Resolution is available. */
   fsr3: boolean;
+  /** FidelityFX frame generation is available. */
   fsr3FrameGen: boolean;
+  /** In-process DXC JIT compilation is available. */
   dxcJit: boolean;
+  /** Mesh shader tier 1 is available. */
   meshShader: boolean;
+  /** SM 6.6 bindless descriptor indexing is supported by hardware and driver. */
+  bindlessSm66: boolean;
+  /** 64-bit atomics on typed resources are supported. */
+  int64TypedAtomics: boolean;
+  /** 64-bit atomics on group-shared memory are supported. */
+  int64GroupSharedAtomics: boolean;
+  /** Wave intrinsics are supported. */
+  waveOps: boolean;
+  /** Native 16-bit shader operations are supported. */
+  nativeFp16: boolean;
+  /** Variable-rate shading tier 2 is supported. */
+  vrsTier2: boolean;
+  /** An independent compute queue can be created. */
+  asyncCompute: boolean;
+  /** ExecuteIndirect count-buffer command signatures can be created. */
+  executeIndirectCount: boolean;
+  /** The DirectStorage runtime can be loaded. This does not imply GDeflate support. */
+  directStorage: boolean;
+  /** Rasterizer-ordered views are supported. */
+  rov: boolean;
+  /** Conservative rasterization is supported. */
+  conservativeRaster: boolean;
+  /** Hardware video encoding is available. */
+  videoEncode: boolean;
+  /** Hardware video decoding is available. */
+  videoDecode: boolean;
 }
 
-export interface CasimirGpuAdapterInfo {
-  valid: boolean;
-  vendorId: number;
-  api: 'd3d12' | 'vulkan' | 'metal' | 'none';
-  dxrTier: number;
-  shaderModel: number;
+/**
+ * APIs actually implemented by the current Casimir build.
+ *
+ * @remarks A `false` value is authoritative even if the matching hardware feature is
+ * `true`. Phase G capabilities become true only when their complete JS path exists.
+ */
+export interface CasimirApiSupport {
+  /** Legacy fixed-slot compute pipeline path. */
+  compute: boolean;
+  /** Inline RayQuery through BLAS, TLAS, and a compute shader. */
+  dxrRayQuery: boolean;
+  /** Zero-copy import of live Dawn textures and buffers. */
+  webGpuZeroCopy: boolean;
+  /** ReSTIR direct lighting pass. */
+  restirDi: boolean;
+  /** ReSTIR global illumination pass. */
+  restirGi: boolean;
+  /** Stable 64K descriptor heap and bindless compute pipeline. */
+  bindlessSm66: boolean;
+  /** Mesh and amplification shader pipeline. */
+  meshShader: boolean;
+  /** ExecuteIndirect with a GPU count buffer. */
+  executeIndirectCount: boolean;
+  /** Variable-rate shading tier 2. */
+  vrsTier2: boolean;
+  /** Async compute queue and timeline fences. */
+  asyncCompute: boolean;
+  /** Declarative transient texture pool. */
+  transientPool: boolean;
+  /** Authorized DirectStorage asset loading. */
+  directStorage: boolean;
+  /** Hardware recorder API. */
+  videoEncode: boolean;
+  /** Hardware video texture API. */
+  videoDecode: boolean;
+  /** Full DXR state-object pipeline. */
+  rtpso: boolean;
+}
+
+/** Device limits relevant to Tier 1 dispatch and Phase G expansions. */
+export interface CasimirDeviceLimits {
+  /** Legacy buffer-size limit reported by the host. */
   maxBufferBytesMB: number;
-  activeResourceCount: number;
-  framesExecuted: number;
-  deviceName: string;
-  features: CasimirGpuAdapterFeatures;
+  /** Maximum root-constant DWORD count. Phase G1.0 standardizes this to 64. */
+  maxConstantDwords: number;
+  /** D3D12 resource-binding tier as an integer. */
+  resourceBindingTier: number;
+  /** VRS shading-rate image tile size, or 0 when unavailable. */
+  shadingRateImageTileSize: number;
+  /** Legacy fixed SRV-table capacity. */
+  maxSrvDescriptors: number;
+  /** Legacy fixed UAV-table capacity. */
+  maxUavDescriptors: number;
 }
 
+/** Structured adapter snapshot returned by {@link CasimirNativeGpuDevice.getAdapterInfo}. */
+export interface CasimirGpuAdapterInfo {
+  /** True when the native GPU executor published a valid snapshot. */
+  valid: boolean;
+  /** PCI vendor ID. */
+  vendorId: number;
+  /** Active graphics API. */
+  api: 'd3d12' | 'vulkan' | 'metal' | 'none';
+  /** 0 for none, 10 for DXR 1.0, 11 for DXR 1.1, and 12 for DXR 1.2 where available. */
+  dxrTier: number;
+  /** Shader model encoded as an integer, for example 65 for SM 6.5 and 66 for SM 6.6. */
+  shaderModel: number;
+  /** Legacy maximum buffer size field. Prefer {@link limits}. */
+  maxBufferBytesMB: number;
+  /** Number of live native resources owned by the executor. */
+  activeResourceCount: number;
+  /** Number of page-driven frames executed since reset. */
+  framesExecuted: number;
+  /** Human-readable adapter description. */
+  deviceName: string;
+  /** Physical hardware and driver capabilities. */
+  features: CasimirGpuAdapterFeatures;
+  /** APIs implemented by this Casimir build. */
+  apiSupport: CasimirApiSupport;
+  /** Numeric limits used by the current binding model. */
+  limits: CasimirDeviceLimits;
+}
+
+/** Structured error object resolved by `popErrorScope()`. */
 export interface CasimirGpuError {
-  type: 'validation' | 'out-of-memory' | 'internal' | 'shader-compilation';
+  /** Stable machine-readable error code. */
+  code: CasimirErrorCode;
+  /** Exact error category used for scope routing. */
+  category: Exclude<CasimirErrorFilter, 'validation'> | 'validation';
+  /** Operation that rejected the request. */
+  phase: string;
+  /** Handle, argument, or resource context that caused the failure. */
+  context: string;
+  /** Human-readable diagnostic. */
   message: string;
+  /** Shader handle when the error came from shader compilation. */
   shaderHandle?: number;
 }
 
+/** Result of the most recent DXC compilation. */
 export interface CasimirShaderDiagnostics {
+  /** Monotonic diagnostic sequence. */
   seq: number;
+  /** Shader handle to which the result belongs. */
   shaderHandle: number;
+  /** True when compilation produced usable DXIL. */
   ok: boolean;
+  /** Number of warning lines in the DXC output. */
   warningCount: number;
+  /** Full compiler output, including source line and column where available. */
   message: string;
 }
 
-export interface CasimirGpuResource {
-  readonly handle: number;
-  readonly kind: 'buffer' | 'texture' | 'shader' | 'blas' | 'tlas' | 'pipeline';
-  destroy(): boolean;
-}
-
+/** Descriptor for a native buffer. */
 export interface CasimirBufferDescriptor {
+  /** Allocation size in bytes. At least 256 bytes are allocated by the legacy path. */
   size?: number;
+  /** Bit mask from {@link CASIMIR_GPU_USAGE}. */
   usage?: number;
+  /** Initial bytes. Binary typed arrays are copied into the command stream. */
   data?: ArrayBuffer | ArrayBufferView | number[];
 }
 
+/** Descriptor for a native texture. */
 export interface CasimirTextureDescriptor {
-  /** 0 = match live canvas width automatically */
+  /** Width in texels. `0` follows the live canvas width. */
   width?: number;
-  /** 0 = match live canvas height automatically */
+  /** Height in texels. `0` follows the live canvas height. */
   height?: number;
+  /** Texture format. */
   format?: CasimirTextureFormat;
+  /** Binding usage mask. */
   usage?: number;
+  /** Mip count. Defaults to 1 in the G1.0 implementation. */
+  mipLevels?: number;
+  /** Array layer count. Defaults to 1 in the G1.0 implementation. */
+  arrayLayers?: number;
 }
 
+/** Shader source descriptor. Provide exactly one of `hlsl` or `dxil`. */
 export interface CasimirShaderModuleDescriptor {
+  /** UTF-8 HLSL source. */
   hlsl?: string;
+  /** Precompiled DXIL bytes. */
   dxil?: Uint8Array | ArrayBuffer;
+  /** Entry point name. Defaults to `CSMain`. */
   entryPoint?: string;
+  /** DXC target profile. The G1.0 implementation accepts compute profiles such as `cs_6_5`. */
   target?: string;
 }
 
+/** BLAS build descriptor. Vertex positions start at byte offset 0 of each vertex. */
 export interface CasimirBlasDescriptor {
-  vertexBuffer: number | CasimirGpuResource;
+  /** Vertex buffer resource or branded handle. */
+  vertexBuffer: CasimirBufferResource | CasimirBufferHandle;
+  /** Number of vertices. */
   vertexCount: number;
+  /** Vertex stride in bytes; must be at least 12. */
   vertexStride?: number;
-  indexBuffer: number | CasimirGpuResource;
+  /** Optional 32-bit index buffer. */
+  indexBuffer?: CasimirBufferResource | CasimirBufferHandle;
+  /** Index count. */
   indexCount: number;
+  /** `0` prefers fast trace, `1` prefers fast build. */
   flags?: number;
 }
 
+/** One TLAS instance. */
 export interface CasimirTlasInstance {
-  blas: number | CasimirGpuResource;
+  /** BLAS resource or branded handle. */
+  blas: CasimirBlasResource | CasimirBlasHandle;
+  /** D3D12 instance ID in the low 24 bits. */
   instanceId?: number;
+  /** Instance visibility mask. Defaults to `0xff`. */
   mask?: number;
+  /** Reserved instance flags. */
   flags?: number;
-  /** Row-major 3x4 affine transform (12 floats) */
+  /** Row-major 3x4 affine transform containing 12 float values. */
   transform?: number[] | Float32Array;
 }
 
+/** TLAS construction descriptor. */
 export interface CasimirTlasDescriptor {
+  /** Instances to build. */
   instances: CasimirTlasInstance[];
 }
 
+/** Compute pipeline descriptor using the legacy fixed binding layout. */
 export interface CasimirComputePipelineDescriptor {
-  shader: number | CasimirGpuResource;
+  /** Compiled compute shader. */
+  shader: CasimirShaderResource | CasimirShaderHandle;
 }
 
+/** A single compute dispatch. */
 export interface CasimirDispatchComputeDescriptor {
-  pipeline: number | CasimirGpuResource;
-  srvs?: Array<number | CasimirGpuResource>;
-  uavs?: Array<number | CasimirGpuResource>;
+  /** Compute pipeline. */
+  pipeline: CasimirComputePipelineResource | CasimirComputePipelineHandle;
+  /** Up to eight resources bound to `t0..t7`. */
+  srvs?: Array<CasimirAnyHandle | CasimirGpuResource>;
+  /** Up to four resources bound to `u0..u3`. */
+  uavs?: Array<CasimirAnyHandle | CasimirGpuResource>;
+  /** Workgroup count in X, Y, and Z. */
   workgroups: [number, number, number];
-  /** Up to 60 32-bit constants (Float32Array / Uint32Array / number[]) bound to register(b0) */
+  /**
+   * Up to 64 32-bit constants bound to `register(b0)`.
+   * Values are copied as little-endian words.
+   */
   constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
 }
 
+/** Denoiser or upscaler pass descriptor. */
 export interface CasimirDenoiserPassDescriptor {
+  /** Requested backend. */
   backend: CasimirDenoiserBackend;
-  colorIn: number | CasimirGpuResource;
-  depth?: number | CasimirGpuResource;
-  mvec?: number | CasimirGpuResource;
-  diffAlbedo?: number | CasimirGpuResource;
-  specAlbedo?: number | CasimirGpuResource;
-  normalRough?: number | CasimirGpuResource;
-  colorOut: number | CasimirGpuResource;
+  /** Noisy color input. */
+  colorIn: CasimirTextureResource | CasimirTextureHandle;
+  /** Linear hardware depth. */
+  depth?: CasimirTextureResource | CasimirTextureHandle;
+  /** Motion vectors. */
+  mvec?: CasimirTextureResource | CasimirTextureHandle;
+  /** Diffuse albedo guide. */
+  diffAlbedo?: CasimirTextureResource | CasimirTextureHandle;
+  /** Specular albedo guide. */
+  specAlbedo?: CasimirTextureResource | CasimirTextureHandle;
+  /** Normal and roughness guide. */
+  normalRough?: CasimirTextureResource | CasimirTextureHandle;
+  /** Upscaled output. */
+  colorOut: CasimirTextureResource | CasimirTextureHandle;
+  /** Resets temporal history. */
   resetHistory?: boolean | number;
+  /** Sub-pixel jitter X in render pixels. */
   jitterX?: number;
+  /** Sub-pixel jitter Y in render pixels. */
   jitterY?: number;
+  /** Frame delta in milliseconds. */
   frameTimeDeltaMs?: number;
 }
 
+/** ReSTIR direct-lighting pass descriptor. */
 export interface CasimirRestirDiPassDescriptor {
-  tlas: number | CasimirGpuResource;
-  lightsBuffer: number | CasimirGpuResource;
-  colorOut: number | CasimirGpuResource;
+  /** Scene TLAS. */
+  tlas: CasimirTlasResource | CasimirTlasHandle;
+  /** Packed light buffer. */
+  lightsBuffer: CasimirBufferResource | CasimirBufferHandle;
+  /** HDR color output. */
+  colorOut: CasimirTextureResource | CasimirTextureHandle;
+  /** Active light count, clamped internally to 1..256. */
   lightCount: number;
+  /** Column-major inverse view-projection matrix with 16 floats. */
   invViewProj: number[] | Float32Array;
+  /** Camera position in world units. */
   cameraPos: [number, number, number];
+  /** Samples the live canvas depth. */
   useCanvasDepth?: boolean;
+  /** Resets temporal reservoirs. */
   resetHistory?: boolean;
+  /** Shows the first N pixels with split comparison. */
   splitCompare?: boolean;
+  /** Split position in 0..1. */
   splitRatio?: number;
+  /** Ambient strength. */
   ambient?: number;
+  /** Exposure multiplier. */
   exposure?: number;
+  /** Ray bias in world units. */
   bias?: number;
 }
 
+/** ReSTIR global-illumination pass descriptor. */
 export interface CasimirRestirGiPassDescriptor {
-  tlas: number | CasimirGpuResource;
-  colorOut: number | CasimirGpuResource;
+  /** Scene TLAS. */
+  tlas: CasimirTlasResource | CasimirTlasHandle;
+  /** HDR color output. */
+  colorOut: CasimirTextureResource | CasimirTextureHandle;
+  /** Column-major inverse view-projection matrix with 16 floats. */
   invViewProj: number[] | Float32Array;
+  /** Camera position in world units. */
   cameraPos: [number, number, number];
+  /** Normalized sun direction. */
   sunDir?: [number, number, number];
+  /** Sky-light intensity. */
   skyIntensity?: number;
+  /** Indirect-light intensity. */
   giStrength?: number;
+  /** Samples the live canvas depth. */
   useCanvasDepth?: boolean;
+  /** Resets temporal radiance history. */
   resetHistory?: boolean;
+  /** Shows split comparison. */
   splitCompare?: boolean;
+  /** Split position in 0..1. */
   splitRatio?: number;
+  /** Exposure multiplier. */
   exposure?: number;
+  /** Ray bias in world units. */
   bias?: number;
 }
 
+/** Canvas composition descriptor. */
 export interface CasimirCompositeDescriptor {
-  source: number | CasimirGpuResource;
+  /** Texture written into the live canvas. */
+  source: CasimirTextureResource | CasimirTextureHandle;
+  /** Composition mode. Defaults to `replace`. */
   mode?: CasimirCompositeMode;
+  /** Opacity in 0..1. */
   opacity?: number;
 }
 
+/** Raw command accepted by {@link CasimirNativeGpuDevice.submitCommands}. */
+export type CasimirRawGpuCommand =
+  | ({ op: 'dispatch' } & CasimirDispatchComputeDescriptor)
+  | ({ op: 'denoise' } & CasimirDenoiserPassDescriptor)
+  | ({ op: 'restirDi' } & CasimirRestirDiPassDescriptor)
+  | ({ op: 'restirGi' } & CasimirRestirGiPassDescriptor)
+  | ({ op: 'composite' } & CasimirCompositeDescriptor)
+  | { op: 'updateTLAS'; handle: CasimirTlasResource | CasimirTlasHandle; instances: CasimirTlasInstance[] };
+
+/**
+ * Records a frame of native GPU work and submits it atomically.
+ *
+ * @remarks Create one encoder per frame. It is not reusable after `submit()`.
+ */
 export interface CasimirCommandEncoder {
-  updateTLAS(tlas: number | CasimirGpuResource, instances: CasimirTlasInstance[]): this;
+  /** Updates TLAS instances before later passes in the same frame. */
+  updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): this;
+  /** Queues a compute dispatch. */
   dispatchCompute(desc: CasimirDispatchComputeDescriptor): this;
+  /** Queues the temporal, FSR, or DLSS-RR denoiser/upscaler pass. */
   runDenoiserPass(desc: CasimirDenoiserPassDescriptor): this;
+  /** Queues ReSTIR direct lighting. */
   runRestirDiPass(desc: CasimirRestirDiPassDescriptor): this;
+  /** Queues ReSTIR global illumination. */
   runRestirGiPass(desc: CasimirRestirGiPassDescriptor): this;
+  /** Composites a texture into the live canvas. */
   compositeToCanvas(desc: CasimirCompositeDescriptor): this;
+  /** Submits all recorded commands. `active=false` disables the per-frame stream. */
   submit(active?: boolean): boolean;
 }
 
+/**
+ * Tier 1 native device.
+ *
+ * @remarks Guard calls with `isNative`. In a standard browser every method returns a
+ * harmless fallback and `popErrorScope()` resolves to `null`.
+ */
 export interface CasimirNativeGpuDevice {
+  /** True only inside Casimir with the native executor available. */
   readonly isNative: boolean;
-  readonly CANVAS_COLOR: number;
-  readonly CANVAS_DEPTH: number;
+  /** Reserved texture handle for the live canvas color target. */
+  readonly CANVAS_COLOR: CasimirTextureHandle;
+  /** Reserved texture handle for the live hardware depth target. */
+  readonly CANVAS_DEPTH: CasimirTextureHandle;
 
+  /** Drops all page-owned resources and frame commands. */
   reset(): boolean;
+  /** Returns hardware features, implemented APIs, and binding limits. */
   getAdapterInfo(): CasimirGpuAdapterInfo;
+  /** Returns the most recent DXC result. */
   getLastShaderDiag(): CasimirShaderDiagnostics;
-  getLastError(): { seq: number; message: string };
-  pushErrorScope(filter?: 'validation' | 'out-of-memory' | 'internal'): void;
+  /** Returns the most recent structured host error plus `seq` and `message` compatibility fields. */
+  getLastError(): CasimirGpuError & { seq: number };
+  /** Pushes a category-specific validation scope. */
+  pushErrorScope(filter?: CasimirErrorFilter): void;
+  /** Pops one scope and resolves a matching error, or `null` when none occurred. */
   popErrorScope(waitFrames?: number): Promise<CasimirGpuError | null>;
 
-  createBuffer(desc: CasimirBufferDescriptor): CasimirGpuResource;
-  writeBuffer(buffer: number | CasimirGpuResource, offsetBytes: number, data: ArrayBuffer | ArrayBufferView | number[]): boolean;
-  createTexture(desc?: CasimirTextureDescriptor): CasimirGpuResource;
-  importWebGPUTexture(gpuTexture: { label?: string }): CasimirGpuResource;
-  importWebGPUBuffer(gpuBuffer: { label?: string }): CasimirGpuResource;
-  createShaderModule(desc: CasimirShaderModuleDescriptor): CasimirGpuResource;
-  createBLAS(desc: CasimirBlasDescriptor): CasimirGpuResource;
-  createTLAS(desc: CasimirTlasDescriptor): CasimirGpuResource;
-  updateTLAS(tlas: number | CasimirGpuResource, instances: CasimirTlasInstance[]): boolean;
-  createComputePipeline(desc: CasimirComputePipelineDescriptor): CasimirGpuResource;
+  /**
+   * Creates a native buffer.
+   * @example
+   * const positions = gpu.createBuffer({
+   *   size: vertices.byteLength,
+   *   usage: CASIMIR_GPU_USAGE.VERTEX | CASIMIR_GPU_USAGE.RT_BUILD,
+   *   data: vertices,
+   * });
+   */
+  createBuffer(desc: CasimirBufferDescriptor): CasimirBufferResource;
+  /**
+   * Overwrites buffer bytes.
+   * @param buffer Destination buffer.
+   * @param offsetBytes Byte offset. Must be non-negative.
+   * @param data Typed array, ArrayBuffer, or number array.
+   */
+  writeBuffer(
+    buffer: CasimirBufferResource | CasimirBufferHandle,
+    offsetBytes: number,
+    data: ArrayBuffer | ArrayBufferView | number[],
+  ): boolean;
+  /**
+   * Creates a native texture.
+   * @example
+   * const hdr = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
+   */
+  createTexture(desc?: CasimirTextureDescriptor): CasimirTextureResource;
+  /** Imports a live Dawn texture by the `casimir:import:` label convention. */
+  importWebGPUTexture(gpuTexture: { label?: string }): CasimirTextureResource;
+  /** Imports a live Dawn buffer by the `casimir:import:` label convention. */
+  importWebGPUBuffer(gpuBuffer: { label?: string }): CasimirBufferResource;
+  /** Imports a live WebGPU resource using the raw label protocol. */
+  importWebGpuResource(label: string, isBuffer?: boolean): CasimirBufferResource | CasimirTextureResource;
+  /**
+   * Compiles HLSL or loads DXIL.
+   * @example
+   * const shader = gpu.createShaderModule({
+   *   hlsl: source,
+   *   entryPoint: 'CSMain',
+   *   target: 'cs_6_5',
+   * });
+   */
+  createShaderModule(desc: CasimirShaderModuleDescriptor): CasimirShaderResource;
+  /** Builds a BLAS from a vertex buffer and optional index buffer. */
+  createBLAS(desc: CasimirBlasDescriptor): CasimirBlasResource;
+  /** Builds a TLAS from BLAS instances. */
+  createTLAS(desc: CasimirTlasDescriptor): CasimirTlasResource;
+  /** Replaces TLAS instances without recreating the handle. */
+  updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): boolean;
+  /** Creates a compute pipeline using the legacy fixed descriptor tables. */
+  createComputePipeline(desc: CasimirComputePipelineDescriptor): CasimirComputePipelineResource;
+  /** Creates a frame command encoder. */
   createCommandEncoder(): CasimirCommandEncoder;
-  destroy(resource: number | CasimirGpuResource): boolean;
+  /** Low-level raw command submission used by the encoder. */
+  submitCommands(commands: readonly CasimirRawGpuCommand[], active?: boolean): boolean;
+  /** Destroys a resource object or branded handle. */
+  destroy(resource: CasimirGpuResource | CasimirAnyHandle): boolean;
 }
 
+/** Buffer usage bits accepted by {@link CasimirBufferDescriptor.usage}. */
 export declare const CASIMIR_GPU_USAGE: {
+  /** Storage buffer / UAV capability. */
   readonly STORAGE: number;
+  /** Index buffer capability. */
   readonly INDEX: number;
+  /** Vertex buffer capability. */
   readonly VERTEX: number;
+  /** Ray-tracing geometry build capability. */
   readonly RT_BUILD: number;
+  /** Copy destination capability. */
   readonly COPY_DST: number;
 };
 
+/** Returns true when `window.casimir.gpu` exists. */
 export declare function isNativeGpuAvailable(): boolean;
+/** Requests the native device, or a no-throw fallback device in a standard browser. */
 export declare function requestCasimirGpuDevice(): CasimirNativeGpuDevice;
+
+/** Minimal global object injected by Casimir. */
+export interface CasimirGlobalNamespace {
+  /** Native Tier 1 GPU device when the host is available. */
+  gpu?: CasimirNativeGpuDevice;
+}
+
+declare global {
+  /** Casimir's browser-process-injected global namespace. */
+  interface Window {
+    /** Present only when the page is running inside Casimir. */
+    casimir?: CasimirGlobalNamespace;
+    /** Legacy alias retained for compatibility. */
+    chromeUnlimited?: CasimirGlobalNamespace;
+  }
+}
+
+export default requestCasimirGpuDevice;

@@ -95,9 +95,9 @@ if (gpu.isNative) {
 | `isNative` | boolean | false in a standard browser |
 | `CANVAS_COLOR`, `CANVAS_DEPTH` | handle | reserved handles for the live canvas color and hardware depth |
 | `reset()` | boolean | drop every resource owned by this page |
-| `getAdapterInfo()` | object | `api`, `dxrTier`, `shaderModel`, `vendorId`, `features`, `deviceName` |
+| `getAdapterInfo()` | object | hardware `features`, build `apiSupport`, `limits`, API/device metadata |
 | `getLastShaderDiag()` | object | last DXC result with line and column in `message` |
-| `getLastError()` | object | `{ seq, message }`, monotonically increasing |
+| `getLastError()` | object | `{ seq, code, category, phase, context, message }`, monotonically increasing |
 | `pushErrorScope(filter)` / `popErrorScope(waitFrames)` | void / Promise | WebGPU style, resolves the first error or `null` |
 | `createBuffer({ size, usage, data })` | resource | `usage` from `CASIMIR_GPU_USAGE` |
 | `writeBuffer(buffer, offset, data)` | boolean | typed arrays or plain arrays |
@@ -118,7 +118,7 @@ Usage bits: `STORAGE 1`, `INDEX 2`, `VERTEX 4`, `RT_BUILD 8`, `COPY_DST 16`.
 | Command | Arguments |
 | :--- | :--- |
 | `updateTLAS` | `(tlas, instances)` |
-| `dispatchCompute` | `{ pipeline, srvs, uavs, workgroups, constants }`, up to 8 SRVs, 4 UAVs, 60 constants |
+| `dispatchCompute` | `{ pipeline, srvs, uavs, workgroups, constants }`, up to 8 SRVs, 4 UAVs, 64 constants |
 | `runDenoiserPass` | `{ backend, colorIn, depth, mvec, diffAlbedo, specAlbedo, normalRough, colorOut, resetHistory, jitterX, jitterY, frameTimeDeltaMs }` |
 | `runRestirDiPass` | `{ tlas, lightsBuffer, colorOut, lightCount, invViewProj, cameraPos, useCanvasDepth, resetHistory, splitCompare, splitRatio, ambient, exposure, bias }` |
 | `runRestirGiPass` | `{ tlas, colorOut, invViewProj, cameraPos, sunDir, skyIntensity, giStrength, useCanvasDepth, resetHistory, splitCompare, exposure, bias }` |
@@ -127,6 +127,11 @@ Usage bits: `STORAGE 1`, `INDEX 2`, `VERTEX 4`, `RT_BUILD 8`, `COPY_DST 16`.
 
 Denoiser backends are `dlss_rr`, `fsr3` and `temporal`. `dlss_rr` needs an RTX GPU, otherwise it
 falls back to FSR 3.1 or the temporal filter.
+
+`features` describes hardware and driver capability. `apiSupport` describes methods that this
+Casimir build actually implements. Check `apiSupport` before selecting a Phase G path. The complete
+GPU package guide and WebGPU migration chapters are in
+[`packages/gpu/README.md`](packages/gpu/README.md).
 
 ### Zero-copy WebGPU import
 

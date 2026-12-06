@@ -1,0 +1,71 @@
+# HLSL SM 6.6 and bindless guide
+
+G1.0 launches the contract and diagnostics needed for SM 6.6 work. Bindless execution is enabled in
+G1.2 only when both hardware and `apiSupport.bindlessSm66` are true.
+
+## Current fixed layout
+
+Current compute pipelines expose:
+
+- `b0`: a 64 DWORD user-constant block
+- `t0..t7`: SRV slots
+- `u0..u3`: UAV slots
+- `s0`: linear clamp
+- `s1`: point clamp
+
+The legacy fixed-slot layout binds that 64 DWORD block as a root CBV. This is
+because two descriptor tables already consume root-signature units. The planned
+bindless layout has no descriptor tables and can bind the same 64 DWORD block
+directly as root constants.
+
+```hlsl
+cbuffer UserCB : register(b0) { uint4 params[16]; };
+Texture2D<float> sceneDepth : register(t0);
+RWTexture2D<float4> colorOut : register(u0);
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) {
+  float d = sceneDepth.Load(int3(id.xy, 0));
+  colorOut[id.xy] = float4(d, d, d, 1.0f);
+}
+```
+
+## Bindless layout after G1.2
+
+The planned stable layout is:
+
+| Range | Purpose |
+| :--- | :--- |
+| `0` | `CANVAS_COLOR` |
+| `1` | `CANVAS_DEPTH` |
+| `2..32767` | persistent pooled SRV/UAV descriptors |
+| `32768..65535` | transient compatibility descriptors |
+
+The planned API is `getDescriptorIndex(handle, 'srv' | 'uav')`. It returns a stable integer token.
+The token is not a raw descriptor-heap pointer.
+
+```hlsl
+Texture2D<float4> albedo = ResourceDescriptorHeap[gParams[0].x];
+RWTexture2D<float4> output = ResourceDescriptorHeap[gParams[0].y];
+```
+
+## 64-bit atomics
+
+Visibility-buffer packing requires typed 64-bit atomic support. The Phase G test packs depth and
+triangle ID into `RG32_UINT` and uses `InterlockedMax` on the 64-bit value. The implementation must
+report `E_UNSUPPORTED_FEATURE` when the hardware bit is false.
+
+## Wave intrinsics
+
+Wave operations are capability-gated by `features.waveOps`. Use them for per-warp reduction and
+histogram compaction, but do not assume a fixed wave width.
+
+## Native `float16_t`
+
+Native half operations require both `features.nativeFp16` and explicit compiler opt-in. Requesting
+the compiler mode on unsupported hardware must fail with `E_UNSUPPORTED_FEATURE`.
+
+## DXC diagnostics
+
+`getLastShaderDiag()` returns the exact compiler text, including source line and column when DXC
+provides it. `warningCount` is parsed from the diagnostic stream rather than hardcoded to zero.

@@ -77,6 +77,44 @@ export function requestCasimirGpuDevice() {
           fsr3FrameGen: false,
           dxcJit: false,
           meshShader: false,
+          bindlessSm66: false,
+          int64TypedAtomics: false,
+          int64GroupSharedAtomics: false,
+          waveOps: false,
+          nativeFp16: false,
+          vrsTier2: false,
+          asyncCompute: false,
+          executeIndirectCount: false,
+          directStorage: false,
+          rov: false,
+          conservativeRaster: false,
+          videoEncode: false,
+          videoDecode: false,
+        },
+        apiSupport: {
+          compute: false,
+          dxrRayQuery: false,
+          webGpuZeroCopy: false,
+          restirDi: false,
+          restirGi: false,
+          bindlessSm66: false,
+          meshShader: false,
+          executeIndirectCount: false,
+          vrsTier2: false,
+          asyncCompute: false,
+          transientPool: false,
+          directStorage: false,
+          videoEncode: false,
+          videoDecode: false,
+          rtpso: false,
+        },
+        limits: {
+          maxBufferBytesMB: 0,
+          maxConstantDwords: 64,
+          resourceBindingTier: 0,
+          shadingRateImageTileSize: 0,
+          maxSrvDescriptors: 0,
+          maxUavDescriptors: 0,
         },
       };
     },
@@ -88,7 +126,14 @@ export function requestCasimirGpuDevice() {
 
     getLastError() {
       if (raw) return raw.getLastError();
-      return { seq: 0, message: '' };
+      return {
+        seq: 0,
+        code: 'E_OK',
+        category: 'validation',
+        phase: '',
+        context: '',
+        message: '',
+      };
     },
 
     pushErrorScope(filter = 'validation') {
