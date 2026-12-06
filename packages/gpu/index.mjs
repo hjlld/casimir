@@ -287,7 +287,18 @@ export function requestCasimirGpuDevice() {
     },
 
     getRecorderStats(recorder) {
-      if (!raw || typeof raw.getRecorderStats !== 'function') return null;
+      if (!raw || typeof raw.getRecorderStats !== 'function') {
+        return {
+          backend: 'unavailable',
+          zeroCopyInput: false,
+          cpuPixelReadback: false,
+          encodedFrames: 0,
+          droppedFrames: 0,
+          avgEncodeMs: 0,
+          codec: '',
+          hdr10Bit: false,
+        };
+      }
       return raw.getRecorderStats(unwrap(recorder));
     },
 
@@ -369,6 +380,14 @@ export function requestCasimirGpuDevice() {
         ? raw.importWebGPUBuffer(gpuBuffer)
         : 0;
       return makeResource(raw, 'buffer', h);
+    },
+
+    importWebGpuResource(label, isBuffer = false) {
+      if (!raw || typeof raw.importWebGpuResource !== 'function') {
+        return makeResource(raw, isBuffer ? 'buffer' : 'texture', 0);
+      }
+      const h = raw.importWebGpuResource(String(label || ''), !!isBuffer);
+      return makeResource(raw, isBuffer ? 'buffer' : 'texture', h);
     },
 
     createShaderModule(desc = {}) {
@@ -548,6 +567,14 @@ export function requestCasimirGpuDevice() {
           });
           return enc;
         },
+        acquireTransientTexture(texture) {
+          ops.push({ op:'acquireTransient', texture:unwrap(texture) });
+          return enc;
+        },
+        releaseTransientTexture(texture) {
+          ops.push({ op:'releaseTransient', texture:unwrap(texture) });
+          return enc;
+        },
         dispatchRays(desc = {}) {
           ops.push({
             op:'dispatchRays',
@@ -631,6 +658,32 @@ export function requestCasimirGpuDevice() {
         },
       };
       return enc;
+    },
+
+    submitCommands(commands, active = true) {
+      if (!raw || typeof raw.submitCommands !== 'function') return false;
+      const normalized = (commands || []).map((command) => {
+        if (!command || typeof command !== 'object') return command;
+        const out = { ...command };
+        if (Array.isArray(out.workgroups)) {
+          out.x = Math.max(1, out.workgroups[0] | 0);
+          out.y = Math.max(1, out.workgroups[1] | 0);
+          out.z = Math.max(1, out.workgroups[2] | 0);
+          delete out.workgroups;
+        }
+        const handleFields = [
+          'pipeline', 'handle', 'source', 'colorIn', 'depth', 'mvec',
+          'diffAlbedo', 'specAlbedo', 'normalRough', 'colorOut', 'tlas',
+          'lightsBuffer', 'output', 'argsBuffer', 'countBuffer',
+        ];
+        for (const key of handleFields) {
+          if (out[key] != null) out[key] = unwrap(out[key]);
+        }
+        if (Array.isArray(out.srvs)) out.srvs = out.srvs.map(unwrap);
+        if (Array.isArray(out.uavs)) out.uavs = out.uavs.map(unwrap);
+        return out;
+      });
+      return !!raw.submitCommands(normalized, !!active);
     },
   };
 

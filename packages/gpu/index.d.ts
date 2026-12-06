@@ -885,6 +885,10 @@ export interface CasimirCommandEncoder {
   queueWait(queue: CasimirQueueName, fence: CasimirFenceResource | CasimirFenceHandle, value: number): this;
   /** Dispatches Bindless compute on the async queue. Outputs are next-frame visible. */
   dispatchAsyncCompute(desc: CasimirDispatchAsyncComputeDescriptor): this;
+  /** Acquires a transient aliased texture for the current frame. */
+  acquireTransientTexture(texture: CasimirTextureResource | CasimirTextureHandle): this;
+  /** Releases a transient aliased texture after its last use this frame. */
+  releaseTransientTexture(texture: CasimirTextureResource | CasimirTextureHandle): this;
   /** Queues the temporal, FSR, or DLSS-RR denoiser/upscaler pass. */
   runDenoiserPass(desc: CasimirDenoiserPassDescriptor): this;
   /** Queues ReSTIR direct lighting. */
