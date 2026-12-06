@@ -68,6 +68,12 @@ const shader = gpu.createShaderModule({
   entryPoint: 'CSMain',
   target: 'cs_6_5',
 });
+const halfShader = gpu.createShaderModule({
+  hlsl: '[numthreads(1,1,1)] void CSMain() {}',
+  entryPoint: 'CSMain',
+  target: 'cs_6_6',
+  options: { enable16BitTypes: true, hlslVersion: '2021', optimizationLevel: 2 },
+});
 const pipeline = gpu.createComputePipeline({ shader });
 const bindlessPipeline = gpu.createComputePipeline({ shader, bindless: true });
 const bindlessSrv: number = gpu.getDescriptorIndex(tlas, 'srv');
@@ -118,6 +124,7 @@ gpu.destroy(storage);
 gpu.destroy(pipeline);
 gpu.destroy(bindlessPipeline);
 gpu.destroy(shader);
+gpu.destroy(halfShader);
 gpu.destroy(tlas);
 gpu.destroy(blas);
 gpu.destroy(indexBuffer);

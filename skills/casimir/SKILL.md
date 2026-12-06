@@ -132,6 +132,11 @@ Storage buffers can be written as UAVs and read as SRVs. Use `writeTexture()` fo
 uploads; BC6H/BC7 rectangles must be aligned to 4x4 blocks and `depth32float` is not a storage
 texture.
 
+SM 6.6 work is capability-gated: check `features.bindlessSm66`, `apiSupport.bindlessSm66`,
+`features.int64TypedAtomics`, `features.waveOps`, and `features.nativeFp16`. Create a Bindless
+pipeline with `{ bindless: true }` and pass `getDescriptorIndex(resource, 'srv' | 'uav')` indices
+through root constants. Native `float16_t` also requires `options.enable16BitTypes`.
+
 ## 6. Deterministic Code-to-Video
 
 Drive animation from the `requestAnimationFrame` timestamp argument, not from wall clock deltas.

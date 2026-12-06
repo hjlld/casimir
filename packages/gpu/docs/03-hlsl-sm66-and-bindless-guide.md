@@ -67,6 +67,17 @@ Visibility-buffer packing requires typed 64-bit atomic support. The Phase G test
 triangle ID into `RG32_UINT` and uses `InterlockedMax` on the 64-bit value. The implementation must
 report `E_UNSUPPORTED_FEATURE` when the hardware bit is false.
 
+```hlsl
+RWTexture2D<uint64_t> visibility = ResourceDescriptorHeap[visibilityUav];
+
+uint64_t candidate = (uint64_t(depthKey) << 32) | uint64_t(triangleId);
+uint64_t previous;
+InterlockedMax(visibility[pixel], candidate, previous);
+```
+
+The material-resolve pass treats the buffer as `Texture2D<uint2>`, unpacks depth and triangle ID,
+then samples a material texture from another descriptor. Example 13 implements this complete path.
+
 ## Wave intrinsics
 
 Wave operations are capability-gated by `features.waveOps`. Use them for per-warp reduction and
@@ -76,6 +87,22 @@ histogram compaction, but do not assume a fixed wave width.
 
 Native half operations require both `features.nativeFp16` and explicit compiler opt-in. Requesting
 the compiler mode on unsupported hardware must fail with `E_UNSUPPORTED_FEATURE`.
+
+```ts
+const shader = gpu.createShaderModule({
+  hlsl,
+  entryPoint: 'CSMain',
+  target: 'cs_6_6',
+  options: {
+    enable16BitTypes: true,
+    hlslVersion: '2021',
+    optimizationLevel: 3,
+  },
+});
+```
+
+Supported target profiles are `cs_6_5`, `cs_6_6`, `cs_6_7`, `ms_6_6`, `as_6_6`,
+`ps_6_6`, and `lib_6_6`. Other profiles fail as `E_SHADER_COMPILE`.
 
 ## DXC diagnostics
 

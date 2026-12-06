@@ -328,6 +328,7 @@ All examples ship as `casimir://examples/<file>` inside Casimir and as files und
 | `09_webgpu_zero_copy_import.html` | `importWebGPUTexture`, `importWebGPUBuffer` |
 | `10_sota_restir_megalights.html` | `runRestirDiPass` with 128 lights |
 | `11_sota_restir_gi_radiance_cache.html` | `runRestirGiPass` on a Cornell Box |
+| `13_gpu_sm66_bindless_64bit_atomics.html` | SM 6.6 Bindless 64-bit visibility buffer and Wave statistics |
 
 ## 8. Fallback contract
 

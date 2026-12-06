@@ -37,7 +37,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 | `importWebGPUTexture(texture)` | texture resource | Zero-copy Dawn import by label |
 | `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
 | `importWebGpuResource(label, isBuffer?)` | resource | Raw import protocol |
-| `createShaderModule(desc)` | shader resource | HLSL or DXIL |
+| `createShaderModule(desc)` | shader resource | HLSL/DXIL plus explicit DXC options |
 | `createBLAS(desc)` | BLAS resource | Vertex positions at offset 0 |
 | `createTLAS(desc)` | TLAS resource | Row-major 3x4 instance transforms |
 | `updateTLAS(tlas, instances)` | `boolean` | Rebuilds instances for later frames |
@@ -75,6 +75,9 @@ block-aligned rectangle. The texture must include `COPY_DST` usage.
 shading-rate images.
 
 ## Compute dispatch
+
+`createShaderModule` accepts `{ hlsl, dxil, entryPoint, target, options }`. Compiler options are
+`enable16BitTypes`, `hlslVersion` (`2018` or `2021`), and `optimizationLevel` (`0..3`).
 
 ```ts
 gpu.createCommandEncoder().dispatchCompute({

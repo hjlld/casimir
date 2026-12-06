@@ -355,6 +355,16 @@ export interface CasimirTextureWriteDescriptor {
   bytesPerRow?: number;
 }
 
+/** Explicit DXC compilation controls for HLSL shader modules. */
+export interface CasimirShaderCompileOptions {
+  /** Enables native `float16_t` operations. Requires `features.nativeFp16`. */
+  enable16BitTypes?: boolean;
+  /** HLSL language version. Defaults to `2021`. */
+  hlslVersion?: '2018' | '2021';
+  /** DXC optimization level. Defaults to `3`. */
+  optimizationLevel?: 0 | 1 | 2 | 3;
+}
+
 /** Shader source descriptor. Provide exactly one of `hlsl` or `dxil`. */
 export interface CasimirShaderModuleDescriptor {
   /** UTF-8 HLSL source. */
@@ -363,8 +373,10 @@ export interface CasimirShaderModuleDescriptor {
   dxil?: Uint8Array | ArrayBuffer;
   /** Entry point name. Defaults to `CSMain`. */
   entryPoint?: string;
-  /** DXC target profile. The G1.1 implementation accepts compute profiles such as `cs_6_5`. */
+  /** DXC target profile: `cs_6_5`, `cs_6_6`, `cs_6_7`, `ms_6_6`, `as_6_6`, `ps_6_6`, or `lib_6_6`. */
   target?: string;
+  /** Explicit compiler options. The hardware capability is validated before compilation. */
+  options?: CasimirShaderCompileOptions;
 }
 
 /** BLAS build descriptor. Vertex positions start at byte offset 0 of each vertex. */

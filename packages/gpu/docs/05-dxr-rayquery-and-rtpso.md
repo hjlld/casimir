@@ -24,6 +24,23 @@ bool shadowed = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 Use inline RayQuery when the renderer already owns a raster G-buffer and needs shadows, reflections,
 or contact AO.
 
+### Multiple TLAS objects through Bindless
+
+Create each TLAS with its own stable descriptor and pass both indices to one shader:
+
+```ts
+const tlasAIndex = gpu.getDescriptorIndex(tlasA, 'srv');
+const tlasBIndex = gpu.getDescriptorIndex(tlasB, 'srv');
+```
+
+```hlsl
+RaytracingAccelerationStructure sceneA = ResourceDescriptorHeap[tlasAIndex];
+RaytracingAccelerationStructure sceneB = ResourceDescriptorHeap[tlasBIndex];
+```
+
+Each descriptor is refreshed in place when the TLAS switches internal frame slots. The shader sees
+the same index every frame. Example 13 combines this with a 64-bit soft-raster visibility buffer.
+
 ## Acceleration-structure updates
 
 - Keep static geometry in a BLAS and transform it through TLAS instances.
