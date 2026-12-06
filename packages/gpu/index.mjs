@@ -56,6 +56,28 @@ function makeResource(raw, kind, handle) {
   };
 }
 
+function makeHardwareRecorder(raw, handle) {
+  const resource = makeResource(raw, 'recorder', handle);
+  return {
+    ...resource,
+    recordTexture(texture, frameIndex = 0) {
+      if (!raw || typeof raw.recordTexture !== 'function' || !resource.handle) {
+        return false;
+      }
+      return !!raw.recordTexture(
+        resource.handle, unwrap(texture), frameIndex || 0,
+      );
+    },
+    finish() {
+      if (!raw || typeof raw.finishHardwareRecorder !== 'function' ||
+          !resource.handle) {
+        return false;
+      }
+      return !!raw.finishHardwareRecorder(resource.handle);
+    },
+  };
+}
+
 export function isNativeGpuAvailable() {
   return !!getRawGpu();
 }
@@ -228,6 +250,40 @@ export function requestCasimirGpuDevice() {
       const h = raw && typeof raw.createFence === 'function'
         ? raw.createFence(initialValue) : 0;
       return makeResource(raw, 'fence', h);
+    },
+
+    createHardwareRecorder(desc = {}) {
+      const h = raw && typeof raw.createHardwareRecorder === 'function'
+        ? raw.createHardwareRecorder(desc) : 0;
+      return makeHardwareRecorder(raw, h);
+    },
+
+    recordTexture(recorder, texture, frameIndex = 0) {
+      if (!raw || typeof raw.recordTexture !== 'function') return false;
+      return !!raw.recordTexture(
+        unwrap(recorder), unwrap(texture), frameIndex || 0,
+      );
+    },
+
+    finishHardwareRecorder(recorder) {
+      if (!raw || typeof raw.finishHardwareRecorder !== 'function') return false;
+      return !!raw.finishHardwareRecorder(unwrap(recorder));
+    },
+
+    createVideoTexture(assetUri, desc = {}) {
+      const h = raw && typeof raw.createVideoTexture === 'function'
+        ? raw.createVideoTexture(String(assetUri || ''), {
+            width: desc.width || 0,
+            height: desc.height || 0,
+            frameIndex: desc.frameIndex || 0,
+          })
+        : 0;
+      return {
+        ...makeResource(raw, 'texture', h),
+        width: desc.width || 0,
+        height: desc.height || 0,
+        colorMetadata: desc.colorMetadata,
+      };
     },
 
     createRtPipeline(desc = {}) {

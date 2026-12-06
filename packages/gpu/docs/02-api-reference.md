@@ -38,6 +38,10 @@ corresponding `apiSupport` entry is true.
 | `writeTexture(texture, desc, data)` | `boolean` | Uploads one mip/array layer rectangle |
 | `loadAssetToBuffer(uri, buffer, options?)` | `boolean` | Authorized DirectStorage transfer |
 | `loadAssetToTexture(uri, texture, options)` | `boolean` | Authorized DirectStorage texture transfer |
+| `createHardwareRecorder(desc)` | recorder | Live NVENC session and muxed output |
+| `recordTexture(recorder, texture, frame?)` | `boolean` | Submits a completed texture to NVENC |
+| `finishHardwareRecorder(recorder)` | `boolean` | Flushes and remuxes the output |
+| `createVideoTexture(uri, desc)` | video texture | Hardware-decoded authorized video frame |
 | `importWebGPUTexture(texture)` | texture resource | Zero-copy Dawn import by label |
 | `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
 | `importWebGpuResource(label, isBuffer?)` | resource | Raw import protocol |
@@ -91,6 +95,14 @@ The transfer is rejected if the live DirectStorage queue does not report compres
 Texture loads require `COPY_DST`, a non-empty destination rectangle, and valid mip/layer indices.
 Pass `bytesPerRow` when the file is tightly packed. Otherwise the source rows must match the D3D12
 copyable footprint pitch. BC6H and BC7 require 4x4 block-aligned rectangles.
+
+## Video
+
+`createHardwareRecorder` supports `h264`, `hevc10`, and `av1`. The returned recorder has
+`recordTexture(texture, frameIndex?)` and `finish()` convenience methods.
+
+`createVideoTexture` accepts an authorized `casimir-asset://` URI, decodes one frame through the
+GPU process, and returns a sampled Bindless texture. It also retains optional HDR color metadata.
 
 ## Compute dispatch
 

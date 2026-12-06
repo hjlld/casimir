@@ -102,6 +102,29 @@ const rtPipeline = gpu.createRtPipeline({
   maxAttributeBytes: 8,
   maxTraceRecursionDepth: 2,
 });
+const hardwareRecorder = gpu.createHardwareRecorder({
+  width: 256,
+  height: 256,
+  fps: 60,
+  codec: 'hevc10',
+  outputPath: 'C:\\cu_x\\captures\\type-test.mp4',
+});
+const videoTexture = gpu.createVideoTexture(
+  'casimir-asset://test/clip.mp4',
+  {
+    width: 1920,
+    height: 1080,
+    frameIndex: 12,
+    colorMetadata: {
+      transfer: 'pq',
+      primaries: 'bt2020',
+      masteringMaxLuminance: 1000,
+    },
+  },
+);
+gpu.createCommandEncoder()
+  .compositeToCanvas({ source: videoTexture, mode: 'replace' })
+  .submit(false);
 const asyncFence = gpu.createFence(0);
 const transientA = gpu.createTransientTexture({
   width: 256, height: 256, format: 'rgba8unorm',
@@ -154,6 +177,9 @@ gpu.createCommandEncoder()
   .compositeToCanvas({ source: hdr, mode: 'replace', opacity: 1 })
   .submit(true);
 
+const recorderAccepted: boolean = hardwareRecorder.recordTexture(hdr, 1);
+const recorderFinished: boolean = hardwareRecorder.finish();
+
 gpu.createCommandEncoder()
   .dispatchAsyncCompute({ pipeline: bindlessPipeline, workgroups: [1,1,1] })
   .queueSignal('async', asyncFence, 1)
@@ -204,6 +230,9 @@ void bindlessUav;
 void transientSaved;
 void assetQueued;
 void assetTextureQueued;
+void recorderAccepted;
+void recorderFinished;
+void videoTexture;
 
 if (window.casimir?.gpu) {
   window.casimir.gpu.pushErrorScope('shader-compilation');

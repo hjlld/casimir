@@ -92,12 +92,41 @@ never mislabeled as a successful compressed transfer.
 
 ## Hardware recording
 
-`createHardwareRecorder()` will accept a texture handle and record it through a hardware encoder.
-The current video module is only a capability probe, so `apiSupport.videoEncode` remains false until
-session creation, resource registration, frame submission, bitstream extraction, and muxing work.
+`createHardwareRecorder()` opens a real NVENC session, registers an input texture, submits frames,
+locks the output bitstream, and remuxes it without a GPL encoder.
+
+```ts
+const recorder = gpu.createHardwareRecorder({
+  width: 1920,
+  height: 1080,
+  fps: 60,
+  codec: 'hevc10',
+  outputPath: 'captures/hardware.mp4',
+});
+
+recorder.recordTexture(hdrTexture, frameIndex);
+recorder.finish();
+```
+
+Supported codecs are H.264, 10-bit HEVC, and 10-bit AV1 when the installed NVENC hardware supports
+them. `apiSupport.videoEncode` becomes true only after a live session initializes successfully.
 
 ## Hardware video textures
 
-`createVideoTexture()` will combine demux, hardware decode, YUV conversion, and HDR metadata
-preservation. It is a separate G4.3 milestone because decode and encode share neither their API
-surface nor their implementation path.
+`createVideoTexture()` accepts only an authorized `casimir-asset://` URI. The Browser mount broker
+resolves the file outside the Renderer, and the GPU process performs a D3D12VA hardware decode,
+converts the frame to BGRA, creates a DEFAULT-heap texture with a Bindless SRV, and uploads the
+decoded frame.
+
+```ts
+const frame = gpu.createVideoTexture('casimir-asset://media/clip.mp4', {
+  width: 1920,
+  height: 1080,
+  frameIndex: 120,
+  colorMetadata: { transfer: 'pq', primaries: 'bt2020' },
+});
+```
+
+Decode failure is structured and visible. A software-only fallback is not reported as hardware
+decode, and the Renderer never receives the canonical filesystem path. `apiSupport.videoDecode`
+becomes true after a hardware decode succeeds.

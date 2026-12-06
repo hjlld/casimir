@@ -52,7 +52,8 @@ export type CasimirGpuResourceKind =
   | 'blas'
   | 'tlas'
   | 'pipeline'
-  | 'fence';
+  | 'fence'
+  | 'recorder';
 
 /**
  * A native GPU resource with explicit lifetime management.
@@ -76,6 +77,15 @@ export interface CasimirGpuResource<
 export type CasimirBufferResource = CasimirGpuResource<'buffer', CasimirBufferHandle>;
 /** Texture resource returned by {@link CasimirNativeGpuDevice.createTexture}. */
 export type CasimirTextureResource = CasimirGpuResource<'texture', CasimirTextureHandle>;
+/** Hardware-decoded frame exposed as a Bindless texture. */
+export type CasimirVideoTextureResource = CasimirTextureResource & {
+  /** Decoded width in pixels. */
+  readonly width: number;
+  /** Decoded height in pixels. */
+  readonly height: number;
+  /** Metadata carried into the texture resource contract. */
+  readonly colorMetadata?: CasimirVideoColorMetadata;
+};
 /** Shader module returned by {@link CasimirNativeGpuDevice.createShaderModule}. */
 export type CasimirShaderResource = CasimirGpuResource<'shader', CasimirShaderHandle>;
 /** BLAS returned by {@link CasimirNativeGpuDevice.createBLAS}. */
@@ -93,6 +103,17 @@ export type CasimirRtPipelineResource =
   CasimirGpuResource<'pipeline', CasimirRtPipelineHandle>;
 /** Timeline fence resource. */
 export type CasimirFenceResource = CasimirGpuResource<'fence', CasimirFenceHandle>;
+/** Owner of a live NVENC session with a muxed output file. */
+export interface CasimirHardwareRecorderResource
+  extends CasimirGpuResource<'recorder', CasimirRecorderHandle> {
+  /** Encodes one native texture at its current completed contents. */
+  recordTexture(
+    texture: CasimirTextureResource | CasimirTextureHandle,
+    frameIndex?: number,
+  ): boolean;
+  /** Flushes packets, remuxes the output, and releases the session. */
+  finish(): boolean;
+}
 
 /** Handles that own persistent bindless descriptors. */
 export type CasimirBindableHandle =
@@ -552,6 +573,42 @@ export interface CasimirRtPipelineDescriptor {
   hitGroupName?: string;
 }
 
+/** Hardware recorder initialization. */
+export interface CasimirHardwareRecorderDescriptor {
+  /** Encoded texture width. */
+  width: number;
+  /** Encoded texture height. */
+  height: number;
+  /** Frame rate stored in the output. Defaults to 60. */
+  fps?: number;
+  /** H.264, 10-bit HEVC, or 10-bit AV1. */
+  codec?: 'h264' | 'hevc10' | 'av1';
+  /** `.mp4` or `.mkv` output path. */
+  outputPath: string;
+}
+
+/** Static HDR color metadata retained with a decoded video texture. */
+export interface CasimirVideoColorMetadata {
+  /** Transfer function such as `pq` or `hlg`. */
+  transfer?: 'srgb' | 'pq' | 'hlg' | 'linear';
+  /** Source color primaries such as `bt2020`. */
+  primaries?: 'bt709' | 'bt2020';
+  /** Mastering maximum luminance in nits. */
+  masteringMaxLuminance?: number;
+}
+
+/** Hardware video frame decode descriptor. */
+export interface CasimirVideoTextureDescriptor {
+  /** Output width in pixels. */
+  width: number;
+  /** Output height in pixels. */
+  height: number;
+  /** Zero-based decoded frame index. Defaults to 0. */
+  frameIndex?: number;
+  /** Optional HDR metadata retained by the JS texture wrapper. */
+  colorMetadata?: CasimirVideoColorMetadata;
+}
+
 /** Full DXR dispatch using the pipeline's generated SBT. */
 export interface CasimirDispatchRaysDescriptor {
   /** RT state-object pipeline. */
@@ -903,6 +960,25 @@ export interface CasimirNativeGpuDevice {
   ): boolean;
   /** Creates a CPU-addressable timeline fence. */
   createFence(initialValue?: number): CasimirFenceResource;
+  /** Creates a real NVENC session and output muxer. */
+  createHardwareRecorder(
+    desc: CasimirHardwareRecorderDescriptor,
+  ): CasimirHardwareRecorderResource;
+  /** Low-level raw recorder frame submission. */
+  recordTexture(
+    recorder: CasimirHardwareRecorderResource | CasimirRecorderHandle,
+    texture: CasimirTextureResource | CasimirTextureHandle,
+    frameIndex?: number,
+  ): boolean;
+  /** Low-level raw recorder finalization. */
+  finishHardwareRecorder(
+    recorder: CasimirHardwareRecorderResource | CasimirRecorderHandle,
+  ): boolean;
+  /** Decodes one hardware video frame from an authorized mounted asset. */
+  createVideoTexture(
+    assetUri: `casimir-asset://${string}`,
+    desc: CasimirVideoTextureDescriptor,
+  ): CasimirVideoTextureResource;
   /**
    * Creates a native texture.
    * @example

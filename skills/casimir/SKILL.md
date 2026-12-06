@@ -158,6 +158,10 @@ Casimir's virtual clock then produces identical frames on every run.
 Allowed codecs are `hevc10`, `h264`, `av1`, `prores`, `ffv1`, `png`. Hardware encoders plus LGPL
 software encoders only. Never propose a GPL encoder.
 
+For direct native recording, call `gpu.createHardwareRecorder()`, submit completed textures with
+`recorder.recordTexture()`, and call `recorder.finish()` before navigation. Treat
+`apiSupport.videoEncode` as live-session truth.
+
 ## 7. Local assets
 
 Never hardcode a filesystem path. Ask the host what the user authorized with
@@ -173,6 +177,10 @@ const bytes = await casimir.mounts.fetchAsset('casimir-asset://my-assets/hero.gl
 To send an authorized mounted asset into VRAM, use `gpu.loadAssetToBuffer(uri, buffer, options)` or
 `gpu.loadAssetToTexture(uri, texture, options)`. Check `apiSupport.directStorage` first. Mark
 GDeflate content explicitly with `compression: 'gdeflate'` and `uncompressedSize`.
+
+For video, pass an authorized URI to `gpu.createVideoTexture(uri, descriptor)`. The GPU process
+resolves the Browser-authorized path, performs hardware decode, and returns a Bindless texture.
+Do not pass local filesystem paths to these APIs.
 
 ## 8. Failure modes to check before reporting done
 
