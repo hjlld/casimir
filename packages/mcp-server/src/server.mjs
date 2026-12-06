@@ -6,7 +6,7 @@ import { bmpBufferToPngBuffer } from './bmp_to_png.mjs';
 
 const SERVER_INFO = {
   name: '@casimir-gpu/mcp',
-  version: '1.0.0',
+  version: '1.0.0-alpha.1',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -72,6 +72,20 @@ const TOOLS = [
       properties: {
         enhanceLevel: { type: 'integer', minimum: 0, maximum: 3, description: '0=L0 Native, 1=L1 Depth, 2=L2 DXR, 3=Track 2 Path Tracing' },
         featureMask: { type: 'integer', description: 'Bitmask of CU_FEAT_* flags.' },
+        preset: { type: 'string', enum: ['native', 'low', 'medium', 'high', 'custom'] },
+        upscaler: { type: 'string', enum: ['off', 'fsr', 'dlss'] },
+        frameGen: { type: 'string', enum: ['off', 'fsr31', 'dlssg'] },
+        renderScale: { type: 'number', minimum: 0.5, maximum: 1.0 },
+        sharpness: { type: 'number', minimum: 0.0, maximum: 1.0 },
+        reflex: { type: 'string', enum: ['off', 'on', 'boost'] },
+        ao: { type: 'string', enum: ['off', 'gtao', 'dxr'] },
+        gi: { type: 'string', enum: ['off', 'ssgi', 'dxr'] },
+        reflections: { type: 'string', enum: ['off', 'ssr', 'dxr'] },
+        temporal: { type: 'string', enum: ['auto', 'off', 'on'] },
+        tonemap: { type: 'boolean' },
+        autoTune: { type: 'boolean' },
+        pathTracing: { type: 'boolean' },
+        dlssRr: { type: 'string', enum: ['off', 'dlaa', 'quality', 'balanced'] },
         debugView: { type: 'integer', minimum: 0, maximum: 5 },
         splitCompare: { type: 'integer', minimum: 0, maximum: 1 },
         splitRatio: { type: 'number', minimum: 0.0, maximum: 1.0 },

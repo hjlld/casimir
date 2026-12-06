@@ -21,8 +21,10 @@ export declare const CASIMIR_FEAT: Readonly<{
   TONEMAP: number;
   TEMPORAL: number;
   PATH_TRACE: number;
-  AI_AUTOTUNE: number;
+  RESTIR_GI: number;
   DLSS_FG: number;
+  REFLEX: number;
+  AI_AUTOTUNE: number;
 }>;
 
 export declare const CASIMIR_DEBUG_VIEW: Readonly<{
@@ -42,6 +44,7 @@ export interface CasimirMaterialDesc {
   ior?: number;
   transmission?: number;
   clearcoat?: number;
+  clearcoatRough?: number;
   flags?: number;
 }
 
@@ -63,13 +66,20 @@ export interface CasimirInstanceDesc {
 export interface CasimirCameraDesc {
   viewMatrix: Float32Array | number[]; // 16 floats column-major
   projMatrix: Float32Array | number[]; // 16 floats column-major
+  prevViewMatrix?: Float32Array | number[]; // 16 floats column-major
+  prevProjMatrix?: Float32Array | number[]; // 16 floats column-major
   cameraPos: [number, number, number];
   fovY?: number;
+  near?: number;
+  far?: number;
   nearPlane?: number;
   farPlane?: number;
+  isOrthographic?: boolean;
   spp?: number;
   maxBounces?: number;
   enableSky?: boolean;
+  sunDir?: [number, number, number];
+  skyIntensity?: number;
   exposure?: number;
   resetAccum?: boolean;
 }
@@ -113,11 +123,14 @@ export interface CasimirGraphicsConfig {
   upscalerSharpness: number;
   reflexBoost: number;
   dlssRrMode: number;
+  temporalMode: number;
+  preset: number;
 }
 
 export interface CasimirGraphicsSettings {
   preset: 'native' | 'low' | 'medium' | 'high' | 'custom';
   upscaler: 'off' | 'fsr' | 'dlss';
+  frameGen: 'off' | 'fsr31' | 'dlssg';
   renderScale: number;
   sharpness: number;
   reflex: 'off' | 'on' | 'boost';
