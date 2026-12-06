@@ -98,6 +98,7 @@ if (gpu.isNative) {
 | `getAdapterInfo()` | object | hardware `features`, build `apiSupport`, `limits`, API/device metadata |
 | `getLastShaderDiag()` | object | last DXC result with line and column in `message` |
 | `getLastError()` | object | `{ seq, code, category, phase, context, message }`, monotonically increasing |
+| `getDescriptorIndex(resource, viewType?)` | integer | Stable `ResourceDescriptorHeap` SRV/UAV index |
 | `pushErrorScope(filter)` / `popErrorScope(waitFrames)` | void / Promise | WebGPU style, resolves the first error or `null` |
 | `createBuffer({ size, usage, data })` | resource | `usage` from `CASIMIR_GPU_USAGE` |
 | `writeBuffer(buffer, offset, data)` | boolean | typed arrays or plain arrays |
@@ -107,7 +108,7 @@ if (gpu.isNative) {
 | `createBLAS({ vertexBuffer, vertexCount, vertexStride, indexBuffer, indexCount, flags })` | resource | position is read from vertex offset 0 |
 | `createTLAS({ instances })` | resource | each instance has `blas`, `instanceId`, `mask`, `flags`, `transform` |
 | `updateTLAS(tlas, instances)` | boolean | rebuild instances without recreating the TLAS |
-| `createComputePipeline({ shader })` | resource | one pipeline per shader module |
+| `createComputePipeline({ shader, bindless? })` | resource | fixed-slot or SM 6.6 Bindless pipeline |
 | `createCommandEncoder()` | encoder | records one frame, submit once |
 | `destroy(resourceOrHandle)` | boolean | explicit lifetime, nothing is garbage collected for you |
 

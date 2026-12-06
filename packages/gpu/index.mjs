@@ -128,6 +128,7 @@ export function requestCasimirGpuDevice() {
           shadingRateImageTileSize: 0,
           maxSrvDescriptors: 0,
           maxUavDescriptors: 0,
+          maxBindlessResources: 0,
         },
       };
     },
@@ -147,6 +148,11 @@ export function requestCasimirGpuDevice() {
         context: '',
         message: '',
       };
+    },
+
+    getDescriptorIndex(handle, viewType = 'srv') {
+      if (!raw || typeof raw.getDescriptorIndex !== 'function') return 0;
+      return raw.getDescriptorIndex(unwrap(handle), viewType === 'uav' ? 'uav' : 'srv');
     },
 
     pushErrorScope(filter = 'validation') {
@@ -259,7 +265,10 @@ export function requestCasimirGpuDevice() {
     },
 
     createComputePipeline(desc = {}) {
-      const h = raw ? raw.createComputePipeline({ shader: unwrap(desc.shader) }) : 0;
+      const h = raw ? raw.createComputePipeline({
+        shader: unwrap(desc.shader),
+        bindless: desc.bindless ? 1 : 0,
+      }) : 0;
       return makeResource(raw, 'pipeline', h);
     },
 

@@ -37,7 +37,7 @@ void CSMain(uint3 id : SV_DispatchThreadID) {
 }
 ```
 
-## Bindless layout after G1.2
+## Bindless layout
 
 The planned stable layout is:
 
@@ -48,13 +48,18 @@ The planned stable layout is:
 | `2..32767` | persistent pooled SRV/UAV descriptors |
 | `32768..65535` | transient compatibility descriptors |
 
-The planned API is `getDescriptorIndex(handle, 'srv' | 'uav')`. It returns a stable integer token.
-The token is not a raw descriptor-heap pointer.
+Use `getDescriptorIndex(handle, 'srv' | 'uav')`. It returns a stable integer index. The index is not
+a raw descriptor-heap pointer. `CANVAS_COLOR` is `0` and `CANVAS_DEPTH` is `1`.
 
 ```hlsl
 Texture2D<float4> albedo = ResourceDescriptorHeap[gParams[0].x];
 RWTexture2D<float4> output = ResourceDescriptorHeap[gParams[0].y];
 ```
+
+Create the pipeline with `{ bindless: true }`. Resources are assigned a token when created and keep
+the same index through TLAS frame-slot changes. After destroy, both the Renderer mapping and the GPU
+descriptor remain unavailable for a three-frame cooldown. The executor then poisons the pair with
+dummy descriptors and the token can be reused.
 
 ## 64-bit atomics
 

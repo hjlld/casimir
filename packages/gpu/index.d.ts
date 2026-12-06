@@ -83,6 +83,18 @@ export type CasimirTlasResource = CasimirGpuResource<'tlas', CasimirTlasHandle>;
 export type CasimirComputePipelineResource =
   CasimirGpuResource<'pipeline', CasimirComputePipelineHandle>;
 
+/** Handles that own persistent bindless descriptors. */
+export type CasimirBindableHandle =
+  | CasimirBufferHandle
+  | CasimirTextureHandle
+  | CasimirTlasHandle;
+
+/** Resource wrappers that own persistent bindless descriptors. */
+export type CasimirBindableResource =
+  | CasimirBufferResource
+  | CasimirTextureResource
+  | CasimirTlasResource;
+
 /** Texture formats understood by the Tier 1 contract. */
 export type CasimirTextureFormat =
   | 'rgba8unorm'
@@ -235,6 +247,8 @@ export interface CasimirDeviceLimits {
   maxSrvDescriptors: number;
   /** Legacy fixed UAV-table capacity. */
   maxUavDescriptors: number;
+  /** Maximum simultaneously live resources with a bindless descriptor pair. */
+  maxBindlessResources: number;
 }
 
 /** Structured adapter snapshot returned by {@link CasimirNativeGpuDevice.getAdapterInfo}. */
@@ -393,6 +407,11 @@ export interface CasimirTlasDescriptor {
 export interface CasimirComputePipelineDescriptor {
   /** Compiled compute shader. */
   shader: CasimirShaderResource | CasimirShaderHandle;
+  /**
+   * Uses the SM 6.6 bindless root signature and `ResourceDescriptorHeap`.
+   * Requires both `features.bindlessSm66` and `apiSupport.bindlessSm66`.
+   */
+  bindless?: boolean;
 }
 
 /** A single compute dispatch. */
@@ -563,6 +582,15 @@ export interface CasimirNativeGpuDevice {
   getLastShaderDiag(): CasimirShaderDiagnostics;
   /** Returns the most recent structured host error plus `seq` and `message` compatibility fields. */
   getLastError(): CasimirGpuError & { seq: number };
+  /**
+   * Returns the stable heap index for a resource view.
+   * @remarks Indices are stable until the resource is destroyed. The call is synchronous.
+   * Canvas indices are `0` for color and `1` for depth. Returns `0` for invalid resources.
+   */
+  getDescriptorIndex(
+    resource: CasimirBindableResource | CasimirBindableHandle,
+    viewType?: 'srv' | 'uav',
+  ): CasimirDescriptorIndex;
   /** Pushes a category-specific validation scope. */
   pushErrorScope(filter?: CasimirErrorFilter): void;
   /** Pops one scope and resolves a matching error, or `null` when none occurred. */

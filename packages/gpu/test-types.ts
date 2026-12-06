@@ -17,11 +17,13 @@ const bindlessApi: boolean = adapter.apiSupport.bindlessSm66;
 const bufferUavApi: boolean = adapter.apiSupport.bufferUav;
 const textureWriteApi: boolean = adapter.apiSupport.textureWrite;
 const constantsLimit: number = adapter.limits.maxConstantDwords;
+const bindlessLimit: number = adapter.limits.maxBindlessResources;
 void bindlessHardware;
 void bindlessApi;
 void bufferUavApi;
 void textureWriteApi;
 void constantsLimit;
+void bindlessLimit;
 
 const vertices = new Float32Array([
   -1, -1, 0,
@@ -67,6 +69,11 @@ const shader = gpu.createShaderModule({
   target: 'cs_6_5',
 });
 const pipeline = gpu.createComputePipeline({ shader });
+const bindlessPipeline = gpu.createComputePipeline({ shader, bindless: true });
+const bindlessSrv: number = gpu.getDescriptorIndex(tlas, 'srv');
+const bindlessUav: number = gpu.getDescriptorIndex(hdr, 'uav');
+// @ts-expect-error Shader modules do not own bindless resource descriptors.
+gpu.getDescriptorIndex(shader, 'srv');
 
 const commands: CasimirRawGpuCommand[] = [{
   op: 'dispatch',
@@ -98,6 +105,8 @@ const error: CasimirGpuError | null = await gpu.popErrorScope(3);
 const code: CasimirErrorCode | undefined = error?.code;
 void code;
 void native;
+void bindlessSrv;
+void bindlessUav;
 
 if (window.casimir?.gpu) {
   window.casimir.gpu.pushErrorScope('shader-compilation');
@@ -107,6 +116,7 @@ gpu.destroy(hdr);
 gpu.destroy(albedo);
 gpu.destroy(storage);
 gpu.destroy(pipeline);
+gpu.destroy(bindlessPipeline);
 gpu.destroy(shader);
 gpu.destroy(tlas);
 gpu.destroy(blas);

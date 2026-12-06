@@ -17,7 +17,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 `features`, `apiSupport`, and `limits`.
 
 `features` is hardware truth. `apiSupport` is implementation truth. `limits.maxConstantDwords` is
-64.
+64. `limits.maxBindlessResources` is 16,383 when the stable Bindless pool is available.
 
 ## Methods
 
@@ -27,6 +27,7 @@ skeleton but report `apiSupport` false until their execution slice lands.
 | `getAdapterInfo()` | adapter | Hardware, API support, and limits |
 | `getLastShaderDiag()` | diagnostic | DXC status, warning count, source positions |
 | `getLastError()` | error record | `seq`, `code`, `category`, `phase`, `context`, `message` |
+| `getDescriptorIndex(resource, viewType?)` | descriptor index | Stable SRV/UAV heap index; synchronous |
 | `pushErrorScope(filter?)` | `void` | Pushes exact-category error routing |
 | `popErrorScope(waitFrames?)` | `Promise<error| null>` | Resolves the first matching error |
 | `createBuffer(desc)` | buffer resource | Size, usage, and optional initial bytes |
@@ -102,6 +103,11 @@ or `multiply`.
 
 The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
 `runRestirGiPass`, `compositeToCanvas`, and `submit`.
+
+Pass `{ shader, bindless: true }` to `createComputePipeline` when
+`features.bindlessSm66 && apiSupport.bindlessSm66` is true. The shader can then access
+`ResourceDescriptorHeap[gpu.getDescriptorIndex(resource)]`. Indices remain stable until destroy and
+are recycled only after three further frames.
 
 ## Errors
 
