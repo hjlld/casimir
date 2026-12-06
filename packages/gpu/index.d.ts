@@ -41,6 +41,7 @@ export type CasimirAnyHandle =
   | CasimirBlasHandle
   | CasimirTlasHandle
   | CasimirComputePipelineHandle
+  | CasimirRtPipelineHandle
   | CasimirFenceHandle;
 
 /** Logical resource category reported by a resource wrapper. */
@@ -87,6 +88,9 @@ export type CasimirComputePipelineResource =
 /** Mesh/amplification pipeline returned by {@link CasimirNativeGpuDevice.createMeshPipeline}. */
 export type CasimirMeshPipelineResource =
   CasimirGpuResource<'pipeline', CasimirMeshPipelineHandle>;
+/** Full DXR state object with an automatically managed shader binding table. */
+export type CasimirRtPipelineResource =
+  CasimirGpuResource<'pipeline', CasimirRtPipelineHandle>;
 /** Timeline fence resource. */
 export type CasimirFenceResource = CasimirGpuResource<'fence', CasimirFenceHandle>;
 
@@ -524,6 +528,46 @@ export interface CasimirMeshPipelineDescriptor {
   rasterFlags?: number;
 }
 
+/** DXR library shader inputs and export names for a full RT pipeline. */
+export interface CasimirRtPipelineDescriptor {
+  /** Library shader compiled with target `lib_6_6` and export `RayGen`. */
+  rayGenShader: CasimirShaderResource | CasimirShaderHandle;
+  /** Library shader compiled with target `lib_6_6` and export `Miss`. */
+  missShader: CasimirShaderResource | CasimirShaderHandle;
+  /** Library shader compiled with target `lib_6_6` and export `ClosestHit`. */
+  closestHitShader: CasimirShaderResource | CasimirShaderHandle;
+  /** Maximum ray payload bytes. Defaults to 16. */
+  maxPayloadBytes?: number;
+  /** Maximum hit attribute bytes. Defaults to 8. */
+  maxAttributeBytes?: number;
+  /** Maximum ray recursion depth, clamped to 1..31. Defaults to 2. */
+  maxTraceRecursionDepth?: number;
+  /** Ray generation export name. Defaults to `RayGen`. */
+  rayGenExport?: string;
+  /** Miss export name. Defaults to `Miss`. */
+  missExport?: string;
+  /** Closest-hit export name. Defaults to `ClosestHit`. */
+  closestHitExport?: string;
+  /** Hit-group export name. Defaults to `HitGroup`. */
+  hitGroupName?: string;
+}
+
+/** Full DXR dispatch using the pipeline's generated SBT. */
+export interface CasimirDispatchRaysDescriptor {
+  /** RT state-object pipeline. */
+  pipeline: CasimirRtPipelineResource | CasimirRtPipelineHandle;
+  /** UAV texture written by the ray-generation shader. */
+  output: CasimirTextureResource | CasimirTextureHandle;
+  /** Dispatch width. Zero uses the output texture width. */
+  width?: number;
+  /** Dispatch height. Zero uses the output texture height. */
+  height?: number;
+  /** Ray depth. Defaults to 1. */
+  depth?: number;
+  /** Up to 64 root-constant DWORDs. */
+  constants?: Float32Array | Uint32Array | Int32Array | ArrayBuffer | number[];
+}
+
 /** One render-pass color attachment. */
 export interface CasimirRenderPassColorAttachment {
   /** Render-target texture. */
@@ -733,6 +777,7 @@ export type CasimirRawGpuCommand =
   | ({ op: 'beginPass' } & CasimirRenderPassDescriptor)
   | { op: 'endPass' }
   | ({ op: 'dispatchMesh' } & CasimirDispatchMeshDescriptor)
+  | ({ op: 'dispatchRays' } & CasimirDispatchRaysDescriptor)
   | ({ op: 'executeIndirect' } & CasimirExecuteIndirectDescriptor)
   | { op: 'updateTLAS'; handle: CasimirTlasResource | CasimirTlasHandle; instances: CasimirTlasInstance[] };
 
@@ -752,6 +797,8 @@ export interface CasimirCommandEncoder {
   endRenderPass(): this;
   /** Dispatches a mesh pipeline inside the active render pass. */
   dispatchMesh(desc: CasimirDispatchMeshDescriptor): this;
+  /** Dispatches rays with a complete DXR state object and generated SBT. */
+  dispatchRays(desc: CasimirDispatchRaysDescriptor): this;
   /** Executes GPU-authored compute or mesh dispatch arguments. */
   executeIndirect(desc: CasimirExecuteIndirectDescriptor): this;
   /** Queues a timeline signal on the selected queue. */
@@ -906,6 +953,8 @@ export interface CasimirNativeGpuDevice {
   createComputePipeline(desc: CasimirComputePipelineDescriptor): CasimirComputePipelineResource;
   /** Creates a mesh/amplification pipeline using the Bindless root signature. */
   createMeshPipeline(desc: CasimirMeshPipelineDescriptor): CasimirMeshPipelineResource;
+  /** Creates a complete DXR state object and uploads its aligned SBT. */
+  createRtPipeline(desc: CasimirRtPipelineDescriptor): CasimirRtPipelineResource;
   /** Creates a frame command encoder. */
   createCommandEncoder(): CasimirCommandEncoder;
   /** Low-level raw command submission used by the encoder. */

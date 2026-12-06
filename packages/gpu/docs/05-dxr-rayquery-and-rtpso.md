@@ -50,8 +50,34 @@ the same index every frame. Example 13 combines this with a 64-bit soft-raster v
 
 ## Full RTPSO
 
-G4.1 will add `createRtPipeline()` and `dispatchRays()` with automatic state-object and SBT
-management. Until `apiSupport.rtpso` is true, use inline RayQuery.
+`createRtPipeline()` and `dispatchRays()` provide automatic state-object and shader-binding-table
+management. Use them only when `apiSupport.rtpso` is true.
+
+```ts
+const rayGen = gpu.createShaderModule({
+  hlsl: rayGenSource, entryPoint: 'RayGen', target: 'lib_6_6',
+});
+const miss = gpu.createShaderModule({
+  hlsl: missSource, entryPoint: 'Miss', target: 'lib_6_6',
+});
+const closestHit = gpu.createShaderModule({
+  hlsl: closestHitSource, entryPoint: 'ClosestHit', target: 'lib_6_6',
+});
+const rt = gpu.createRtPipeline({
+  rayGenShader: rayGen,
+  missShader: miss,
+  closestHitShader: closestHit,
+});
+
+gpu.createCommandEncoder()
+  .dispatchRays({ pipeline: rt, output, constants: descriptorIndices })
+  .compositeToCanvas({ source: output })
+  .submit(true);
+```
+
+The state object uses the global Bindless root signature, one triangle hit group, and explicit
+payload, attribute, and recursion limits. The runtime uploads 64-byte-aligned ray-generation, miss,
+and hit-group records. Destroying the RT pipeline releases the state object and SBT.
 
 RTPSO should be selected when the effect needs programmable hit groups, recursive rays, or hardware
 ray generation. Simple shadows and reflections generally cost less as inline RayQuery passes.

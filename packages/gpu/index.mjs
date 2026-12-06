@@ -126,6 +126,7 @@ export function requestCasimirGpuDevice() {
           videoEncode: false,
           videoDecode: false,
           rtpso: false,
+          rtExtensions: { ser:false, omm:false },
         },
         limits: {
           maxBufferBytesMB: 0,
@@ -227,6 +228,12 @@ export function requestCasimirGpuDevice() {
       const h = raw && typeof raw.createFence === 'function'
         ? raw.createFence(initialValue) : 0;
       return makeResource(raw, 'fence', h);
+    },
+
+    createRtPipeline(desc = {}) {
+      const h = raw && typeof raw.createRtPipeline === 'function'
+        ? raw.createRtPipeline(desc) : 0;
+      return makeResource(raw, 'pipeline', h);
     },
 
     createTexture(desc = {}) {
@@ -460,6 +467,18 @@ export function requestCasimirGpuDevice() {
             x:wg[0] || 1,
             y:wg[1] || 1,
             z:wg[2] || 1,
+            constants:desc.constants || null,
+          });
+          return enc;
+        },
+        dispatchRays(desc = {}) {
+          ops.push({
+            op:'dispatchRays',
+            pipeline:unwrap(desc.pipeline),
+            output:unwrap(desc.output),
+            width:desc.width || 0,
+            height:desc.height || 0,
+            depth:desc.depth || 1,
             constants:desc.constants || null,
           });
           return enc;

@@ -94,6 +94,14 @@ const meshPipeline = gpu.createMeshPipeline({
   depthFormat: 'depth32float',
   rasterFlags: CASIMIR_RASTER_FLAGS.ROV | CASIMIR_RASTER_FLAGS.CONSERVATIVE,
 });
+const rtPipeline = gpu.createRtPipeline({
+  rayGenShader: shader,
+  missShader: shader,
+  closestHitShader: shader,
+  maxPayloadBytes: 16,
+  maxAttributeBytes: 8,
+  maxTraceRecursionDepth: 2,
+});
 const asyncFence = gpu.createFence(0);
 const transientA = gpu.createTransientTexture({
   width: 256, height: 256, format: 'rgba8unorm',
@@ -153,6 +161,17 @@ gpu.createCommandEncoder()
   .submit(true);
 
 gpu.createCommandEncoder()
+  .dispatchRays({
+    pipeline: rtPipeline,
+    output: hdr,
+    width: 256,
+    height: 256,
+    constants: new Uint32Array([10, 20]),
+  })
+  .compositeToCanvas({ source: hdr, mode: 'replace' })
+  .submit(true);
+
+gpu.createCommandEncoder()
   .beginRenderPass({
     colors: [{ texture: hdr, loadOp: 'clear', clear: [0, 0, 0, 1] }],
     depth: { texture: albedo, loadOp: 'clear', clear: 1 },
@@ -196,6 +215,7 @@ gpu.destroy(storage);
 gpu.destroy(pipeline);
 gpu.destroy(bindlessPipeline);
 gpu.destroy(meshPipeline);
+gpu.destroy(rtPipeline);
 gpu.destroy(asyncFence);
 gpu.destroy(transientA);
 gpu.destroy(transientB);

@@ -47,6 +47,7 @@ corresponding `apiSupport` entry is true.
 | `updateTLAS(tlas, instances)` | `boolean` | Rebuilds instances for later frames |
 | `createComputePipeline(desc)` | pipeline resource | Legacy `t0..t7` / `u0..u3` layout |
 | `createMeshPipeline(desc)` | pipeline resource | Mesh/amplification + pixel shader |
+| `createRtPipeline(desc)` | RT pipeline resource | DXR state object plus automatic SBT |
 | `createFence(initialValue?)` | fence resource | CPU-addressable timeline fence |
 | `createCommandEncoder()` | encoder | Records one frame |
 | `submitCommands(commands, active?)` | `boolean` | Raw command-stream entry |
@@ -124,6 +125,11 @@ or `multiply`.
 The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
 `runRestirGiPass`, `compositeToCanvas`, `beginRenderPass`, `endRenderPass`, `dispatchMesh`,
 `executeIndirect`, `dispatchAsyncCompute`, `queueSignal`, `queueWait`, and `submit`.
+
+`dispatchRays(desc)` records a full DXR dispatch through `createRtPipeline()`. The runtime creates
+the state object, shader export associations, aligned shader records, and `DispatchRays` descriptor.
+Supply library shaders compiled with `target: 'lib_6_6'`. The output texture must include `STORAGE`
+usage.
 
 Pass `{ shader, bindless: true }` to `createComputePipeline` when
 `features.bindlessSm66 && apiSupport.bindlessSm66` is true. The shader can then access
