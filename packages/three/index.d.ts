@@ -106,6 +106,7 @@ export interface ThreeObjectLike {
 export type ThreeRendererLike = {
   domElement?: RenderCanvasLike | null;
   isNative?: boolean;
+  init?: () => Promise<unknown> | void;
   setSize?: (width: number, height: number) => void;
   setPixelRatio?: (ratio: number) => void;
   render?: (scene: ThreeSceneLike, camera: ThreeCameraLike) => unknown;
@@ -351,13 +352,16 @@ export type CasimirResolvedGiMode =
   | 'mode-b-engine-auto'
   | 'off';
 
+export type CasimirPresentationContext = 'auto' | 'webgpu' | 'webgl2';
+export type CasimirPresentationBackend = 'webgpu' | 'webgl2' | 'fallback' | 'none';
+
 export interface RenderCanvasLike {
   width: number;
   height: number;
   clientWidth?: number;
   clientHeight?: number;
   getContext?: (
-    contextId: '2d',
+    contextId: 'webgpu' | 'webgl2' | '2d',
     options?: Record<string, string | number | boolean>,
   ) => object | null;
 }
@@ -366,6 +370,7 @@ export interface CasimirD3D12RendererOptions {
   canvas?: RenderCanvasLike | null;
   width?: number;
   height?: number;
+  presentationContext?: CasimirPresentationContext;
   giMode?: CasimirGiMode;
   renderMode?: CasimirRenderMode;
   debugView?: CasimirDebugView;
@@ -378,6 +383,7 @@ export interface CasimirD3D12RendererOptions {
 
 export interface CasimirRendererStats {
   isNative: boolean;
+  presentationBackend: CasimirPresentationBackend;
   renderMode: CasimirRenderMode;
   debugView: CasimirDebugView | string;
   resolvedGiMode: CasimirResolvedGiMode;
@@ -406,6 +412,8 @@ export class CasimirD3D12Renderer {
   constructor(options?: CasimirD3D12RendererOptions);
   readonly domElement: RenderCanvasLike | null;
   readonly isNative: boolean;
+  readonly presentationBackend: CasimirPresentationBackend;
+  init(): Promise<this>;
   primeFrame(): boolean;
   setSize(width: number, height: number): void;
   setPixelRatio(pixelRatio: number): void;

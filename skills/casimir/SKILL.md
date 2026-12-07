@@ -81,12 +81,44 @@ if (casimir.isNative) {
 
 Call `commit()` after the scene changes, not every frame. Call `deactivate()` when leaving the page.
 
-## 4. Use an engine adapter
+## 4. Author with `@casimir-gpu/three` or an engine adapter
 
-Keep the engine's own API and let the adapter mirror the scene into the native pipeline.
+### New Three.js pages (recommended): `CasimirD3D12Renderer` + WebGPU presentation shell
+
+When building a new Three.js page for Casimir, **prefer `CasimirD3D12Renderer` with the WebGPU
+presentation shell** by calling `await renderer.init()` before rendering:
 
 ```js
-import { CasimirThreePipeline } from '@casimir-gpu/three';
+import { CasimirD3D12Renderer } from '@casimir-gpu/three';
+
+const renderer = new CasimirD3D12Renderer({
+  canvas,
+  width: canvas.clientWidth,
+  height: canvas.clientHeight,
+});
+await renderer.init(); // Prefers WebGPU shell (native D3D12, no D3D11 bridge); falls back to WebGL2
+
+function animate() {
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+```
+
+- Always `await renderer.init()` before the first `render()` or `primeFrame()`, and never call
+  `canvas.getContext('webgl2')` on the same canvas beforehand (canvas context type is locked on first
+  acquisition).
+- Verify `renderer.presentationBackend === 'webgpu'` (or `stats.presentationBackend`) on Casimir so
+  the page stays on the native D3D12 top-down path without a D3D12-to-D3D11 bridge.
+- Reference template: `casimir://examples/18_three_webgpu_native_renderer.html`.
+
+### Existing WebGL2 Three.js / Babylon / PlayCanvas scenes (compat adapters)
+
+Keep an existing WebGL2 engine's own API and let the adapter mirror the scene into the native
+pipeline.
+
+```js
+import { CasimirThreePipeline } from '@casimir-gpu/three/compat';
 
 const pipeline = new CasimirThreePipeline(renderer, scene, camera);
 pipeline.enableRayTracedShadows({ light: keyLight, softness: 0.35 });

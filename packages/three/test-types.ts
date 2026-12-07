@@ -6,6 +6,7 @@ import {
   DirectStorageLoader,
   SceneSyncBridge,
   validateCasimirAssetUri,
+  type CasimirPresentationBackend,
   type CasimirRendererStats,
   type ThreeCameraLike,
   type ThreeRendererLike,
@@ -23,8 +24,13 @@ const renderer = new CasimirD3D12Renderer({
   canvas,
   width: 1280,
   height: 720,
+  presentationContext: 'auto',
   giMode: 'auto',
 });
+const initPromise: Promise<CasimirD3D12Renderer> = renderer.init();
+const backend: CasimirPresentationBackend = renderer.presentationBackend;
+void initPromise;
+void backend;
 renderer.setSize(640, 360);
 renderer.setRenderMode('whitebox');
 renderer.setDebugView('normal');
@@ -32,7 +38,9 @@ renderer.setGiMode('custom');
 renderer.registerCustomGiPass((frame) => frame.lightCount > 0);
 renderer.render(scene, camera);
 const stats: CasimirRendererStats = renderer.getStats();
+const statsBackend: CasimirPresentationBackend = stats.presentationBackend;
 void stats;
+void statsBackend;
 
 const bridge = new SceneSyncBridge();
 bridge.sync(scene, camera);

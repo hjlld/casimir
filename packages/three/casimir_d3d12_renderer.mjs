@@ -56,6 +56,7 @@ const FRAME_OFFSET = Object.freeze({
   rt2Srv: 316,
   rt3Srv: 320,
   depthSrv: 324,
+  presentFlipY: 328,
 });
 
 const MESH_SHADER_HLSL = `
@@ -325,7 +326,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   ByteAddressBuffer frame = ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
   uint2 screenSize = asuint(frame.Load2(224));
   if (threadId.x >= screenSize.x || threadId.y >= screenSize.y) return;
-  uint2 outPixel = uint2(threadId.x, screenSize.y - 1u - threadId.y);
+  uint presentFlipY = frame.Load(328);
+  uint2 outPixel = uint2(
+      threadId.x,
+      presentFlipY != 0u ? (screenSize.y - 1u - threadId.y) : threadId.y);
 
   Texture2D<float4> rt0 =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(308))];
@@ -553,6 +557,20 @@ export class CasimirD3D12Renderer {
       ? options.ambientFill
       : 0.08;
     this._useBinaryFastPath = options.useBinaryFastPath !== false;
+    this._preferredPresentationContext =
+      options.presentationContext === 'webgl2' ||
+      options.presentationContext === 'webgpu'
+        ? options.presentationContext
+        : 'auto';
+    this._presentationBackend = this.isNative ? 'none' : 'fallback';
+    this._gl = null;
+    this._wgpuAdapter = null;
+    this._wgpuDevice = null;
+    this._wgpuContext = null;
+    this._wgpuFormat = 'bgra8unorm';
+    this._wgpuConfiguredWidth = 0;
+    this._wgpuConfiguredHeight = 0;
+    this._initPromise = null;
     this._fallbackFactory = options.fallbackRendererFactory;
     this._fallback = null;
     this._bridge = null;
@@ -582,12 +600,155 @@ export class CasimirD3D12Renderer {
       }
       this._fallback?.setSize?.(this._width, this._height);
     } else {
-      this._gl = this.domElement && typeof this.domElement.getContext === 'function'
-        ? this.domElement.getContext('webgl2', { antialias: false, depth: true })
-        : null;
       this._bridge = new SceneSyncBridge(this._gpu);
     }
     this._applyEnhanceLevel();
+  }
+
+  get presentationBackend() {
+    return this._presentationBackend;
+  }
+
+  async init() {
+    if (this._initPromise) return this._initPromise;
+    this._initPromise = (async () => {
+      if (!this.isNative) {
+        if (typeof this._fallback?.init === 'function') {
+          await this._fallback.init();
+        }
+        this._presentationBackend = 'fallback';
+        return this;
+      }
+      if (
+        this._presentationBackend === 'webgpu' ||
+        this._presentationBackend === 'webgl2'
+      ) {
+        return this;
+      }
+      if (
+        this._preferredPresentationContext !== 'webgl2' &&
+        this.domElement &&
+        typeof this.domElement.getContext === 'function' &&
+        typeof globalThis.navigator?.gpu?.requestAdapter === 'function'
+      ) {
+        try {
+          const adapter = await globalThis.navigator.gpu.requestAdapter();
+          if (adapter) {
+            const device = await adapter.requestDevice();
+            const ctx = this.domElement.getContext('webgpu');
+            if (device && ctx) {
+              const format =
+                typeof globalThis.navigator.gpu.getPreferredCanvasFormat === 'function'
+                  ? globalThis.navigator.gpu.getPreferredCanvasFormat()
+                  : 'bgra8unorm';
+              this._wgpuAdapter = adapter;
+              this._wgpuDevice = device;
+              this._wgpuContext = ctx;
+              this._wgpuFormat = format;
+              this._wgpuConfiguredWidth = 0;
+              this._wgpuConfiguredHeight = 0;
+              this._presentationBackend = 'webgpu';
+              this._configureWebGpuCanvas(
+                Math.max(1, Math.round(this._width * this._pixelRatio)),
+                Math.max(1, Math.round(this._height * this._pixelRatio)),
+              );
+              return this;
+            }
+            device?.destroy?.();
+          }
+        } catch {
+          // Fall back cleanly to WebGL2 below when WebGPU context setup fails.
+        }
+      }
+      if (
+        this._presentationBackend === 'none' &&
+        this._preferredPresentationContext !== 'webgpu'
+      ) {
+        this._ensureWebGl2Context();
+      }
+      return this;
+    })();
+    try {
+      return await this._initPromise;
+    } finally {
+      this._initPromise = null;
+    }
+  }
+
+  _configureWebGpuCanvas(width, height) {
+    if (!this._wgpuContext || !this._wgpuDevice || !this.domElement) return;
+    if (this.domElement.width !== width) this.domElement.width = width;
+    if (this.domElement.height !== height) this.domElement.height = height;
+    if (
+      this._wgpuConfiguredWidth !== width ||
+      this._wgpuConfiguredHeight !== height
+    ) {
+      this._wgpuContext.configure({
+        device: this._wgpuDevice,
+        format: this._wgpuFormat,
+        alphaMode: 'opaque',
+      });
+      this._wgpuConfiguredWidth = width;
+      this._wgpuConfiguredHeight = height;
+    }
+  }
+
+  _ensureWebGl2Context() {
+    if (this._gl) return this._gl;
+    if (!this.domElement || typeof this.domElement.getContext !== 'function') {
+      return null;
+    }
+    const gl = this.domElement.getContext('webgl2', {
+      antialias: false,
+      depth: true,
+    });
+    if (gl) {
+      this._gl = gl;
+      this._presentationBackend = 'webgl2';
+    }
+    return gl;
+  }
+
+  _presentShellFrame() {
+    if (!this.domElement) return;
+    const width = Math.max(1, Math.round(this._width * this._pixelRatio));
+    const height = Math.max(1, Math.round(this._height * this._pixelRatio));
+    if (
+      this._presentationBackend === 'webgpu' &&
+      this._wgpuContext &&
+      this._wgpuDevice
+    ) {
+      this._configureWebGpuCanvas(width, height);
+      const ce = this._wgpuDevice.createCommandEncoder();
+      const pass = ce.beginRenderPass({
+        colorAttachments: [
+          {
+            view: this._wgpuContext.getCurrentTexture().createView(),
+            loadOp: 'clear',
+            storeOp: 'store',
+            clearValue: { r: 0.01, g: 0.015, b: 0.025, a: 1 },
+          },
+        ],
+      });
+      pass.end();
+      this._wgpuDevice.queue.submit([ce.finish()]);
+      return;
+    }
+    if (
+      this._presentationBackend === 'none' &&
+      !this._initPromise &&
+      this._preferredPresentationContext !== 'webgpu'
+    ) {
+      this._ensureWebGl2Context();
+    }
+    const gl = this._gl;
+    if (gl) {
+      if (this.domElement.width !== width) this.domElement.width = width;
+      if (this.domElement.height !== height) this.domElement.height = height;
+      gl.viewport(0, 0, width, height);
+      gl.clearColor(0.01, 0.015, 0.025, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    }
   }
 
   _applyEnhanceLevel() {
@@ -951,6 +1112,11 @@ export class CasimirD3D12Renderer {
     view.setUint32(FRAME_OFFSET.rt2Srv, this._gpu.getDescriptorIndex(this._rt2, 'srv'), true);
     view.setUint32(FRAME_OFFSET.rt3Srv, this._gpu.getDescriptorIndex(this._rt3, 'srv'), true);
     view.setUint32(FRAME_OFFSET.depthSrv, this._gpu.getDescriptorIndex(this._depth, 'srv'), true);
+    view.setUint32(
+      FRAME_OFFSET.presentFlipY,
+      this._presentationBackend === 'webgl2' ? 1 : 0,
+      true,
+    );
     this._gpu.writeBuffer(this._frameUniformBuffer, 0, data);
     return new Uint32Array([
       this._frameSrv,
@@ -1129,16 +1295,7 @@ export class CasimirD3D12Renderer {
       this._fallback?.render?.({ children: [] }, {});
       return false;
     }
-    const gl = this._gl;
-    if (gl) {
-      const width = Math.max(1, Math.round(this._width * this._pixelRatio));
-      const height = Math.max(1, Math.round(this._height * this._pixelRatio));
-      if (this.domElement.width !== width) this.domElement.width = width;
-      if (this.domElement.height !== height) this.domElement.height = height;
-      gl.viewport(0, 0, width, height);
-      gl.clearColor(0.01, 0.015, 0.025, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    }
+    this._presentShellFrame();
     if (!this._initialized) this._createNativeResources();
     this._updateDiagnostics();
     if (this._resourceWarmup > 0) this._resourceWarmup--;
@@ -1149,16 +1306,7 @@ export class CasimirD3D12Renderer {
     if (!this.isNative) {
       return this._fallback?.render?.(scene, camera);
     }
-    const gl = this._gl;
-    if (gl) {
-      const width = Math.max(1, Math.round(this._width * this._pixelRatio));
-      const height = Math.max(1, Math.round(this._height * this._pixelRatio));
-      if (this.domElement.width !== width) this.domElement.width = width;
-      if (this.domElement.height !== height) this.domElement.height = height;
-      gl.viewport(0, 0, width, height);
-      gl.clearColor(0.01, 0.015, 0.025, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    }
+    this._presentShellFrame();
     if (!this._initialized) this._createNativeResources();
     this._updateDiagnostics();
     if (this._resourceWarmup > 0) {
@@ -1214,6 +1362,7 @@ export class CasimirD3D12Renderer {
     if (!this.isNative) {
       return {
         isNative: false,
+        presentationBackend: this._presentationBackend,
         renderMode: this._renderMode,
         debugView: this._debugView,
         resolvedGiMode: this.getResolvedGiMode(),
@@ -1227,6 +1376,7 @@ export class CasimirD3D12Renderer {
     const lastDiag = this._gpu.getLastShaderDiag();
     return {
       isNative: true,
+      presentationBackend: this._presentationBackend,
       renderMode: this._renderMode,
       debugView: this._debugView,
       resolvedGiMode: this.getResolvedGiMode(),
@@ -1268,6 +1418,24 @@ export class CasimirD3D12Renderer {
         if (resource) this._gpu.destroy(resource);
       }
       this._bridge?.dispose();
+      try {
+        this._wgpuContext?.unconfigure?.();
+      } catch {
+        // Ignore unconfigure errors during teardown.
+      }
+      try {
+        this._wgpuDevice?.destroy?.();
+      } catch {
+        // Ignore device destroy errors during teardown.
+      }
+      this._wgpuAdapter = null;
+      this._wgpuDevice = null;
+      this._wgpuContext = null;
+      this._wgpuConfiguredWidth = 0;
+      this._wgpuConfiguredHeight = 0;
+      this._gl = null;
+      this._initPromise = null;
+      this._presentationBackend = 'none';
       this._initialized = false;
     } else {
       this._fallback?.dispose?.();

@@ -25,7 +25,7 @@ known limitations.
 Nothing is published to npm yet. Import from this repository:
 `import { requestCasimirGpuDevice } from './open_sdk/packages/gpu/index.mjs'`.
 Inside Casimir, pages can import over the app protocol:
-`import { CasimirThreePipeline } from 'casimir://open-sdk/packages/three/index.mjs'`.
+`import { CasimirD3D12Renderer } from 'casimir://open-sdk/packages/three/index.mjs'`.
 
 ## Running environment
 
@@ -237,7 +237,39 @@ casimir.scene.commit();
 12 float row-major affine transform per instance. `commit()` pushes the pending scene to the GPU
 process; `deactivate()` releases it. `clear()` drops meshes and materials.
 
-## 4. Tier 2 adapters: `@casimir-gpu/adapters`
+## 4. Native Three.js (`@casimir-gpu/three`) & Tier 2 adapters (`@casimir-gpu/adapters`)
+
+### Best practice for new Three.js pages: `CasimirD3D12Renderer` + WebGPU presentation shell
+
+For new Three.js pages targeting Casimir, use `CasimirD3D12Renderer` from `@casimir-gpu/three` and
+**prefer the WebGPU presentation shell** via `await renderer.init()`:
+
+```js
+import { CasimirD3D12Renderer } from '@casimir-gpu/three';
+
+const renderer = new CasimirD3D12Renderer({
+  canvas,
+  width: canvas.clientWidth,
+  height: canvas.clientHeight,
+});
+await renderer.init(); // Prefers WebGPU (D3D12-native, zero D3D11 bridge); falls back to WebGL2 if needed
+
+function animate() {
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+```
+
+- **Why WebGPU shell first**: WebGPU shares D3D12 natively with Casimir's native renderer, avoiding
+  the D3D12-to-D3D11 shared-texture bridge and bottom-up Y-flip required by WebGL2 canvases, while
+  aligning cleanly with `THREE.WebGPURenderer` / WGSL fallback in standard browsers.
+- **When to keep WebGL2**: Only when incrementally enhancing an existing WebGL2 Three.js app with
+  `CasimirThreePipeline` (`@casimir-gpu/three/compat`), or when a synchronous legacy caller skips
+  `await renderer.init()`.
+- See `packages/three/README.md` and `casimir://examples/18_three_webgpu_native_renderer.html`.
+
+### Tier 2 compatibility adapters (`@casimir-gpu/adapters`)
 
 Each adapter syncs an existing engine scene into the native pipeline without changing how you write
 that engine.
@@ -325,7 +357,7 @@ All examples ship as `casimir://examples/<file>` inside Casimir.
 | `05_gpu_canvas_depth_interop.html` | `CANVAS_COLOR`, `CANVAS_DEPTH` in custom HLSL |
 | `06_gpu_dxr_blas_tlas_rayquery.html` | BLAS, TLAS, animated instances, RayQuery |
 | `07_gpu_custom_pathtracer_denoiser.html` | custom tracer piped into `runDenoiserPass` |
-| `08_threejs_adapter_hybrid_dxr.html` | `CasimirThreePipeline` end to end |
+| `08_threejs_adapter_hybrid_dxr.html` | `CasimirThreePipeline` legacy WebGL2 hybrid DXR interop |
 | `09_webgpu_zero_copy_import.html` | `importWebGPUTexture`, `importWebGPUBuffer` |
 | `10_sota_restir_megalights.html` | `runRestirDiPass` with 128 lights |
 | `11_sota_restir_gi_radiance_cache.html` | `runRestirGiPass` on a Cornell Box |
@@ -334,6 +366,7 @@ All examples ship as `casimir://examples/<file>` inside Casimir.
 | `14_gpu_mesh_shader_indirect_vrs.html` | Mesh shader, GPU count-buffer indirect dispatch, and VRS Tier 2 |
 | `15_gpu_async_compute_transient_pool.html` | async timeline, transient aliasing, and DirectStorage status |
 | `16_gpu_video_zerocopy_and_rtpso.html` | RTPSO, hardware video, and NVENC recording |
+| `18_three_webgpu_native_renderer.html` | `@casimir-gpu/three` `CasimirD3D12Renderer` with WebGPU presentation shell (recommended template) |
 
 ## 8. Fallback contract
 
