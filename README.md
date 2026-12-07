@@ -6,7 +6,7 @@ Casimir brings native DirectX 12 and DXR 1.1 to the web platform. A thin-patched
 (`Casimir.exe`) exposes hardware depth, ray tracing, AMD FSR 3.1, NVIDIA DLSS, deterministic
 code-to-video and DirectStorage asset streaming to ordinary web pages. This repository holds the
 JavaScript side: the native GPU bindings, the engine adapters, the MCP server for AI agents, and the
-pluggable asset-importer ABI.
+pluggable asset-importer subprocess protocol.
 
 This file is the SDK reference, including the public API contract, examples, fallback behavior, and
 known limitations.
@@ -19,7 +19,7 @@ known limitations.
 | `@casimir-gpu/sdk` | 1.0.0 | `packages/sdk/index.mjs` | Track 2 scene, mounts and graphics level control |
 | `@casimir-gpu/adapters` | 1.0.0 | `packages/adapters/index.mjs` | Three.js, Babylon.js and PlayCanvas adapters |
 | `@casimir-gpu/mcp` | 1.0.0 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
-| `packages/asset-plugin-abi` | n/a | `casimir_asset_plugin_abi.h` | C ABI for local archive importers |
+| `packages/asset-plugin-abi` | n/a | `protocol.md`, `asset_plugin_rpc.schema.json` | JSON-RPC v2 stdio subprocess protocol plus `.cmeshpack` / `.ctexpack` format headers for local archive importers |
 
 Nothing is published to npm yet. Import from this repository:
 `import { requestCasimirGpuDevice } from './open_sdk/packages/gpu/index.mjs'`.

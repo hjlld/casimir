@@ -27,6 +27,23 @@ export const CASIMIR_RASTER_FLAGS = Object.freeze({
   WIREFRAME: 1 << 2,
 });
 
+export const CASIMIR_GPU_FRAME_OP = Object.freeze({
+  BEGIN_RENDER_PASS: 20,
+  END_RENDER_PASS: 21,
+  DISPATCH_MESH: 22,
+  EXECUTE_INDIRECT: 23,
+  QUEUE_SIGNAL: 25,
+  QUEUE_WAIT: 26,
+  DISPATCH_ASYNC_COMPUTE: 27,
+  DISPATCH_RAYS: 30,
+  ACQUIRE_TRANSIENT_TEXTURE: 37,
+  RELEASE_TRANSIENT_TEXTURE: 38,
+  DISPATCH_COMPUTE: 11,
+  RUN_DENOISER: 12,
+  COMPOSITE_CANVAS: 13,
+  UPDATE_TLAS: 9,
+});
+
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
 const CANVAS_DEPTH_FALLBACK = 0xFFFFFF02;
 
@@ -408,9 +425,13 @@ export function requestCasimirGpuDevice() {
             vertexBuffer: unwrap(desc.vertexBuffer),
             vertexCount: desc.vertexCount || 0,
             vertexStride: desc.vertexStride || 12,
+            vertexByteOffset: desc.vertexByteOffset || 0,
             indexBuffer: unwrap(desc.indexBuffer),
+            indexByteOffset: desc.indexByteOffset || 0,
             indexCount: desc.indexCount || 0,
             flags: desc.flags || 0,
+            opaque: desc.opaque !== false,
+            geometryFlags: desc.geometryFlags,
           })
         : 0;
       return makeResource(raw, 'blas', h);
@@ -691,6 +712,16 @@ export function requestCasimirGpuDevice() {
         return out;
       });
       return !!raw.submitCommands(normalized, !!active);
+    },
+
+    submitBinaryCommands(commands, active = true) {
+      if (!raw || typeof raw.submitBinaryCommands !== 'function') return false;
+      const isArrayBuffer =
+        typeof ArrayBuffer !== 'undefined' && commands instanceof ArrayBuffer;
+      const isView =
+        typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(commands);
+      if (!isArrayBuffer && !isView) return false;
+      return !!raw.submitBinaryCommands(commands, !!active);
     },
   };
 

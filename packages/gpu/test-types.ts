@@ -1,4 +1,5 @@
 import {
+  CASIMIR_GPU_FRAME_OP,
   CASIMIR_GPU_USAGE,
   CASIMIR_RASTER_FLAGS,
   CASIMIR_TEXTURE_USAGE,
@@ -69,6 +70,28 @@ const blas = gpu.createBLAS({
   indexBuffer,
   indexCount: 3,
 });
+
+const offsetBlas = gpu.createBLAS({
+  vertexBuffer,
+  vertexByteOffset: 32,
+  vertexStride: 32,
+  vertexCount: 3,
+  indexBuffer,
+  indexByteOffset: 16,
+  indexCount: 3,
+  opaque: false,
+  geometryFlags: 1,
+});
+
+const srgbTexture = gpu.createTexture({
+  width: 8,
+  height: 8,
+  format: 'bc7-unorm-srgb',
+  mipLevels: 4,
+});
+
+void offsetBlas;
+void srgbTexture;
 const tlas = gpu.createTLAS({
   instances: [{ blas, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }],
 });
@@ -198,6 +221,10 @@ const commands: CasimirRawGpuCommand[] = [{
   constants: new Uint32Array(64),
 }];
 gpu.submitCommands(commands, true);
+gpu.submitBinaryCommands(new Uint32Array(16), true);
+gpu.submitBinaryCommands(new Uint8Array(64));
+gpu.submitBinaryCommands(new ArrayBuffer(64), false);
+void CASIMIR_GPU_FRAME_OP.DISPATCH_COMPUTE;
 gpu.writeTexture(albedo, { width: 32, height: 32, bytesPerRow: 128 }, new Uint8Array(1024));
 
 gpu.createCommandEncoder()

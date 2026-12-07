@@ -159,8 +159,15 @@ export type CasimirTextureFormat =
   | 'rg32uint'
   | 'r8uint'
   | 'depth32float'
+  | 'bc1-unorm'
+  | 'bc1-unorm-srgb'
+  | 'bc3-unorm'
+  | 'bc3-unorm-srgb'
+  | 'bc4-unorm'
+  | 'bc5-unorm'
   | 'bc6h-uf16'
-  | 'bc7-unorm';
+  | 'bc7-unorm'
+  | 'bc7-unorm-srgb';
 
 /** Binding usage bits for {@link CasimirTextureDescriptor.usage}. */
 export type CasimirTextureUsage = number;
@@ -518,12 +525,20 @@ export interface CasimirBlasDescriptor {
   vertexCount: number;
   /** Vertex stride in bytes; must be at least 12. */
   vertexStride?: number;
+  /** Byte offset of the first position in the vertex buffer. Must be 4-byte aligned. */
+  vertexByteOffset?: number;
   /** Optional 32-bit index buffer. */
   indexBuffer?: CasimirBufferResource | CasimirBufferHandle;
+  /** Byte offset of the first index. Must be 4-byte aligned. */
+  indexByteOffset?: number;
   /** Index count. */
   indexCount: number;
   /** `0` prefers fast trace, `1` prefers fast build. */
   flags?: number;
+  /** Defaults to true. */
+  opaque?: boolean;
+  /** Explicit geometry flag override: 0 opaque, 1 non-opaque, 2 no duplicate any-hit. */
+  geometryFlags?: 0 | 1 | 2;
 }
 
 /** One TLAS instance. */
@@ -1084,6 +1099,14 @@ export interface CasimirNativeGpuDevice {
   createCommandEncoder(): CasimirCommandEncoder;
   /** Low-level raw command submission used by the encoder. */
   submitCommands(commands: readonly CasimirRawGpuCommand[], active?: boolean): boolean;
+  /**
+   * Submits pre-encoded `CuGpuCmdHeader + payload` bytes through the strict
+   * frame-only opcode whitelist. Reuse the same typed array across frames.
+   */
+  submitBinaryCommands(
+    commands: Uint32Array | Uint8Array | ArrayBuffer,
+    active?: boolean,
+  ): boolean;
   /** Destroys a resource object or branded handle. */
   destroy(resource: CasimirGpuResource | CasimirAnyHandle): boolean;
 }
@@ -1131,6 +1154,24 @@ export declare const CASIMIR_RASTER_FLAGS: {
   /** Draws mesh output as wireframe. */
   readonly WIREFRAME: number;
 };
+
+/** Read-only opcode values accepted by {@link CasimirNativeGpuDevice.submitBinaryCommands}. */
+export declare const CASIMIR_GPU_FRAME_OP: Readonly<{
+  BEGIN_RENDER_PASS: 20;
+  END_RENDER_PASS: 21;
+  DISPATCH_MESH: 22;
+  EXECUTE_INDIRECT: 23;
+  QUEUE_SIGNAL: 25;
+  QUEUE_WAIT: 26;
+  DISPATCH_ASYNC_COMPUTE: 27;
+  DISPATCH_RAYS: 30;
+  ACQUIRE_TRANSIENT_TEXTURE: 37;
+  RELEASE_TRANSIENT_TEXTURE: 38;
+  DISPATCH_COMPUTE: 11;
+  RUN_DENOISER: 12;
+  COMPOSITE_CANVAS: 13;
+  UPDATE_TLAS: 9;
+}>;
 
 /** Returns true when `window.casimir.gpu` exists. */
 export declare function isNativeGpuAvailable(): boolean;

@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://casimir.invalid/schemas/scene.schema.json",
+  "title": "Casimir Scene v1",
+  "type": "object",
+  "required": ["version", "coordinateSystem", "materials", "meshes", "nodes"],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "coordinateSystem": {
+      "type": "object",
+      "required": ["handedness", "upAxis", "unit", "uvOrigin", "normalGreen"],
+      "properties": {
+        "handedness": {
+          "const": "right"
+        },
+        "upAxis": {
+          "const": "Y"
+        },
+        "unit": {
+          "const": "meter"
+        },
+        "uvOrigin": {
+          "const": "top-left"
+        },
+        "normalGreen": {
+          "enum": ["DX:-Y", "GL:+Y"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Material"
+      }
+    },
+    "meshes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mesh"
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Texture"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Node"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "URI": {
+      "type": "string",
+      "pattern": "^casimir-asset://[A-Za-z0-9._-]+/[^\\\\:]+$"
+    },
+    "Vec3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "Vec4": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "Material": {
+      "type": "object",
+      "required": [
+        "name",
+        "baseColor",
+        "normalRoughness",
+        "metallicAo",
+        "emissive",
+        "alphaMode",
+        "channelMapping"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "baseColor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Vec4"
+            },
+            {
+              "$ref": "#/$defs/URI"
+            }
+          ]
+        },
+        "normalRoughness": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/URI"
+            }
+          ]
+        },
+        "metallicAo": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/URI"
+            }
+          ]
+        },
+        "emissive": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Vec3"
+            },
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/URI"
+            }
+          ]
+        },
+        "alphaMode": {
+          "enum": ["opaque", "mask", "blend"]
+        },
+        "alphaCutoff": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "channelMapping": {
+          "type": "object",
+          "required": ["normalRoughness", "metallicAo"],
+          "properties": {
+            "normalRoughness": {
+              "const": "RGBA=NormalXY,RoughnessZ,UnusedW"
+            },
+            "metallicAo": {
+              "const": "RGBA=UnusedR,MetallicG,AoB,UnusedA"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Mesh": {
+      "type": "object",
+      "required": ["name", "uri"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "uri": {
+          "$ref": "#/$defs/URI"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Texture": {
+      "type": "object",
+      "required": ["name", "uri"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "uri": {
+          "$ref": "#/$defs/URI"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Node": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "mesh": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "translation": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "rotation": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "scale": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

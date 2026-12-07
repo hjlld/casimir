@@ -53,7 +53,7 @@ corresponding `apiSupport` entry is true.
 | `importWebGPUBuffer(buffer)` | buffer resource | Zero-copy Dawn import by label |
 | `importWebGpuResource(label, isBuffer?)` | resource | Raw import protocol |
 | `createShaderModule(desc)` | shader resource | HLSL/DXIL plus explicit DXC options |
-| `createBLAS(desc)` | BLAS resource | Vertex positions at offset 0 |
+| `createBLAS(desc)` | BLAS resource | Offset vertex/index ranges plus opaque/non-opaque geometry |
 | `createTLAS(desc)` | TLAS resource | Row-major 3x4 instance transforms |
 | `updateTLAS(tlas, instances)` | `boolean` | Rebuilds instances for later frames |
 | `createComputePipeline(desc)` | pipeline resource | Legacy `t0..t7` / `u0..u3` layout |
@@ -62,6 +62,7 @@ corresponding `apiSupport` entry is true.
 | `createFence(initialValue?)` | fence resource | CPU-addressable timeline fence |
 | `createCommandEncoder()` | encoder | Records one frame |
 | `submitCommands(commands, active?)` | `boolean` | Raw command-stream entry |
+| `submitBinaryCommands(bytes, active?)` | `boolean` | Validated binary frame fast path |
 | `destroy(resource)` | `boolean` | Explicit native lifetime |
 
 ## Buffer descriptor
@@ -81,14 +82,17 @@ Usage bits are `STORAGE=1`, `INDEX=2`, `VERTEX=4`, `RT_BUILD=8`, `COPY_DST=16`,
 `createTexture({ width, height, format, usage, mipLevels, arrayLayers })`
 
 Formats are `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`,
-`r32uint`, `rg32uint`, `r8uint`, `depth32float`, `bc6h-uf16`, and `bc7-unorm`.
+`r32uint`, `rg32uint`, `r8uint`, `depth32float`, `bc1-unorm`,
+`bc1-unorm-srgb`, `bc3-unorm`, `bc3-unorm-srgb`, `bc4-unorm`,
+`bc5-unorm`, `bc6h-uf16`, `bc7-unorm`, and `bc7-unorm-srgb`.
 
 Texture usage bits are `SAMPLED=1`, `STORAGE=2`, `RENDER_ATTACHMENT=4`,
 `DEPTH_STENCIL=8`, `SHADING_RATE=16`, and `COPY_DST=32`.
 
 `writeTexture` accepts `mipLevel`, `arrayLayer`, `originX`, `originY`, `width`,
-`height`, and an optional `bytesPerRow`. BC6H and BC7 writes require a 4x4
-block-aligned rectangle. The texture must include `COPY_DST` usage.
+`height`, and an optional `bytesPerRow`. Compressed formats use 4x4-aligned
+origins; full-size 2x2 and 1x1 tail mips are valid. The texture must include
+`COPY_DST` usage.
 `depth32float` cannot be a storage texture, and `r8uint` is required for
 shading-rate images.
 
@@ -100,8 +104,19 @@ receives a filesystem path. Set `compression: 'gdeflate'` and `uncompressedSize`
 The transfer is rejected if the live DirectStorage queue does not report compression support.
 
 Texture loads require `COPY_DST`, a non-empty destination rectangle, and valid mip/layer indices.
-Pass `bytesPerRow` when the file is tightly packed. Otherwise the source rows must match the D3D12
-copyable footprint pitch. BC6H and BC7 require 4x4 block-aligned rectangles.
+When `bytesPerRow` is 0, compressed rows are interpreted as compact
+`ceil(width / 4) * blockBytes` rows and can use DirectStorage texture-region
+transfer. A non-zero value selects an explicitly pitched source. All BC formats
+support full-size 2x2 and 1x1 tail mips.
+
+## BLAS descriptor
+
+`createBLAS({ vertexBuffer, vertexByteOffset, vertexCount, vertexStride,
+indexBuffer, indexByteOffset, indexCount, flags, opaque, geometryFlags })`
+
+Vertex and index offsets must be 4-byte aligned. `opaque` defaults to `true`;
+set it to `false` for `NON_OPAQUE`. An explicit `geometryFlags` value of `0`,
+`1`, or `2` overrides the boolean (`2` means no duplicate any-hit).
 
 ## Video
 
