@@ -256,11 +256,14 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
       world2.xyz * coneAxisLocal.z);
   float3 viewDirection = normalize(coneApex - cameraPosition);
   bool doubleSided = (flags & 16u) != 0u;
+  bool transparent = ((flags >> 2u) & 3u) == 2u || (flags & 3u) == 1u;
   bool coneBackFace = !doubleSided && radius < 0.85 &&
       coneCutoff > -0.85 && dot(viewDirection, coneAxis) < coneCutoff;
   if (outside || coneBackFace) return;
 
-  uint targetArg = doubleSided ? gParams[0].w : gParams[0].y;
+  uint targetArg = transparent
+      ? gParams[1].x
+      : (doubleSided ? gParams[0].w : gParams[0].y);
   RWByteAddressBuffer visibleArgs =
       ResourceDescriptorHeap[NonUniformResourceIndex(targetArg)];
   uint slot;
@@ -448,7 +451,18 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     normal.y * 0.5 + 0.5);
   float ambientFill = asfloat(frame.Load(268));
   float3 ambient = hemisphere * ambientFill * albedo * ao;
-  float3 color = direct + emissiveAo.rgb + ambient;
+  float3 reflected = reflect(-V, normal);
+  float3 specularEnvironment = lerp(
+    float3(0.22, 0.27, 0.34),
+    float3(0.78, 0.86, 0.96),
+    reflected.y * 0.5 + 0.5);
+  float3 fresnelRoughness =
+      F0 + (max(float3(1.0 - roughness, 1.0 - roughness, 1.0 - roughness), F0) - F0) *
+      pow(1.0 - max(dot(normal, V), 0.0), 5.0);
+  float3 specularAmbient =
+      specularEnvironment * fresnelRoughness * ambientFill * 2.2 *
+      (1.0 - roughness * 0.35);
+  float3 color = direct + emissiveAo.rgb + ambient + specularAmbient;
   color *= max(asfloat(frame.Load(260)), 0.001);
   color = LinearToSrgb(AcesFilm(color));
   output[outPixel] = float4(color, 1.0);
@@ -658,7 +672,8 @@ export class CasimirD3D12Renderer {
     );
     this._lightingOut = this._createTexture(
       width, height, 'rgba16float',
-      CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED |
+        CASIMIR_TEXTURE_USAGE.RENDER_ATTACHMENT,
     );
     this._frameUniformBuffer = this._gpu.createBuffer({
       size: 512,
@@ -686,6 +701,16 @@ export class CasimirD3D12Renderer {
       this._gpu.getDescriptorIndex(this._visibleDoubleArgsBuffer, 'srv');
     this._visibleDoubleArgsUav =
       this._gpu.getDescriptorIndex(this._visibleDoubleArgsBuffer, 'uav');
+    this._visibleTransparentArgsBuffer = this._gpu.createBuffer({
+      size: 16 + this._visibleArgsCapacity * 8,
+      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
+        CASIMIR_GPU_USAGE.COPY_DST,
+      data: new Uint32Array([0, 1, 1, 0]),
+    });
+    this._visibleTransparentArgsSrv =
+      this._gpu.getDescriptorIndex(this._visibleTransparentArgsBuffer, 'srv');
+    this._visibleTransparentArgsUav =
+      this._gpu.getDescriptorIndex(this._visibleTransparentArgsBuffer, 'uav');
     this._indirectCountBuffer = this._gpu.createBuffer({
       size: 4,
       usage: CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT | CASIMIR_GPU_USAGE.COPY_DST,
@@ -763,6 +788,16 @@ export class CasimirD3D12Renderer {
       depthWrite: true,
       depthCompare: 'greater',
     });
+    this._transparentPipeline = this._gpu.createMeshPipeline({
+      meshShader: modules.mesh,
+      pixelShader: modules.glass,
+      colorFormats: ['rgba16float'],
+      depthFormat: 'depth32float',
+      blendMode: 'alpha',
+      cullMode: 'none',
+      depthWrite: false,
+      depthCompare: 'greater',
+    });
     this._cullPipeline = this._gpu.createComputePipeline({
       shader: modules.cull,
       bindless: true,
@@ -836,6 +871,7 @@ export class CasimirD3D12Renderer {
     if (drawCount <= this._visibleArgsCapacity) return;
     this._gpu.destroy(this._visibleArgsBuffer);
     this._gpu.destroy(this._visibleDoubleArgsBuffer);
+    this._gpu.destroy(this._visibleTransparentArgsBuffer);
     this._visibleArgsCapacity = Math.max(
       65_535,
       1 << Math.ceil(Math.log2(Math.max(1, drawCount))),
@@ -860,6 +896,16 @@ export class CasimirD3D12Renderer {
       this._gpu.getDescriptorIndex(this._visibleDoubleArgsBuffer, 'srv');
     this._visibleDoubleArgsUav =
       this._gpu.getDescriptorIndex(this._visibleDoubleArgsBuffer, 'uav');
+    this._visibleTransparentArgsBuffer = this._gpu.createBuffer({
+      size: 16 + this._visibleArgsCapacity * 8,
+      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
+        CASIMIR_GPU_USAGE.COPY_DST,
+      data: new Uint32Array([0, 1, 1, 0]),
+    });
+    this._visibleTransparentArgsSrv =
+      this._gpu.getDescriptorIndex(this._visibleTransparentArgsBuffer, 'srv');
+    this._visibleTransparentArgsUav =
+      this._gpu.getDescriptorIndex(this._visibleTransparentArgsBuffer, 'uav');
   }
 
   _writeFrameUniform(frame, tables) {
@@ -911,6 +957,7 @@ export class CasimirD3D12Renderer {
       this._visibleArgsUav,
       tables.drawCount >>> 0,
       this._visibleDoubleArgsUav,
+      this._visibleTransparentArgsUav,
     ]);
   }
 
@@ -934,7 +981,11 @@ export class CasimirD3D12Renderer {
       this._cullPipeline,
       cullingConstants,
       [Math.max(1, Math.ceil(drawCount / 64)), 1, 1],
-      [this._visibleArgsBuffer, this._visibleDoubleArgsBuffer],
+      [
+        this._visibleArgsBuffer,
+        this._visibleDoubleArgsBuffer,
+        this._visibleTransparentArgsBuffer,
+      ],
     );
     if (binary) {
       this._writer.beginRenderPass({
@@ -973,6 +1024,24 @@ export class CasimirD3D12Renderer {
         constants: [this._frameSrv, this._lightingUav],
         uavs: [this._lightingOut],
       });
+      this._writer.beginRenderPass({
+        colors: [{ texture: this._lightingOut, loadOp: 'load' }],
+        depth: { texture: this._depth, loadOp: 'load' },
+      });
+      this._writer.executeIndirect({
+        kind: 'mesh',
+        pipeline: this._transparentPipeline,
+        argsBuffer: this._visibleTransparentArgsBuffer,
+        maxCommandCount: 1,
+        countBuffer: this._indirectCountBuffer,
+        constants: [
+          this._frameSrv,
+          this._visibleTransparentArgsSrv,
+          drawCount,
+          0,
+        ],
+      });
+      this._writer.endRenderPass();
       this._writer.compositeToCanvas({
         source: this._lightingOut,
         mode: 'replace',
@@ -1016,6 +1085,24 @@ export class CasimirD3D12Renderer {
       constants: [this._frameSrv, this._lightingUav],
       uavs: [this._lightingOut],
     });
+    encoder.beginRenderPass({
+      colors: [{ texture: this._lightingOut, loadOp: 'load' }],
+      depth: { texture: this._depth, loadOp: 'load' },
+    });
+    encoder.executeIndirect({
+      kind: 'mesh',
+      pipeline: this._transparentPipeline,
+      argsBuffer: this._visibleTransparentArgsBuffer,
+      maxCommandCount: 1,
+      countBuffer: this._indirectCountBuffer,
+      constants: [
+        this._frameSrv,
+        this._visibleTransparentArgsSrv,
+        drawCount,
+        0,
+      ],
+    });
+    encoder.endRenderPass();
     encoder.compositeToCanvas({
       source: this._lightingOut,
       mode: 'replace',
@@ -1106,6 +1193,11 @@ export class CasimirD3D12Renderer {
       0,
       new Uint32Array([0, 1, 1, 0]),
     );
+    this._gpu.writeBuffer(
+      this._visibleTransparentArgsBuffer,
+      0,
+      new Uint32Array([0, 1, 1, 0]),
+    );
     const constants = this._writeFrameUniform(frame, tables);
     const submitted = this._recordCommands(constants, tables.drawCount);
     const lastError = this._gpu.getLastError();
@@ -1164,9 +1256,11 @@ export class CasimirD3D12Renderer {
         this._frameUniformBuffer,
         this._visibleArgsBuffer,
         this._visibleDoubleArgsBuffer,
+        this._visibleTransparentArgsBuffer,
         this._indirectCountBuffer,
         this._gbufferPipeline,
         this._gbufferPipelineDouble,
+        this._transparentPipeline,
         this._cullPipeline,
         this._lightingPipeline,
         ...Object.values(this._compileModules ?? {}),

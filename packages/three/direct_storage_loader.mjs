@@ -1196,6 +1196,7 @@ export class DirectStorageLoader {
   }
 
   async _buildRayTracing(meshPack, instances) {
+    this.adapterInfo = this.gpu.getAdapterInfo?.() ?? this.adapterInfo;
     if (!this.buildRayTracingBlas ||
         !this.adapterInfo?.features?.dxr ||
         !this.gpu?.createBLAS || !this.gpu?.createTLAS) {

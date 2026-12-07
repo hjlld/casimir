@@ -293,7 +293,7 @@ function materialCommon() {
       albedoTex.a.mul(group2.y),
       select(
         isMetalRe2Atos(flags),
-        metallicTex.g.mul(group2.y),
+        albedoTex.a.mul(group2.y),
         metallicTex.g.mul(group2.y),
       ),
     ),
@@ -313,6 +313,11 @@ function materialCommon() {
     select(isNormalBc5(flags), normalTex.b.mul(group2.x), normalTex.b.mul(group2.x)),
   );
   const emissive = group1.xyz.mul(emissiveTex.rgb).mul(group1.w);
+  const maskAlpha = select(
+    isMetalRe2Atos(flags),
+    metallicTex.r,
+    albedoTex.a,
+  );
   Object.assign(fragment, {
     uv,
     worldPosition,
@@ -339,6 +344,7 @@ function materialCommon() {
     ao,
     roughness,
     emissive,
+    maskAlpha,
   });
   return fragment;
 }
@@ -373,7 +379,7 @@ export function buildRpdPbrGBufferPixelShader() {
           local('emissive', 'vec3', m.emissive),
           local('octNormal', 'vec2', oct),
           local('clusterColor', 'vec3', clusterColor),
-          discardIf(alphaDiscard(m.albedoTex.a, m.group2.z, m.flags)),
+          discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.rt0', select(
             meshletDebug,
             vec4(clusterColor, 1),
@@ -403,7 +409,7 @@ export function buildRpdPbrGBufferPixelShader() {
           local('emissiveSample', 'vec4', m.emissiveTex),
           local('octNormal', 'vec2', oct),
           local('clusterColor', 'vec3', clusterColor),
-          discardIf(alphaDiscard(m.albedoTex.a, m.group2.z, m.flags)),
+          discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.rt0', select(
             meshletDebug,
             vec4(clusterColor, 1),
@@ -508,7 +514,7 @@ export function buildRpdGlassForwardPixelShader() {
         m.albedo.rgb.add(float(1).sub(m.albedo.rgb).mul(fresnel)),
         float(0.55).add(roughHighlight),
       );
-      const alpha = saturate(m.albedo.a.mul(float(0.32).add(fresnel.mul(0.55))));
+      const alpha = saturate(m.maskAlpha.mul(float(0.32).add(fresnel.mul(0.55))));
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: RPD_INPUT_FIELDS,
@@ -532,7 +538,7 @@ export function buildRpdGlassForwardPixelShader() {
         m.albedo.rgb.add(float(1).sub(m.albedo.rgb).mul(fresnel)),
         float(0.55).add(roughHighlight),
       );
-      const alpha = saturate(m.albedo.a.mul(float(0.32).add(fresnel.mul(0.55))));
+      const alpha = saturate(m.maskAlpha.mul(float(0.32).add(fresnel.mul(0.55))));
       return builder._buildStage({
         entryPoint: 'main',
         inputs: RPD_INPUT_FIELDS,

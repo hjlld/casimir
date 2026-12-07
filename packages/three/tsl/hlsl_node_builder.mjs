@@ -525,6 +525,7 @@ float4 CasimirSampleAniso16(uint index, float2 uv) {
 
 function rayQueryHelpers() {
   return `float CasimirRayQueryShadow(uint tlasIdx, float3 origin, float3 dir, float tMin, float tMax) {
+  if (tlasIdx == 0u) return 1.0;
   RaytracingAccelerationStructure accel = ResourceDescriptorHeap[tlasIdx];
   RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> q;
   RayDesc ray = { origin, tMin, dir, tMax };
@@ -533,6 +534,7 @@ function rayQueryHelpers() {
   return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
 }
 float4 CasimirRayQueryReflect(uint tlasIdx, float3 origin, float3 dir, float tMax) {
+  if (tlasIdx == 0u) return float4(-1.0, 0.0, 0.0, 0.0);
   RaytracingAccelerationStructure accel = ResourceDescriptorHeap[tlasIdx];
   RayQuery<RAY_FLAG_NONE> q;
   RayDesc ray = { origin, 0.001, dir, tMax };
