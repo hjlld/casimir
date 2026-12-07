@@ -48,6 +48,24 @@
         "$ref": "#/$defs/Texture"
       }
     },
+    "lights": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Light"
+      }
+    },
+    "packs": {
+      "type": "object",
+      "properties": {
+        "meshPackUri": {
+          "$ref": "#/$defs/URI"
+        },
+        "texturePackUri": {
+          "$ref": "#/$defs/URI"
+        }
+      },
+      "additionalProperties": false
+    },
     "nodes": {
       "type": "array",
       "items": {
@@ -143,15 +161,60 @@
           "minimum": 0,
           "maximum": 1
         },
+        "shaderClass": {
+          "enum": ["pbr", "glass", "emissive"]
+        },
+        "baseColorTextureId": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "normalRoughnessTextureId": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "metallicAoTextureId": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "emissiveTextureId": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "roughnessFactor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "metallicFactor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "emissiveStrength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "doubleSided": {
+          "type": "boolean"
+        },
         "channelMapping": {
           "type": "object",
           "required": ["normalRoughness", "metallicAo"],
           "properties": {
             "normalRoughness": {
-              "const": "RGBA=NormalXY,RoughnessZ,UnusedW"
+              "enum": [
+                "RGBA=NormalXY,RoughnessZ,UnusedW",
+                "RE2_NRMR_R=Roughness,G=NormalY,A=NormalX",
+                "RE2_BC5_RG=NormalXY"
+              ]
             },
             "metallicAo": {
-              "const": "RGBA=UnusedR,MetallicG,AoB,UnusedA"
+              "enum": [
+                "RGBA=UnusedR,MetallicG,AoB,UnusedA",
+                "RE2_ALBM_A=Metallic",
+                "RE2_ATOS_R=Alpha,G=Translucency,B=AO,A=Cavity",
+                "SCALAR_ONLY"
+              ]
             }
           },
           "additionalProperties": false
@@ -168,6 +231,20 @@
         },
         "uri": {
           "$ref": "#/$defs/URI"
+        },
+        "firstSubmesh": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "submeshCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "aabbMin": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "aabbMax": {
+          "$ref": "#/$defs/Vec3"
         }
       },
       "additionalProperties": false
@@ -181,6 +258,73 @@
         },
         "uri": {
           "$ref": "#/$defs/URI"
+        },
+        "textureId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mipLevels": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "format": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "flags": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Light": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "position",
+        "color",
+        "intensity"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "enum": ["point", "spot", "directional", "area"]
+        },
+        "position": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "direction": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "color": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "intensity": {
+          "type": "number"
+        },
+        "range": {
+          "type": "number"
+        },
+        "innerConeRad": {
+          "type": "number"
+        },
+        "outerConeRad": {
+          "type": "number"
+        },
+        "radius": {
+          "type": "number"
         }
       },
       "additionalProperties": false
