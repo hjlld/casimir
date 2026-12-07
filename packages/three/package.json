@@ -1,0 +1,38 @@
+{
+  "name": "@casimir-gpu/three",
+  "version": "1.0.0-alpha.1",
+  "license": "(MIT OR Apache-2.0)",
+  "type": "module",
+  "main": "index.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    },
+    "./tsl": {
+      "types": "./tsl/index.d.ts",
+      "default": "./tsl/index.mjs"
+    },
+    "./loader": {
+      "types": "./index.d.ts",
+      "default": "./direct_storage_loader.mjs"
+    },
+    "./renderer": {
+      "types": "./index.d.ts",
+      "default": "./casimir_d3d12_renderer.mjs"
+    },
+    "./bridge": {
+      "types": "./index.d.ts",
+      "default": "./scene_sync_bridge.mjs"
+    },
+    "./compat": {
+      "types": "./index.d.ts",
+      "default": "./compat_pipeline.mjs"
+    }
+  },
+  "peerDependencies": {
+    "three": ">=0.160.0"
+  },
+  "description": "DirectX 12 and TSL bridge for structural Three.js scenes."
+}

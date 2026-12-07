@@ -1,0 +1,872 @@
+import {
+  CASIMIR_GPU_USAGE,
+  CASIMIR_TEXTURE_USAGE,
+} from '../gpu/index.mjs';
+
+const INSTANCE_STRIDE = 176;
+const MATERIAL_STRIDE = 64;
+const LIGHT_STRIDE = 64;
+
+function finite(value, fallback = 0) {
+  return Number.isFinite(Number(value)) ? Number(value) : fallback;
+}
+
+function align4(value) {
+  return (value + 3) & ~3;
+}
+
+function identityMatrix() {
+  return new Float32Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+}
+
+function matrixElements(value) {
+  if (!value) return identityMatrix();
+  if (Array.isArray(value)) return new Float32Array(value);
+  if (value.elements && typeof value.elements.length === 'number') {
+    return new Float32Array(value.elements);
+  }
+  if (typeof value.length === 'number') return new Float32Array(value);
+  return identityMatrix();
+}
+
+function multiplyColumnMajor(a, b) {
+  const out = new Float32Array(16);
+  for (let column = 0; column < 4; column++) {
+    for (let row = 0; row < 4; row++) {
+      let value = 0;
+      for (let k = 0; k < 4; k++) {
+        value += a[k * 4 + row] * b[column * 4 + k];
+      }
+      out[column * 4 + row] = value;
+    }
+  }
+  return out;
+}
+
+function invertColumnMajor(matrix) {
+  const [a00, a01, a02, a03,
+    a10, a11, a12, a13,
+    a20, a21, a22, a23,
+    a30, a31, a32, a33] = matrix;
+  const b00 = a00 * a11 - a01 * a10;
+  const b01 = a00 * a12 - a02 * a10;
+  const b02 = a00 * a13 - a03 * a10;
+  const b03 = a01 * a12 - a02 * a11;
+  const b04 = a01 * a13 - a03 * a11;
+  const b05 = a02 * a13 - a03 * a12;
+  const b06 = a20 * a31 - a21 * a30;
+  const b07 = a20 * a32 - a22 * a30;
+  const b08 = a20 * a33 - a23 * a30;
+  const b09 = a21 * a32 - a22 * a31;
+  const b10 = a21 * a33 - a23 * a31;
+  const b11 = a22 * a33 - a23 * a32;
+  const determinant = b00 * b11 - b01 * b10 + b02 * b09 +
+    b03 * b08 - b04 * b07 + b05 * b06;
+  if (Math.abs(determinant) < 1e-12) return identityMatrix();
+  const inverseDet = 1 / determinant;
+  return new Float32Array([
+    (a11 * b11 - a12 * b10 + a13 * b09) * inverseDet,
+    (a02 * b10 - a01 * b11 - a03 * b09) * inverseDet,
+    (a31 * b05 - a32 * b04 + a33 * b03) * inverseDet,
+    (a22 * b04 - a21 * b05 - a23 * b03) * inverseDet,
+    (a12 * b08 - a10 * b11 - a13 * b07) * inverseDet,
+    (a00 * b11 - a02 * b08 + a03 * b07) * inverseDet,
+    (a32 * b02 - a30 * b05 - a33 * b01) * inverseDet,
+    (a20 * b05 - a22 * b02 + a23 * b01) * inverseDet,
+    (a10 * b10 - a11 * b08 + a13 * b06) * inverseDet,
+    (a01 * b08 - a00 * b10 - a03 * b06) * inverseDet,
+    (a30 * b04 - a31 * b02 + a33 * b00) * inverseDet,
+    (a21 * b02 - a20 * b04 - a23 * b00) * inverseDet,
+    (a11 * b07 - a10 * b09 - a12 * b06) * inverseDet,
+    (a00 * b09 - a01 * b07 + a02 * b06) * inverseDet,
+    (a31 * b01 - a30 * b03 - a32 * b00) * inverseDet,
+    (a20 * b03 - a21 * b01 + a22 * b00) * inverseDet,
+  ]);
+}
+
+function transposeColumnMajor(matrix, affine = false) {
+  const out = new Float32Array(16);
+  for (let row = 0; row < 4; row++) {
+    for (let column = 0; column < 4; column++) {
+      out[column * 4 + row] = matrix[row * 4 + column];
+    }
+  }
+  if (affine) out.set([0, 0, 0, 1], 12);
+  return out;
+}
+
+function matrixEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    if (Math.abs(a[index] - b[index]) > 1e-7) return false;
+  }
+  return true;
+}
+
+function normalize3(x, y, z) {
+  const length = Math.hypot(x, y, z);
+  return length > 1e-8 ? [x / length, y / length, z / length] : [0, 0, -1];
+}
+
+export function validateCasimirAssetUri(uri) {
+  if (typeof uri !== 'string' || !uri.startsWith('casimir-asset://')) {
+    throw new Error('Casimir security policy: expected a casimir-asset:// URI');
+  }
+  const authorityAndPath = uri.slice('casimir-asset://'.length);
+  if (!authorityAndPath || authorityAndPath.includes('\\') ||
+      /[\u0000-\u001f\u007f]/.test(authorityAndPath)) {
+    throw new Error('Casimir security policy: invalid virtual asset URI');
+  }
+  const slash = authorityAndPath.indexOf('/');
+  if (slash <= 0 || slash === authorityAndPath.length - 1) {
+    throw new Error('Casimir security policy: missing mount identifier or asset path');
+  }
+  const mountId = authorityAndPath.slice(0, slash);
+  if (!/^[A-Za-z0-9._-]+$/.test(mountId) || mountId.includes('..') ||
+      /^[A-Za-z]:$/.test(mountId)) {
+    throw new Error('Casimir security policy: invalid mount identifier');
+  }
+  const path = authorityAndPath.slice(slash + 1);
+  if (path.includes('..') || path.includes(':') || path.startsWith('/')) {
+    throw new Error('Casimir security policy: invalid virtual asset URI');
+  }
+  return uri;
+}
+
+export class CasimirMeshletAsset {
+  constructor(descriptor = {}) {
+    this.isObject3D = true;
+    this.isCasimirMeshletAsset = true;
+    this.type = 'CasimirMeshletAsset';
+    this.visible = true;
+    this.name = typeof descriptor.name === 'string' ? descriptor.name : '';
+    this.matrix = { elements: identityMatrix() };
+    this.matrixWorld = { elements: identityMatrix() };
+    this.position = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
+    this.quaternion = { x: 0, y: 0, z: 0, w: 1 };
+    this.scale = { x: 1, y: 1, z: 1, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
+    this.children = [];
+    this.parent = null;
+    this.meshletCount = finite(descriptor.meshletCount);
+    this.triangleCount = finite(descriptor.triangleCount);
+    this.textureCount = finite(descriptor.textureCount);
+    this.instanceCount = finite(descriptor.instanceCount);
+    this.allTexturesReady = false;
+    this.staticVersion = 0;
+    this.worldBounds = descriptor.worldBounds ?? null;
+    this.resources = descriptor.resources ?? null;
+    this.assetDirty = true;
+    this._disposed = false;
+  }
+
+  add(object) {
+    if (!object) return this;
+    object.parent = this;
+    this.children.push(object);
+    return this;
+  }
+
+  updateMatrixWorld() {
+    return this.matrixWorld;
+  }
+
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    this.resources?.dispose?.();
+  }
+}
+
+function getPosition(attribute) {
+  if (!attribute || !attribute.array || attribute.count <= 0) return null;
+  return attribute;
+}
+
+function packGeometry(geometry) {
+  const position = getPosition(geometry?.attributes?.position);
+  if (!position) return null;
+  const normal = getPosition(geometry.attributes.normal);
+  const uv = getPosition(geometry.attributes.uv);
+  const tangent = getPosition(geometry.attributes.tangent);
+  const vertexCount = Math.max(0, Math.trunc(position.count));
+  const vertexBytes = new Uint8Array(vertexCount * 48);
+  const view = new DataView(vertexBytes.buffer);
+  const positions = position.array;
+  const normals = normal?.array ?? null;
+  const uvs = uv?.array ?? null;
+  const tangents = tangent?.array ?? null;
+  for (let index = 0; index < vertexCount; index++) {
+    const offset = index * 48;
+    const p = index * (position.itemSize || 3);
+    const x = finite(positions[p]);
+    const y = finite(positions[p + 1]);
+    const z = finite(positions[p + 2]);
+    view.setFloat32(offset, x, true);
+    view.setFloat32(offset + 4, y, true);
+    view.setFloat32(offset + 8, z, true);
+    const n = normals
+      ? normalize3(
+        finite(normals[p]),
+        finite(normals[p + 1]),
+        finite(normals[p + 2], 1),
+      )
+      : [0, 0, 1];
+    view.setFloat32(offset + 12, n[0], true);
+    view.setFloat32(offset + 16, n[1], true);
+    view.setFloat32(offset + 20, n[2], true);
+    if (tangents) {
+      const t = index * (tangent.itemSize || 4);
+      view.setFloat32(offset + 24, finite(tangents[t], 1), true);
+      view.setFloat32(offset + 28, finite(tangents[t + 1]), true);
+      view.setFloat32(offset + 32, finite(tangents[t + 2]), true);
+      view.setFloat32(offset + 36, finite(tangents[t + 3], 1), true);
+    } else {
+      view.setFloat32(offset + 24, 1, true);
+      view.setFloat32(offset + 28, 0, true);
+      view.setFloat32(offset + 32, 0, true);
+      view.setFloat32(offset + 36, 1, true);
+    }
+    if (uvs) {
+      const t = index * (uv.itemSize || 2);
+      view.setFloat32(offset + 40, finite(uvs[t]), true);
+      view.setFloat32(offset + 44, finite(uvs[t + 1]), true);
+    }
+  }
+  let indices;
+  if (geometry.index?.array) {
+    const source = geometry.index.array;
+    indices = source instanceof Uint32Array ? source : Uint32Array.from(source);
+  } else {
+    indices = new Uint32Array(vertexCount);
+    for (let index = 0; index < vertexCount; index++) indices[index] = index;
+  }
+  const meshletVertices = [];
+  const meshletTriangles = [];
+  const descriptors = [];
+  let triangleStart = 0;
+  while (triangleStart + 2 < indices.length) {
+    const localVertices = new Map();
+    const localIndices = [];
+    const meshletVertexStart = meshletVertices.length;
+    let triangleCount = 0;
+    while (triangleStart + 2 < indices.length && triangleCount < 124) {
+      const triangle = [
+        indices[triangleStart],
+        indices[triangleStart + 1],
+        indices[triangleStart + 2],
+      ];
+      if (triangle.some((value) => value >= vertexCount)) break;
+      const candidate = new Set(localVertices.keys());
+      for (const value of triangle) candidate.add(value);
+      if (candidate.size > 64 && triangleCount > 0) break;
+      for (const value of triangle) {
+        if (!localVertices.has(value)) {
+          localVertices.set(value, localVertices.size);
+          meshletVertices.push(value);
+        }
+      }
+      for (const value of triangle) {
+        localIndices.push(localVertices.get(value));
+      }
+      triangleCount++;
+      triangleStart += 3;
+    }
+    if (!triangleCount) break;
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (const vertexIndex of localVertices.keys()) {
+      const p = vertexIndex * (position.itemSize || 3);
+      const x = finite(positions[p]);
+      const y = finite(positions[p + 1]);
+      const z = finite(positions[p + 2]);
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      minZ = Math.min(minZ, z);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+      maxZ = Math.max(maxZ, z);
+      if (normals) {
+        nx += finite(normals[p]);
+        ny += finite(normals[p + 1]);
+        nz += finite(normals[p + 2]);
+      }
+    }
+    const center = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5];
+    const radius = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5;
+    const cone = normalize3(nx, ny, nz);
+    descriptors.push({
+      vertexOffset: meshletVertexStart,
+      triangleOffset: meshletTriangles.length,
+      vertexCount: localVertices.size,
+      triangleCount,
+      center,
+      radius,
+      cone,
+    });
+    meshletTriangles.push(...localIndices);
+  }
+  const descriptorBytes = new Uint8Array(Math.max(1, descriptors.length) * 60);
+  const descriptorView = new DataView(descriptorBytes.buffer);
+  for (let index = 0; index < descriptors.length; index++) {
+    const descriptor = descriptors[index];
+    const offset = index * 60;
+    descriptorView.setUint32(offset, descriptor.vertexOffset, true);
+    descriptorView.setUint32(offset + 4, descriptor.triangleOffset, true);
+    descriptorView.setUint32(offset + 8, descriptor.vertexCount, true);
+    descriptorView.setUint32(offset + 12, descriptor.triangleCount, true);
+    for (let axis = 0; axis < 3; axis++) {
+      descriptorView.setFloat32(offset + 16 + axis * 4, descriptor.center[axis], true);
+    }
+    descriptorView.setFloat32(offset + 28, descriptor.radius, true);
+    for (let axis = 0; axis < 3; axis++) {
+      descriptorView.setFloat32(offset + 32 + axis * 4, descriptor.center[axis], true);
+      descriptorView.setFloat32(offset + 44 + axis * 4, descriptor.cone[axis], true);
+    }
+    descriptorView.setFloat32(offset + 56, -1, true);
+  }
+  return {
+    vertexBytes,
+    vertexCount,
+    indices,
+    meshletVertices: Uint32Array.from(meshletVertices),
+    meshletTriangles: Uint8Array.from(meshletTriangles),
+    descriptorBytes,
+    meshletCount: descriptors.length,
+  };
+}
+
+function halton(index, base) {
+  let result = 0;
+  let fraction = 1 / base;
+  let value = index;
+  while (value > 0) {
+    result += fraction * (value % base);
+    value = Math.floor(value / base);
+    fraction /= base;
+  }
+  return result;
+}
+
+function reversedProjection(camera, width, height, jitterX, jitterY) {
+  const near = Math.max(1e-4, finite(camera.near, 0.1));
+  const far = Math.max(near + 1e-3, finite(camera.far, 1000));
+  const fov = Math.max(1e-3, finite(camera.fov, 50) * Math.PI / 180);
+  const aspect = Math.max(1e-4, finite(camera.aspect, width / Math.max(1, height)));
+  const focal = 1 / Math.tan(fov * 0.5);
+  const out = new Float32Array(16);
+  out[0] = focal / aspect;
+  out[5] = focal;
+  out[8] = jitterX;
+  out[9] = jitterY;
+  out[10] = near / (far - near);
+  out[11] = -1;
+  out[14] = far * near / (far - near);
+  return out;
+}
+
+function cameraFrame(camera, width, height, frameIndex) {
+  const view = matrixElements(camera?.matrixWorldInverse);
+  const currentJitter = [
+    (2 * halton(frameIndex + 1, 2) - 1) / Math.max(1, width),
+    (2 * halton(frameIndex + 1, 3) - 1) / Math.max(1, height),
+  ];
+  const previousJitter = [
+    (2 * halton(frameIndex + 2, 2) - 1) / Math.max(1, width),
+    (2 * halton(frameIndex + 2, 3) - 1) / Math.max(1, height),
+  ];
+  const projection = reversedProjection(camera, width, height, ...currentJitter);
+  const previousProjection = reversedProjection(camera, width, height, ...previousJitter);
+  const viewProj = multiplyColumnMajor(projection, view);
+  const prevViewProj = multiplyColumnMajor(previousProjection, view);
+  const inverseViewProj = invertColumnMajor(viewProj);
+  return {
+    viewMatrix: view,
+    projMatrix: projection,
+    viewProj,
+    prevViewProj,
+    invViewProj: inverseViewProj,
+    jitterCurr: currentJitter,
+    jitterPrev: previousJitter,
+    cameraPos: camera?.position
+      ? [finite(camera.position.x), finite(camera.position.y), finite(camera.position.z)]
+      : [0, 0, 0],
+  };
+}
+
+export class SceneSyncBridge {
+  constructor(gpuDevice = null) {
+    this.gpu = gpuDevice;
+    this._geometryCache = new WeakMap();
+    this._materialCache = new WeakMap();
+    this._objectTransforms = new WeakMap();
+    this._frameIndex = 0;
+    this._previousViewProj = null;
+    this._resources = [];
+    this._whiteTexture = null;
+    this._materialBuffer = null;
+    this._instanceBuffer = null;
+    this._lightBuffer = null;
+    this._materialSrv = 0;
+    this._instanceSrv = 0;
+    this._lightSrv = 0;
+    this._materialCacheSize = 0;
+    this._lastFrame = null;
+  }
+
+  _ensureDefaultTexture() {
+    if (this._whiteTexture || !this.gpu?.isNative) return;
+    this._whiteTexture = this.gpu.createTexture({
+      width: 1,
+      height: 1,
+      format: 'rgba8unorm',
+      usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.COPY_DST,
+    });
+    this.gpu.writeTexture(
+      this._whiteTexture,
+      { width: 1, height: 1 },
+      new Uint8Array([255, 255, 255, 255]),
+    );
+    this._resources.push(this._whiteTexture);
+  }
+
+  _geometry(geometry) {
+    const cached = this._geometryCache.get(geometry);
+    if (cached) return cached;
+    const cpu = packGeometry(geometry);
+    if (!cpu) return null;
+    const record = { cpu, gpu: null };
+    if (this.gpu?.isNative) {
+      const gpu = this.gpu;
+      const vertexBuffer = gpu.createBuffer({
+        size: cpu.vertexBytes.byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.VERTEX |
+          CASIMIR_GPU_USAGE.COPY_DST,
+        data: cpu.vertexBytes,
+      });
+      const indexBuffer = gpu.createBuffer({
+        size: cpu.indices.byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDEX |
+          CASIMIR_GPU_USAGE.COPY_DST,
+        data: cpu.indices,
+      });
+      const descBuffer = gpu.createBuffer({
+        size: cpu.descriptorBytes.byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: cpu.descriptorBytes,
+      });
+      const meshletVertexBuffer = gpu.createBuffer({
+        size: Math.max(4, cpu.meshletVertices.byteLength),
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: cpu.meshletVertices,
+      });
+      const meshletTriBuffer = gpu.createBuffer({
+        size: Math.max(4, cpu.meshletTriangles.byteLength),
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: cpu.meshletTriangles,
+      });
+      record.gpu = {
+        vertexBuffer,
+        indexBuffer,
+        descBuffer,
+        meshletVertexBuffer,
+        meshletTriBuffer,
+        vertexSrv: gpu.getDescriptorIndex(vertexBuffer, 'srv'),
+        indexSrv: gpu.getDescriptorIndex(indexBuffer, 'srv'),
+        descSrv: gpu.getDescriptorIndex(descBuffer, 'srv'),
+        meshletVertexSrv: gpu.getDescriptorIndex(meshletVertexBuffer, 'srv'),
+        meshletTriSrv: gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
+      };
+      this._resources.push(
+        vertexBuffer,
+        indexBuffer,
+        descBuffer,
+        meshletVertexBuffer,
+        meshletTriBuffer,
+      );
+    }
+    this._geometryCache.set(geometry, record);
+    return record;
+  }
+
+  _material(materialObject) {
+    if (!materialObject) return 0;
+    const current = this._materialCache.get(materialObject);
+    if (current !== undefined) return current;
+    const index = this._materialCacheSize = (this._materialCacheSize || 0) + 1;
+    this._materialCache.set(materialObject, index);
+    return index;
+  }
+
+  _ensureCombinedGeometry(entries) {
+    if (!this.gpu?.isNative) return null;
+    const key = entries.map((entry) => entry.geometry);
+    const previousKey = this._combinedGeometryKey;
+    if (this._combinedGeometry &&
+        previousKey?.length === key.length &&
+        key.every((geometry, index) => geometry === previousKey[index])) {
+      return this._combinedGeometry;
+    }
+
+    for (const resource of this._combinedGeometryResources ?? []) {
+      try {
+        this.gpu.destroy(resource);
+      } catch (_) {}
+    }
+    const unique = new Map();
+    let vertexBase = 0;
+    let meshletBase = 0;
+    let triangleBase = 0;
+    let meshletVertexCount = 0;
+    let triangleByteCount = 0;
+    for (const entry of entries) {
+      const record = entry.geometry;
+      if (unique.has(record)) continue;
+      unique.set(record, {
+        vertexBase,
+        meshletBase,
+        triangleBase,
+        meshletCount: record.cpu.meshletCount,
+      });
+      vertexBase += record.cpu.vertexCount;
+      meshletBase += record.cpu.meshletCount;
+      triangleBase += record.cpu.meshletTriangles.byteLength;
+      meshletVertexCount += record.cpu.meshletVertices.length;
+      triangleByteCount += record.cpu.meshletTriangles.byteLength;
+    }
+
+    const combinedVertices = new Uint8Array(vertexBase * 48);
+    const combinedDescriptors = new Uint8Array(meshletBase * 60);
+    const combinedMeshletVertices = new Uint32Array(meshletVertexCount);
+    const combinedMeshletTriangles = new Uint8Array(triangleByteCount);
+    let descriptorCursor = 0;
+    let meshletVertexCursor = 0;
+    let triangleCursor = 0;
+    for (const [record, base] of unique) {
+      const cpu = record.cpu;
+      combinedVertices.set(cpu.vertexBytes, base.vertexBase * 48);
+      combinedDescriptors.set(cpu.descriptorBytes, base.meshletBase * 60);
+      const descriptorView = new DataView(
+        combinedDescriptors.buffer,
+        combinedDescriptors.byteOffset + base.meshletBase * 60,
+        cpu.meshletCount * 60,
+      );
+      for (let index = 0; index < cpu.meshletCount; index++) {
+        const offset = index * 60;
+        descriptorView.setUint32(
+          offset,
+          descriptorView.getUint32(offset, true) + meshletVertexCursor,
+          true,
+        );
+        descriptorView.setUint32(
+          offset + 4,
+          descriptorView.getUint32(offset + 4, true) + base.triangleBase,
+          true,
+        );
+      }
+      for (const vertex of cpu.meshletVertices) {
+        combinedMeshletVertices[meshletVertexCursor++] =
+          vertex + base.vertexBase;
+      }
+      combinedMeshletTriangles.set(cpu.meshletTriangles, triangleCursor);
+      triangleCursor += cpu.meshletTriangles.byteLength;
+      descriptorCursor += cpu.meshletCount;
+    }
+
+    const drawEntries = [];
+    for (let instanceIndex = 0; instanceIndex < entries.length; instanceIndex++) {
+      const base = unique.get(entries[instanceIndex].geometry);
+      for (let meshlet = 0; meshlet < base.meshletCount; meshlet++) {
+        drawEntries.push(instanceIndex, base.meshletBase + meshlet);
+      }
+    }
+    const drawTable = new Uint32Array(Math.max(2, drawEntries.length));
+    drawTable.set(drawEntries);
+    const create = (data, usage) => this.gpu.createBuffer({
+      size: Math.max(4, align4(data.byteLength)),
+      usage,
+      data,
+    });
+    const storage = CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST;
+    const vertexBuffer = create(combinedVertices, storage);
+    const descriptorBuffer = create(combinedDescriptors, storage);
+    const meshletVertexBuffer = create(combinedMeshletVertices, storage);
+    const meshletTriBuffer = create(combinedMeshletTriangles, storage);
+    const drawTableBuffer = create(
+      drawTable,
+      storage | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT,
+    );
+    this._combinedGeometryResources = [
+      vertexBuffer,
+      descriptorBuffer,
+      meshletVertexBuffer,
+      meshletTriBuffer,
+      drawTableBuffer,
+    ];
+    this._resources.push(...this._combinedGeometryResources);
+    this._combinedGeometryKey = key;
+    this._combinedGeometry = {
+      vertexSrv: this.gpu.getDescriptorIndex(vertexBuffer, 'srv'),
+      meshletDescSrv: this.gpu.getDescriptorIndex(descriptorBuffer, 'srv'),
+      meshletVertexSrv: this.gpu.getDescriptorIndex(meshletVertexBuffer, 'srv'),
+      meshletTriSrv: this.gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
+      drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
+      drawCount: drawEntries.length / 2,
+    };
+    return this._combinedGeometry;
+  }
+
+  _writeTables(entries, lights) {
+    if (!this.gpu?.isNative) return null;
+    this._ensureDefaultTexture();
+    const materialMap = this._materialCache;
+    const materialCount = (this._materialCacheSize || 0) + 1;
+    const materialBytes = new Uint8Array(Math.max(1, materialCount) * MATERIAL_STRIDE);
+    const materialView = new DataView(materialBytes.buffer);
+    const materialObjects = [];
+    for (const entry of entries) {
+      const key = entry.material;
+      if (!key) continue;
+      const index = materialMap.get(key);
+      if (index !== undefined && !materialObjects[index]) materialObjects[index] = key;
+    }
+    const whiteSrv = this.gpu.getDescriptorIndex(this._whiteTexture, 'srv');
+    for (let index = 1; index < materialCount; index++) {
+      const material = materialObjects[index] ?? {};
+      const offset = index * MATERIAL_STRIDE;
+      const color = material.color ?? { r: 0.8, g: 0.8, b: 0.8 };
+      const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
+      materialView.setFloat32(offset, finite(color.r, 0.8), true);
+      materialView.setFloat32(offset + 4, finite(color.g, 0.8), true);
+      materialView.setFloat32(offset + 8, finite(color.b, 0.8), true);
+      materialView.setFloat32(offset + 12, finite(material.opacity, 1), true);
+      materialView.setFloat32(offset + 16, finite(emissive.r), true);
+      materialView.setFloat32(offset + 20, finite(emissive.g), true);
+      materialView.setFloat32(offset + 24, finite(emissive.b), true);
+      materialView.setFloat32(offset + 28, finite(material.emissiveIntensity, 1), true);
+      materialView.setFloat32(offset + 32, finite(material.roughness, 0.5), true);
+      materialView.setFloat32(offset + 36, finite(material.metalness), true);
+      materialView.setFloat32(offset + 40, 0.5, true);
+      const doubleSided = material.side === 2 || material.transparent === true;
+      materialView.setUint32(offset + 44, doubleSided ? (1 << 4) : 0, true);
+      materialView.setUint32(offset + 48, whiteSrv, true);
+      materialView.setUint32(offset + 52, whiteSrv, true);
+      materialView.setUint32(offset + 56, whiteSrv, true);
+      materialView.setUint32(offset + 60, whiteSrv, true);
+    }
+    if (!this._materialBuffer) {
+      this._materialBuffer = this.gpu.createBuffer({
+        size: materialBytes.byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: materialBytes,
+      });
+      this._resources.push(this._materialBuffer);
+      this._materialSrv = this.gpu.getDescriptorIndex(this._materialBuffer, 'srv');
+    } else {
+      this.gpu.writeBuffer(this._materialBuffer, 0, materialBytes);
+    }
+
+    const instanceBytes = new Uint8Array(Math.max(1, entries.length) * INSTANCE_STRIDE);
+    const instanceView = new DataView(instanceBytes.buffer);
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      const offset = index * INSTANCE_STRIDE;
+      for (let value = 0; value < 16; value++) {
+        instanceView.setFloat32(offset + value * 4, entry.world[value], true);
+        instanceView.setFloat32(offset + 64 + value * 4, entry.inverseTranspose[value], true);
+      }
+      for (let axis = 0; axis < 4; axis++) {
+        instanceView.setFloat32(offset + 128 + axis * 4, entry.aabbMin[axis] ?? 0, true);
+        instanceView.setFloat32(offset + 144 + axis * 4, entry.aabbMax[axis] ?? 0, true);
+      }
+      instanceView.setUint32(offset + 160, 0, true);
+      instanceView.setUint32(offset + 164, entry.geometry.cpu.meshletCount, true);
+      instanceView.setUint32(offset + 168, entry.materialIndex, true);
+      instanceView.setUint32(offset + 172, 0, true);
+    }
+    if (!this._instanceBuffer) {
+      this._instanceBuffer = this.gpu.createBuffer({
+        size: instanceBytes.byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: instanceBytes,
+      });
+      this._resources.push(this._instanceBuffer);
+      this._instanceSrv = this.gpu.getDescriptorIndex(this._instanceBuffer, 'srv');
+    } else {
+      this.gpu.writeBuffer(this._instanceBuffer, 0, instanceBytes);
+    }
+
+    const lightBytes = new Uint8Array(Math.max(1, lights.length) * LIGHT_STRIDE);
+    const lightView = new DataView(lightBytes.buffer);
+    for (let index = 0; index < lights.length; index++) {
+      const light = lights[index];
+      const offset = index * LIGHT_STRIDE;
+      const position = light.position ?? { x: 0, y: 0, z: 0 };
+      const color = light.color ?? { r: 1, g: 1, b: 1 };
+      const type = light.isDirectionalLight ? 2 : light.isRectAreaLight ? 3 : 0;
+      let direction = [0, -1, 0];
+      if (light.target?.position) {
+        direction = normalize3(
+          finite(light.target.position.x) - finite(position.x),
+          finite(light.target.position.y) - finite(position.y),
+          finite(light.target.position.z) - finite(position.z),
+        );
+      }
+      lightView.setFloat32(offset, finite(position.x), true);
+      lightView.setFloat32(offset + 4, finite(position.y), true);
+      lightView.setFloat32(offset + 8, finite(position.z), true);
+      lightView.setFloat32(offset + 12, type, true);
+      lightView.setFloat32(offset + 16, direction[0], true);
+      lightView.setFloat32(offset + 20, direction[1], true);
+      lightView.setFloat32(offset + 24, direction[2], true);
+      lightView.setFloat32(offset + 28, Math.max(1e-4, finite(light.distance, 25)), true);
+      lightView.setFloat32(offset + 32, finite(color.r, 1), true);
+      lightView.setFloat32(offset + 36, finite(color.g, 1), true);
+      lightView.setFloat32(offset + 40, finite(color.b, 1), true);
+      lightView.setFloat32(offset + 44, Math.max(0, finite(light.intensity)), true);
+      lightView.setFloat32(offset + 48, Math.cos(finite(light.angle, Math.PI / 8)), true);
+      lightView.setFloat32(offset + 52, Math.cos(finite(light.angle, Math.PI / 4)), true);
+      lightView.setFloat32(offset + 56, finite(light.width, 0) * 0.5, true);
+      lightView.setFloat32(offset + 60, 0, true);
+    }
+    if (!this._lightBuffer) {
+      this._lightBuffer = this.gpu.createBuffer({
+        size: lightBytes.byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: lightBytes,
+      });
+      this._resources.push(this._lightBuffer);
+      this._lightSrv = this.gpu.getDescriptorIndex(this._lightBuffer, 'srv');
+    } else {
+      this.gpu.writeBuffer(this._lightBuffer, 0, lightBytes);
+    }
+    const geometryTables = this._ensureCombinedGeometry(entries);
+    return {
+      ...geometryTables,
+      materialBuffer: this._materialBuffer,
+      materialSrv: this._materialSrv,
+      instanceBuffer: this._instanceBuffer,
+      instanceSrv: this._instanceSrv,
+      lightBuffer: this._lightBuffer,
+      lightSrv: this._lightSrv,
+      lightCount: lights.length,
+      instanceCount: entries.length,
+    };
+  }
+
+  sync(scene, camera) {
+    const width = Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280));
+    const height = Math.max(1, Math.trunc(scene?._casimirHeight ?? 720));
+    const directChildren = Array.isArray(scene?.children) ? scene.children : [];
+    const staticAssets = directChildren.filter(
+      (object) => object?.visible !== false && object?.isCasimirMeshletAsset,
+    );
+    if (staticAssets.length === 1 &&
+        !staticAssets[0].assetDirty &&
+        this._lastFrame?.meshletAsset === staticAssets[0]) {
+      const currentCamera = cameraFrame(camera, width, height, this._frameIndex++);
+      currentCamera.prevViewProj = this._previousViewProj ?? currentCamera.prevViewProj;
+      this._previousViewProj = new Float32Array(currentCamera.viewProj);
+      const frame = {
+        ...this._lastFrame,
+        cameraState: currentCamera,
+        frameIndex: this._frameIndex,
+      };
+      this._lastFrame = frame;
+      return frame;
+    }
+
+    const dynamicObjects = [];
+    const lights = [];
+    const entries = [];
+    const collect = (object) => {
+      if (!object || object.visible === false) return;
+      if (object.isCasimirMeshletAsset) return;
+      if (object.isLight) {
+        lights.push(object);
+        dynamicObjects.push(object);
+        return;
+      }
+      if (!object.isMesh || !object.geometry) return;
+      const geometry = this._geometry(object.geometry);
+      if (!geometry) return;
+      const materialObject = Array.isArray(object.material)
+        ? object.material[0]
+        : object.material;
+      const world = matrixElements(object.matrixWorld);
+      const previous = this._objectTransforms.get(object);
+      const changed = !previous || !matrixEqual(previous, world);
+      if (changed) this._objectTransforms.set(object, new Float32Array(world));
+      const bounds = object.geometry.boundingBox;
+      const aabbMin = bounds?.min
+        ? [finite(bounds.min.x), finite(bounds.min.y), finite(bounds.min.z), 0]
+        : [-1, -1, -1, 0];
+      const aabbMax = bounds?.max
+        ? [finite(bounds.max.x), finite(bounds.max.y), finite(bounds.max.z), 0]
+        : [1, 1, 1, 0];
+      entries.push({
+        object,
+        geometry,
+        world,
+        inverseTranspose: transposeColumnMajor(invertColumnMajor(world), true),
+        material: materialObject,
+        materialIndex: this._material(materialObject),
+        aabbMin,
+        aabbMax,
+        changed,
+      });
+      dynamicObjects.push(object);
+    };
+    if (typeof scene?.traverse === 'function') scene.traverse(collect);
+    else directChildren.forEach(collect);
+    const tableState = this._writeTables(entries, lights);
+    const currentCamera = cameraFrame(camera, width, height, this._frameIndex++);
+    currentCamera.prevViewProj = this._previousViewProj ?? currentCamera.prevViewProj;
+    this._previousViewProj = new Float32Array(currentCamera.viewProj);
+    if (staticAssets.length === 1) {
+      staticAssets[0].assetDirty = false;
+      staticAssets[0].staticVersion++;
+    }
+    const frame = {
+      staticAssets,
+      meshletAsset: staticAssets.length === 1 ? staticAssets[0] : null,
+      dynamicObjects,
+      entries,
+      lights,
+      lightCount: lights.length,
+      instanceCount: entries.length,
+      tableState,
+      cameraState: currentCamera,
+      frameIndex: this._frameIndex,
+      nativeSynced: !!tableState,
+    };
+    this._lastFrame = frame;
+    return frame;
+  }
+
+  dispose() {
+    const seen = new Set();
+    for (const resource of this._resources) {
+      if (!resource || seen.has(resource.handle)) continue;
+      seen.add(resource.handle);
+      try {
+        this.gpu?.destroy?.(resource);
+      } catch (_) {}
+    }
+    this._resources.length = 0;
+    this._lastFrame = null;
+  }
+}
+
+export { INSTANCE_STRIDE, LIGHT_STRIDE, MATERIAL_STRIDE };

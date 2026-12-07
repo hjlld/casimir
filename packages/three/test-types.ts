@@ -1,0 +1,67 @@
+import {
+  CasimirD3D12Renderer,
+  CasimirMeshletAsset,
+  CasimirThreePipeline,
+  ChromeUnlimitedThreeAdapter,
+  DirectStorageLoader,
+  SceneSyncBridge,
+  validateCasimirAssetUri,
+  type CasimirRendererStats,
+  type ThreeCameraLike,
+  type ThreeRendererLike,
+  type ThreeSceneLike,
+} from './index.js';
+
+const scene: ThreeSceneLike = { children: [] };
+const camera: ThreeCameraLike = {
+  position: { x: 0, y: 1, z: 4 },
+  matrixWorldInverse: { elements: new Float32Array(16) },
+  projectionMatrix: { elements: new Float32Array(16) },
+};
+const canvas = document.createElement('canvas');
+const renderer = new CasimirD3D12Renderer({
+  canvas,
+  width: 1280,
+  height: 720,
+  giMode: 'auto',
+});
+renderer.setSize(640, 360);
+renderer.setRenderMode('whitebox');
+renderer.setDebugView('normal');
+renderer.setGiMode('custom');
+renderer.registerCustomGiPass((frame) => frame.lightCount > 0);
+renderer.render(scene, camera);
+const stats: CasimirRendererStats = renderer.getStats();
+void stats;
+
+const bridge = new SceneSyncBridge();
+bridge.sync(scene, camera);
+bridge.dispose();
+
+const loader = new DirectStorageLoader(null, {
+  texturesPerBatch: 32,
+  maxMipsPerBatch: 256,
+  buildRayTracingBlas: true,
+  onProgress: (progress) => {
+    const loaded: number = progress.texturesLoaded;
+    void loaded;
+  },
+});
+const uri = validateCasimirAssetUri(
+  'casimir-asset://plugin-re2/rpd_main_hall.scene.json',
+);
+const pendingAsset: Promise<CasimirMeshletAsset> = loader.loadScene(uri);
+void pendingAsset;
+
+const adapter = new ChromeUnlimitedThreeAdapter();
+void adapter.isNative;
+
+const rendererLike: ThreeRendererLike = renderer;
+const pipeline = new CasimirThreePipeline(rendererLike, scene, camera);
+pipeline.enableHybridGI({ ao: true, bounceGI: true, reflections: true });
+void pipeline.mode;
+
+// @ts-expect-error Only the documented render modes are accepted.
+renderer.setRenderMode('wireframe');
+// @ts-expect-error Filesystem URIs are rejected by the public contract.
+void loader.loadScene('file:///assets/scene.json');

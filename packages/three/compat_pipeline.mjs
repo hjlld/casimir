@@ -1,8 +1,8 @@
-// @casimir-gpu/adapters/three — Tier 2 Zero-Abstraction-Cliff Three.js Pipeline & Adapter
+// @casimir-gpu/three — compatibility pipeline for the original Three.js adapter API.
 // Built on top of Tier 1 (@casimir-gpu/gpu) and Track 2 Path Tracing so Three.js developers
 // never drop down to raw GPU handles, byte-strides, or HLSL strings.
 import { createCasimirClient, CASIMIR_LEVEL, CASIMIR_FEAT } from '../sdk/index.mjs';
-import { NativeRayTracedShadowPass, invertMat4ColMajor, mulMat4ColMajor } from './rt_shadow_pass.mjs';
+import { NativeRayTracedShadowPass, invertMat4ColMajor, mulMat4ColMajor } from '../adapters/rt_shadow_pass.mjs';
 
 function mat4ColMajorToRow3x4(e) {
   return [

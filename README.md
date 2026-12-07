@@ -17,14 +17,15 @@ known limitations.
 | :--- | :--- | :--- | :--- |
 | `@casimir-gpu/gpu` | 2.0.0 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
 | `@casimir-gpu/sdk` | 1.0.0 | `packages/sdk/index.mjs` | Track 2 scene, mounts and graphics level control |
-| `@casimir-gpu/adapters` | 1.0.0 | `packages/adapters/index.mjs` | Three.js, Babylon.js and PlayCanvas adapters |
+| `@casimir-gpu/three` | 1.0.0-alpha.1 | `packages/three/index.mjs` | Native Three.js renderer, packed-asset loader, scene bridge, and TSL subset |
+| `@casimir-gpu/adapters` | 1.0.0 | `packages/adapters/index.mjs` | Compatibility surface for Three.js, Babylon.js and PlayCanvas adapters |
 | `@casimir-gpu/mcp` | 1.0.0 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
 | `packages/asset-plugin-abi` | n/a | `protocol.md`, `asset_plugin_rpc.schema.json` | JSON-RPC v2 stdio subprocess protocol plus `.cmeshpack` / `.ctexpack` format headers for local archive importers |
 
 Nothing is published to npm yet. Import from this repository:
 `import { requestCasimirGpuDevice } from './open_sdk/packages/gpu/index.mjs'`.
 Inside Casimir, pages can import over the app protocol:
-`import { CasimirThreePipeline } from 'casimir://open-sdk/packages/adapters/three.mjs'`.
+`import { CasimirThreePipeline } from 'casimir://open-sdk/packages/three/index.mjs'`.
 
 ## Running environment
 
@@ -243,7 +244,7 @@ that engine.
 
 | Import | Classes |
 | :--- | :--- |
-| `@casimir-gpu/adapters/three` | `CasimirThreeAdapter`, `CasimirThreePipeline` |
+| `@casimir-gpu/three/compat` | `CasimirThreeAdapter`, `CasimirThreePipeline`, `ChromeUnlimitedThreeAdapter` |
 | `@casimir-gpu/adapters/babylon` | `CasimirBabylonAdapter`, `CasimirBabylonPipeline` |
 | `@casimir-gpu/adapters/playcanvas` | `CasimirPlayCanvasAdapter`, `CasimirPlayCanvasPipeline` |
 | `@casimir-gpu/adapters` | all of the above |

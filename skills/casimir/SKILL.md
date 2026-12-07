@@ -86,7 +86,7 @@ Call `commit()` after the scene changes, not every frame. Call `deactivate()` wh
 Keep the engine's own API and let the adapter mirror the scene into the native pipeline.
 
 ```js
-import { CasimirThreePipeline } from '@casimir-gpu/adapters/three';
+import { CasimirThreePipeline } from '@casimir-gpu/three';
 
 const pipeline = new CasimirThreePipeline(renderer, scene, camera);
 pipeline.enableRayTracedShadows({ light: keyLight, softness: 0.35 });

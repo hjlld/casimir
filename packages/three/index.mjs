@@ -1,0 +1,14 @@
+// @casimir-gpu/three — native DirectX 12 bridge for structural Three.js scenes.
+export {
+  CasimirThreeAdapter,
+  CasimirThreePipeline,
+  ChromeUnlimitedThreeAdapter,
+} from './compat_pipeline.mjs';
+export {
+  CasimirMeshletAsset,
+  SceneSyncBridge,
+  validateCasimirAssetUri,
+} from './scene_sync_bridge.mjs';
+export { DirectStorageLoader } from './direct_storage_loader.mjs';
+export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
+export { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
