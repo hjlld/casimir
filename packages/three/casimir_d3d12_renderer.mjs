@@ -606,7 +606,7 @@ float3 CasimirDustLighting(
     float3 samplePosition,
     float distanceAlongRay) {
   const float3 coolDust = float3(0.58, 0.72, 0.78);
-  float3 illumination = coolDust * 0.10;
+  float3 illumination = float3(0.0, 0.0, 0.0);
   uint lightCount = frame.Load(240u);
   if (lightCount > 0u) {
     CasimirLight heroLight = CasimirLoadLight(lights, 0u);
@@ -615,9 +615,9 @@ float3 CasimirDustLighting(
     float heroAttenuation = CasimirLightAttenuation(
         heroLight, samplePosition, heroDirection, heroDistance);
     float heroGlow = saturate(
-        heroAttenuation * heroLight.intensity * 0.55);
+        heroAttenuation * heroLight.intensity * 1.4);
     illumination +=
-        float3(0.76, 0.90, 0.94) * heroGlow * 1.8;
+        float3(0.82, 0.94, 0.96) * heroGlow * 1.45;
   }
 
   uint clusterCount = min(
@@ -632,15 +632,21 @@ float3 CasimirDustLighting(
     float practicalDistance;
     float practicalAttenuation = CasimirLightAttenuation(
         practical, samplePosition, practicalDirection, practicalDistance);
+    if (practicalDistance > 2.2) continue;
     float warmth = saturate(
         (practical.color.r - practical.color.b) * 2.5);
-    float practicalGlow = saturate(
-        practicalAttenuation * practical.intensity * 0.32);
+    float nearLamp = smoothstep(2.2, 0.35, practicalDistance);
+    float pMask = nearLamp * nearLamp *
+        saturate(practical.intensity * 0.04);
     float3 practicalColor = lerp(
         coolDust, practical.color, warmth);
-    illumination += practicalColor * practicalGlow * 1.05;
+    illumination += practicalColor * pMask * 0.65;
   }
-  return illumination * exp(-distanceAlongRay * 0.022);
+  illumination *= exp(-distanceAlongRay * 0.022);
+  if (max(max(illumination.r, illumination.g), illumination.b) < 0.02) {
+    return 0.0;
+  }
+  return illumination;
 }
 
 float3 CasimirPostDustMotes(
@@ -653,18 +659,19 @@ float3 CasimirPostDustMotes(
   float density = saturate(dustParams.y);
   float radius = max(dustParams.z, 0.001);
   float dustTime = dustParams.w;
-  float cellSize = lerp(1.15, 0.48, density);
-  float endDistance = min(maximumDistance, 20.0);
-  if (endDistance <= 1.5) return 0.0;
+  float cellSize = lerp(0.85, 0.38, density);
+  float endDistance = min(maximumDistance, 19.0);
+  if (endDistance <= 2.0) return 0.0;
 
   float3 accumulated = 0.0;
-  for (uint layer = 0u; layer < 8u; ++layer) {
-    float layerT = ((float)layer + 0.5) / 8.0;
-    float sampleDistance = lerp(1.5, endDistance, layerT);
+  for (uint layer = 0u; layer < 16u; ++layer) {
+    float layerT = ((float)layer + 0.5) / 16.0;
+    float sampleDistance = lerp(2.0, endDistance, layerT);
     float3 raySample =
         cameraPosition + rayDirection * sampleDistance;
     float3 cell = floor(raySample / cellSize);
     float3 randomValue = CasimirHashColor(cell + 19.19);
+    if (CasimirHashColor(cell + 7.31).x > density) continue;
     float3 drift = float3(
         sin(dustTime * 0.91 + randomValue.y * 6.2831853) * 0.09,
         sin(dustTime * 0.53 + randomValue.z * 25.1327412) *
@@ -678,18 +685,18 @@ float3 CasimirPostDustMotes(
             cellSize + drift;
     float distanceAlongRay = dot(
         motePosition - cameraPosition, rayDirection);
-    if (distanceAlongRay < 1.5 || distanceAlongRay > endDistance) {
+    if (distanceAlongRay < 2.0 || distanceAlongRay > endDistance) {
       continue;
     }
     float radialDistance = length(
         motePosition -
         (cameraPosition + rayDirection * distanceAlongRay));
-    float angularFloor = distanceAlongRay * 0.0011;
-    float effectiveRadius = max(radius, angularFloor);
+    float angularFloor = distanceAlongRay * 0.00155;
+    float sizeJitter = lerp(0.65, 1.25, randomValue.z);
+    float effectiveRadius = max(radius, angularFloor) * sizeJitter;
     float normalizedRadius = radialDistance / effectiveRadius;
-    float softKernel = exp(
-        -0.5 * normalizedRadius * normalizedRadius);
-    if (softKernel <= 0.01) continue;
+    if (normalizedRadius >= 1.0) continue;
+    float softKernel = pow(1.0 - normalizedRadius, 1.8);
     float twinkle = 0.65 + 0.35 *
         sin(dustTime * 2.4 + randomValue.x * 25.1327412);
     accumulated += CasimirDustLighting(
