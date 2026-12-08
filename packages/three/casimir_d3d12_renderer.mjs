@@ -606,7 +606,7 @@ float3 CasimirDustLighting(
     float3 samplePosition,
     float distanceAlongRay) {
   const float3 coolDust = float3(0.58, 0.72, 0.78);
-  float3 illumination = coolDust * 0.006;
+  float3 illumination = coolDust * 0.10;
   uint lightCount = frame.Load(240u);
   if (lightCount > 0u) {
     CasimirLight heroLight = CasimirLoadLight(lights, 0u);
@@ -615,9 +615,9 @@ float3 CasimirDustLighting(
     float heroAttenuation = CasimirLightAttenuation(
         heroLight, samplePosition, heroDirection, heroDistance);
     float heroGlow = saturate(
-        heroAttenuation * heroLight.intensity *
-        heroLight.volumetricScatter * 0.055);
-    illumination += coolDust * heroGlow * 0.72;
+        heroAttenuation * heroLight.intensity * 0.55);
+    illumination +=
+        float3(0.76, 0.90, 0.94) * heroGlow * 1.8;
   }
 
   uint clusterCount = min(
@@ -635,13 +635,12 @@ float3 CasimirDustLighting(
     float warmth = saturate(
         (practical.color.r - practical.color.b) * 2.5);
     float practicalGlow = saturate(
-        practicalAttenuation * practical.intensity *
-        practical.volumetricScatter * 0.04);
+        practicalAttenuation * practical.intensity * 0.32);
     float3 practicalColor = lerp(
         coolDust, practical.color, warmth);
-    illumination += practicalColor * practicalGlow * 0.48;
+    illumination += practicalColor * practicalGlow * 1.05;
   }
-  return illumination * exp(-distanceAlongRay * 0.045);
+  return illumination * exp(-distanceAlongRay * 0.022);
 }
 
 float3 CasimirPostDustMotes(
@@ -654,45 +653,50 @@ float3 CasimirPostDustMotes(
   float density = saturate(dustParams.y);
   float radius = max(dustParams.z, 0.001);
   float dustTime = dustParams.w;
-  float cellSize = lerp(1.35, 0.62, density);
-  float endDistance = min(maximumDistance, 18.0);
-  if (endDistance <= 1.2) return 0.0;
+  float cellSize = lerp(1.15, 0.48, density);
+  float endDistance = min(maximumDistance, 20.0);
+  if (endDistance <= 1.5) return 0.0;
 
   float3 accumulated = 0.0;
   for (uint layer = 0u; layer < 8u; ++layer) {
-    float layerT = ((float)layer + 0.5) * 0.125;
-    float sampleDistance = lerp(1.2, endDistance, layerT);
+    float layerT = ((float)layer + 0.5) / 8.0;
+    float sampleDistance = lerp(1.5, endDistance, layerT);
     float3 raySample =
         cameraPosition + rayDirection * sampleDistance;
     float3 cell = floor(raySample / cellSize);
     float3 randomValue = CasimirHashColor(cell + 19.19);
     float3 drift = float3(
         sin(dustTime * 0.91 + randomValue.y * 6.2831853) * 0.09,
-        dustTime * 0.032 +
-            sin(dustTime * 0.63 + randomValue.z * 6.2831853) * 0.045,
+        sin(dustTime * 0.53 + randomValue.z * 25.1327412) *
+            cellSize * 0.08,
         cos(dustTime * 0.77 + randomValue.x * 6.2831853) * 0.08);
     float3 motePosition =
         (cell + lerp(
-            float3(0.24, 0.24, 0.24),
-            float3(0.76, 0.76, 0.76),
+            float3(0.36, 0.36, 0.36),
+            float3(0.64, 0.64, 0.64),
             randomValue)) *
             cellSize + drift;
     float distanceAlongRay = dot(
         motePosition - cameraPosition, rayDirection);
-    if (distanceAlongRay < 1.2 || distanceAlongRay > endDistance) {
+    if (distanceAlongRay < 1.5 || distanceAlongRay > endDistance) {
       continue;
     }
     float radialDistance = length(
         motePosition -
         (cameraPosition + rayDirection * distanceAlongRay));
-    float normalizedRadius = radialDistance / radius;
+    float angularFloor = distanceAlongRay * 0.0011;
+    float effectiveRadius = max(radius, angularFloor);
+    float normalizedRadius = radialDistance / effectiveRadius;
     float softKernel = exp(
         -0.5 * normalizedRadius * normalizedRadius);
-    if (softKernel <= 0.002) continue;
+    if (softKernel <= 0.01) continue;
+    float twinkle = 0.65 + 0.35 *
+        sin(dustTime * 2.4 + randomValue.x * 25.1327412);
     accumulated += CasimirDustLighting(
-        frame, lights, motePosition, distanceAlongRay) * softKernel;
+        frame, lights, motePosition, distanceAlongRay) *
+        softKernel * twinkle;
   }
-  return accumulated * 0.2;
+  return min(accumulated, 3.0.xxx);
 }
 
 [numthreads(8, 8, 1)]
