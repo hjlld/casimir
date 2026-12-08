@@ -110,6 +110,7 @@ const FRAME_OFFSET = Object.freeze({
   bloomSrv: 864,
   bloomSize: 872,
   invUnjitteredViewProj: 880,
+  dustParams: 944,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -590,6 +591,109 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 const POST_AGX_OUTPUT_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 ${POST_AGX_HLSL}
+float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
+  return float4x4(
+    asfloat(data.Load4(offset + 0u)),
+    asfloat(data.Load4(offset + 16u)),
+    asfloat(data.Load4(offset + 32u)),
+    asfloat(data.Load4(offset + 48u)));
+}
+${PBR_COMMON_HLSL}
+
+float3 CasimirDustLighting(
+    ByteAddressBuffer frame,
+    ByteAddressBuffer lights,
+    float3 samplePosition,
+    float distanceAlongRay) {
+  const float3 coolDust = float3(0.58, 0.72, 0.78);
+  float3 illumination = coolDust * 0.006;
+  uint lightCount = frame.Load(240u);
+  if (lightCount > 0u) {
+    CasimirLight heroLight = CasimirLoadLight(lights, 0u);
+    float3 heroDirection;
+    float heroDistance;
+    float heroAttenuation = CasimirLightAttenuation(
+        heroLight, samplePosition, heroDirection, heroDistance);
+    float heroGlow = saturate(
+        heroAttenuation * heroLight.intensity *
+        heroLight.volumetricScatter * 0.055);
+    illumination += coolDust * heroGlow * 0.72;
+  }
+
+  uint clusterCount = min(
+      CasimirClusterLightCount(frame, samplePosition), 6u);
+  for (uint slot = 0u; slot < clusterCount; ++slot) {
+    uint lightIndex =
+        CasimirClusterLightIndex(frame, samplePosition, slot);
+    if (lightIndex == 0u || lightIndex >= lightCount) continue;
+    CasimirLight practical = CasimirLoadLight(lights, lightIndex);
+    if (practical.volumetricScatter <= 0.0) continue;
+    float3 practicalDirection;
+    float practicalDistance;
+    float practicalAttenuation = CasimirLightAttenuation(
+        practical, samplePosition, practicalDirection, practicalDistance);
+    float warmth = saturate(
+        (practical.color.r - practical.color.b) * 2.5);
+    float practicalGlow = saturate(
+        practicalAttenuation * practical.intensity *
+        practical.volumetricScatter * 0.04);
+    float3 practicalColor = lerp(
+        coolDust, practical.color, warmth);
+    illumination += practicalColor * practicalGlow * 0.48;
+  }
+  return illumination * exp(-distanceAlongRay * 0.045);
+}
+
+float3 CasimirPostDustMotes(
+    ByteAddressBuffer frame,
+    ByteAddressBuffer lights,
+    float3 cameraPosition,
+    float3 rayDirection,
+    float maximumDistance,
+    float4 dustParams) {
+  float density = saturate(dustParams.y);
+  float radius = max(dustParams.z, 0.001);
+  float dustTime = dustParams.w;
+  float cellSize = lerp(1.35, 0.62, density);
+  float endDistance = min(maximumDistance, 18.0);
+  if (endDistance <= 1.2) return 0.0;
+
+  float3 accumulated = 0.0;
+  for (uint layer = 0u; layer < 8u; ++layer) {
+    float layerT = ((float)layer + 0.5) * 0.125;
+    float sampleDistance = lerp(1.2, endDistance, layerT);
+    float3 raySample =
+        cameraPosition + rayDirection * sampleDistance;
+    float3 cell = floor(raySample / cellSize);
+    float3 randomValue = CasimirHashColor(cell + 19.19);
+    float3 drift = float3(
+        sin(dustTime * 0.91 + randomValue.y * 6.2831853) * 0.09,
+        dustTime * 0.032 +
+            sin(dustTime * 0.63 + randomValue.z * 6.2831853) * 0.045,
+        cos(dustTime * 0.77 + randomValue.x * 6.2831853) * 0.08);
+    float3 motePosition =
+        (cell + lerp(
+            float3(0.24, 0.24, 0.24),
+            float3(0.76, 0.76, 0.76),
+            randomValue)) *
+            cellSize + drift;
+    float distanceAlongRay = dot(
+        motePosition - cameraPosition, rayDirection);
+    if (distanceAlongRay < 1.2 || distanceAlongRay > endDistance) {
+      continue;
+    }
+    float radialDistance = length(
+        motePosition -
+        (cameraPosition + rayDirection * distanceAlongRay));
+    float normalizedRadius = radialDistance / radius;
+    float softKernel = exp(
+        -0.5 * normalizedRadius * normalizedRadius);
+    if (softKernel <= 0.002) continue;
+    accumulated += CasimirDustLighting(
+        frame, lights, motePosition, distanceAlongRay) * softKernel;
+  }
+  return accumulated * 0.2;
+}
 
 [numthreads(8, 8, 1)]
 void CSMain(uint3 threadId : SV_DispatchThreadID) {
@@ -676,6 +780,39 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   color += bloomValue.rgb * bloomParams.y;
   color *= max(asfloat(frame.Load(260u)), 0.001) *
       exp2(8.0 - asfloat(frame.Load(388u)));
+  float4 dustParams = asfloat(frame.Load4(944u));
+  if (dustParams.x > 0.0 && debugView == 0u) {
+    Texture2D<float> depthTexture = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(324u))];
+    ByteAddressBuffer lights = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(304u))];
+    uint2 depthSize = max(asuint(frame.Load2(224u)), 1u);
+    float3 cameraPosition = asfloat(frame.Load3(192u));
+    float2 ndc = (float2(pixel) + 0.5) /
+        float2(outputSize) * 2.0 - 1.0;
+    ndc.y = -ndc.y;
+    int2 depthPixel = clamp(
+        (int2)((float2(pixel) + 0.5) *
+            float2(depthSize) / float2(outputSize)),
+        int2(0, 0),
+        int2(depthSize) - 1);
+    float sceneDepth = depthTexture.Load(int3(depthPixel, 0));
+    float maximumDistance = 28.0;
+    if (sceneDepth > 0.0) {
+      float4 worldClip = float4(ndc, sceneDepth, 1.0);
+      float4 worldValue = mul(worldClip, LoadMatrix(frame, 880u));
+      float3 worldPosition = worldValue.xyz /
+          max(abs(worldValue.w), 1.0e-6);
+      maximumDistance = length(worldPosition - cameraPosition);
+    }
+    float4 farWorld = mul(float4(ndc, 1.0e-5, 1.0), LoadMatrix(frame, 880u));
+    farWorld.xyz /= max(abs(farWorld.w), 1.0e-6);
+    float3 rayDirection = normalize(farWorld.xyz - cameraPosition);
+    color += CasimirPostDustMotes(
+        frame, lights, cameraPosition, rayDirection, maximumDistance,
+        dustParams) *
+        dustParams.x;
+  }
   color = CasimirAgxToneMap(color);
   color = CasimirLinearToSrgbPost(color);
   color = CasimirApplyGrade(color, frame, threadId.xy);
@@ -900,7 +1037,17 @@ export class CasimirD3D12Renderer {
       hazeHeightFalloff: 0.25,
       hazeDistanceFalloff: 0.45,
       environmentColor: [0.17, 0.21, 0.24],
+      dustMotes: {
+        enabled: false,
+        intensity: 0.34,
+        density: 0.55,
+        size: 0.018,
+        speed: 0.22,
+      },
     };
+    this._simulationTimeSeconds = null;
+    this._dustClockOriginMs =
+      globalThis.performance?.now?.() ?? Date.now();
     this._useBinaryFastPath = options.useBinaryFastPath !== false;
     this._enableVolumetric = options.enableVolumetric !== false;
     this._enablePostProcessing = options.enablePostProcessing !== false;
@@ -1348,6 +1495,43 @@ export class CasimirD3D12Renderer {
         .slice(0, 3)
         .map((value) => Math.max(0, Number(value) || 0));
     }
+    if (config.dustMotes && typeof config.dustMotes === 'object') {
+      const dust = this._atmosphere.dustMotes;
+      const dustConfig = config.dustMotes;
+      if (typeof dustConfig.enabled === 'boolean') {
+        dust.enabled = dustConfig.enabled;
+      }
+      dust.intensity = Math.max(
+        0,
+        Math.min(
+          10,
+          finite(dustConfig.intensity, dust.intensity),
+        ),
+      );
+      dust.density = Math.max(
+        0,
+        Math.min(1, finite(dustConfig.density, dust.density)),
+      );
+      dust.size = Math.max(
+        0.001,
+        Math.min(0.25, finite(dustConfig.size, dust.size)),
+      );
+      dust.speed = Math.max(
+        0,
+        Math.min(3, finite(dustConfig.speed, dust.speed)),
+      );
+    }
+  }
+
+  setSimulationTime(seconds) {
+    const value = Number(seconds);
+    if (Number.isFinite(value)) {
+      this._simulationTimeSeconds = Math.max(0, value);
+    }
+  }
+
+  getRecordTarget() {
+    return this._recordTarget ?? null;
   }
 
   _createTexture(width, height, format, usage) {
@@ -2301,6 +2485,18 @@ export class CasimirD3D12Renderer {
       true,
     );
     view.setUint32(FRAME_OFFSET.frameIndex, this._frameIndex >>> 0, true);
+    const dust = this._atmosphere.dustMotes;
+    const elapsedSeconds = this._simulationTimeSeconds ?? Math.max(
+      0,
+      ((globalThis.performance?.now?.() ?? Date.now()) -
+        this._dustClockOriginMs) / 1000,
+    );
+    writeFloatArray([
+      dust.enabled ? dust.intensity : 0,
+      dust.density,
+      dust.size,
+      elapsedSeconds * dust.speed,
+    ], FRAME_OFFSET.dustParams);
     this._gpu.writeBuffer(this._frameUniformBuffer, 0, data);
     this._historyParity++;
     this._historyConvergence = Math.min(16, this._historyConvergence + 1);

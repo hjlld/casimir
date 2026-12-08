@@ -45,6 +45,47 @@ float CasimirVolShadow(
   return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
 }
 
+float3 CasimirVolumetricLightContribution(
+    ByteAddressBuffer lights,
+    uint lightIndex,
+    float3 samplePosition,
+    float3 rayDirection,
+    uint step,
+    uint tlasSrv,
+    float godStrength) {
+  CasimirLight light = CasimirLoadLight(lights, lightIndex);
+  if (light.volumetricScatter <= 0.0) return 0.0;
+  float3 toLight;
+  float distanceToLight;
+  float attenuation = CasimirLightAttenuation(
+      light, samplePosition, toLight, distanceToLight);
+  if (attenuation <= 0.0) return 0.0;
+  float visibility = 1.0;
+  const bool heroShadowSample = lightIndex == 0u && (step & 1u) == 0u;
+  const bool practicalShadowSample =
+      lightIndex != 0u && light.volumetricScatter >= 0.2 &&
+      (step & 7u) == 0u;
+  if (heroShadowSample || practicalShadowSample) {
+    visibility = CasimirVolShadow(
+        tlasSrv, samplePosition, toLight, distanceToLight);
+  }
+  float phase = 1.0;
+  if (lightIndex == 0u) {
+    float isoPhase = 1.0 / (4.0 * 3.14159265);
+    phase = lerp(
+        isoPhase,
+        CasimirPhase(dot(rayDirection, toLight), 0.52),
+        0.55);
+  } else {
+    phase = CasimirPhase(dot(rayDirection, toLight), 0.42);
+  }
+  float heroWeight = lightIndex == 0u ? 3.8 * godStrength : 1.0;
+  return min(
+      light.color * light.intensity * attenuation * phase *
+          light.volumetricScatter * visibility * heroWeight,
+      16.0.xxx);
+}
+
 [numthreads(8, 8, 1)]
 void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint frameSrv = gParams[0].x;
@@ -63,7 +104,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float2 uv = (float2(pixel) + 0.5) / max(float2(screenSize), 1.0);
   float2 ndc = uv * 2.0 - 1.0;
   ndc.y = -ndc.y;
-  float4 worldClip = float4(ndc, depth > 0.0 ? depth : 0.999, 1.0);
+  float4 worldClip = float4(ndc, depth > 0.0 ? depth : 1.0e-5, 1.0);
   float4 worldValue = mul(worldClip, LoadMatrix(frame, 64u));
   worldValue.xyz /= max(abs(worldValue.w), 1.0e-6);
   float3 cameraPosition = asfloat(frame.Load3(192u));
@@ -92,41 +133,27 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   for (uint step = 0u; step < stepCount; ++step) {
     float distanceAlongRay = (step + orderedJitter) * stepSize;
     float3 samplePosition = cameraPosition + rayDirection * distanceAlongRay;
-    float heightDensity = exp(-max(samplePosition.y, 0.0) * heightFalloff);
+    float heightDensity = max(
+        exp(-max(samplePosition.y, 0.0) * heightFalloff),
+        0.42);
     float distanceDensity = exp(-distanceAlongRay * distanceFalloff * 0.035);
     float density = hazeDensity * heightDensity * distanceDensity * stepSize;
     if (density <= 1.0e-5) continue;
     float3 localScatter = 0.0;
+    if (lightCount > 0u) {
+      localScatter += CasimirVolumetricLightContribution(
+          lights, 0u, samplePosition, rayDirection, step, tlasSrv,
+          godStrength);
+    }
     uint clusterLightCount = min(
         CasimirClusterLightCount(frame, samplePosition), 6u);
     for (uint slot = 0u; slot < clusterLightCount; ++slot) {
       uint lightIndex =
           CasimirClusterLightIndex(frame, samplePosition, slot);
-      if (lightIndex >= lightCount) continue;
-      CasimirLight light = CasimirLoadLight(lights, lightIndex);
-      if (light.volumetricScatter <= 0.0) continue;
-      float3 toLight;
-      float distanceToLight;
-      float attenuation = CasimirLightAttenuation(
-          light, samplePosition, toLight, distanceToLight);
-      if (attenuation <= 0.0) continue;
-      float visibility = 1.0;
-      const bool heroShadowSample = lightIndex == 0u && (step & 3u) == 0u;
-      const bool practicalShadowSample =
-          lightIndex != 0u && light.volumetricScatter >= 0.2 &&
-          (step & 7u) == 0u;
-      if (heroShadowSample || practicalShadowSample) {
-        visibility = CasimirVolShadow(
-            tlasSrv, samplePosition, toLight, distanceToLight);
-      }
-      float anisotropy = lightIndex == 0u ? 0.65 : 0.42;
-      float phase = CasimirPhase(dot(rayDirection, toLight), anisotropy);
-      float heroWeight = lightIndex == 0u ? 1.35 : 1.0;
-      localScatter += min(
-          light.color * light.intensity * attenuation * phase *
-              light.volumetricScatter * visibility * heroWeight *
-              1.0,
-          16.0.xxx);
+      if (lightIndex >= lightCount || lightIndex == 0u) continue;
+      localScatter += CasimirVolumetricLightContribution(
+          lights, lightIndex, samplePosition, rayDirection, step, tlasSrv,
+          godStrength);
     }
     scattered += localScatter * density * transmittance;
     transmittance *= exp(-density * 0.75);

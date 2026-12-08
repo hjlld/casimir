@@ -1,6 +1,7 @@
 import type {
   CasimirGpuAdapterInfo,
   CasimirNativeGpuDevice,
+  CasimirTextureResource,
 } from '../gpu/index.js';
 
 export interface Vec2Like {
@@ -436,6 +437,13 @@ export interface CasimirAtmosphereOptions {
   hazeHeightFalloff?: number;
   hazeDistanceFalloff?: number;
   environmentColor?: readonly [number, number, number];
+  dustMotes?: {
+    enabled?: boolean;
+    intensity?: number;
+    density?: number;
+    size?: number;
+    speed?: number;
+  };
 }
 
 export interface CasimirPostProcessOptions {
@@ -552,6 +560,8 @@ export class CasimirD3D12Renderer {
   ): 'off' | 'dlss_fg' | 'fsr3_fg';
   resetHistory(): void;
   setAtmosphere(options: CasimirAtmosphereOptions): void;
+  setSimulationTime(seconds: number): void;
+  getRecordTarget(): CasimirTextureResource | null;
   setPostProcess(options: CasimirPostProcessOptions): void;
   setColorGrading(options: CasimirColorGradingOptions): void;
   getResolvedGiMode(): CasimirResolvedGiMode;
