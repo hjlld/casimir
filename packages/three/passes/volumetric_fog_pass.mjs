@@ -60,6 +60,11 @@ float3 CasimirVolumetricLightContribution(
   float attenuation = CasimirLightAttenuation(
       light, samplePosition, toLight, distanceToLight);
   if (attenuation <= 0.0) return 0.0;
+  if (lightIndex == 0u) {
+    float beamCos = dot(-toLight, light.direction);
+    float narrowBeam = smoothstep(cos(0.22), cos(0.08), beamCos);
+    attenuation *= narrowBeam;
+  }
   float visibility = 1.0;
   const bool heroShadowSample = lightIndex == 0u && (step & 1u) == 0u;
   const bool practicalShadowSample =
@@ -158,8 +163,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     scattered += localScatter * density * transmittance;
     transmittance *= exp(-density * 0.75);
   }
-  float3 atmosphere = float3(0.09, 0.115, 0.125) *
-      (1.0 - transmittance) * godStrength;
+  float3 atmosphere = float3(0.032, 0.048, 0.058) *
+      (1.0 - transmittance) * godStrength * 0.30;
   output[threadId.xy] = float4(scattered + atmosphere, transmittance);
 }
 `;
