@@ -21,8 +21,9 @@ float CasimirRayVisibility(
   if (tlasSrv == 0u) return 1.0;
   RaytracingAccelerationStructure accel =
       ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
-  RayDesc ray = { origin, 0.012, direction, max(distance - 0.02, 0.013) };
+  RayDesc ray = { origin, 0.008, direction, max(distance - 0.015, 0.01) };
   RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
+           RAY_FLAG_FORCE_OPAQUE |
            RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
   query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
   while (query.Proceed()) {}
@@ -68,7 +69,7 @@ uint CasimirReSTIRSampleLight(
         clusterLightCount;
     uint candidate =
         CasimirClusterLightIndex(frame, worldPosition, clusterSlot);
-    if (candidate >= lightCount) continue;
+    if (candidate >= lightCount || candidate == 0u) continue;
     CasimirLight candidateLight = CasimirLoadLight(lights, candidate);
     float3 candidateLightDirection;
     float candidateDistance;
@@ -87,14 +88,11 @@ uint CasimirReSTIRSampleLight(
       selectedWeight = candidateWeight;
     }
   }
-  if (totalWeight <= 0.0) return 0u;
+  if (totalWeight <= 0.0 || selectedWeight <= 1.0e-5) return 0xffffffffu;
   float unbiasedWeight = min(
-      totalWeight / (float)candidateSamples * (float)clusterLightCount,
-      64.0);
-  if (selected == 0u && clusterLightCount > 1u) {
-    selected = CasimirClusterLightIndex(
-        frame, worldPosition, CasimirPcgHash(random + 1u) % clusterLightCount);
-  }
+      (totalWeight / (float)candidateSamples) * (float)clusterLightCount /
+          max(selectedWeight, 1.0e-5),
+      8.0);
 
   uint histOffset = pixelIndex * 32u;
   Texture2D<float4> motionVectors = ResourceDescriptorHeap[
@@ -153,7 +151,9 @@ uint CasimirReSTIRSampleLight(
       max((float)selectedCount, 1.0)));
   current.Store(histOffset + 12u, asuint((float)selectedCount));
   current.Store4(histOffset + 16u, uint4(0u, 0u, 0u, 0u));
-  reservoirWeight = unbiasedWeight;
+  reservoirWeight = min(
+      unbiasedWeight / max((float)selectedCount, 1.0),
+      8.0);
   return selected;
 }
 
@@ -173,8 +173,7 @@ float CasimirSoftShadowVisibility(
       saturate(light.sourceRadius / max(distance, light.sourceRadius + 0.2)),
       random,
       frac(random * 13.37));
-  float3 origin =
-      worldPosition + normal * 0.045 + toLight * 0.025;
+  float3 origin = worldPosition + normal * 0.015 + toLight * 0.012;
   return CasimirRayVisibility(tlasSrv, origin, jittered, distance);
 }
 `;

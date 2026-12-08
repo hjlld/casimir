@@ -214,7 +214,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 reflection = reflectionDenoised.Load(pixel).rgb;
   float3 restirDirect =
       directDenoised.Load(pixel).rgb * albedo / CasimirCompositePi;
-  float3 indirect = gi.rgb * (1.0 - metallic) * albedo * ao * gi.a;
+  float contactAo = saturate(ao * gi.a);
+  float directContact = lerp(0.28, 1.0, contactAo);
+  float specOcclusion = lerp(0.20, 1.0, gi.a);
+  float3 directTotal = (directValue.rgb + restirDirect) * directContact;
+  float3 indirect = gi.rgb * (1.0 - metallic) * albedo * contactAo;
   float3 reflectionRadiance = reflection;
   if (metallic >= 0.2) {
     float3 physicalEnvironment = gi.rgb * 0.75 * gi.a;
@@ -226,15 +230,14 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float roughnessResponse =
       1.0 - smoothstep(0.18, 0.55, roughness);
   float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
-      lerp(roughnessResponse, 1.0, metallic);
-  float3 color =
-      directValue.rgb + restirDirect + indirect + reflectionContribution;
-  if (debugView == 7u) color = directValue.rgb + restirDirect;
+      lerp(roughnessResponse, 1.0, metallic) * specOcclusion;
+  float3 color = directTotal + indirect + reflectionContribution;
+  if (debugView == 7u) color = directTotal;
   if (debugView == 8u) {
-    color = directValue.rgb + restirDirect + indirect;
+    color = directTotal + indirect;
   }
   if (debugView == 9u) {
-    color = directValue.rgb + restirDirect + indirect + reflectionContribution;
+    color = directTotal + indirect + reflectionContribution;
   }
   color += emissiveAo.rgb;
   output[threadId.xy] = float4(color, 1.0);

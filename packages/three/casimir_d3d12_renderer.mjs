@@ -533,7 +533,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     if (lightIndex >= lightCount) continue;
     CasimirLight light = CasimirLoadLight(lights, lightIndex);
     float visibility = 1.0;
-    if (localSlot < 2u) {
+    if (localSlot < 4u) {
       visibility = CasimirSoftShadowVisibility(
           tlasSrv, light, worldPosition, normal,
           frac(randomShadow + 0.173 * (float)(localSlot + 1u)));
@@ -564,7 +564,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         selectedCandidate.intensity * intensityScale *
         selectedAttenuation * selectedNdotL * selectedVisibility;
     selectedIrradiance = min(
-        selectedIrradiance * directReservoirWeight, 24.0.xxx);
+        selectedIrradiance * directReservoirWeight, 6.0.xxx);
   }
 
   Texture2D<float4> directHistory = ResourceDescriptorHeap[

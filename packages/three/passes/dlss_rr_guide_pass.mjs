@@ -35,10 +35,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float4 normalRough = normalRoughInput.Load(pixel);
   float3 albedo = max(materialValue.rgb, 0.0);
   float metallic = saturate(materialValue.a);
-  float2 normalEncoded = normalRough.xy * 2.0 - 1.0;
-  float3 normal = normalize(float3(
-      normalEncoded,
-      sqrt(max(1.0 - dot(normalEncoded, normalEncoded), 0.0))));
+  float2 f = normalRough.xy * 2.0 - 1.0;
+  float3 normal = float3(f, 1.0 - abs(f.x) - abs(f.y));
+  float2 signs = float2(f.x >= 0.0 ? 1.0 : -1.0, f.y >= 0.0 ? 1.0 : -1.0);
+  if (normal.z < 0.0) normal.xy = (1.0 - abs(normal.yx)) * signs;
+  normal = normalize(normal);
   float roughness = clamp(normalRough.z, 0.12, 1.0);
   float2 motion = motionInput.Load(pixel).xy;
   float4 reflection = reflectionRaw.Load(pixel);

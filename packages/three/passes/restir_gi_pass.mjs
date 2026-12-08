@@ -159,8 +159,9 @@ float4 CasimirReSTIRGi(
   if (tlasSrv != 0u) {
     RaytracingAccelerationStructure accel =
         ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
-    RayDesc ray = { worldPosition + normal * 0.025, 0.02, direction, 45.0 };
-    RayQuery<RAY_FLAG_NONE> query;
+    RayDesc ray = { worldPosition + normal * 0.015, 0.02, direction, 45.0 };
+    RayQuery<RAY_FLAG_FORCE_OPAQUE |
+             RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
     query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
     while (query.Proceed()) {}
     if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
@@ -180,10 +181,33 @@ float4 CasimirReSTIRGi(
           frame, hitPosition, hitNormal, hitAlbedo) + hitEmissive;
     }
   }
-  if (hitDistance < 1.8) {
-    rtao = lerp(0.2, 1.0, saturate(hitDistance / 1.8));
+  float rtaoSum = saturate(hitDistance / 1.5);
+  if (tlasSrv != 0u) {
+    RaytracingAccelerationStructure aoAccel =
+        ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
+    const uint aoSalts[2] = { 0x3C6EF372u, 0xBB67AE85u };
+    for (uint aoIdx = 0u; aoIdx < 2u; ++aoIdx) {
+      float3 aoRand = CasimirRandom3d(pixel, frame.Load(488u), aoSalts[aoIdx]);
+      float aoAngle = aoRand.x * 6.2831853;
+      float aoRadius = sqrt(aoRand.y);
+      float3 aoDir = normalize(
+          normal + tangent * (cos(aoAngle) * aoRadius) +
+          bitangent * (sin(aoAngle) * aoRadius));
+      RayDesc aoRay = { worldPosition + normal * 0.012, 0.008, aoDir, 1.5 };
+      RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
+               RAY_FLAG_FORCE_OPAQUE |
+               RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> aoQuery;
+      aoQuery.TraceRayInline(aoAccel, RAY_FLAG_NONE, 0xffu, aoRay);
+      while (aoQuery.Proceed()) {}
+      float aoHit = aoQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT
+          ? aoQuery.CommittedRayT() : 1.5;
+      rtaoSum += saturate(aoHit / 1.5);
+    }
+  } else {
+    rtaoSum = 3.0;
   }
-  float3 environment = float3(0.16, 0.205, 0.235);
+  rtao = lerp(0.08, 1.0, pow(saturate(rtaoSum / 3.0), 1.2));
+  float3 environment = float3(0.032, 0.044, 0.054);
   irradiance = lerp(environment, irradiance, tlasSrv != 0u ? 0.9 : 0.0);
   irradiance = min(irradiance, 2.5.xxx);
   irradiance = CasimirVarianceClampGi(frame, pixel, irradiance);
