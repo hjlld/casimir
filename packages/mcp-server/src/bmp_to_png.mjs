@@ -28,7 +28,7 @@ function makeChunk(type, data) {
   return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
 }
 
-export function bmpBufferToPngBuffer(bmpBuf) {
+export function bmpBufferToPngBuffer(bmpBuf, options = {}) {
   if (!bmpBuf || bmpBuf.length < 54 || bmpBuf[0] !== 0x42 || bmpBuf[1] !== 0x4d) {
     throw new Error('Invalid BMP header');
   }
@@ -38,6 +38,7 @@ export function bmpBufferToPngBuffer(bmpBuf) {
   const bpp = bmpBuf.readUInt16LE(28);
   const height = Math.abs(rawHeight);
   const topDown = rawHeight < 0;
+  const effectiveTopDown = options?.flipY ? !topDown : topDown;
   if (width <= 0 || height <= 0 || (bpp !== 24 && bpp !== 32)) {
     throw new Error(`Unsupported BMP format: ${width}x${height} @ ${bpp}bpp`);
   }
@@ -47,7 +48,7 @@ export function bmpBufferToPngBuffer(bmpBuf) {
   const rawScanlines = Buffer.alloc(height * (1 + width * 3));
 
   for (let y = 0; y < height; y++) {
-    const srcY = topDown ? y : (height - 1 - y);
+    const srcY = effectiveTopDown ? y : (height - 1 - y);
     const srcOff = pixelOffset + srcY * srcRowStride;
     const dstOff = y * (1 + width * 3);
     rawScanlines[dstOff] = 0; // PNG filter type 0 (None)
