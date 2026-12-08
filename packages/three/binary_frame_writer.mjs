@@ -2,10 +2,11 @@ import { CASIMIR_GPU_FRAME_OP } from '../gpu/index.mjs';
 
 const HEADER_BYTES = 8;
 const BEGIN_RENDER_PASS_BYTES = 124;
-const DISPATCH_COMPUTE_BYTES = 324;
+const DISPATCH_COMPUTE_BYTES = 340;
 const DISPATCH_MESH_BYTES = 276;
 const EXECUTE_INDIRECT_BYTES = 288;
 const COMPOSITE_CANVAS_BYTES = 16;
+const RUN_DENOISER_BYTES = 336;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -145,7 +146,7 @@ export class BinaryFrameCommandWriter {
     const offset = this._begin(CASIMIR_GPU_FRAME_OP.DISPATCH_COMPUTE, DISPATCH_COMPUTE_BYTES);
     const workgroups = desc?.workgroups ?? [1, 1, 1];
     const srvs = (desc?.srvs ?? []).slice(0, 8);
-    const uavs = (desc?.uavs ?? []).slice(0, 4);
+    const uavs = (desc?.uavs ?? []).slice(0, 8);
     const constants = this._constants(desc?.constants);
     let constantCount = 0;
     if (desc?.constants?.length !== undefined) {
@@ -157,7 +158,7 @@ export class BinaryFrameCommandWriter {
     }
     this.writeU32(handleOf(desc?.pipeline));
     for (let index = 0; index < 8; index++) this.writeU32(handleOf(srvs[index]));
-    for (let index = 0; index < 4; index++) this.writeU32(handleOf(uavs[index]));
+    for (let index = 0; index < 8; index++) this.writeU32(handleOf(uavs[index]));
     this.writeU32(Math.max(1, workgroups[0] | 0));
     this.writeU32(Math.max(1, workgroups[1] | 0));
     this.writeU32(Math.max(1, workgroups[2] | 0));
@@ -184,6 +185,52 @@ export class BinaryFrameCommandWriter {
     this.writeU32(constantCount);
     for (let index = 0; index < 64; index++) this.writeU32(constants[index]);
     this._finish(CASIMIR_GPU_FRAME_OP.DISPATCH_MESH, offset, DISPATCH_MESH_BYTES);
+    return this;
+  }
+
+  runDenoiserPass(desc = {}) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.RUN_DENOISER,
+      RUN_DENOISER_BYTES,
+    );
+    const backend = desc.backend === 'dlss_rr'
+      ? 2
+      : desc.backend === 'fsr3'
+        ? 1
+        : 0;
+    this.writeU32(backend);
+    this.writeU32(handleOf(desc.colorIn));
+    this.writeU32(handleOf(desc.depth));
+    this.writeU32(handleOf(desc.mvec));
+    this.writeU32(handleOf(desc.diffAlbedo));
+    this.writeU32(handleOf(desc.specAlbedo));
+    this.writeU32(handleOf(desc.normalRough));
+    this.writeU32(handleOf(desc.colorOut));
+    this.writeU32(desc.resetHistory ? 1 : 0);
+    this.writeF32(desc.jitterX);
+    this.writeF32(desc.jitterY);
+    this.writeF32(desc.frameTimeDeltaMs ?? 16.67);
+    this.writeU32(handleOf(desc.specHitDist));
+    this.writeU32(desc.depthInverted ? 1 : 0);
+    this.writeU32(desc.dlssMode || 1);
+    this.writeU32(desc.viewMatrix && desc.projMatrix ? 1 : 0);
+    const writeMatrix = (values) => {
+      for (let index = 0; index < 16; index++) {
+        this.writeF32(values?.[index]);
+      }
+    };
+    writeMatrix(desc.viewMatrix);
+    writeMatrix(desc.projMatrix);
+    writeMatrix(desc.prevViewMatrix);
+    writeMatrix(desc.prevProjMatrix);
+    for (let index = 0; index < 4; index++) {
+      this.writeF32(desc.cameraPos?.[index]);
+    }
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.RUN_DENOISER,
+      offset,
+      RUN_DENOISER_BYTES,
+    );
     return this;
   }
 
@@ -231,4 +278,5 @@ export const BINARY_FRAME_SIZES = Object.freeze({
   DISPATCH_MESH_BYTES,
   EXECUTE_INDIRECT_BYTES,
   COMPOSITE_CANVAS_BYTES,
+  RUN_DENOISER_BYTES,
 });

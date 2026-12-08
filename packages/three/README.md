@@ -82,6 +82,56 @@ Why WebGPU is the recommended presentation shell for new `@casimir-gpu/three` pa
 
 Reference example: `casimir://examples/18_three_webgpu_native_renderer.html`.
 
+## G-Buffer material programs
+
+The TSL entry point exposes engine-neutral programs for standard opaque PBR,
+emissive, and forward-glass surfaces:
+
+```js
+import {
+  buildStandardPbrGBufferShader,
+  buildEmissiveGBufferShader,
+  buildGlassForwardShader,
+} from '@casimir-gpu/three/tsl';
+```
+
+Material channel layouts are declared by the application's scene JSON. The
+loader maps both logical modes and supported legacy packing names to the same
+generic `NORMAL_MAP_MODE` and `METALLIC_AO_MODE` table layout.
+
+## 3A lighting pipeline
+
+The renderer composes focused native passes under `passes/`:
+
+- `pbr_common_hlsl.mjs`: physical light decoding, IES-style lobes, source
+  radius, multi-scattering GGX, and horizon specular occlusion.
+- `rt_hit_eval_hlsl.mjs`: bindless TLAS hit lookup for albedo, emissive, UV,
+  and triangle normals.
+- `restir_di_pass.mjs`: temporal light reservoirs and DXR soft-shadow rays.
+- `restir_gi_pass.mjs`: two-bounce indirect lighting and short-range contact AO.
+- `rt_reflection_pass.mjs`: roughness-adaptive DXR reflections and temporal
+  filtering.
+- `volumetric_fog_pass.mjs`: half-resolution height/distance haze, god rays,
+  and local light scattering.
+- `post_agx_pass.mjs`: multi-scale bloom, AgX, Lift/Gamma/Gain grading,
+  vignette, and film grain.
+
+Applications configure only physical inputs and look-development parameters:
+
+```js
+renderer.setAtmosphere({
+  godRayStrength: 0.2,
+  hazeDensity: 0.004,
+  hazeHeightFalloff: 0.2,
+});
+renderer.setPostProcess({ bloomLevels: 4, vignette: 0.12 });
+renderer.setColorGrading({ saturation: 0.83, contrast: 1.04 });
+```
+
+The final compute stage writes a top-down `_recordTarget` for recording and a
+single Y-flipped `_canvasTarget` for WebGL2 presentation. AO and RTAO affect
+only indirect terms.
+
 ## Runtime behavior
 
 Native rendering requires the Casimir host. Standard browsers and Node receive

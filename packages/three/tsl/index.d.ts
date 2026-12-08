@@ -125,6 +125,8 @@ export function hlslFn(
   options?: { wgslFallback: TslNode },
 ): TslNode;
 
-export function buildRpdPbrGBufferPixelShader(): TslMaterialProgram;
-export function buildRpdEmissiveGBufferPixelShader(): TslMaterialProgram;
-export function buildRpdGlassForwardPixelShader(): TslMaterialProgram;
+export const CASIMIR_GBUFFER_INPUTS: readonly TslStructField[];
+export function buildStandardPbrGBufferShader(): TslMaterialProgram;
+export function buildEmissiveGBufferShader(): TslMaterialProgram;
+export function buildGlassForwardShader(): TslMaterialProgram;
+export function buildSurfaceDecalShader(): TslMaterialProgram;

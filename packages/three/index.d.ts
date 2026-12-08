@@ -48,6 +48,17 @@ export interface ThreeLightLike {
   intensity?: number;
   radius?: number;
   width?: number;
+  height?: number;
+  distance?: number;
+  angle?: number;
+  luminousIntensity?: number;
+  sourceRadius?: number;
+  iesProfile?: string;
+  iesLobe?: 'none' | 'vertical-bicone' | 'downward' | 'symmetric' | number;
+  volumetricScatter?: number;
+  isSpotLight?: boolean;
+  isIesLight?: boolean;
+  target?: { position?: Vec3Like };
 }
 
 export interface ThreeMaterialLike {
@@ -260,9 +271,13 @@ export interface SceneSyncFrame {
 }
 
 export class SceneSyncBridge {
-  constructor(gpuDevice?: CasimirNativeGpuDevice | null);
+  constructor(
+    gpuDevice?: CasimirNativeGpuDevice | null,
+    options?: { jitter?: boolean },
+  );
   readonly gpu: CasimirNativeGpuDevice | null;
   sync(scene: ThreeSceneLike, camera?: ThreeCameraLike): SceneSyncFrame;
+  resetTemporalHistory(): void;
   dispose(): void;
 }
 
@@ -281,6 +296,22 @@ export interface DirectStorageLoaderOptions {
   maxMipsPerBatch?: number;
   batchYieldMs?: number;
   buildRayTracingBlas?: boolean;
+  lightingProfile?: {
+    mainLight?: {
+      color?: readonly [number, number, number];
+      luminousIntensity?: number;
+      direction?: readonly [number, number, number];
+      sourceRadius?: number;
+    };
+    lightOverrides?: Readonly<Record<string, {
+      color?: readonly [number, number, number];
+      intensity?: number;
+      range?: number;
+      sourceRadius?: number;
+      iesLobe?: 'none' | 'vertical-bicone' | 'downward' | 'symmetric' | number;
+      volumetricScatter?: number;
+    }>>;
+  };
   onProgress?: (progress: DirectStorageProgress) => void;
 }
 
@@ -299,6 +330,11 @@ export interface DirectStorageLoaderStats {
   textureTransferRequests: number;
   batchFailures: number;
   firstBatchFailure: DirectStorageBatchFailure | null;
+  sceneJsonMs: number;
+  meshPackMs: number;
+  texturePackMs: number;
+  blasTlasMs: number;
+  totalLoadMs: number;
 }
 
 export interface DirectStorageBatchFailure {
@@ -345,7 +381,10 @@ export type CasimirDebugView =
   | 'roughness'
   | 'depth'
   | 'motion'
-  | 'meshlet';
+  | 'meshlet'
+  | 'direct'
+  | 'gi'
+  | 'reflections';
 export type CasimirGiMode = 'auto' | 'custom' | 'engine-auto' | 'off';
 export type CasimirResolvedGiMode =
   | 'mode-a-custom'
@@ -375,10 +414,47 @@ export interface CasimirD3D12RendererOptions {
   renderMode?: CasimirRenderMode;
   debugView?: CasimirDebugView;
   useBinaryFastPath?: boolean;
+  enableVolumetric?: boolean;
+  enablePostProcessing?: boolean;
+  enableSurfaceDecals?: boolean;
+  enableDlssRayReconstruction?: boolean;
+  dlssMode?: 1 | 2 | 3 | 4;
+  upscaler?: 'auto' | 'dlss_rr' | 'fsr3' | 'off';
+  upscalerQuality?: 'auto' | 'native' | 'quality' | 'balanced' | 'performance';
+  frameGeneration?: 'off' | 'auto' | 'dlss_fg' | 'fsr3_fg';
   exposure?: number;
+  exposureEv100?: number;
   lightIntensityScale?: number;
   ambientFill?: number;
   fallbackRendererFactory?: (canvas: RenderCanvasLike | null) => ThreeRendererLike;
+}
+
+export interface CasimirAtmosphereOptions {
+  godRayStrength?: number;
+  godRaySteps?: number;
+  hazeDensity?: number;
+  hazeHeightFalloff?: number;
+  hazeDistanceFalloff?: number;
+  environmentColor?: readonly [number, number, number];
+}
+
+export interface CasimirPostProcessOptions {
+  bloomThreshold?: number;
+  bloomStrength?: number;
+  bloomLevels?: number;
+  vignette?: number;
+  filmGrain?: number;
+  exposure?: number;
+  exposureEv100?: number;
+}
+
+export interface CasimirColorGradingOptions {
+  lift?: readonly [number, number, number];
+  gamma?: readonly [number, number, number];
+  gain?: readonly [number, number, number];
+  saturation?: number;
+  contrast?: number;
+  shadowTint?: readonly [number, number, number];
 }
 
 export interface CasimirRendererStats {
@@ -406,6 +482,52 @@ export interface CasimirRendererStats {
     warningCount: number;
     message: string;
   }[];
+  lastError?: {
+    seq: number;
+    code: string;
+    category: string;
+    phase: string;
+    context: string;
+    message: string;
+  } | null;
+  warmupError?: {
+    seq: number;
+    code: string;
+    phase: string;
+    context: string;
+    message: string;
+  } | null;
+  pipelineError?: {
+    seq: number;
+    code: string;
+    phase: string;
+    context: string;
+    message: string;
+  } | null;
+  compileModuleHandles?: Readonly<Record<string, number>>;
+  pipelineHandles?: Readonly<Record<string, number>>;
+  volumetricEnabled?: boolean;
+  postProcessingEnabled?: boolean;
+  surfaceDecalsEnabled?: boolean;
+  dlssRrEnabled?: boolean;
+  requestedUpscaler?: 'auto' | 'dlss_rr' | 'fsr3' | 'off';
+  upscalerQuality?: 'auto' | 'native' | 'quality' | 'balanced' | 'performance';
+  requestedUpscalerQuality?:
+    | 'auto'
+    | 'native'
+    | 'quality'
+    | 'balanced'
+    | 'performance';
+  activeUpscaler?: 'dlss_rr' | 'fsr3' | 'off';
+  renderWidth?: number;
+  renderHeight?: number;
+  outputWidth?: number;
+  outputHeight?: number;
+  requestedFrameGen?: 'off' | 'auto' | 'dlss_fg' | 'fsr3_fg';
+  activeFrameGen?: 'off' | 'dlss_fg' | 'fsr3_fg';
+  dlssFgSupported?: boolean;
+  fsr3FgSupported?: boolean;
+  motionMean?: number;
 }
 
 export class CasimirD3D12Renderer {
@@ -413,6 +535,7 @@ export class CasimirD3D12Renderer {
   readonly domElement: RenderCanvasLike | null;
   readonly isNative: boolean;
   readonly presentationBackend: CasimirPresentationBackend;
+  readonly exposureEv100: number;
   init(): Promise<this>;
   primeFrame(): boolean;
   setSize(width: number, height: number): void;
@@ -420,6 +543,17 @@ export class CasimirD3D12Renderer {
   setRenderMode(mode: CasimirRenderMode): void;
   setDebugView(view: CasimirDebugView): void;
   setGiMode(mode: CasimirGiMode): void;
+  setUpscaler(
+    mode: 'auto' | 'dlss_rr' | 'fsr3' | 'off',
+    quality?: 'auto' | 'native' | 'quality' | 'balanced' | 'performance',
+  ): void;
+  setFrameGeneration(
+    mode: 'off' | 'auto' | 'dlss_fg' | 'fsr3_fg',
+  ): 'off' | 'dlss_fg' | 'fsr3_fg';
+  resetHistory(): void;
+  setAtmosphere(options: CasimirAtmosphereOptions): void;
+  setPostProcess(options: CasimirPostProcessOptions): void;
+  setColorGrading(options: CasimirColorGradingOptions): void;
   getResolvedGiMode(): CasimirResolvedGiMode;
   registerCustomGiPass(
     passFn: ((frame: SceneSyncFrame) => boolean | void) | null,
@@ -439,6 +573,7 @@ export class BinaryFrameCommandWriter {
   endRenderPass(): this;
   dispatchCompute(descriptor: BinaryComputeDescriptor): this;
   dispatchMesh(descriptor: BinaryMeshDescriptor): this;
+  runDenoiserPass(descriptor: BinaryDenoiserDescriptor): this;
   executeIndirect(descriptor: BinaryIndirectDescriptor): this;
   compositeToCanvas(descriptor: BinaryCompositeDescriptor): this;
   toUint8Array(): Uint8Array;
@@ -475,6 +610,29 @@ export interface BinaryMeshDescriptor {
   pipeline: BinaryHandleLike | number;
   workgroups: readonly [number, number, number];
   constants?: ArrayBuffer | ArrayBufferView | readonly number[];
+}
+
+export interface BinaryDenoiserDescriptor {
+  backend: 'dlss_rr' | 'fsr3' | 'temporal';
+  colorIn: BinaryHandleLike | number;
+  colorOut: BinaryHandleLike | number;
+  depth: BinaryHandleLike | number;
+  mvec: BinaryHandleLike | number;
+  diffAlbedo?: BinaryHandleLike | number;
+  specAlbedo?: BinaryHandleLike | number;
+  normalRough?: BinaryHandleLike | number;
+  specHitDist?: BinaryHandleLike | number;
+  depthInverted?: boolean;
+  dlssMode?: 1 | 2 | 3 | 4;
+  resetHistory?: boolean;
+  jitterX?: number;
+  jitterY?: number;
+  frameTimeDeltaMs?: number;
+  viewMatrix?: ArrayLike<number>;
+  projMatrix?: ArrayLike<number>;
+  prevViewMatrix?: ArrayLike<number>;
+  prevProjMatrix?: ArrayLike<number>;
+  cameraPos?: ArrayLike<number>;
 }
 
 export interface BinaryIndirectDescriptor {

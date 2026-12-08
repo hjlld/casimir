@@ -12,10 +12,12 @@ const TEX_HEADER_BYTES = 48;
 const TEX_ENTRY_BYTES = 32;
 const TEX_MIP_BYTES = 40;
 const INSTANCE_STRIDE = 176;
+const RT_INSTANCE_META_STRIDE = 32;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
-const MAX_TEXTURE_TRANSFER_BYTES = 2 * 1024 * 1024;
+const MAX_TEXTURE_TRANSFER_BYTES = 32 * 1024 * 1024;
 const MAX_BUFFER_TRANSFER_BYTES = 16 * 1024 * 1024;
+const PROGRESS_BATCH_BYTES = 64 * 1024 * 1024;
 
 const TEXTURE_FORMATS = Object.freeze({
   0: 'rgba8unorm',
@@ -40,23 +42,30 @@ export const MATERIAL_FLAG = Object.freeze({
   METALLIC_AO_SHIFT: 8,
   HAS_BASE_COLOR: 1 << 10,
   HAS_EMISSIVE: 1 << 11,
+  INVERT_METALLIC_ALPHA: 1 << 12,
 });
 
-const SHADER_CLASS = Object.freeze({ pbr: 0, glass: 1, emissive: 2 });
+const SHADER_CLASS = Object.freeze({ pbr: 0, glass: 1, emissive: 2, decal: 3 });
 const ALPHA_MODE = Object.freeze({ opaque: 0, mask: 1, blend: 2 });
 const NORMAL_MAP_MODE = Object.freeze({
   none: 0,
-  standard: 1,
-  re2Nrmr: 2,
-  re2Bc5: 3,
+  rgbaNormalRoughness: 1,
+  packedRoughnessGA: 2,
+  bc5RG: 3,
 });
 const METALLIC_AO_MODE = Object.freeze({
   scalarOnly: 0,
-  standard: 1,
-  re2Albma: 2,
-  re2Atos: 3,
+  rgbaMetallicAo: 1,
+  albedoAlphaMetallic: 2,
+  packedAlphaTransAoCavity: 3,
 });
-const LIGHT_TYPE = Object.freeze({ point: 0, spot: 1, directional: 2, area: 3 });
+const LIGHT_TYPE = Object.freeze({
+  point: 0,
+  spot: 1,
+  directional: 2,
+  area: 3,
+  ies: 4,
+});
 
 function align4(value) {
   return (value + 3) & ~3;
@@ -388,9 +397,9 @@ async function nextBrowserFrame() {
 export class DirectStorageLoader {
   constructor(gpuDevice = null, options = {}) {
     this.gpu = gpuDevice;
-    this.texturesPerBatch = Math.max(1, Math.trunc(options.texturesPerBatch ?? 32));
-    this.maxMipsPerBatch = Math.max(1, Math.trunc(options.maxMipsPerBatch ?? 256));
-    this.batchYieldMs = Math.max(0, Number(options.batchYieldMs ?? 650));
+    this.texturesPerBatch = Math.max(1, Math.trunc(options.texturesPerBatch ?? 256));
+    this.maxMipsPerBatch = Math.max(1, Math.trunc(options.maxMipsPerBatch ?? 4096));
+    this.batchYieldMs = Math.max(0, Number(options.batchYieldMs ?? 0));
     this.buildRayTracingBlas = options.buildRayTracingBlas !== false;
     this.onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
     this.texturePredicate = typeof options.texturePredicate === 'function'
@@ -399,11 +408,16 @@ export class DirectStorageLoader {
     this.mipPredicate = typeof options.mipPredicate === 'function'
       ? options.mipPredicate
       : null;
+    this.lightingProfile =
+      options.lightingProfile && typeof options.lightingProfile === 'object'
+        ? options.lightingProfile
+        : null;
     this.adapterInfo = gpuDevice?.getAdapterInfo?.() ?? null;
     this._batchBoundaryBuffer = null;
     this._batchSerial = 0;
     this._lastBatchErrorSeq = 0;
     this._batchRange = null;
+    this._assetBatchQueuedBytes = 0;
     this._leaseWindowStartedAt = 0;
     this.stats = {
       cpuHeaderBytesRead: 0,
@@ -415,11 +429,21 @@ export class DirectStorageLoader {
       triangleCount: 0,
       instanceCount: 0,
       lightCount: 0,
+      renderLightCount: 0,
+      extraLightCount: 0,
+      volumetricLightCount: 0,
+      materialOverridesRequested: 0,
+      materialOverridesApplied: 0,
       rangeWarnings: 0,
       bufferTransferRequests: 0,
       textureTransferRequests: 0,
       batchFailures: 0,
       firstBatchFailure: null,
+      sceneJsonMs: 0,
+      meshPackMs: 0,
+      texturePackMs: 0,
+      blasTlasMs: 0,
+      totalLoadMs: 0,
     };
   }
 
@@ -532,28 +556,35 @@ export class DirectStorageLoader {
     );
   }
 
-  async _finishAssetBatch() {
-    if (!this._leaseWindowStartedAt) {
-      this._leaseWindowStartedAt = Date.now();
+  async _finishAssetBatch(waitForCompletion = false) {
+    if (waitForCompletion && typeof this.gpu.pushErrorScope === 'function') {
+      this.gpu.pushErrorScope('validation');
     }
     this._endAssetBatch();
     if (typeof this.gpu.createCommandEncoder === 'function') {
       this.gpu.createCommandEncoder().submit(true);
     }
-    await nextBrowserFrame();
-    if (this.batchYieldMs > 0) {
-      await new Promise((resolve) => setTimeout(resolve, this.batchYieldMs));
-    }
-    if (typeof this.gpu.createCommandEncoder === 'function') {
-      this.gpu.createCommandEncoder().submit(true);
-    }
-    const leaseAgeMs = Date.now() - this._leaseWindowStartedAt;
-    if (leaseAgeMs >= 8_000) {
-      await new Promise((resolve) => setTimeout(
-        resolve,
-        Math.max(0, 11_000 - leaseAgeMs),
-      ));
-      this._leaseWindowStartedAt = Date.now();
+    if (waitForCompletion && typeof this.gpu.popErrorScope === 'function') {
+      const scopedError = await this.gpu.popErrorScope(3);
+      if (scopedError?.seq > this._lastBatchErrorSeq ||
+          (scopedError && !scopedError.seq)) {
+        this.stats.batchFailures++;
+        if (!this.stats.firstBatchFailure) {
+          this.stats.firstBatchFailure = {
+            batch: this._batchSerial,
+            range: this._batchRange,
+            seq: scopedError.seq || this.gpu.getLastError()?.seq || 0,
+            code: scopedError.code,
+            message: scopedError.message,
+          };
+        }
+        this._lastBatchErrorSeq =
+          scopedError.seq || this.gpu.getLastError()?.seq || 0;
+      }
+    } else {
+      // Yield one browser frame so the next command batch cannot overwrite the
+      // 2 MiB shared frame stream before the GPU process drains it.
+      await nextBrowserFrame();
     }
     const error = this.gpu.getLastError();
     if (error?.seq > this._lastBatchErrorSeq) {
@@ -570,6 +601,7 @@ export class DirectStorageLoader {
       this._lastBatchErrorSeq = error.seq;
     }
     this._batchRange = null;
+    this._assetBatchQueuedBytes = 0;
   }
 
   _queueBufferDma(uri, buffer, fileOffset, byteSize, label) {
@@ -585,6 +617,7 @@ export class DirectStorageLoader {
       }
       this.stats.bufferTransferRequests =
         (this.stats.bufferTransferRequests || 0) + 1;
+      this._assetBatchQueuedBytes += chunkBytes;
     }
   }
 
@@ -745,7 +778,12 @@ export class DirectStorageLoader {
         });
         continue;
       }
-      const format = TEXTURE_FORMATS[entry.format];
+      let format = TEXTURE_FORMATS[entry.format];
+      if ((entry.flags & 1) !== 0) {
+        if (format === 'bc7-unorm') format = 'bc7-unorm-srgb';
+        else if (format === 'bc1-unorm') format = 'bc1-unorm-srgb';
+        else if (format === 'bc3-unorm') format = 'bc3-unorm-srgb';
+      }
       const texture = this.gpu.createTexture({
         width: Math.max(1, entry.width),
         height: Math.max(1, entry.height),
@@ -810,10 +848,14 @@ export class DirectStorageLoader {
           }
           this.stats.textureTransferRequests =
             (this.stats.textureTransferRequests || 0) + 1;
+          this._assetBatchQueuedBytes += transfer.uncompressedSize ||
+            transfer.byteSize;
           mipBatchCount++;
-          if (mipBatchCount >= this.maxMipsPerBatch) {
+          if (mipBatchCount >= this.maxMipsPerBatch ||
+              this._assetBatchQueuedBytes >= PROGRESS_BATCH_BYTES) {
             await this._finishAssetBatch();
             mipBatchCount = 0;
+            textureBatchCount = 0;
             this._progress('texture-pack');
           }
         }
@@ -821,14 +863,20 @@ export class DirectStorageLoader {
       }
       this.stats.texturesLoaded++;
       textureBatchCount++;
-      if (textureBatchCount >= this.texturesPerBatch) {
+      if (textureBatchCount >= this.texturesPerBatch ||
+          this._assetBatchQueuedBytes >= PROGRESS_BATCH_BYTES) {
         await this._finishAssetBatch();
         textureBatchCount = 0;
+        mipBatchCount = 0;
         this._progress('texture-pack');
       }
     }
     if (textureBatchCount > 0 || mipBatchCount > 0) {
-      await this._finishAssetBatch();
+      await this._finishAssetBatch(true);
+    } else {
+      // A byte-budget boundary may have submitted the final texture batch.
+      // Wait for that clean submit before BLAS work begins.
+      await this._finishAssetBatch(true);
     }
     this._progress('texture-pack');
     const srvById = new Map();
@@ -855,11 +903,18 @@ export class DirectStorageLoader {
   }
 
   _splitTextureMip(entry, mip) {
+    const compressed = [9, 10, 11, 12, 13, 14, 15, 16, 17]
+      .includes(entry.format);
+    const blockBytes = [11, 12, 15].includes(entry.format) ? 8 : 16;
+    const rowBytes = compressed
+      ? Math.max(1, Math.ceil(mip.width / 4)) * blockBytes
+      : Math.max(1, mip.width) * (entry.format === 1 ? 8 : 4);
+    const sourceRowBytes = mip.rowPitch || rowBytes;
     const base = {
       mipLevel: mip.mipLevel,
       arrayLayer: mip.arrayLayer,
       originX: 0,
-      bytesPerRow: mip.rowPitch || 0,
+      bytesPerRow: mip.rowPitch === rowBytes ? 0 : mip.rowPitch || 0,
       compression: mip.compression === 1 ? 'gdeflate' : 'none',
       uncompressedSize: mip.uncompressedSize,
     };
@@ -875,13 +930,6 @@ export class DirectStorageLoader {
         byteSize: mip.byteSize,
       }];
     }
-    const compressed = [9, 10, 11, 12, 13, 14, 15, 16, 17]
-      .includes(entry.format);
-    const blockBytes = [11, 12, 15].includes(entry.format) ? 8 : 16;
-    const rowBytes = compressed
-      ? Math.max(1, Math.ceil(mip.width / 4)) * blockBytes
-      : Math.max(1, mip.width) * (entry.format === 1 ? 8 : 4);
-    const sourceRowBytes = mip.rowPitch || rowBytes;
     if (sourceRowBytes <= 0) {
       return [{
         ...base,
@@ -929,6 +977,18 @@ export class DirectStorageLoader {
 
   _buildMaterialTable(scene, texturePack) {
     const materials = Array.isArray(scene.materials) ? scene.materials : [];
+    const configuredOverrides = this.lightingProfile?.materialOverrides;
+    const materialOverrides = new Map();
+    if (configuredOverrides && typeof configuredOverrides === 'object' &&
+        !Array.isArray(configuredOverrides)) {
+      for (const [name, override] of Object.entries(configuredOverrides)) {
+        if (override && typeof override === 'object') {
+          materialOverrides.set(name.toLowerCase(), override);
+        }
+      }
+    }
+    this.stats.materialOverridesRequested = materialOverrides.size;
+    this.stats.materialOverridesApplied = 0;
     const textureUriToId = new Map();
     for (const texture of Array.isArray(scene.textures) ? scene.textures : []) {
       if (texture && typeof texture.uri === 'string') {
@@ -950,7 +1010,14 @@ export class DirectStorageLoader {
       };
     };
     for (let index = 0; index < materials.length; index++) {
-      const material = materials[index] ?? {};
+      const sourceMaterial = materials[index] ?? {};
+      const override = typeof sourceMaterial.name === 'string'
+        ? materialOverrides.get(sourceMaterial.name.toLowerCase())
+        : undefined;
+      const material = override
+        ? { ...sourceMaterial, ...override }
+        : sourceMaterial;
+      if (override) this.stats.materialOverridesApplied++;
       const offset = index * MATERIAL_STRIDE;
       const baseColor = vec4(
         Array.isArray(material.baseColor) ? material.baseColor : null,
@@ -973,17 +1040,22 @@ export class DirectStorageLoader {
       const normalMapping = material.channelMapping?.normalRoughness ?? '';
       const metallicMapping = material.channelMapping?.metallicAo ?? '';
       const normalMode = normalMapping.includes('NRMR')
-        ? NORMAL_MAP_MODE.re2Nrmr
+        ? NORMAL_MAP_MODE.packedRoughnessGA
         : normalMapping.includes('BC5')
-          ? NORMAL_MAP_MODE.re2Bc5
-          : normalMapping ? NORMAL_MAP_MODE.standard : NORMAL_MAP_MODE.none;
-      const metallicMode = metallicMapping.includes('ALBM_A')
-        ? METALLIC_AO_MODE.re2Albma
-        : metallicMapping.includes('ATOS')
-          ? METALLIC_AO_MODE.re2Atos
-          : metallicMapping === 'SCALAR_ONLY'
+          ? NORMAL_MAP_MODE.bc5RG
+          : normalMapping
+            ? NORMAL_MAP_MODE.rgbaNormalRoughness
+            : NORMAL_MAP_MODE.none;
+      const metallicMode = metallicMapping.includes('ATOS')
+        ? METALLIC_AO_MODE.packedAlphaTransAoCavity
+        : metallicMapping.includes('ALBM_A')
+          ? METALLIC_AO_MODE.albedoAlphaMetallic
+          : (metallicMapping === 'SCALAR_ONLY' ||
+             metallicMapping === 'SCALAR_NON_METAL')
             ? METALLIC_AO_MODE.scalarOnly
-            : metallicMapping ? METALLIC_AO_MODE.standard : METALLIC_AO_MODE.scalarOnly;
+            : metallicMapping
+              ? METALLIC_AO_MODE.rgbaMetallicAo
+              : METALLIC_AO_MODE.scalarOnly;
       const base = resolveTexture(material, 'baseColor', 'baseColorTextureId', 'white');
       const normal = resolveTexture(
         material, 'normalRoughness', 'normalRoughnessTextureId', 'normal',
@@ -992,13 +1064,19 @@ export class DirectStorageLoader {
         material, 'metallicAo', 'metallicAoTextureId', 'aoMetal',
       );
       const emissiveTexture = resolveTexture(
-        material, 'emissive', 'emissiveTextureId', 'black',
+        material,
+        'emissive',
+        'emissiveTextureId',
+        material.emissiveFallback === 'white' ? 'white' : 'black',
       );
       let flags = (shaderClass << MATERIAL_FLAG.SHADER_SHIFT) |
         (alphaMode << MATERIAL_FLAG.ALPHA_SHIFT) |
         (normalMode << MATERIAL_FLAG.NORMAL_MAP_SHIFT) |
         (metallicMode << MATERIAL_FLAG.METALLIC_AO_SHIFT);
       if (material.doubleSided === true) flags |= MATERIAL_FLAG.DOUBLE_SIDED;
+      if (/dielectric|invertedmetallic/i.test(metallicMapping)) {
+        flags |= MATERIAL_FLAG.INVERT_METALLIC_ALPHA;
+      }
       if (coordinateGreen === 'DX:-Y') flags |= MATERIAL_FLAG.NORMAL_GREEN_FLIP;
       if (base.present) flags |= MATERIAL_FLAG.HAS_BASE_COLOR;
       if (emissiveTexture.present) flags |= MATERIAL_FLAG.HAS_EMISSIVE;
@@ -1128,11 +1206,75 @@ export class DirectStorageLoader {
     );
     this.gpu.writeBuffer(instanceBuffer, 0, instanceBytes);
     this.gpu.writeBuffer(drawTableBuffer, 0, drawTableBytes);
-    const sceneLights = Array.isArray(scene.lights) ? scene.lights : [];
+    const sceneLights = Array.isArray(scene.lights) ? [...scene.lights] : [];
+    const mainLight = this.lightingProfile?.mainLight;
+    if (mainLight && typeof mainLight === 'object') {
+      sceneLights.unshift({
+        name: 'profile-main-light',
+        role: 'main',
+        type: mainLight.type || 'spot',
+        position: mainLight.position,
+        direction: mainLight.direction,
+        color: mainLight.color,
+        intensity: mainLight.luminousIntensity,
+        range: mainLight.range ?? 1000,
+        innerConeRad: mainLight.innerConeRad,
+        outerConeRad: mainLight.outerConeRad,
+        radius: mainLight.sourceRadius,
+        iesLobe: mainLight.iesLobe ?? 'none',
+        volumetricScatter: mainLight.volumetricScatter ?? 0.5,
+      });
+    }
+    const extraLights = Array.isArray(this.lightingProfile?.extraLights)
+      ? this.lightingProfile.extraLights
+      : [];
+    this.stats.extraLightCount = 0;
+    for (let index = 0; index < extraLights.length; index++) {
+      const extraLight = extraLights[index];
+      if (!extraLight || typeof extraLight !== 'object') continue;
+      sceneLights.push({
+        ...extraLight,
+        name: typeof extraLight.name === 'string'
+          ? extraLight.name
+          : `profile-extra-light-${index}`,
+        role: extraLight.role ?? 'practical',
+        profileExtra: true,
+        type: extraLight.type ?? 'point',
+        intensity: finite(
+          extraLight.intensity ?? extraLight.luminousIntensity,
+          1,
+        ),
+        range: finite(extraLight.range, 18),
+        radius: finite(extraLight.radius ?? extraLight.sourceRadius, 0.1),
+      });
+      this.stats.extraLightCount++;
+    }
+    const fixedLightCount =
+      (mainLight && typeof mainLight === 'object' ? 1 : 0) +
+      this.stats.extraLightCount;
+    const fixedLights = sceneLights.slice(0, fixedLightCount);
+    const sortableLights = sceneLights.slice(fixedLightCount);
+    const scatterFor = (light) => finite(
+      light?.volumetricScatter ??
+        this.lightingProfile?.lightOverrides?.[light?.type]?.volumetricScatter,
+      0,
+    );
+    sortableLights.sort((left, right) => scatterFor(right) - scatterFor(left));
+    sceneLights.splice(0, sceneLights.length, ...fixedLights, ...sortableLights);
+    const volumetricLightCount = sceneLights.length;
+    const activeLightCount = sceneLights.length;
+    this.stats.volumetricLightCount = volumetricLightCount;
+    this.stats.renderLightCount = activeLightCount;
     const lightBytes = new Uint8Array(Math.max(1, sceneLights.length) * LIGHT_STRIDE);
     const lightView = new DataView(lightBytes.buffer);
     for (let index = 0; index < sceneLights.length; index++) {
-      const light = sceneLights[index] ?? {};
+      const sourceLight = sceneLights[index] ?? {};
+      const override = sourceLight.role === 'main' || sourceLight.profileExtra === true
+        ? null
+        : this.lightingProfile?.lightOverrides?.[sourceLight.type];
+      const light = override
+        ? { ...sourceLight, ...override }
+        : sourceLight;
       const offset = index * LIGHT_STRIDE;
       const position = vec3(light.position);
       const direction = normalize3(vec3(light.direction, [0, -1, 0]));
@@ -1155,8 +1297,36 @@ export class DirectStorageLoader {
       lightView.setFloat32(offset + 44, Math.max(0, finite(light.intensity, 1)), true);
       lightView.setFloat32(offset + 48, Math.cos(inner), true);
       lightView.setFloat32(offset + 52, Math.cos(outer), true);
-      lightView.setFloat32(offset + 56, Math.max(0, finite(light.radius, 0)), true);
-      lightView.setFloat32(offset + 60, 0, true);
+      const defaultRadius = Math.min(0.35, Math.max(0.025, range * 0.03));
+      const sourceRadius = Math.max(0, finite(light.radius, defaultRadius));
+      lightView.setFloat32(offset + 56, sourceRadius, true);
+      const iesLobe = {
+        none: 0,
+        'vertical-bicone': 1,
+        downward: 2,
+        symmetric: 3,
+      }[light.iesLobe] ?? (Number.isFinite(light.iesLobe)
+        ? light.iesLobe
+        : light.type === 'ies'
+          ? 1
+          : light.type === 'spot'
+            ? 2
+            : light.type === 'area'
+              ? 3
+              : 0);
+      const scatter = clamp(
+        finite(
+          light.volumetricScatter,
+          type === LIGHT_TYPE.directional ? 0 : 0.12,
+        ),
+        0,
+        1,
+      );
+      lightView.setFloat32(
+        offset + 60,
+        clamp(iesLobe, 0, 3) + Math.round(scatter * 15) * 16,
+        true,
+      );
     }
     const lightBuffer = this._createBuffer(
       lightBytes.byteLength,
@@ -1164,6 +1334,30 @@ export class DirectStorageLoader {
       'light table',
     );
     this.gpu.writeBuffer(lightBuffer, 0, lightBytes);
+    const metaBytes = new Uint8Array(
+      Math.max(1, instances.length) * RT_INSTANCE_META_STRIDE,
+    );
+    const metaView = new DataView(metaBytes.buffer);
+    for (let index = 0; index < instances.length; index++) {
+      const instance = instances[index];
+      const submesh = meshPack.submeshes[instance.submeshIndex];
+      const offset = index * RT_INSTANCE_META_STRIDE;
+      metaView.setUint32(offset, index, true);
+      metaView.setUint32(offset + 4, submesh?.vertexByteOffset ?? 0, true);
+      metaView.setUint32(
+        offset + 8,
+        submesh?.globalIndexByteOffset ?? 0,
+        true,
+      );
+      metaView.setUint32(offset + 12, instance.materialIndex, true);
+      metaView.setUint32(offset + 16, instance.flags, true);
+    }
+    const rtInstanceMetaBuffer = this._createBuffer(
+      metaBytes.byteLength,
+      CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+      'ray-tracing instance metadata',
+    );
+    this.gpu.writeBuffer(rtInstanceMetaBuffer, 0, metaBytes);
     const center = [
       (minimum[0] + maximum[0]) * 0.5,
       (minimum[1] + maximum[1]) * 0.5,
@@ -1185,7 +1379,12 @@ export class DirectStorageLoader {
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
       lightBuffer,
       lightSrv: this.gpu.getDescriptorIndex(lightBuffer, 'srv'),
+      activeLightCount,
+      volumetricLightCount,
       lightBytes,
+      rtInstanceMetaBuffer,
+      rtInstanceMetaSrv: this.gpu.getDescriptorIndex(rtInstanceMetaBuffer, 'srv'),
+      rtInstanceMetaBytes: metaBytes,
       worldBounds: {
         min: minimum,
         max: maximum,
@@ -1219,7 +1418,7 @@ export class DirectStorageLoader {
       });
       if (resource && resource.handle) blas[index] = resource;
       sinceYield++;
-      if (sinceYield >= 32) {
+      if (sinceYield >= 256) {
         await nextBrowserFrame();
         sinceYield = 0;
       }
@@ -1235,9 +1434,9 @@ export class DirectStorageLoader {
         mask: 0xFF,
         flags: 0,
         transform: [
-          instance.world[0], instance.world[1], instance.world[2], instance.world[12],
-          instance.world[4], instance.world[5], instance.world[6], instance.world[13],
-          instance.world[8], instance.world[9], instance.world[10], instance.world[14],
+          instance.world[0], instance.world[4], instance.world[8], instance.world[12],
+          instance.world[1], instance.world[5], instance.world[9], instance.world[13],
+          instance.world[2], instance.world[6], instance.world[10], instance.world[14],
         ],
       });
     }
@@ -1262,6 +1461,7 @@ export class DirectStorageLoader {
   }
 
   async loadScene(sceneJsonUri) {
+    const totalStart = performance.now();
     const sceneUri = validateCasimirAssetUri(sceneJsonUri);
     this._leaseWindowStartedAt = 0;
     this.stats = {
@@ -1274,11 +1474,21 @@ export class DirectStorageLoader {
       triangleCount: 0,
       instanceCount: 0,
       lightCount: 0,
+      renderLightCount: 0,
+      extraLightCount: 0,
+      volumetricLightCount: 0,
+      materialOverridesRequested: 0,
+      materialOverridesApplied: 0,
       rangeWarnings: 0,
       bufferTransferRequests: 0,
       textureTransferRequests: 0,
       batchFailures: 0,
       firstBatchFailure: null,
+      sceneJsonMs: 0,
+      meshPackMs: 0,
+      texturePackMs: 0,
+      blasTlasMs: 0,
+      totalLoadMs: 0,
     };
     this._progress('scene');
     if (!this.gpu || this.gpu.isNative !== true) {
@@ -1286,7 +1496,9 @@ export class DirectStorageLoader {
         name: 'Casimir standard-browser fallback',
       });
     }
+    const sceneJsonStart = performance.now();
     const scene = await this._fetchSceneJson(sceneUri);
+    this.stats.sceneJsonMs = performance.now() - sceneJsonStart;
     if (scene.version !== 1 || !Array.isArray(scene.materials) ||
         !Array.isArray(scene.meshes) || !Array.isArray(scene.nodes)) {
       throw new Error('Casimir DirectStorageLoader: unsupported scene schema');
@@ -1294,12 +1506,18 @@ export class DirectStorageLoader {
     const meshPackUri = validateCasimirAssetUri(scene.packs?.meshPackUri);
     const texturePackUri = validateCasimirAssetUri(scene.packs?.texturePackUri);
     this._requireNativeGpu();
+    const meshStart = performance.now();
     const meshPack = await this._loadMeshPack(meshPackUri);
+    this.stats.meshPackMs = performance.now() - meshStart;
+    const textureStart = performance.now();
     const texturePack = await this._loadTexturePack(texturePackUri);
+    this.stats.texturePackMs = performance.now() - textureStart;
     const materialTable = this._buildMaterialTable(scene, texturePack);
     const sceneTables = this._buildInstancesAndLights(scene, meshPack);
     this._progress('materials');
+    const blasStart = performance.now();
     const rayTracing = await this._buildRayTracing(meshPack, sceneTables.instances);
+    this.stats.blasTlasMs = performance.now() - blasStart;
     const resources = [
       ...Object.values(meshPack.buffers),
       ...texturePack.textures.map((record) => record.texture),
@@ -1308,6 +1526,7 @@ export class DirectStorageLoader {
       sceneTables.instanceBuffer,
       sceneTables.drawTableBuffer,
       sceneTables.lightBuffer,
+      sceneTables.rtInstanceMetaBuffer,
       this._batchBoundaryBuffer,
       ...rayTracing.blas,
       rayTracing.tlas,
@@ -1332,6 +1551,8 @@ export class DirectStorageLoader {
     asset.tlas = rayTracing.tlas;
     asset.tlasInstances = rayTracing.tlasInstances;
     asset.stats = { ...this.stats };
+    this.stats.totalLoadMs = performance.now() - totalStart;
+    asset.stats.totalLoadMs = this.stats.totalLoadMs;
     asset.cpuHeaderBytesRead = this.stats.cpuHeaderBytesRead;
     this._progress('complete');
     return asset;
@@ -1342,4 +1563,5 @@ export {
   INSTANCE_STRIDE,
   LIGHT_STRIDE,
   MATERIAL_STRIDE,
+  RT_INSTANCE_META_STRIDE,
 };

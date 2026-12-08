@@ -162,7 +162,7 @@
           "maximum": 1
         },
         "shaderClass": {
-          "enum": ["pbr", "glass", "emissive"]
+          "enum": ["pbr", "glass", "emissive", "decal"]
         },
         "baseColorTextureId": {
           "type": ["integer", "null"],
@@ -185,6 +185,16 @@
           "minimum": 0,
           "maximum": 1
         },
+        "roughnessRange": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
         "metallicFactor": {
           "type": "number",
           "minimum": 0,
@@ -193,6 +203,21 @@
         "emissiveStrength": {
           "type": "number",
           "minimum": 0
+        },
+        "clearcoat": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "specular": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "wetness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         },
         "doubleSided": {
           "type": "boolean"
@@ -300,7 +325,7 @@
           "type": "string"
         },
         "type": {
-          "enum": ["point", "spot", "directional", "area"]
+          "enum": ["point", "spot", "directional", "area", "ies"]
         },
         "position": {
           "$ref": "#/$defs/Vec3"

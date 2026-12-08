@@ -481,7 +481,9 @@ function buildInputStruct(backend, inputs) {
     }
     const attribute = field.semantic === 'SV_Position'
       ? '@builtin(position)'
-      : `@location(${semanticLocation(field.semantic)})`;
+      : field.semantic === 'SV_IsFrontFace'
+        ? '@builtin(front_facing)'
+        : `@location(${semanticLocation(field.semantic)})`;
     return `  ${attribute} ${field.name}: ${wgslType(field.type)},`;
   });
   return `struct ${structName} {\n${fields.join('\n')}\n};`;

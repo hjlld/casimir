@@ -1,0 +1,125 @@
+export const RT_REFLECTION_HLSL = String.raw`
+float3 CasimirDecodeReflectionNormal(float2 encoded) {
+  float2 f = encoded * 2.0 - 1.0;
+  float3 normal = float3(f, 1.0 - abs(f.x) - abs(f.y));
+  float2 signs = float2(f.x >= 0.0 ? 1.0 : -1.0, f.y >= 0.0 ? 1.0 : -1.0);
+  if (normal.z < 0.0) normal.xy = (1.0 - abs(normal.yx)) * signs;
+  return normalize(normal);
+}
+
+float4 CasimirBilateralReflectionHistory(
+    ByteAddressBuffer frame,
+    uint2 pixel,
+    float3 centerPosition,
+    float3 centerNormal,
+    float roughness) {
+  Texture2D<float4> history = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(360u))];
+  Texture2D<float> depthTexture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(324u))];
+  Texture2D<float4> normalRoughness = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(312u))];
+  uint2 screenSize = asuint(frame.Load2(224u));
+  float3 accumulated = 0.0;
+  float weightSum = 0.0;
+  float alignmentThreshold = lerp(0.98, 0.68, smoothstep(0.04, 0.65, roughness));
+  float normalPower = lerp(96.0, 12.0, smoothstep(0.08, 0.65, roughness));
+  static const int2 offsets[5] = {
+      int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)
+  };
+  for (uint sampleIndex = 0u; sampleIndex < 5u; ++sampleIndex) {
+    int2 coordinate = int2(pixel) + offsets[sampleIndex];
+    if (coordinate.x < 0 || coordinate.y < 0 ||
+        coordinate.x >= (int)screenSize.x ||
+        coordinate.y >= (int)screenSize.y) {
+      continue;
+    }
+    float depth = depthTexture.Load(int3(coordinate, 0));
+    if (depth <= 0.0) continue;
+    float2 uv = (float2(coordinate) + 0.5) / max(float2(screenSize), 1.0);
+    float2 ndc = uv * 2.0 - 1.0;
+    ndc.y = -ndc.y;
+    float4 worldValue = mul(float4(ndc, depth, 1.0), LoadMatrix(frame, 64u));
+    worldValue.xyz /= max(abs(worldValue.w), 1.0e-6);
+    float3 neighborNormal = CasimirDecodeReflectionNormal(
+        normalRoughness.Load(int3(coordinate, 0)).xy);
+    float3 delta = worldValue.xyz - centerPosition;
+    float alignment = saturate(dot(centerNormal, neighborNormal));
+    float distanceSquared = dot(delta, delta);
+    if (alignment < alignmentThreshold || distanceSquared > 0.64) continue;
+    float weight = (sampleIndex == 0u ? 1.0 : 0.64) *
+        exp(-distanceSquared * 14.0) * pow(alignment, normalPower);
+    accumulated += history.Load(int3(coordinate, 0)).rgb * weight;
+    weightSum += weight;
+  }
+  return weightSum > 1.0e-5
+      ? float4(accumulated / weightSum, 1.0)
+      : float4(0.0, 0.0, 0.0, 1.0);
+}
+
+float3 CasimirRtReflection(
+    ByteAddressBuffer frame,
+    uint2 pixel,
+    float3 worldPosition,
+    float3 normal,
+    float3 viewDirection,
+    float roughness,
+    float metallic,
+    float3 f0,
+    float ao) {
+  Texture2D<float4> previous = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(360u))];
+  RWTexture2D<float4> current = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(364u))];
+  float3 reflected = reflect(-viewDirection, normal);
+  uint tlasSrv = frame.Load(272u);
+  float random = CasimirRandom3d(
+      pixel, frame.Load(488u), 0xB5297A4Du).y;
+  float3 tangent = CasimirOrthogonal(reflected);
+  float3 bitangent = normalize(cross(reflected, tangent));
+  float coneAngle = roughness * roughness * 0.72;
+  float2 disk = float2(cos(random * 6.2831853), sin(random * 6.2831853)) *
+      sqrt(frac(random * 5.17)) * coneAngle;
+  float3 direction = normalize(reflected + tangent * disk.x + bitangent * disk.y);
+  float3 radiance = float3(0.18, 0.23, 0.28) * 0.65;
+  float hitDistance = 1000.0;
+  if ((roughness < 0.45 || metallic > 0.25) && tlasSrv != 0u) {
+    RaytracingAccelerationStructure accel =
+        ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
+    RayDesc ray = { worldPosition + normal * 0.018, 0.015, direction, 80.0 };
+    RayQuery<RAY_FLAG_NONE> query;
+    query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
+    while (query.Proceed()) {}
+    if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+      hitDistance = query.CommittedRayT();
+      CasimirRtInstanceMeta meta =
+          CasimirLoadRtMeta(frame, query.CommittedInstanceID());
+      uint primitive = query.CommittedPrimitiveIndex();
+      float2 barycentrics = query.CommittedTriangleBarycentrics();
+      float3 hitAlbedo = CasimirEvalHitAlbedo(frame, meta, primitive, barycentrics);
+      float3 hitEmissive = min(
+          CasimirEvalHitEmissive(frame, meta, primitive, barycentrics),
+          12.0.xxx);
+      float3 hitNormal = CasimirEvalHitNormal(
+          frame, meta, primitive, barycentrics);
+      float3 hitPosition = worldPosition + direction * query.CommittedRayT();
+      radiance = hitEmissive + CasimirEvalHitDirect(
+          frame, hitPosition, hitNormal, hitAlbedo);
+    }
+  }
+  float4 history = previous.Load(int3(pixel, 0));
+  float historyWeight = asfloat(frame.Load(484u));
+  float temporalWeight = (roughness < 0.24 ? 0.88 : 0.76) * historyWeight;
+  radiance = lerp(radiance, history.rgb, temporalWeight);
+  radiance = min(radiance, 8.0);
+  current[pixel] = float4(radiance, hitDistance);
+  float nDotV = max(dot(normal, viewDirection), 1.0e-4);
+  float3 fresnel = f0 + (max(
+      float3(1.0 - roughness, 1.0 - roughness, 1.0 - roughness), f0) - f0) *
+      pow(1.0 - nDotV, 5.0);
+  float horizon = CasimirHorizonSpecularOcclusion(
+      normal, viewDirection, roughness, ao);
+  float roughnessResponse = 1.0 - smoothstep(0.30, 0.48, roughness);
+  return radiance * fresnel * horizon * roughnessResponse;
+}
+`;

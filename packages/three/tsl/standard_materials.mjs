@@ -19,7 +19,7 @@ import {
 } from './hlsl_node_builder.mjs';
 import { local, output, stage } from './hlsl_node_builder.mjs';
 
-export const RPD_INPUT_FIELDS = Object.freeze([
+export const CASIMIR_GBUFFER_INPUTS = Object.freeze([
   { name: 'position', type: 'vec4', semantic: 'SV_Position' },
   { name: 'worldPosition', type: 'vec3', semantic: 'TEXCOORD0' },
   { name: 'worldNormal', type: 'vec3', semantic: 'TEXCOORD1' },
@@ -28,6 +28,7 @@ export const RPD_INPUT_FIELDS = Object.freeze([
   { name: 'motionVector', type: 'vec2', semantic: 'TEXCOORD4' },
   { name: 'materialIndex', type: 'uint', semantic: 'TEXCOORD5' },
   { name: 'meshletId', type: 'uint', semantic: 'TEXCOORD6' },
+  { name: 'frontFace', type: 'bool', semantic: 'SV_IsFrontFace' },
 ]);
 
 const G_BUFFER_OUTPUTS = Object.freeze([
@@ -107,16 +108,30 @@ function flagTest(name, mask, expected) {
 }
 
 const isNormalNone = flagTest('CasimirNormalModeNone', 0xC0, 0x00);
-const isNormalNrmr = flagTest('CasimirNormalModeNrmr', 0xC0, 0x80);
-const isNormalBc5 = flagTest('CasimirNormalModeBc5', 0xC0, 0xC0);
+const isNormalRgbaNormalRoughness = flagTest(
+  'CasimirNormalModeRgbaNormalRoughness',
+  0xC0,
+  0x80,
+);
+const isNormalBc5Rg = flagTest('CasimirNormalModeBc5Rg', 0xC0, 0xC0);
 const isMetalScalar = flagTest('CasimirMetalModeScalar', 0x300, 0x000);
-const isMetalRe2Albma = flagTest('CasimirMetalModeAlbma', 0x300, 0x200);
-const isMetalRe2Atos = flagTest('CasimirMetalModeAtos', 0x300, 0x300);
+const isMetalAlbedoAlpha = flagTest('CasimirMetalModeAlbedoAlpha', 0x300, 0x200);
+const isMetalPackedAlphaTransAoCavity = flagTest(
+  'CasimirMetalModePackedAlphaTransAoCavity',
+  0x300,
+  0x300,
+);
+const isDoubleSided = flagTest('CasimirDoubleSided', 0x10, 0x10);
 const isGreenFlip = (flags) => hlslFn(
   `bool CasimirNormalGreenFlip(uint flags) { return (flags & 0x20u) != 0u; }`,
   [flags],
   'bool',
   { name: 'CasimirNormalGreenFlip', wgslFallback: false },
+);
+const isMetalAlphaInverted = flagTest(
+  'CasimirMetalAlphaInverted',
+  0x1000,
+  0x1000,
 );
 
 function decodeOctahedral(oct) {
@@ -222,7 +237,11 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
   const tangentNormal = select(
     isNormalNone(flags),
     vec3(0, 0, 1),
-    select(isNormalNrmr(flags), nrmr, select(isNormalBc5(flags), bc5, standard)),
+    select(
+      isNormalRgbaNormalRoughness(flags),
+      nrmr,
+      select(isNormalBc5Rg(flags), bc5, standard),
+    ),
   );
   return hlslFn(
     `float3 CasimirApplyTangentNormal(float3 normal, float4 tangent, float3 value) {
@@ -245,12 +264,36 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
   );
 }
 
+function frontFaceNormal(worldNormal, frontFace, flags) {
+  return hlslFn(
+    `float3 CasimirFrontFaceNormal(float3 normal, bool frontFace, uint flags) {
+  return ((flags & 16u) != 0u && !frontFace) ? -normal : normal;
+}`,
+    [worldNormal, frontFace, flags],
+    'vec3',
+    { name: 'CasimirFrontFaceNormal', wgslFallback: normalize(worldNormal) },
+  );
+}
+
+function frontFaceTangent(worldTangent, frontFace, flags) {
+  return hlslFn(
+    `float4 CasimirFrontFaceTangent(float4 tangent, bool frontFace, uint flags) {
+  float handedness = ((flags & 16u) != 0u && !frontFace) ? -1.0 : 1.0;
+  return float4(tangent.xyz, tangent.w * handedness);
+}`,
+    [worldTangent, frontFace, flags],
+    'vec4',
+    { name: 'CasimirFrontFaceTangent', wgslFallback: worldTangent },
+  );
+}
+
 function materialCommon() {
   const materialIndex = attribute('input.materialIndex', 'uint');
   const uv = attribute('input.uv0', 'vec2');
   const worldPosition = attribute('input.worldPosition', 'vec3');
   const worldNormal = attribute('input.worldNormal', 'vec3');
   const worldTangent = attribute('input.worldTangent', 'vec4');
+  const frontFace = attribute('input.frontFace', 'bool');
   const motion = attribute('input.motionVector', 'vec2');
   const meshletId = attribute('input.meshletId', 'uint');
   const frameMaterialSrv = materialTableSrv();
@@ -263,6 +306,7 @@ function materialCommon() {
   const metallicAoSrv = loadMaterialSrv2(frameMaterialSrv, materialIndex);
   const emissiveSrv = loadMaterialSrv3(frameMaterialSrv, materialIndex);
   const flags = loadMaterialFlags(frameMaterialSrv, materialIndex);
+  const doubleSided = isDoubleSided(flags);
   const albedoTex = bindlessTexture(
     baseColorSrv,
     uv,
@@ -284,16 +328,28 @@ function materialCommon() {
     { sampler: 'aniso16', fallback: vec4(0, 0, 0, 1) },
   );
   const albedo = group0.mul(albedoTex);
-  const worldNormalDecoded = decodeNormal(normalTex, worldNormal, worldTangent, flags);
+  const geometricNormal = frontFaceNormal(worldNormal, frontFace, flags);
+  const geometricTangent = frontFaceTangent(worldTangent, frontFace, flags);
+  const worldNormalDecoded = decodeNormal(
+    normalTex,
+    geometricNormal,
+    geometricTangent,
+    flags,
+  );
+  const albedoAlphaMetallic = select(
+    isMetalAlphaInverted(flags),
+    float(1).sub(albedoTex.a).mul(group2.y),
+    albedoTex.a.mul(group2.y),
+  );
   const metallic = select(
     isMetalScalar(flags),
     group2.y,
     select(
-      isMetalRe2Albma(flags),
-      albedoTex.a.mul(group2.y),
+      isMetalAlbedoAlpha(flags),
+      albedoAlphaMetallic,
       select(
-        isMetalRe2Atos(flags),
-        albedoTex.a.mul(group2.y),
+        isMetalPackedAlphaTransAoCavity(flags),
+        albedoAlphaMetallic,
         metallicTex.g.mul(group2.y),
       ),
     ),
@@ -302,19 +358,27 @@ function materialCommon() {
     isMetalScalar(flags),
     float(1),
     select(
-      isMetalRe2Albma(flags),
+      isMetalAlbedoAlpha(flags),
       float(1),
-      select(isMetalRe2Atos(flags), metallicTex.b, metallicTex.b),
+      select(
+        isMetalPackedAlphaTransAoCavity(flags),
+        metallicTex.b.mul(mix(float(0.65), float(1), metallicTex.a)),
+        metallicTex.b,
+      ),
     ),
   );
   const roughness = select(
-    isNormalNrmr(flags),
+    isNormalRgbaNormalRoughness(flags),
     normalTex.r.mul(group2.x),
-    select(isNormalBc5(flags), normalTex.b.mul(group2.x), normalTex.b.mul(group2.x)),
+    select(
+      isNormalBc5Rg(flags),
+      normalTex.b.mul(group2.x),
+      normalTex.b.mul(group2.x),
+    ),
   );
   const emissive = group1.xyz.mul(emissiveTex.rgb).mul(group1.w);
   const maskAlpha = select(
-    isMetalRe2Atos(flags),
+    isMetalPackedAlphaTransAoCavity(flags),
     metallicTex.r,
     albedoTex.a,
   );
@@ -345,13 +409,14 @@ function materialCommon() {
     roughness,
     emissive,
     maskAlpha,
+    doubleSided,
   });
   return fragment;
 }
 
-export function buildRpdPbrGBufferPixelShader() {
+export function buildStandardPbrGBufferShader() {
   return {
-    name: 'rpd-pbr-gbuffer',
+    name: 'casimir-pbr-gbuffer',
     buildHLSL(builder) {
       const m = materialCommon();
       const oct = encodeOctahedral(m.worldNormalDecoded);
@@ -359,7 +424,7 @@ export function buildRpdPbrGBufferPixelShader() {
       const meshletDebug = isMeshletDebugView();
       return builder._buildStage({
         entryPoint: 'PSMain',
-        inputs: RPD_INPUT_FIELDS,
+        inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: G_BUFFER_OUTPUTS,
         statements: [
           local('matSrv', 'uint', m.frameMaterialSrv),
@@ -398,7 +463,7 @@ export function buildRpdPbrGBufferPixelShader() {
       const meshletDebug = isMeshletDebugView();
       return builder._buildStage({
         entryPoint: 'main',
-        inputs: RPD_INPUT_FIELDS,
+        inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: G_BUFFER_OUTPUTS,
         statements: [
           local('albedo', 'vec4', m.albedo),
@@ -424,14 +489,14 @@ export function buildRpdPbrGBufferPixelShader() {
   };
 }
 
-export function buildRpdEmissiveGBufferPixelShader() {
+export function buildEmissiveGBufferShader() {
   return {
-    name: 'rpd-emissive-gbuffer',
+    name: 'casimir-emissive-gbuffer',
     buildHLSL(builder) {
       const m = materialCommon();
       return builder._buildStage({
         entryPoint: 'PSMain',
-        inputs: RPD_INPUT_FIELDS,
+        inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: G_BUFFER_OUTPUTS,
         statements: [
           local('emissive', 'vec3', m.emissive.mul(float(1.8))),
@@ -448,7 +513,7 @@ export function buildRpdEmissiveGBufferPixelShader() {
       const emissive = m.emissive.mul(float(1.8));
       return builder._buildStage({
         entryPoint: 'main',
-        inputs: RPD_INPUT_FIELDS,
+        inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: G_BUFFER_OUTPUTS,
         statements: [
           output('output.rt0', vec4(0, 0, 0, 0)),
@@ -488,9 +553,9 @@ function tlasSrv() {
   );
 }
 
-export function buildRpdGlassForwardPixelShader() {
+export function buildGlassForwardShader() {
   return {
-    name: 'rpd-glass-forward',
+    name: 'casimir-glass-forward',
     buildHLSL(builder) {
       const m = materialCommon();
       const camera = cameraPosition();
@@ -517,7 +582,7 @@ export function buildRpdGlassForwardPixelShader() {
       const alpha = saturate(m.maskAlpha.mul(float(0.32).add(fresnel.mul(0.55))));
       return builder._buildStage({
         entryPoint: 'PSMain',
-        inputs: RPD_INPUT_FIELDS,
+        inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
         statements: [
           local('ray', 'vec4', reflection),
@@ -541,11 +606,80 @@ export function buildRpdGlassForwardPixelShader() {
       const alpha = saturate(m.maskAlpha.mul(float(0.32).add(fresnel.mul(0.55))));
       return builder._buildStage({
         entryPoint: 'main',
-        inputs: RPD_INPUT_FIELDS,
+        inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
         statements: [
           local('glassColor', 'vec3', glassColor),
           output('output.color', vec4(glassColor.x, glassColor.y, glassColor.z, alpha)),
+        ],
+      }, 'wgsl');
+    },
+  };
+}
+
+export function buildSurfaceDecalShader() {
+  return {
+    name: 'casimir-surface-decal',
+    buildHLSL(builder) {
+      const m = materialCommon();
+      const opacity = saturate(m.albedo.a.mul(m.group0.a));
+      return builder._buildStage({
+        entryPoint: 'PSMain',
+        inputs: CASIMIR_GBUFFER_INPUTS,
+        outputs: G_BUFFER_OUTPUTS,
+        statements: [
+          local('opacity', 'float', opacity),
+          discardIf(alphaDiscard(m.albedo.a, m.group2.z, m.flags)),
+          output('output.rt0', vec4(
+            m.albedo.x,
+            m.albedo.y,
+            m.albedo.z,
+            opacity,
+          )),
+          output('output.rt1', vec4(
+            encodeOctahedral(m.worldNormalDecoded).x,
+            encodeOctahedral(m.worldNormalDecoded).y,
+            m.roughness,
+            opacity,
+          )),
+          output('output.rt2', vec4(
+            m.emissive.x,
+            m.emissive.y,
+            m.emissive.z,
+            opacity,
+          )),
+          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, opacity)),
+        ],
+      }, 'hlsl');
+    },
+    buildWGSL(builder) {
+      const m = materialCommon();
+      const opacity = saturate(m.albedo.a.mul(m.group0.a));
+      return builder._buildStage({
+        entryPoint: 'main',
+        inputs: CASIMIR_GBUFFER_INPUTS,
+        outputs: G_BUFFER_OUTPUTS,
+        statements: [
+          discardIf(alphaDiscard(m.albedo.a, m.group2.z, m.flags)),
+          output('output.rt0', vec4(
+            m.albedo.x,
+            m.albedo.y,
+            m.albedo.z,
+            opacity,
+          )),
+          output('output.rt1', vec4(
+            encodeOctahedral(m.worldNormalDecoded).x,
+            encodeOctahedral(m.worldNormalDecoded).y,
+            m.roughness,
+            opacity,
+          )),
+          output('output.rt2', vec4(
+            m.emissive.x,
+            m.emissive.y,
+            m.emissive.z,
+            opacity,
+          )),
+          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, opacity)),
         ],
       }, 'wgsl');
     },

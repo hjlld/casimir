@@ -793,6 +793,8 @@ export interface CasimirDenoiserPassDescriptor {
   specAlbedo?: CasimirTextureResource | CasimirTextureHandle;
   /** Normal and roughness guide. */
   normalRough?: CasimirTextureResource | CasimirTextureHandle;
+  /** Optional ray-traced specular hit distance guide. */
+  specHitDist?: CasimirTextureResource | CasimirTextureHandle;
   /** Upscaled output. */
   colorOut: CasimirTextureResource | CasimirTextureHandle;
   /** Resets temporal history. */
@@ -803,6 +805,21 @@ export interface CasimirDenoiserPassDescriptor {
   jitterY?: number;
   /** Frame delta in milliseconds. */
   frameTimeDeltaMs?: number;
+  /** True when depth uses Reversed-Z [1=near, 0=far]. */
+  depthInverted?: boolean | number;
+  /** DLSS mode: 1=DLAA, 2=Quality, 3=Balanced, 4=Performance. */
+  dlssMode?: 1 | 2 | 3 | 4;
+  /** Unjittered Three.js column-major view matrix. */
+  viewMatrix?: readonly number[] | Float32Array;
+  /** Unjittered Three.js column-major projection matrix. */
+  projMatrix?: readonly number[] | Float32Array;
+  /** Previous frame view matrix. */
+  prevViewMatrix?: readonly number[] | Float32Array;
+  /** Previous frame projection matrix. */
+  prevProjMatrix?: readonly number[] | Float32Array;
+  /** Camera position in world space. */
+  cameraPos?: readonly [number, number, number]
+    | readonly [number, number, number, number];
 }
 
 /** ReSTIR direct-lighting pass descriptor. */

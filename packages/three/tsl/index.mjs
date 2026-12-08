@@ -27,7 +27,9 @@ export {
   waveActiveSum,
 } from './hlsl_node_builder.mjs';
 export {
-  buildRpdEmissiveGBufferPixelShader,
-  buildRpdGlassForwardPixelShader,
-  buildRpdPbrGBufferPixelShader,
-} from './rpd_materials.mjs';
+  CASIMIR_GBUFFER_INPUTS,
+  buildEmissiveGBufferShader,
+  buildGlassForwardShader,
+  buildSurfaceDecalShader,
+  buildStandardPbrGBufferShader,
+} from './standard_materials.mjs';

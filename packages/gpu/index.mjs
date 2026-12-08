@@ -630,6 +630,19 @@ export function requestCasimirGpuDevice() {
             jitterX: desc.jitterX || 0,
             jitterY: desc.jitterY || 0,
             frameTimeDeltaMs: desc.frameTimeDeltaMs || 16.67,
+            specHitDist: unwrap(desc.specHitDist),
+            depthInverted: desc.depthInverted ? 1 : 0,
+            dlssMode: desc.dlssMode || 1,
+            hasCameraMatrices: desc.viewMatrix && desc.projMatrix ? 1 : 0,
+            viewMatrix: desc.viewMatrix ? Array.from(desc.viewMatrix) : [],
+            projMatrix: desc.projMatrix ? Array.from(desc.projMatrix) : [],
+            prevViewMatrix: desc.prevViewMatrix
+              ? Array.from(desc.prevViewMatrix)
+              : [],
+            prevProjMatrix: desc.prevProjMatrix
+              ? Array.from(desc.prevProjMatrix)
+              : [],
+            cameraPos: desc.cameraPos ? Array.from(desc.cameraPos) : [],
           });
           return enc;
         },

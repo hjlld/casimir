@@ -6,6 +6,7 @@ import {
 const INSTANCE_STRIDE = 176;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
+const RT_INSTANCE_META_STRIDE = 32;
 
 function finite(value, fallback = 0) {
   return Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -359,7 +360,7 @@ function halton(index, base) {
   return result;
 }
 
-function reversedProjection(camera, width, height, jitterX, jitterY) {
+function reversedProjection(camera, width, height, jitterPxX = 0, jitterPxY = 0) {
   const near = Math.max(1e-4, finite(camera.near, 0.1));
   const far = Math.max(near + 1e-3, finite(camera.far, 1000));
   const fov = Math.max(1e-3, finite(camera.fov, 50) * Math.PI / 180);
@@ -368,37 +369,62 @@ function reversedProjection(camera, width, height, jitterX, jitterY) {
   const out = new Float32Array(16);
   out[0] = focal / aspect;
   out[5] = focal;
-  out[8] = jitterX;
-  out[9] = jitterY;
+  out[8] = (2 * jitterPxX) / Math.max(1, width);
+  out[9] = -(2 * jitterPxY) / Math.max(1, height);
   out[10] = near / (far - near);
   out[11] = -1;
   out[14] = far * near / (far - near);
   return out;
 }
 
-function cameraFrame(camera, width, height, frameIndex) {
+function standardGlProjection(camera, width, height) {
+  const near = Math.max(1e-4, finite(camera.near, 0.1));
+  const far = Math.max(near + 1e-3, finite(camera.far, 1000));
+  const fov = Math.max(1e-3, finite(camera.fov, 50) * Math.PI / 180);
+  const aspect = Math.max(
+    1e-4,
+    finite(camera.aspect, width / Math.max(1, height)),
+  );
+  const focal = 1 / Math.tan(fov * 0.5);
+  const out = new Float32Array(16);
+  out[0] = focal / aspect;
+  out[5] = focal;
+  out[10] = -(far + near) / (far - near);
+  out[11] = -1;
+  out[14] = -2 * far * near / (far - near);
+  return out;
+}
+
+function cameraFrame(
+  camera,
+  width,
+  height,
+  frameIndex,
+  jitterEnabled,
+  previousUnjitteredViewProj,
+) {
   const view = matrixElements(camera?.matrixWorldInverse);
-  const currentJitter = [
-    (2 * halton(frameIndex + 1, 2) - 1) / Math.max(1, width),
-    (2 * halton(frameIndex + 1, 3) - 1) / Math.max(1, height),
-  ];
-  const previousJitter = [
-    (2 * halton(frameIndex + 2, 2) - 1) / Math.max(1, width),
-    (2 * halton(frameIndex + 2, 3) - 1) / Math.max(1, height),
-  ];
-  const projection = reversedProjection(camera, width, height, ...currentJitter);
-  const previousProjection = reversedProjection(camera, width, height, ...previousJitter);
+  const phase = (frameIndex % 16) + 1;
+  const jitterPx = jitterEnabled
+    ? [halton(phase, 2) - 0.5, halton(phase, 3) - 0.5]
+    : [0, 0];
+  const projection = reversedProjection(camera, width, height, ...jitterPx);
+  const unjitteredProjection = reversedProjection(camera, width, height, 0, 0);
+  const standardGlProjMatrix = standardGlProjection(camera, width, height);
   const viewProj = multiplyColumnMajor(projection, view);
-  const prevViewProj = multiplyColumnMajor(previousProjection, view);
+  const unjitteredViewProj = multiplyColumnMajor(unjitteredProjection, view);
   const inverseViewProj = invertColumnMajor(viewProj);
   return {
     viewMatrix: view,
     projMatrix: projection,
+    standardGlProjMatrix,
     viewProj,
-    prevViewProj,
+    unjitteredViewProj,
+    invUnjitteredViewProj: invertColumnMajor(unjitteredViewProj),
+    prevUnjitteredViewProj:
+      previousUnjitteredViewProj ?? unjitteredViewProj,
     invViewProj: inverseViewProj,
-    jitterCurr: currentJitter,
-    jitterPrev: previousJitter,
+    jitterPx,
     cameraPos: camera?.position
       ? [finite(camera.position.x), finite(camera.position.y), finite(camera.position.z)]
       : [0, 0, 0],
@@ -406,18 +432,25 @@ function cameraFrame(camera, width, height, frameIndex) {
 }
 
 export class SceneSyncBridge {
-  constructor(gpuDevice = null) {
+  constructor(gpuDevice = null, options = {}) {
     this.gpu = gpuDevice;
     this._geometryCache = new WeakMap();
     this._materialCache = new WeakMap();
     this._objectTransforms = new WeakMap();
     this._frameIndex = 0;
     this._previousViewProj = null;
+    this._previousUnjitteredViewProj = null;
+    this._previousStandardGlProjMatrix = null;
+    this._jitterEnabled = options.jitter !== false;
     this._resources = [];
     this._whiteTexture = null;
     this._materialBuffer = null;
     this._instanceBuffer = null;
     this._lightBuffer = null;
+    this._rtMetaBuffer = null;
+    this._rtMetaCapacity = 0;
+    this._rtTlas = null;
+    this._rtTlasSignature = '';
     this._materialSrv = 0;
     this._instanceSrv = 0;
     this._lightSrv = 0;
@@ -528,6 +561,7 @@ export class SceneSyncBridge {
     let vertexBase = 0;
     let meshletBase = 0;
     let triangleBase = 0;
+    let indexBase = 0;
     let meshletVertexCount = 0;
     let triangleByteCount = 0;
     for (const entry of entries) {
@@ -537,11 +571,13 @@ export class SceneSyncBridge {
         vertexBase,
         meshletBase,
         triangleBase,
+        indexBase,
         meshletCount: record.cpu.meshletCount,
       });
       vertexBase += record.cpu.vertexCount;
       meshletBase += record.cpu.meshletCount;
       triangleBase += record.cpu.meshletTriangles.byteLength;
+      indexBase += record.cpu.indices.byteLength;
       meshletVertexCount += record.cpu.meshletVertices.length;
       triangleByteCount += record.cpu.meshletTriangles.byteLength;
     }
@@ -550,6 +586,7 @@ export class SceneSyncBridge {
     const combinedDescriptors = new Uint8Array(meshletBase * 60);
     const combinedMeshletVertices = new Uint32Array(meshletVertexCount);
     const combinedMeshletTriangles = new Uint8Array(triangleByteCount);
+    const combinedHitIndices = new Uint32Array(indexBase / 4);
     let descriptorCursor = 0;
     let meshletVertexCursor = 0;
     let triangleCursor = 0;
@@ -581,6 +618,7 @@ export class SceneSyncBridge {
       }
       combinedMeshletTriangles.set(cpu.meshletTriangles, triangleCursor);
       triangleCursor += cpu.meshletTriangles.byteLength;
+      combinedHitIndices.set(cpu.indices, base.indexBase / 4);
       descriptorCursor += cpu.meshletCount;
     }
 
@@ -599,7 +637,11 @@ export class SceneSyncBridge {
       data,
     });
     const storage = CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST;
-    const vertexBuffer = create(combinedVertices, storage);
+    const vertexBuffer = create(combinedVertices, storage | CASIMIR_GPU_USAGE.RT_BUILD);
+    const globalIndexBuffer = create(
+      combinedHitIndices,
+      storage | CASIMIR_GPU_USAGE.INDEX | CASIMIR_GPU_USAGE.RT_BUILD,
+    );
     const descriptorBuffer = create(combinedDescriptors, storage);
     const meshletVertexBuffer = create(combinedMeshletVertices, storage);
     const meshletTriBuffer = create(combinedMeshletTriangles, storage);
@@ -609,6 +651,7 @@ export class SceneSyncBridge {
     );
     this._combinedGeometryResources = [
       vertexBuffer,
+      globalIndexBuffer,
       descriptorBuffer,
       meshletVertexBuffer,
       meshletTriBuffer,
@@ -617,7 +660,10 @@ export class SceneSyncBridge {
     this._resources.push(...this._combinedGeometryResources);
     this._combinedGeometryKey = key;
     this._combinedGeometry = {
+      vertexBuffer,
+      globalIndexBuffer,
       vertexSrv: this.gpu.getDescriptorIndex(vertexBuffer, 'srv'),
+      globalIndexSrv: this.gpu.getDescriptorIndex(globalIndexBuffer, 'srv'),
       meshletDescSrv: this.gpu.getDescriptorIndex(descriptorBuffer, 'srv'),
       meshletVertexSrv: this.gpu.getDescriptorIndex(meshletVertexBuffer, 'srv'),
       meshletTriSrv: this.gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
@@ -625,6 +671,108 @@ export class SceneSyncBridge {
       drawCount: drawEntries.length / 2,
     };
     return this._combinedGeometry;
+  }
+
+  _writeRayTracing(entries, geometryTables) {
+    const adapter = this.gpu?.getAdapterInfo?.();
+    if (!adapter?.features?.dxr || !this.gpu?.createBLAS || !this.gpu?.createTLAS) {
+      return { tlasSrv: 0, rtInstanceMetaSrv: 0 };
+    }
+    const unique = new Map();
+    let vertexBase = 0;
+    let indexBase = 0;
+    for (const entry of entries) {
+      if (unique.has(entry.geometry)) continue;
+      unique.set(entry.geometry, {
+        vertexBase,
+        indexBase,
+        vertexCount: entry.geometry.cpu.vertexCount,
+        indexCount: entry.geometry.cpu.indices.length,
+      });
+      vertexBase += entry.geometry.cpu.vertexCount * 48;
+      indexBase += entry.geometry.cpu.indices.byteLength;
+    }
+
+    for (const [geometry, base] of unique) {
+      if (geometry.rtBlas || !base.vertexCount || !base.indexCount) continue;
+      const blas = this.gpu.createBLAS({
+        vertexBuffer: geometryTables.vertexBuffer,
+        vertexByteOffset: base.vertexBase,
+        vertexCount: base.vertexCount,
+        vertexStride: 48,
+        indexBuffer: geometryTables.globalIndexBuffer,
+        indexByteOffset: base.indexBase,
+        indexCount: base.indexCount,
+        opaque: true,
+      });
+      if (blas?.handle) {
+        geometry.rtBlas = blas;
+        this._resources.push(blas);
+      }
+    }
+
+    const metaBytes = new Uint8Array(
+      Math.max(1, entries.length) * RT_INSTANCE_META_STRIDE,
+    );
+    const metaView = new DataView(metaBytes.buffer);
+    const tlasInstances = [];
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      const base = unique.get(entry.geometry);
+      const offset = index * RT_INSTANCE_META_STRIDE;
+      metaView.setUint32(offset, index, true);
+      metaView.setUint32(offset + 4, base?.vertexBase ?? 0, true);
+      metaView.setUint32(offset + 8, base?.indexBase ?? 0, true);
+      metaView.setUint32(offset + 12, entry.materialIndex, true);
+      metaView.setUint32(offset + 16, 0, true);
+      const blas = entry.geometry.rtBlas;
+      if (!blas) continue;
+      tlasInstances.push({
+        blas,
+        instanceId: index,
+        mask: 0xFF,
+        flags: 0,
+        transform: [
+          entry.world[0], entry.world[4], entry.world[8], entry.world[12],
+          entry.world[1], entry.world[5], entry.world[9], entry.world[13],
+          entry.world[2], entry.world[6], entry.world[10], entry.world[14],
+        ],
+      });
+    }
+
+    if (!this._rtMetaBuffer || this._rtMetaCapacity < metaBytes.byteLength) {
+      if (this._rtMetaBuffer) this.gpu.destroy(this._rtMetaBuffer);
+      this._rtMetaCapacity = Math.max(32, metaBytes.byteLength);
+      this._rtMetaBuffer = this.gpu.createBuffer({
+        size: this._rtMetaCapacity,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: metaBytes,
+      });
+      this._resources.push(this._rtMetaBuffer);
+    } else {
+      this.gpu.writeBuffer(this._rtMetaBuffer, 0, metaBytes);
+    }
+
+    const signature = tlasInstances.map((instance) =>
+      `${instance.instanceId}:${instance.transform.join(',')}`
+    ).join('|');
+    if (signature !== this._rtTlasSignature && tlasInstances.length) {
+      if (this._rtTlas && typeof this.gpu.updateTLAS === 'function') {
+        this.gpu.updateTLAS(this._rtTlas, tlasInstances);
+      } else {
+        this._rtTlas = this.gpu.createTLAS({ instances: tlasInstances });
+        if (this._rtTlas) this._resources.push(this._rtTlas);
+      }
+      this._rtTlasSignature = signature;
+    }
+    return {
+      tlasSrv: this._rtTlas
+        ? this.gpu.getDescriptorIndex(this._rtTlas, 'srv')
+        : 0,
+      rtInstanceMetaSrv: this._rtMetaBuffer
+        ? this.gpu.getDescriptorIndex(this._rtMetaBuffer, 'srv')
+        : 0,
+    };
   }
 
   _writeTables(entries, lights) {
@@ -714,7 +862,15 @@ export class SceneSyncBridge {
       const offset = index * LIGHT_STRIDE;
       const position = light.position ?? { x: 0, y: 0, z: 0 };
       const color = light.color ?? { r: 1, g: 1, b: 1 };
-      const type = light.isDirectionalLight ? 2 : light.isRectAreaLight ? 3 : 0;
+      const type = light.isDirectionalLight
+        ? 2
+        : light.isRectAreaLight
+          ? 3
+          : light.isSpotLight
+            ? 1
+            : light.isIesLight
+              ? 4
+              : 0;
       let direction = [0, -1, 0];
       if (light.target?.position) {
         direction = normalize3(
@@ -737,8 +893,48 @@ export class SceneSyncBridge {
       lightView.setFloat32(offset + 44, Math.max(0, finite(light.intensity)), true);
       lightView.setFloat32(offset + 48, Math.cos(finite(light.angle, Math.PI / 8)), true);
       lightView.setFloat32(offset + 52, Math.cos(finite(light.angle, Math.PI / 4)), true);
-      lightView.setFloat32(offset + 56, finite(light.width, 0) * 0.5, true);
-      lightView.setFloat32(offset + 60, 0, true);
+      const radius = light.isRectAreaLight
+        ? Math.max(finite(light.width, 0), finite(light.height, 0)) * 0.5
+        : Math.max(
+          0,
+          finite(
+            light.radius,
+            finite(light.sourceRadius, Math.min(
+              0.35,
+              Math.max(0.025, finite(light.distance, 25) * 0.03),
+            )),
+          ),
+        );
+      lightView.setFloat32(offset + 56, Math.max(0, radius), true);
+      const iesLobe = {
+        none: 0,
+        'vertical-bicone': 1,
+        downward: 2,
+        symmetric: 3,
+      }[light.iesLobe] ?? (Number.isFinite(light.iesLobe)
+        ? light.iesLobe
+        : light.isIesLight
+          ? 1
+          : light.isSpotLight
+            ? 2
+            : light.isRectAreaLight
+              ? 3
+              : 0);
+      const scatter = Math.max(
+        0,
+        Math.min(
+          1,
+          finite(
+            light.volumetricScatter,
+            light.isDirectionalLight ? 0 : 0.12,
+          ),
+        ),
+      );
+      lightView.setFloat32(
+        offset + 60,
+        Math.max(0, Math.min(3, iesLobe)) + Math.round(scatter * 15) * 16,
+        true,
+      );
     }
     if (!this._lightBuffer) {
       this._lightBuffer = this.gpu.createBuffer({
@@ -752,8 +948,10 @@ export class SceneSyncBridge {
       this.gpu.writeBuffer(this._lightBuffer, 0, lightBytes);
     }
     const geometryTables = this._ensureCombinedGeometry(entries);
+    const rayTracingTables = this._writeRayTracing(entries, geometryTables);
     return {
       ...geometryTables,
+      ...rayTracingTables,
       materialBuffer: this._materialBuffer,
       materialSrv: this._materialSrv,
       instanceBuffer: this._instanceBuffer,
@@ -761,6 +959,8 @@ export class SceneSyncBridge {
       lightBuffer: this._lightBuffer,
       lightSrv: this._lightSrv,
       lightCount: lights.length,
+      activeLightCount: Math.min(18, lights.length),
+      volumetricLightCount: Math.min(6, lights.length),
       instanceCount: entries.length,
     };
   }
@@ -775,9 +975,23 @@ export class SceneSyncBridge {
     if (staticAssets.length === 1 &&
         !staticAssets[0].assetDirty &&
         this._lastFrame?.meshletAsset === staticAssets[0]) {
-      const currentCamera = cameraFrame(camera, width, height, this._frameIndex++);
-      currentCamera.prevViewProj = this._previousViewProj ?? currentCamera.prevViewProj;
+      const currentCamera = cameraFrame(
+        camera,
+        width,
+        height,
+        this._frameIndex++,
+        this._jitterEnabled,
+        this._previousUnjitteredViewProj,
+      );
+      currentCamera.prevStandardGlProjMatrix =
+        this._previousStandardGlProjMatrix ??
+        currentCamera.standardGlProjMatrix;
+      currentCamera.prevViewProj = currentCamera.prevUnjitteredViewProj;
       this._previousViewProj = new Float32Array(currentCamera.viewProj);
+      this._previousUnjitteredViewProj =
+        new Float32Array(currentCamera.unjitteredViewProj);
+      this._previousStandardGlProjMatrix =
+        new Float32Array(currentCamera.standardGlProjMatrix);
       const frame = {
         ...this._lastFrame,
         cameraState: currentCamera,
@@ -831,9 +1045,23 @@ export class SceneSyncBridge {
     if (typeof scene?.traverse === 'function') scene.traverse(collect);
     else directChildren.forEach(collect);
     const tableState = this._writeTables(entries, lights);
-    const currentCamera = cameraFrame(camera, width, height, this._frameIndex++);
-    currentCamera.prevViewProj = this._previousViewProj ?? currentCamera.prevViewProj;
+    const currentCamera = cameraFrame(
+      camera,
+      width,
+      height,
+      this._frameIndex++,
+      this._jitterEnabled,
+      this._previousUnjitteredViewProj,
+    );
+    currentCamera.prevStandardGlProjMatrix =
+      this._previousStandardGlProjMatrix ??
+      currentCamera.standardGlProjMatrix;
+    currentCamera.prevViewProj = currentCamera.prevUnjitteredViewProj;
     this._previousViewProj = new Float32Array(currentCamera.viewProj);
+    this._previousUnjitteredViewProj =
+      new Float32Array(currentCamera.unjitteredViewProj);
+    this._previousStandardGlProjMatrix =
+      new Float32Array(currentCamera.standardGlProjMatrix);
     if (staticAssets.length === 1) {
       staticAssets[0].assetDirty = false;
       staticAssets[0].staticVersion++;
@@ -853,6 +1081,12 @@ export class SceneSyncBridge {
     };
     this._lastFrame = frame;
     return frame;
+  }
+
+  resetTemporalHistory() {
+    this._previousViewProj = null;
+    this._previousUnjitteredViewProj = null;
+    this._previousStandardGlProjMatrix = null;
   }
 
   dispose() {

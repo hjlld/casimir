@@ -56,7 +56,7 @@ const loader = new DirectStorageLoader(null, {
   },
 });
 const uri = validateCasimirAssetUri(
-  'casimir-asset://plugin-re2/rpd_main_hall.scene.json',
+  'casimir-asset://demo-pack/main.scene.json',
 );
 const pendingAsset: Promise<CasimirMeshletAsset> = loader.loadScene(uri);
 void pendingAsset;
