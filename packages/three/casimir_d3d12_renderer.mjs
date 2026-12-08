@@ -731,11 +731,13 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float4 bloomParams = asfloat(frame.Load4(372u));
   float3 color = lighting.Load(int3(sourcePixel, 0)).rgb;
   uint debugView = frame.Load(256u);
+  uint canvasY = ((frame.Load(328u) & 1u) != 0u)
+      ? (outputSize.y - 1u - threadId.y)
+      : threadId.y;
   if (debugView == 1u) {
     float4 albedoOnly = float4(CasimirLinearToSrgbPost(color), 1.0);
     recordTarget[threadId.xy] = albedoOnly;
-    canvasTarget[uint2(threadId.x, outputSize.y - 1u - threadId.y)] =
-        albedoOnly;
+    canvasTarget[uint2(threadId.x, canvasY)] = albedoOnly;
     return;
   }
   if (debugView >= 7u && debugView <= 9u) {
@@ -745,8 +747,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float4 diagnostic = float4(
         CasimirLinearToSrgbPost(CasimirAgxToneMap(color)), 1.0);
     recordTarget[threadId.xy] = diagnostic;
-    canvasTarget[uint2(threadId.x, outputSize.y - 1u - threadId.y)] =
-        diagnostic;
+    canvasTarget[uint2(threadId.x, canvasY)] = diagnostic;
     return;
   }
   uint2 volumeSize = max(asuint(frame.Load2(848u)), 1u);
@@ -829,7 +830,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   color = CasimirApplyGrade(color, frame, threadId.xy);
   float4 result = float4(color, 1.0);
   recordTarget[threadId.xy] = result;
-  canvasTarget[uint2(threadId.x, outputSize.y - 1u - threadId.y)] = result;
+  canvasTarget[uint2(threadId.x, canvasY)] = result;
 }
 `;
 
