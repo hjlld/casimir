@@ -211,7 +211,7 @@ float4 CasimirReSTIRGi(
     rtaoSum = 4.0;
   }
   rtao = lerp(0.05, 1.0, pow(saturate(rtaoSum * 0.25), 1.65));
-  float3 environment = float3(0.032, 0.044, 0.054);
+  float3 environment = float3(0.055, 0.072, 0.088);
   irradiance = lerp(environment, irradiance, tlasSrv != 0u ? 0.9 : 0.0);
   irradiance = min(irradiance, 2.5.xxx);
   irradiance = CasimirVarianceClampGi(frame, pixel, irradiance);

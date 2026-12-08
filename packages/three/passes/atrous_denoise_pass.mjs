@@ -215,7 +215,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 restirDirect =
       directDenoised.Load(pixel).rgb * albedo / CasimirCompositePi;
   float contactAo = saturate(ao * gi.a);
-  float directContact = lerp(0.15, 1.0, contactAo);
+  float directContact = lerp(0.24, 1.0, contactAo);
   float specOcclusion = lerp(0.12, 1.0, gi.a);
   float3 directTotal = (directValue.rgb + restirDirect) * directContact;
   float3 indirect = gi.rgb * (1.0 - metallic) * albedo * contactAo;

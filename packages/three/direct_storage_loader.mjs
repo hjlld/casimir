@@ -1394,8 +1394,15 @@ export class DirectStorageLoader {
     };
   }
 
-  async _buildRayTracing(meshPack, instances) {
+  async _buildRayTracing(meshPack, instances, materials = []) {
     this.adapterInfo = this.gpu.getAdapterInfo?.() ?? this.adapterInfo;
+    if (this.buildRayTracingBlas && this.gpu?.isNative && !this.adapterInfo?.valid) {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await nextBrowserFrame();
+        this.adapterInfo = this.gpu.getAdapterInfo?.() ?? this.adapterInfo;
+        if (this.adapterInfo?.valid) break;
+      }
+    }
     if (!this.buildRayTracingBlas ||
         !this.adapterInfo?.features?.dxr ||
         !this.gpu?.createBLAS || !this.gpu?.createTLAS) {
@@ -1428,6 +1435,13 @@ export class DirectStorageLoader {
       const instance = instances[index];
       const resource = blas[instance.submeshIndex];
       if (!resource) continue;
+      const material = Array.isArray(materials) ? materials[instance.materialIndex] : null;
+      const shaderClass = material?.shaderClass ?? 'pbr';
+      const alphaMode = material?.alphaMode ?? 'opaque';
+      if (shaderClass === 'decal' || shaderClass === 'glass' ||
+          alphaMode === 'blend' || alphaMode === 'mask') {
+        continue;
+      }
       tlasInstances.push({
         blas: resource,
         instanceId: index,
@@ -1516,7 +1530,11 @@ export class DirectStorageLoader {
     const sceneTables = this._buildInstancesAndLights(scene, meshPack);
     this._progress('materials');
     const blasStart = performance.now();
-    const rayTracing = await this._buildRayTracing(meshPack, sceneTables.instances);
+    const rayTracing = await this._buildRayTracing(
+      meshPack,
+      sceneTables.instances,
+      scene.materials,
+    );
     this.stats.blasTlasMs = performance.now() - blasStart;
     const resources = [
       ...Object.values(meshPack.buffers),
