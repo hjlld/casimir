@@ -3613,6 +3613,8 @@ export class CasimirD3D12Renderer {
     this._stats.framesExecuted++;
     this._stats.visibleMeshlets = tables.drawCount;
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
+    this._stats.blasUpdateEnabledGeometryCount =
+      frame.blasUpdateEnabledGeometryCount || 0;
     if (submitted) {
       this._stats.skinningDispatches +=
         this._lastRecordedPassStats?.skinningDispatches || 0;
@@ -3685,6 +3687,8 @@ export class CasimirD3D12Renderer {
       skinnedMeshCount: this._stats.skinnedMeshCount,
       skinningDispatches: this._stats.skinningDispatches,
       blasRefits: this._stats.blasRefits,
+      blasUpdateEnabledGeometryCount:
+        this._stats.blasUpdateEnabledGeometryCount || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,

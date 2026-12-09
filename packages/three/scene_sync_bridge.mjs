@@ -16,6 +16,13 @@ function align4(value) {
   return (value + 3) & ~3;
 }
 
+function align4Bytes(value) {
+  if (!value || value.byteLength === align4(value.byteLength)) return value;
+  const aligned = new Uint8Array(align4(value.byteLength));
+  aligned.set(value);
+  return aligned;
+}
+
 function identityMatrix() {
   return new Float32Array([
     1, 0, 0, 0,
@@ -569,7 +576,7 @@ export class SceneSyncBridge {
       const meshletTriBuffer = gpu.createBuffer({
         size: Math.max(4, cpu.meshletTriangles.byteLength),
         usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: cpu.meshletTriangles,
+        data: align4Bytes(cpu.meshletTriangles),
       });
       record.gpu = {
         vertexBuffer,
@@ -815,7 +822,7 @@ export class SceneSyncBridge {
     );
     const descriptorBuffer = create(combinedDescriptors, storage);
     const meshletVertexBuffer = create(combinedMeshletVertices, storage);
-    const meshletTriBuffer = create(combinedMeshletTriangles, storage);
+    const meshletTriBuffer = create(align4Bytes(combinedMeshletTriangles), storage);
     const drawTableBuffer = create(
       drawTable,
       storage | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT,
@@ -905,6 +912,10 @@ export class SceneSyncBridge {
       if (blas?.handle) {
         geometry.rtBlas = blas;
         geometry.rtBlasAllowUpdate = allowUpdate;
+        if (!geometryTables.newBlasGeometries) {
+          geometryTables.newBlasGeometries = new Set();
+        }
+        geometryTables.newBlasGeometries.add(geometry);
         this._resources.push(blas);
       }
     }
@@ -982,6 +993,9 @@ export class SceneSyncBridge {
         ? this.gpu.getDescriptorIndex(this._rtMetaBuffer, 'srv')
         : 0,
       tlasUpdate: pendingTlasUpdate,
+      blasUpdateEnabledGeometryCount: Array.from(unique.keys()).filter(
+        (geometry) => geometry.rtBlasAllowUpdate === true,
+      ).length,
     };
   }
 
@@ -1169,7 +1183,8 @@ export class SceneSyncBridge {
       const dispatchedGeometries = new Set();
       for (const entry of entries) {
         if (!entry.isSkinnedMesh || !entry.skin ||
-            dispatchedGeometries.has(entry.geometry)) {
+            dispatchedGeometries.has(entry.geometry) ||
+            geometryTables.newBlasGeometries?.has(entry.geometry)) {
           continue;
         }
         dispatchedGeometries.add(entry.geometry);
@@ -1201,6 +1216,7 @@ export class SceneSyncBridge {
           },
         });
       }
+      geometryTables.newBlasGeometries?.clear();
     }
     return {
       ...geometryTables,
@@ -1359,6 +1375,8 @@ export class SceneSyncBridge {
       skinningDispatches: tableState?.skinningDispatches ?? [],
       tlasUpdate: tableState?.tlasUpdate ?? null,
       tlasSignature: tableState?.tlasUpdate?.signature ?? '',
+      blasUpdateEnabledGeometryCount:
+        tableState?.blasUpdateEnabledGeometryCount ?? 0,
       tableState,
       cameraState: currentCamera,
       frameIndex: this._frameIndex,
