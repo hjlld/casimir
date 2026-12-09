@@ -4,18 +4,21 @@ float3 CasimirEvalHitDirect(
     float3 hitPosition,
     float3 hitNormal,
     float3 hitAlbedo,
-    bool traceShadow) {
+    bool traceShadow,
+    uint rayMask) {
   ByteAddressBuffer lights =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(304u))];
   uint lightCount = frame.Load(240u);
   uint tlasSrv = frame.Load(272u);
   uint bestIndex = 0xffffffffu;
+  uint secondIndex = 0xffffffffu;
   float bestScore = -1.0;
+  float secondScore = -1.0;
   uint clusterLightCount = min(
       CasimirClusterLightCount(frame, hitPosition), 80u);
   for (uint slot = 0u; slot < clusterLightCount; ++slot) {
     uint index = CasimirClusterLightIndex(frame, hitPosition, slot);
-    if (index >= lightCount) continue;
+    if (index >= lightCount || index == 0u) continue;
     CasimirLight light = CasimirLoadLight(lights, index);
     float3 toLight;
     float distance;
@@ -24,27 +27,46 @@ float3 CasimirEvalHitDirect(
     float score = max(dot(hitNormal, toLight), 0.0) * attenuation *
         CasimirLuminance(light.color) * light.intensity;
     if (score > bestScore) {
+      secondScore = bestScore;
+      secondIndex = bestIndex;
       bestScore = score;
       bestIndex = index;
+    } else if (score > secondScore) {
+      secondScore = score;
+      secondIndex = index;
     }
   }
-  if (bestIndex >= lightCount || bestScore <= 0.0) return 0.0;
-  CasimirLight light = CasimirLoadLight(lights, bestIndex);
-  float3 toLight;
-  float distanceToLight;
-  float attenuation = CasimirLightAttenuation(
-      light, hitPosition, toLight, distanceToLight);
-  float nDotL = saturate(dot(hitNormal, toLight));
-  if (nDotL <= 0.0 || attenuation <= 0.0) return 0.0;
-  float visibility = 1.0;
-  if (traceShadow) {
-    visibility = CasimirSoftShadowVisibility(
-        tlasSrv, light, hitPosition, hitNormal,
-        frac(dot(hitPosition.xz, float2(0.173, 0.317)) + 0.211));
+  uint candidates[3] = {bestIndex, secondIndex, 0u};
+  float3 accumulated = 0.0;
+  for (uint candidate = 0u; candidate < 3u; ++candidate) {
+    uint index = candidates[candidate];
+    if (index >= lightCount) continue;
+    bool duplicate = false;
+    for (uint previous = 0u; previous < candidate; ++previous) {
+      duplicate = duplicate || candidates[previous] == index;
+    }
+    if (duplicate) continue;
+    CasimirLight light = CasimirLoadLight(lights, index);
+    float3 toLight;
+    float distanceToLight;
+    float attenuation = CasimirLightAttenuation(
+        light, hitPosition, toLight, distanceToLight);
+    float nDotL = saturate(dot(hitNormal, toLight));
+    float visibility = 1.0;
+    if (traceShadow) {
+      visibility = CasimirSoftShadowVisibility(
+          tlasSrv, light, hitPosition, hitNormal,
+          frac(dot(hitPosition.xz, float2(0.173, 0.317)) +
+               0.211 + candidate * 0.173),
+          rayMask);
+    }
+    accumulated += min(
+        hitAlbedo / CasimirPi *
+            (light.color * light.intensity * nDotL * attenuation *
+             visibility),
+        6.0.xxx);
   }
-  float3 lightRadiance = light.color * light.intensity *
-      nDotL * attenuation * visibility;
-  return min(hitAlbedo / CasimirPi * lightRadiance, 6.0.xxx);
+  return accumulated;
 }
 
 float3 CasimirDecodeGiNormal(float2 encoded) {
@@ -182,7 +204,8 @@ float4 CasimirReSTIRGi(
     float3 albedo,
     float metallic,
     float ao,
-    float thickness) {
+    float thickness,
+    uint rayMask) {
   uint2 screenSize = asuint(frame.Load2(224u));
   uint pixelIndex = pixel.y * screenSize.x + pixel.x;
   RWTexture2D<float4> current = ResourceDescriptorHeap[
@@ -206,7 +229,7 @@ float4 CasimirReSTIRGi(
     RayDesc ray = { worldPosition + normal * 0.015, 0.02, direction, 45.0 };
     RayQuery<RAY_FLAG_FORCE_OPAQUE |
              RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
+    query.TraceRayInline(accel, RAY_FLAG_NONE, rayMask, ray);
     while (query.Proceed()) {}
     if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
       hitDistance = query.CommittedRayT();
@@ -222,7 +245,8 @@ float4 CasimirReSTIRGi(
           frame, meta, query.CommittedPrimitiveIndex(), barycentrics);
       float3 hitPosition = worldPosition + direction * hitDistance;
       irradiance = CasimirEvalHitDirect(
-          frame, hitPosition, hitNormal, hitAlbedo, false) + hitEmissive;
+          frame, hitPosition, hitNormal, hitAlbedo, false, rayMask) +
+          hitEmissive;
     }
   }
   float rtaoSum = 0.0;
@@ -248,7 +272,7 @@ float4 CasimirReSTIRGi(
       RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
                RAY_FLAG_FORCE_OPAQUE |
                RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> aoQuery;
-      aoQuery.TraceRayInline(aoAccel, RAY_FLAG_NONE, 0xffu, aoRay);
+      aoQuery.TraceRayInline(aoAccel, RAY_FLAG_NONE, rayMask, aoRay);
       while (aoQuery.Proceed()) {}
       float aoHit = aoQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT
           ? aoQuery.CommittedRayT() : 1.1;
@@ -267,7 +291,7 @@ float4 CasimirReSTIRGi(
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
                  RAY_FLAG_FORCE_OPAQUE |
                  RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> aoQuery;
-        aoQuery.TraceRayInline(aoAccel, RAY_FLAG_NONE, 0xffu, aoRay);
+        aoQuery.TraceRayInline(aoAccel, RAY_FLAG_NONE, rayMask, aoRay);
         while (aoQuery.Proceed()) {}
         float aoHit = aoQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT
             ? aoQuery.CommittedRayT() : 1.1;

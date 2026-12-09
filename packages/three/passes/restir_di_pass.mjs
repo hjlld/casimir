@@ -17,7 +17,8 @@ float CasimirRayVisibility(
     uint tlasSrv,
     float3 origin,
     float3 direction,
-    float distance) {
+    float distance,
+    uint rayMask) {
   if (tlasSrv == 0u) return 1.0;
   RaytracingAccelerationStructure accel =
       ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
@@ -25,7 +26,7 @@ float CasimirRayVisibility(
   RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
            RAY_FLAG_FORCE_OPAQUE |
            RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-  query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
+  query.TraceRayInline(accel, RAY_FLAG_NONE, rayMask, ray);
   while (query.Proceed()) {}
   return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
 }
@@ -42,7 +43,8 @@ uint CasimirReSTIRSampleLight(
     float3 f0,
     uint lightCount,
     float intensityScale,
-    out float reservoirWeight) {
+    out float reservoirWeight,
+    uint rayMask) {
   reservoirWeight = 0.0;
   if (lightCount == 0u) return 0xffffffffu;
   uint clusterLightCount =
@@ -165,7 +167,8 @@ float CasimirSoftShadowVisibility(
     CasimirLight light,
     float3 worldPosition,
     float3 normal,
-    float random) {
+    float random,
+    uint rayMask) {
   float3 toLight;
   float distance;
   float attenuation = CasimirLightAttenuation(
@@ -177,6 +180,6 @@ float CasimirSoftShadowVisibility(
       random,
       frac(random * 13.37));
   float3 origin = worldPosition + normal * 0.015 + toLight * 0.012;
-  return CasimirRayVisibility(tlasSrv, origin, jittered, distance);
+  return CasimirRayVisibility(tlasSrv, origin, jittered, distance, rayMask);
 }
 `;

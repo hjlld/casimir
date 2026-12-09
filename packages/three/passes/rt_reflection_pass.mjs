@@ -114,7 +114,8 @@ float3 CasimirRtReflection(
     float roughness,
     float metallic,
     float3 f0,
-    float ao) {
+    float ao,
+    uint rayMask) {
   RWTexture2D<float4> current = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(364u))];
   uint tlasSrv = frame.Load(272u);
@@ -147,7 +148,7 @@ float3 CasimirRtReflection(
   query.TraceRayInline(
       accel,
       RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES,
-      0xffu,
+      rayMask,
       ray);
   while (query.Proceed()) {}
   if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
@@ -164,7 +165,7 @@ float3 CasimirRtReflection(
         frame, meta, primitive, barycentrics);
     float3 hitPosition = worldPosition + direction * query.CommittedRayT();
     radiance = hitEmissive + CasimirEvalHitDirect(
-        frame, hitPosition, hitNormal, hitAlbedo, true);
+        frame, hitPosition, hitNormal, hitAlbedo, true, rayMask);
   }
   float historyWeight = asfloat(frame.Load(484u));
   float4 history = float4(radiance, hitDistance);

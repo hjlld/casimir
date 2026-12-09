@@ -958,7 +958,7 @@ export class SceneSyncBridge {
       tlasInstances.push({
         blas,
         instanceId: index,
-        mask: 0xFF,
+        mask: entry.isSkinnedMesh ? 0x02 : 0xFF,
         flags: 0,
         transform: [
           entry.world[0], entry.world[4], entry.world[8], entry.world[12],

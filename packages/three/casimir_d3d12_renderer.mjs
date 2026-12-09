@@ -153,6 +153,7 @@ struct VertexOut {
   float2 motionVector : TEXCOORD4;
   uint materialIndex : TEXCOORD5;
   uint meshletId : TEXCOORD6;
+  uint instanceFlags : TEXCOORD7;
 };
 
 float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
@@ -275,6 +276,7 @@ void MSMain(in uint3 groupId : SV_GroupID,
     output.motionVector = prevUv - currUv;
     output.materialIndex = materialIndex;
     output.meshletId = meshletIndex;
+    output.instanceFlags = flags;
     vertices[vertexIndex] = output;
   }
 
@@ -431,6 +433,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(312u))];
   Texture2D<float4> rt2 =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(316u))];
+  Texture2D<float4> rt3 =
+      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(320u))];
   Texture2D<float> depthTexture =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(324u))];
   ByteAddressBuffer lights =
@@ -456,6 +460,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 worldPosition = worldPositionValue.xyz;
   float3 viewDirection = normalize(asfloat(frame.Load3(192u)) - worldPosition);
   float3 normal = CasimirDecodeOctahedral(normalRough.xy);
+  uint rayMask = rt3.Load(pixel).z > 0.5 ? 0x01u : 0xFFu;
   float ndvRaw = dot(normal, viewDirection);
   if (ndvRaw < 0.02) {
     normal = normalize(normal + viewDirection * (0.02 - ndvRaw));
@@ -497,14 +502,14 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint selectedLight = CasimirReSTIRSampleLight(
       frame, threadId.xy, worldPosition, normal, viewDirection, albedo,
       metallic, roughness, f0, lightCount, intensityScale,
-      directReservoirWeight);
+      directReservoirWeight, rayMask);
   float randomShadow = frac(CasimirHash(float3(threadId.xy,
       (float)frame.Load(488u))).z + 0.37);
   float3 mainDirect = 0.0;
   if (lightCount > 0u) {
     CasimirLight mainLight = CasimirLoadLight(lights, 0u);
     float mainVisibility = CasimirSoftShadowVisibility(
-        tlasSrv, mainLight, worldPosition, normal, randomShadow);
+        tlasSrv, mainLight, worldPosition, normal, randomShadow, rayMask);
     mainDirect = CasimirEvaluateDirectLight(
         mainLight, worldPosition, normal, viewDirection, albedo,
         metallic, roughness, f0, intensityScale) * mainVisibility;
@@ -549,7 +554,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     CasimirLight light = CasimirLoadLight(lights, lightIndex);
     float visibility = CasimirSoftShadowVisibility(
         tlasSrv, light, worldPosition, normal,
-        frac(randomShadow + 0.173 * (float)(localSlot + 1u)));
+        frac(randomShadow + 0.173 * (float)(localSlot + 1u)), rayMask);
     deterministicLocalDirect += CasimirEvaluateDirectLight(
         light, worldPosition, normal, viewDirection, albedo,
         metallic, roughness, f0, intensityScale) * visibility;
@@ -570,7 +575,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         selectedCandidate, worldPosition, selectedDirection, selectedDistance);
     float selectedVisibility = CasimirSoftShadowVisibility(
         tlasSrv, selectedCandidate, worldPosition, normal,
-        frac(randomShadow + 0.413));
+        frac(randomShadow + 0.413), rayMask);
     float selectedNdotL = saturate(dot(normal, selectedDirection));
     selectedIrradiance = selectedCandidate.color *
         selectedCandidate.intensity * intensityScale *
@@ -622,10 +627,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
   CasimirReSTIRGi(
       frame, threadId.xy, worldPosition, normal, albedo,
-      metallic, ao, 1.8);
+      metallic, ao, 1.8, rayMask);
   CasimirRtReflection(
       frame, threadId.xy, worldPosition, normal, viewDirection,
-      roughness, metallic, f0, ao);
+      roughness, metallic, f0, ao, rayMask);
   output[threadId.xy] = float4(
       mainDirect + deterministicLocalDirect, 1.0);
 }
@@ -2519,7 +2524,8 @@ export class CasimirD3D12Renderer {
       ...staticInstances,
       ...dynamicUpdate.instances.map((instance, index) => ({
         ...instance,
-        instanceId: staticInstanceCount + index,
+        instanceId:
+          staticInstanceCount + (instance.instanceId ?? index),
       })),
     ];
     const signature = combinedInstances.map((instance) =>

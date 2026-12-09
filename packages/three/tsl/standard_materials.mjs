@@ -28,6 +28,7 @@ export const CASIMIR_GBUFFER_INPUTS = Object.freeze([
   { name: 'motionVector', type: 'vec2', semantic: 'TEXCOORD4' },
   { name: 'materialIndex', type: 'uint', semantic: 'TEXCOORD5' },
   { name: 'meshletId', type: 'uint', semantic: 'TEXCOORD6' },
+  { name: 'instanceFlags', type: 'uint', semantic: 'TEXCOORD7' },
   { name: 'frontFace', type: 'bool', semantic: 'SV_IsFrontFace' },
 ]);
 
@@ -296,6 +297,15 @@ function materialCommon() {
   const frontFace = attribute('input.frontFace', 'bool');
   const motion = attribute('input.motionVector', 'vec2');
   const meshletId = attribute('input.meshletId', 'uint');
+  const instanceFlags = attribute('input.instanceFlags', 'uint');
+  const dynamicReceiver = hlslFn(
+    `float CasimirDynamicReceiver(uint flags) {
+  return (flags & 1u) != 0u ? 1.0 : 0.0;
+}`,
+    [instanceFlags],
+    'float',
+    { name: 'CasimirDynamicReceiver', wgslFallback: float(0) },
+  );
   const frameMaterialSrv = materialTableSrv();
   const fragment = { materialIndex };
   const group0 = loadMaterial0(frameMaterialSrv, materialIndex);
@@ -389,6 +399,8 @@ function materialCommon() {
     worldTangent,
     motion,
     meshletId,
+    instanceFlags,
+    dynamicReceiver,
     frameMaterialSrv,
     group0,
     group1,
@@ -452,7 +464,8 @@ export function buildStandardPbrGBufferShader() {
           )),
           output('output.rt1', vec4(oct.x, oct.y, m.roughness, m.flags)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
         ],
       }, 'hlsl');
     },
@@ -482,7 +495,8 @@ export function buildStandardPbrGBufferShader() {
           )),
           output('output.rt1', vec4(oct.x, oct.y, m.roughness, m.flags)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
         ],
       }, 'wgsl');
     },
@@ -504,7 +518,8 @@ export function buildEmissiveGBufferShader() {
           output('output.rt1', vec4(encodeOctahedral(normalize(m.worldNormal)).x,
             encodeOctahedral(normalize(m.worldNormal)).y, 1, m.flags)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, 1)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
         ],
       }, 'hlsl');
     },
@@ -520,7 +535,8 @@ export function buildEmissiveGBufferShader() {
           output('output.rt1', vec4(normalize(m.worldNormal).x,
             normalize(m.worldNormal).y, 1, m.flags)),
           output('output.rt2', vec4(emissive.x, emissive.y, emissive.z, 1)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
         ],
       }, 'wgsl');
     },
