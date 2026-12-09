@@ -498,6 +498,7 @@ export class SceneSyncBridge {
     this._materialCache = new WeakMap();
     this._objectTransforms = new WeakMap();
     this._skinObjectCache = new WeakMap();
+    this._skeletonBufferCache = new WeakMap();
     this._skinParity = 0;
     this._frameIndex = 0;
     this._previousViewProj = null;
@@ -513,6 +514,9 @@ export class SceneSyncBridge {
     this._materialBuffer = null;
     this._instanceBuffer = null;
     this._lightBuffer = null;
+    this._materialCapacity = 0;
+    this._instanceCapacity = 0;
+    this._lightCapacity = 0;
     this._rtMetaBuffer = null;
     this._rtMetaCapacity = 0;
     this._rtTlas = null;
@@ -565,55 +569,10 @@ export class SceneSyncBridge {
       record.isSkinned = !!cpu.skinData;
     }
     if (this.gpu?.isNative) {
-      const gpu = this.gpu;
-      const vertexBuffer = gpu.createBuffer({
-        size: cpu.vertexBytes.byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.VERTEX |
-          CASIMIR_GPU_USAGE.COPY_DST,
-        data: cpu.vertexBytes,
-      });
-      const indexBuffer = gpu.createBuffer({
-        size: cpu.indices.byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDEX |
-          CASIMIR_GPU_USAGE.COPY_DST,
-        data: cpu.indices,
-      });
-      const descBuffer = gpu.createBuffer({
-        size: cpu.descriptorBytes.byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: cpu.descriptorBytes,
-      });
-      const meshletVertexBuffer = gpu.createBuffer({
-        size: Math.max(4, cpu.meshletVertices.byteLength),
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: cpu.meshletVertices,
-      });
-      const meshletTriBuffer = gpu.createBuffer({
-        size: Math.max(4, cpu.meshletTriangles.byteLength),
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: align4Bytes(cpu.meshletTriangles),
-      });
       record.gpu = {
-        vertexBuffer,
-        indexBuffer,
-        descBuffer,
-        meshletVertexBuffer,
-        meshletTriBuffer,
-        vertexSrv: gpu.getDescriptorIndex(vertexBuffer, 'srv'),
-        indexSrv: gpu.getDescriptorIndex(indexBuffer, 'srv'),
-        descSrv: gpu.getDescriptorIndex(descBuffer, 'srv'),
-        meshletVertexSrv: gpu.getDescriptorIndex(meshletVertexBuffer, 'srv'),
-        meshletTriSrv: gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
         skinBuffer: null,
         skinSrv: 0,
       };
-      this._resources.push(
-        vertexBuffer,
-        indexBuffer,
-        descBuffer,
-        meshletVertexBuffer,
-        meshletTriBuffer,
-      );
       this._ensureSkinGeometryBuffer(record);
     }
     this._geometryCache.set(geometry, record);
@@ -630,6 +589,9 @@ export class SceneSyncBridge {
       usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
       data: record.cpu.skinData,
     });
+    if (!record.gpu.skinBuffer?.handle) {
+      throw new Error('SceneSyncBridge skin buffer allocation rejected');
+    }
     record.gpu.skinSrv = this.gpu.getDescriptorIndex(
       record.gpu.skinBuffer,
       'srv',
@@ -666,42 +628,60 @@ export class SceneSyncBridge {
       boneMatrices.set(effective);
     }
 
-    let runtime = this._skinObjectCache.get(object);
+    const bindKey = bind?.length === 16 && bindInverse?.length === 16
+      ? `${Array.from(bind).join(',')}|${Array.from(bindInverse).join(',')}`
+      : 'identity';
+    let skeletonCache = this._skeletonBufferCache.get(skeleton);
+    if (!skeletonCache) {
+      skeletonCache = new Map();
+      this._skeletonBufferCache.set(skeleton, skeletonCache);
+    }
+    let shared = skeletonCache.get(bindKey);
     const requiredBytes = Math.max(64, boneMatrices.byteLength);
-    const changed = !runtime?.boneMatrices ||
-      runtime.boneMatrices.length !== boneMatrices.length ||
-      !matrixEqual(runtime.boneMatrices, boneMatrices);
-    if (!runtime) {
-      runtime = {
+    const changed = !shared?.boneMatrices ||
+      shared.boneMatrices.length !== boneMatrices.length ||
+      !matrixEqual(shared.boneMatrices, boneMatrices);
+    if (!shared) {
+      shared = {
         boneBuffer: null,
         boneSrv: 0,
         boneCapacityBytes: 0,
         boneMatrices: null,
-        boneBaseOffset: 0,
         boneCount,
-        skinBuffer: geometry.gpu.skinBuffer,
-        skinSrv: geometry.gpu.skinSrv,
       };
-      this._skinObjectCache.set(object, runtime);
+      skeletonCache.set(bindKey, shared);
     }
-    if (!runtime.boneBuffer || runtime.boneCapacityBytes < requiredBytes) {
-      if (runtime.boneBuffer) this.gpu.destroy(runtime.boneBuffer);
-      runtime.boneCapacityBytes = Math.max(
+    if (!shared.boneBuffer || shared.boneCapacityBytes < requiredBytes) {
+      if (shared.boneBuffer) this.gpu.destroy(shared.boneBuffer);
+      shared.boneCapacityBytes = Math.max(
         64,
         1 << Math.ceil(Math.log2(Math.max(1, requiredBytes))),
       );
-      runtime.boneBuffer = this.gpu.createBuffer({
-        size: runtime.boneCapacityBytes,
+      shared.boneBuffer = this.gpu.createBuffer({
+        size: shared.boneCapacityBytes,
         usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
         data: boneMatrices,
       });
-      runtime.boneSrv = this.gpu.getDescriptorIndex(runtime.boneBuffer, 'srv');
-      this._resources.push(runtime.boneBuffer);
+      if (!shared.boneBuffer?.handle) {
+        throw new Error('SceneSyncBridge bone buffer allocation rejected');
+      }
+      shared.boneSrv = this.gpu.getDescriptorIndex(shared.boneBuffer, 'srv');
+      this._resources.push(shared.boneBuffer);
     } else if (changed) {
-      this.gpu.writeBuffer(runtime.boneBuffer, 0, boneMatrices);
+      this.gpu.writeBuffer(shared.boneBuffer, 0, boneMatrices);
     }
-    runtime.boneMatrices = boneMatrices;
-    runtime.boneCount = boneCount;
+    shared.boneMatrices = boneMatrices;
+    shared.boneCount = boneCount;
+    let runtime = this._skinObjectCache.get(object);
+    if (!runtime) {
+      runtime = { boneBaseOffset: 0 };
+      this._skinObjectCache.set(object, runtime);
+    }
+    runtime.boneBuffer = shared.boneBuffer;
+    runtime.boneSrv = shared.boneSrv;
+    runtime.boneCapacityBytes = shared.boneCapacityBytes;
+    runtime.boneMatrices = shared.boneMatrices;
+    runtime.boneCount = shared.boneCount;
     runtime.skinBuffer = geometry.gpu.skinBuffer;
     runtime.skinSrv = geometry.gpu.skinSrv;
     return runtime;
@@ -810,11 +790,20 @@ export class SceneSyncBridge {
     }
     const drawTable = new Uint32Array(Math.max(2, drawEntries.length));
     drawTable.set(drawEntries);
-    const create = (data, usage) => this.gpu.createBuffer({
-      size: Math.max(4, align4(data.byteLength)),
-      usage,
-      data,
-    });
+    const allocate = (size, usage, data) => {
+      const descriptor = { size: Math.max(4, align4(size)), usage };
+      if (data !== undefined) descriptor.data = data;
+      const buffer = this.gpu.createBuffer(descriptor);
+      if (!buffer?.handle) {
+        throw new Error(
+          'SceneSyncBridge combined buffer allocation rejected ' +
+          '(IPC queue full or OOM)',
+        );
+      }
+      return buffer;
+    };
+    const create = (data, usage) =>
+      allocate(data.byteLength, usage, data);
     const storage = CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST;
     const vertexBuffer = create(combinedVertices, storage | CASIMIR_GPU_USAGE.RT_BUILD);
     const skinnedVertexBuffers = hasSkinning
@@ -824,8 +813,8 @@ export class SceneSyncBridge {
           CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST |
             CASIMIR_GPU_USAGE.RT_BUILD,
         ),
-        create(
-          combinedVertices,
+        allocate(
+          combinedVertices.byteLength,
           CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST |
             CASIMIR_GPU_USAGE.RT_BUILD,
         ),
@@ -1027,6 +1016,24 @@ export class SceneSyncBridge {
   _writeTables(entries, lights) {
     if (!this.gpu?.isNative) return null;
     this._ensureDefaultTexture();
+    const ensureTableCapacity = (buffer, capacity, bytes, label) => {
+      if (buffer && capacity >= bytes.byteLength) {
+        return { buffer, capacity, created: false };
+      }
+      if (buffer) this.gpu.destroy(buffer);
+      const nextCapacity =
+        1 << Math.ceil(Math.log2(Math.max(64, bytes.byteLength)));
+      const next = this.gpu.createBuffer({
+        size: nextCapacity,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: bytes,
+      });
+      if (!next?.handle) {
+        throw new Error(`SceneSyncBridge ${label} allocation rejected`);
+      }
+      this._resources.push(next);
+      return { buffer: next, capacity: nextCapacity, created: true };
+    };
     const materialMap = this._materialCache;
     const materialCount = (this._materialCacheSize || 0) + 1;
     const materialBytes = new Uint8Array(Math.max(1, materialCount) * MATERIAL_STRIDE);
@@ -1082,13 +1089,15 @@ export class SceneSyncBridge {
       materialView.setUint32(offset + 56, metallicAoSrv >>> 0, true);
       materialView.setUint32(offset + 60, emissiveSrv >>> 0, true);
     }
-    if (!this._materialBuffer) {
-      this._materialBuffer = this.gpu.createBuffer({
-        size: materialBytes.byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: materialBytes,
-      });
-      this._resources.push(this._materialBuffer);
+    const materialTable = ensureTableCapacity(
+      this._materialBuffer,
+      this._materialCapacity,
+      materialBytes,
+      'material table',
+    );
+    this._materialBuffer = materialTable.buffer;
+    this._materialCapacity = materialTable.capacity;
+    if (materialTable.created) {
       this._materialSrv = this.gpu.getDescriptorIndex(this._materialBuffer, 'srv');
     } else {
       this.gpu.writeBuffer(this._materialBuffer, 0, materialBytes);
@@ -1117,13 +1126,15 @@ export class SceneSyncBridge {
       instanceView.setUint32(offset + 168, entry.materialIndex, true);
       instanceView.setUint32(offset + 172, 0, true);
     }
-    if (!this._instanceBuffer) {
-      this._instanceBuffer = this.gpu.createBuffer({
-        size: instanceBytes.byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: instanceBytes,
-      });
-      this._resources.push(this._instanceBuffer);
+    const instanceTable = ensureTableCapacity(
+      this._instanceBuffer,
+      this._instanceCapacity,
+      instanceBytes,
+      'instance table',
+    );
+    this._instanceBuffer = instanceTable.buffer;
+    this._instanceCapacity = instanceTable.capacity;
+    if (instanceTable.created) {
       this._instanceSrv = this.gpu.getDescriptorIndex(this._instanceBuffer, 'srv');
     } else {
       this.gpu.writeBuffer(this._instanceBuffer, 0, instanceBytes);
@@ -1210,13 +1221,15 @@ export class SceneSyncBridge {
         true,
       );
     }
-    if (!this._lightBuffer) {
-      this._lightBuffer = this.gpu.createBuffer({
-        size: lightBytes.byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: lightBytes,
-      });
-      this._resources.push(this._lightBuffer);
+    const lightTable = ensureTableCapacity(
+      this._lightBuffer,
+      this._lightCapacity,
+      lightBytes,
+      'light table',
+    );
+    this._lightBuffer = lightTable.buffer;
+    this._lightCapacity = lightTable.capacity;
+    if (lightTable.created) {
       this._lightSrv = this.gpu.getDescriptorIndex(this._lightBuffer, 'srv');
     } else {
       this.gpu.writeBuffer(this._lightBuffer, 0, lightBytes);
