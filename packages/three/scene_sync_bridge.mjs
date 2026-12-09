@@ -1064,7 +1064,11 @@ export class SceneSyncBridge {
       materialView.setFloat32(offset + 28, finite(material.emissiveIntensity, 1), true);
       materialView.setFloat32(offset + 32, finite(material.roughness, 0.5), true);
       materialView.setFloat32(offset + 36, finite(material.metalness), true);
-      materialView.setFloat32(offset + 40, 0.5, true);
+      materialView.setFloat32(
+        offset + 40,
+        finite(material.alphaTest, 0.5),
+        true,
+      );
       const doubleSided = material.side === 2 || material.transparent === true;
       const textureConfig =
         material.casimirTextures ?? material.casimirMaterial ?? null;
