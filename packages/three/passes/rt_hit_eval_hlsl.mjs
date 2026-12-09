@@ -30,10 +30,13 @@ float2 CasimirHitUv(
     CasimirRtInstanceMeta meta,
     uint triangleIndex,
     float2 barycentrics) {
+  bool dynamicInstance = (meta.flags & 1u) != 0u;
   ByteAddressBuffer indices =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(340u))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(
+          frame.Load(dynamicInstance ? 972u : 340u))];
   ByteAddressBuffer vertices =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(276u))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(
+          frame.Load(dynamicInstance ? 960u : 276u))];
   uint indexOffset = meta.indexByteOffset + triangleIndex * 12u;
   uint i0 = indices.Load(indexOffset);
   uint i1 = indices.Load(indexOffset + 4u);
@@ -47,20 +50,22 @@ float2 CasimirHitUv(
 
 float4 CasimirHitMaterialGroup(
     ByteAddressBuffer frame,
-    uint materialIndex,
+    CasimirRtInstanceMeta meta,
     uint group) {
-  uint tableSrv = frame.Load(292u);
+  bool dynamicInstance = (meta.flags & 1u) != 0u;
+  uint tableSrv = frame.Load(dynamicInstance ? 964u : 292u);
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
-  return asfloat(table.Load4(materialIndex * 64u + group * 16u));
+  return asfloat(table.Load4(meta.materialIndex * 64u + group * 16u));
 }
 
 uint CasimirHitMaterialSrv(
     ByteAddressBuffer frame,
-    uint materialIndex,
+    CasimirRtInstanceMeta meta,
     uint slot) {
-  uint tableSrv = frame.Load(292u);
+  bool dynamicInstance = (meta.flags & 1u) != 0u;
+  uint tableSrv = frame.Load(dynamicInstance ? 964u : 292u);
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
-  return table.Load(materialIndex * 64u + 48u + slot * 4u);
+  return table.Load(meta.materialIndex * 64u + 48u + slot * 4u);
 }
 
 float4 CasimirHitTextureLoad(uint descriptorIndex, float2 uv) {
@@ -84,10 +89,13 @@ float3 CasimirEvalHitNormal(
     CasimirRtInstanceMeta meta,
     uint triangleIndex,
     float2 barycentrics) {
+  bool dynamicInstance = (meta.flags & 1u) != 0u;
   ByteAddressBuffer indices =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(340u))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(
+          frame.Load(dynamicInstance ? 972u : 340u))];
   ByteAddressBuffer vertices =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(276u))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(
+          frame.Load(dynamicInstance ? 960u : 276u))];
   uint indexOffset = meta.indexByteOffset + triangleIndex * 12u;
   uint i0 = indices.Load(indexOffset);
   uint i1 = indices.Load(indexOffset + 4u);
@@ -97,7 +105,8 @@ float3 CasimirEvalHitNormal(
   float3 p2 = asfloat(vertices.Load3(meta.vertexBase + i2 * 48u));
   float3 localNormal = normalize(cross(p1 - p0, p2 - p0));
   ByteAddressBuffer instances =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296u))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(
+          frame.Load(dynamicInstance ? 968u : 296u))];
   uint instanceOffset = meta.instanceIndex * 240u;
   float3 world0 = asfloat(instances.Load3(instanceOffset));
   float3 world1 = asfloat(instances.Load3(instanceOffset + 16u));
@@ -115,8 +124,8 @@ float3 CasimirEvalHitAlbedo(
     float2 barycentrics) {
   float2 uv = CasimirHitUv(frame, meta, triangleIndex, barycentrics);
   float4 textureSample = CasimirHitTextureLoad(
-      CasimirHitMaterialSrv(frame, meta.materialIndex, 0u), uv);
-  return max(CasimirHitMaterialGroup(frame, meta.materialIndex, 0u).rgb *
+      CasimirHitMaterialSrv(frame, meta, 0u), uv);
+  return max(CasimirHitMaterialGroup(frame, meta, 0u).rgb *
              textureSample.rgb, 0.0);
 }
 
@@ -126,9 +135,9 @@ float3 CasimirEvalHitEmissive(
     uint triangleIndex,
     float2 barycentrics) {
   float2 uv = CasimirHitUv(frame, meta, triangleIndex, barycentrics);
-  float4 group = CasimirHitMaterialGroup(frame, meta.materialIndex, 1u);
+  float4 group = CasimirHitMaterialGroup(frame, meta, 1u);
   float4 sampleValue = CasimirHitTextureLoad(
-      CasimirHitMaterialSrv(frame, meta.materialIndex, 3u), uv);
+      CasimirHitMaterialSrv(frame, meta, 3u), uv);
   return group.rgb * sampleValue.rgb * group.w;
 }
 `;

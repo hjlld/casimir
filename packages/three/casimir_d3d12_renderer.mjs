@@ -112,6 +112,10 @@ const FRAME_OFFSET = Object.freeze({
   bloomSize: 872,
   invUnjitteredViewProj: 880,
   dustParams: 944,
+  secondaryVertexSrv: 960,
+  secondaryMaterialSrv: 964,
+  secondaryInstanceSrv: 968,
+  secondaryGlobalIndexSrv: 972,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -1172,6 +1176,9 @@ export class CasimirD3D12Renderer {
       skinnedMeshCount: 0,
       skinningDispatches: 0,
       blasRefits: 0,
+      dynamicDrawCount: 0,
+      tlasInstanceCount: 0,
+      staticTlasInstanceCount: 0,
     };
     this._warmupError = null;
     this._pipelineError = null;
@@ -1953,6 +1960,13 @@ export class CasimirD3D12Renderer {
       data: new Uint8Array(1024),
     });
     this._frameSrv = this._gpu.getDescriptorIndex(this._frameUniformBuffer, 'srv');
+    this._dynamicFrameUniformBuffer = this._gpu.createBuffer({
+      size: 1024,
+      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+      data: new Uint8Array(1024),
+    });
+    this._dynamicFrameSrv =
+      this._gpu.getDescriptorIndex(this._dynamicFrameUniformBuffer, 'srv');
     this._lightingUav = this._gpu.getDescriptorIndex(this._lightingOut, 'uav');
     this._compositeUav = this._gpu.getDescriptorIndex(this._compositeOut, 'uav');
     this._recordUav = this._recordTarget
@@ -2031,6 +2045,7 @@ export class CasimirD3D12Renderer {
       usage: CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT | CASIMIR_GPU_USAGE.COPY_DST,
       data: new Uint32Array([1]),
     });
+    this._ensureDynamicVisibleArgsCapacity(1);
 
     this._setWarmupState({
       active: true,
@@ -2385,6 +2400,143 @@ export class CasimirD3D12Renderer {
     this._descriptorCache = new WeakMap();
   }
 
+  _prepareMergedRayTracing(frame, staticTables, dynamicTables) {
+    const asset = frame?.meshletAsset;
+    const dynamicUpdate = frame?.tableState?.tlasUpdate;
+    const staticInstances = Array.isArray(asset?.tlasInstances)
+      ? asset.tlasInstances
+      : [];
+    const staticMetaBytes = asset?.sceneTables?.rtInstanceMetaBytes;
+    const dynamicMetaBytes = frame?.tableState?.rtInstanceMetaBytes;
+    if (!asset || !dynamicTables || !dynamicUpdate ||
+        !(staticMetaBytes instanceof Uint8Array) ||
+        !(dynamicMetaBytes instanceof Uint8Array) ||
+        !Array.isArray(dynamicUpdate.instances)) {
+      return {
+        tlasSrv: staticTables?.tlasSrv ?? 0,
+        rtInstanceMetaSrv: staticTables?.rtInstanceMetaSrv ?? 0,
+        secondaryVertexSrv: 0,
+        secondaryMaterialSrv: 0,
+        secondaryInstanceSrv: 0,
+        secondaryGlobalIndexSrv: 0,
+        tlasInstanceCount:
+          asset?.tlasInstances?.length ?? 0,
+        staticTlasInstanceCount:
+          asset?.tlasInstances?.length ?? 0,
+        tlasUpdate: null,
+      };
+    }
+
+    const staticInstanceCount = Math.trunc(
+      Number(asset.sceneTables?.instances?.length) || 0,
+    );
+    const dynamicInstanceCount = Math.max(
+      0,
+      Math.trunc(Number(frame.tableState?.instanceCount) || 0),
+    );
+    const combinedMetaBytes = new Uint8Array(
+      (staticInstanceCount + dynamicInstanceCount) * 32,
+    );
+    combinedMetaBytes.set(
+      staticMetaBytes.subarray(
+        0,
+        Math.min(staticMetaBytes.byteLength, staticInstanceCount * 32),
+      ),
+      0,
+    );
+    combinedMetaBytes.set(
+      dynamicMetaBytes.subarray(
+        0,
+        Math.min(dynamicMetaBytes.byteLength, dynamicInstanceCount * 32),
+      ),
+      staticInstanceCount * 32,
+    );
+    for (let index = 0; index < dynamicInstanceCount; index++) {
+      const flagsOffset = (staticInstanceCount + index) * 32 + 16;
+      if (flagsOffset + 4 > combinedMetaBytes.byteLength) break;
+      const view = new DataView(
+        combinedMetaBytes.buffer,
+        combinedMetaBytes.byteOffset,
+      );
+      view.setUint32(
+        flagsOffset,
+        view.getUint32(flagsOffset, true) | 1,
+        true,
+      );
+    }
+
+    if (!this._mergedRtMetaBuffer ||
+        this._mergedRtMetaCapacity < combinedMetaBytes.byteLength) {
+      if (this._mergedRtMetaBuffer) this._gpu.destroy(this._mergedRtMetaBuffer);
+      this._mergedRtMetaCapacity = Math.max(
+        32,
+        1 << Math.ceil(Math.log2(Math.max(1, combinedMetaBytes.byteLength))),
+      );
+      this._mergedRtMetaBuffer = this._gpu.createBuffer({
+        size: this._mergedRtMetaCapacity,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: combinedMetaBytes,
+      });
+      this._mergedRtMetaSrv =
+        this._gpu.getDescriptorIndex(this._mergedRtMetaBuffer, 'srv');
+    } else {
+      this._gpu.writeBuffer(this._mergedRtMetaBuffer, 0, combinedMetaBytes);
+    }
+
+    const combinedInstances = [
+      ...staticInstances,
+      ...dynamicUpdate.instances.map((instance, index) => ({
+        ...instance,
+        instanceId: staticInstanceCount + index,
+      })),
+    ];
+    const signature = combinedInstances.map((instance) =>
+      `${instance.instanceId}:${instance.transform.join(',')}`,
+    ).join('|');
+    if (!this._mergedTlas) {
+      this._mergedTlas = this._gpu.createTLAS({
+        instances: combinedInstances,
+      });
+      this._mergedTlasSignature = signature;
+    }
+    if (!this._mergedTlas) {
+      return {
+        tlasSrv: staticTables?.tlasSrv ?? 0,
+        rtInstanceMetaSrv: staticTables?.rtInstanceMetaSrv ?? 0,
+        secondaryVertexSrv: 0,
+        secondaryMaterialSrv: 0,
+        secondaryInstanceSrv: 0,
+        secondaryGlobalIndexSrv: 0,
+        tlasInstanceCount: staticInstances.length,
+        staticTlasInstanceCount: staticInstances.length,
+        tlasUpdate: null,
+      };
+    }
+    const tlasUpdate =
+      this._mergedTlas && signature !== this._mergedTlasSignature
+        ? {
+            tlas: this._mergedTlas,
+            instances: combinedInstances,
+            signature,
+          }
+        : null;
+    this._mergedTlasSignature = signature;
+
+    return {
+      tlasSrv: this._mergedTlas
+        ? this._gpu.getDescriptorIndex(this._mergedTlas, 'srv')
+        : staticTables?.tlasSrv ?? 0,
+      rtInstanceMetaSrv: this._mergedRtMetaSrv,
+      secondaryVertexSrv: dynamicTables.vertexSrv,
+      secondaryMaterialSrv: dynamicTables.materialSrv,
+      secondaryInstanceSrv: dynamicTables.instanceSrv,
+      secondaryGlobalIndexSrv: dynamicTables.globalIndexSrv,
+      tlasInstanceCount: combinedInstances.length,
+      staticTlasInstanceCount: staticInstances.length,
+      tlasUpdate,
+    };
+  }
+
   _activeTables(frame) {
     const asset = frame.meshletAsset;
     if (asset?.meshPack && asset?.sceneTables && asset?.materialTable) {
@@ -2407,6 +2559,31 @@ export class CasimirD3D12Renderer {
     }
     const tables = frame.tableState;
     if (!tables) return null;
+    return {
+      vertexSrv: tables.vertexSrv,
+      meshletDescSrv: tables.meshletDescSrv,
+      meshletVertexSrv: tables.meshletVertexSrv,
+      meshletTriSrv: tables.meshletTriSrv,
+      materialSrv: tables.materialSrv,
+      instanceSrv: tables.instanceSrv,
+      drawTableSrv: tables.drawTableSrv,
+      lightSrv: tables.lightSrv,
+      globalIndexSrv: tables.globalIndexSrv ?? 0,
+      rtInstanceMetaSrv: tables.rtInstanceMetaSrv ?? 0,
+      tlasSrv: tables.tlasSrv ?? 0,
+      drawCount: tables.drawCount,
+      instanceCount: tables.instanceCount,
+      lightCount: tables.lightCount,
+    };
+  }
+
+  _dynamicTables(frame) {
+    if (!frame?.meshletAsset || !frame.tableState) return null;
+    const tables = frame.tableState;
+    if (!tables.drawCount || !tables.vertexSrv || !tables.materialSrv ||
+        !tables.instanceSrv || !tables.drawTableSrv) {
+      return null;
+    }
     return {
       vertexSrv: tables.vertexSrv,
       meshletDescSrv: tables.meshletDescSrv,
@@ -2477,6 +2654,48 @@ export class CasimirD3D12Renderer {
       this._gpu.getDescriptorIndex(this._visibleDecalArgsBuffer, 'uav');
   }
 
+  _ensureDynamicVisibleArgsCapacity(drawCount) {
+    if (drawCount <= (this._dynamicVisibleArgsCapacity || 0)) return;
+    this._gpu.destroy(this._dynamicVisibleArgsBuffer);
+    this._gpu.destroy(this._dynamicVisibleDoubleArgsBuffer);
+    this._gpu.destroy(this._dynamicVisibleTransparentArgsBuffer);
+    this._gpu.destroy(this._dynamicVisibleDecalArgsBuffer);
+    this._dynamicVisibleArgsCapacity = Math.max(
+      65_535,
+      1 << Math.ceil(Math.log2(Math.max(1, drawCount))),
+    );
+    const create = (name) => {
+      const buffer = this._gpu.createBuffer({
+        size: 16 + this._dynamicVisibleArgsCapacity * 8,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
+          CASIMIR_GPU_USAGE.COPY_DST,
+        data: new Uint32Array([0, 1, 1, 0]),
+      });
+      return {
+        buffer,
+        srv: this._gpu.getDescriptorIndex(buffer, 'srv'),
+        uav: this._gpu.getDescriptorIndex(buffer, 'uav'),
+        name,
+      };
+    };
+    const opaque = create('dynamic opaque arguments');
+    const doubleSided = create('dynamic double-sided arguments');
+    const transparent = create('dynamic transparent arguments');
+    const decal = create('dynamic decal arguments');
+    this._dynamicVisibleArgsBuffer = opaque.buffer;
+    this._dynamicVisibleArgsSrv = opaque.srv;
+    this._dynamicVisibleArgsUav = opaque.uav;
+    this._dynamicVisibleDoubleArgsBuffer = doubleSided.buffer;
+    this._dynamicVisibleDoubleArgsSrv = doubleSided.srv;
+    this._dynamicVisibleDoubleArgsUav = doubleSided.uav;
+    this._dynamicVisibleTransparentArgsBuffer = transparent.buffer;
+    this._dynamicVisibleTransparentArgsSrv = transparent.srv;
+    this._dynamicVisibleTransparentArgsUav = transparent.uav;
+    this._dynamicVisibleDecalArgsBuffer = decal.buffer;
+    this._dynamicVisibleDecalArgsSrv = decal.srv;
+    this._dynamicVisibleDecalArgsUav = decal.uav;
+  }
+
   _descriptorIndex(resource, view) {
     if (!resource) return 0;
     let views = this._descriptorCache.get(resource);
@@ -2490,7 +2709,7 @@ export class CasimirD3D12Renderer {
     return views[view];
   }
 
-  _writeFrameUniform(frame, tables) {
+  _buildFrameUniform(frame, tables, mergedRayTracing = null) {
     const camera = frame.cameraState;
     const data = new ArrayBuffer(1024);
     const view = new DataView(data);
@@ -2557,7 +2776,11 @@ export class CasimirD3D12Renderer {
     view.setFloat32(FRAME_OFFSET.exposure, this._exposure, true);
     view.setFloat32(FRAME_OFFSET.lightIntensityScale, this._lightIntensityScale, true);
     view.setFloat32(FRAME_OFFSET.ambientFill, this._ambientFill, true);
-    view.setUint32(FRAME_OFFSET.tlasSrv, tables.tlasSrv, true);
+    view.setUint32(
+      FRAME_OFFSET.tlasSrv,
+      mergedRayTracing?.tlasSrv || tables.tlasSrv,
+      true,
+    );
     view.setUint32(FRAME_OFFSET.vertexSrv, tables.vertexSrv, true);
     view.setUint32(FRAME_OFFSET.meshletDescSrv, tables.meshletDescSrv, true);
     view.setUint32(FRAME_OFFSET.meshletVertexSrv, tables.meshletVertexSrv, true);
@@ -2597,8 +2820,32 @@ export class CasimirD3D12Renderer {
       this._lightClusterSrv,
       true,
     );
-    view.setUint32(FRAME_OFFSET.rtInstanceMetaSrv, tables.rtInstanceMetaSrv ?? 0, true);
+    view.setUint32(
+      FRAME_OFFSET.rtInstanceMetaSrv,
+      mergedRayTracing?.rtInstanceMetaSrv || tables.rtInstanceMetaSrv || 0,
+      true,
+    );
     view.setUint32(FRAME_OFFSET.globalIndexSrv, tables.globalIndexSrv ?? 0, true);
+    view.setUint32(
+      FRAME_OFFSET.secondaryVertexSrv,
+      mergedRayTracing?.secondaryVertexSrv ?? 0,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.secondaryMaterialSrv,
+      mergedRayTracing?.secondaryMaterialSrv ?? 0,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.secondaryInstanceSrv,
+      mergedRayTracing?.secondaryInstanceSrv ?? 0,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.secondaryGlobalIndexSrv,
+      mergedRayTracing?.secondaryGlobalIndexSrv ?? 0,
+      true,
+    );
     const useASecondary = (this._historyParity & 1) === 0;
     const diCurrentBuffer = useASecondary ? this._restirDiA : this._restirDiB;
     const diPreviousBuffer = useASecondary ? this._restirDiB : this._restirDiA;
@@ -2709,30 +2956,56 @@ export class CasimirD3D12Renderer {
       dust.size,
       elapsedSeconds * dust.speed,
     ], FRAME_OFFSET.dustParams);
-    this._gpu.writeBuffer(this._frameUniformBuffer, 0, data);
-    this._historyParity++;
-    this._historyConvergence = Math.min(16, this._historyConvergence + 1);
     void diCurrentBuffer;
     void diPreviousBuffer;
+    return {
+      data,
+      constants: new Uint32Array([
+        this._frameSrv,
+        this._visibleArgsUav,
+        tables.drawCount >>> 0,
+        this._visibleDoubleArgsUav,
+        this._visibleTransparentArgsUav,
+        this._visibleDecalArgsUav,
+        this._enableSurfaceDecals ? 1 : 0,
+      ]),
+    };
+  }
+
+  _writeFrameUniform(frame, tables, mergedRayTracing = null) {
+    const encoded = this._buildFrameUniform(frame, tables, mergedRayTracing);
+    this._gpu.writeBuffer(this._frameUniformBuffer, 0, encoded.data);
+    this._historyParity++;
+    this._historyConvergence = Math.min(16, this._historyConvergence + 1);
+    return encoded.constants;
+  }
+
+  _writeDynamicFrameUniform(frame, tables, mergedRayTracing = null) {
+    const encoded = this._buildFrameUniform(frame, tables, mergedRayTracing);
+    this._gpu.writeBuffer(this._dynamicFrameUniformBuffer, 0, encoded.data);
     return new Uint32Array([
-      this._frameSrv,
-      this._visibleArgsUav,
+      this._dynamicFrameSrv,
+      this._dynamicVisibleArgsUav,
       tables.drawCount >>> 0,
-      this._visibleDoubleArgsUav,
-      this._visibleTransparentArgsUav,
-      this._visibleDecalArgsUav,
+      this._dynamicVisibleDoubleArgsUav,
+      this._dynamicVisibleTransparentArgsUav,
+      this._dynamicVisibleDecalArgsUav,
       this._enableSurfaceDecals ? 1 : 0,
     ]);
   }
 
-  _recordCommands(cullingConstants, drawCount, frame) {
+  _recordCommands(cullingConstants, drawCount, frame, batches = null) {
     const binary = this._useBinaryFastPath;
     const encoder = binary ? null : this._gpu.createCommandEncoder();
+    const dynamic = batches?.dynamic ?? null;
+    const mergedRayTracing = batches?.mergedRayTracing ?? null;
     this._writer.reset();
     this._lastRecordedPassStats = {
       skinnedMeshCount: Number(frame?.skinnedMeshCount || 0),
       skinningDispatches: 0,
       blasRefits: 0,
+      dynamicDrawCount: Number(dynamic?.drawCount || 0),
+      tlasInstanceCount: Number(mergedRayTracing?.tlasInstanceCount || 0),
     };
     if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
@@ -2979,13 +3252,14 @@ export class CasimirD3D12Renderer {
       }
       this._lastRecordedPassStats.blasRefits++;
     }
-    if (frame?.tlasUpdate) {
+    const tlasUpdate = mergedRayTracing?.tlasUpdate ?? frame?.tlasUpdate;
+    if (tlasUpdate) {
       if (binary) {
-        this._writer.updateTlas(frame.tlasUpdate);
+        this._writer.updateTlas(tlasUpdate);
       } else {
         encoder.updateTLAS(
-          frame.tlasUpdate.tlas,
-          frame.tlasUpdate.instances,
+          tlasUpdate.tlas,
+          tlasUpdate.instances,
         );
       }
     }
@@ -3000,6 +3274,19 @@ export class CasimirD3D12Renderer {
         this._visibleDecalArgsBuffer,
       ],
     );
+    if (dynamic) {
+      dispatchCull(
+        this._cullPipeline,
+        [dynamic.frameSrv, dynamic.constants[1], dynamic.drawCount, 0],
+        [Math.max(1, Math.ceil(dynamic.drawCount / 64)), 1, 1],
+        [
+          this._dynamicVisibleArgsBuffer,
+          this._dynamicVisibleDoubleArgsBuffer,
+          this._dynamicVisibleTransparentArgsBuffer,
+          this._dynamicVisibleDecalArgsBuffer,
+        ],
+      );
+    }
     if (binary) this._writer.timestampMarker(2, 0, 'LightCluster');
     dispatchCompute(
       this._lightClusterPipeline,
@@ -3035,6 +3322,34 @@ export class CasimirD3D12Renderer {
         countBuffer: this._indirectCountBuffer,
         constants: [this._frameSrv, this._visibleDoubleArgsSrv, drawCount, 0],
       });
+      if (dynamic) {
+        this._writer.executeIndirect({
+          kind: 'mesh',
+          pipeline: this._gbufferPipeline,
+          argsBuffer: this._dynamicVisibleArgsBuffer,
+          maxCommandCount: 1,
+          countBuffer: this._indirectCountBuffer,
+          constants: [
+            dynamic.frameSrv,
+            dynamic.constants[1],
+            dynamic.drawCount,
+            0,
+          ],
+        });
+        this._writer.executeIndirect({
+          kind: 'mesh',
+          pipeline: this._gbufferPipelineDouble,
+          argsBuffer: this._dynamicVisibleDoubleArgsBuffer,
+          maxCommandCount: 1,
+          countBuffer: this._indirectCountBuffer,
+          constants: [
+            dynamic.frameSrv,
+            dynamic.constants[3],
+            dynamic.drawCount,
+            0,
+          ],
+        });
+      }
       this._writer.endRenderPass();
       this._writer.beginRenderPass({
         colors: [
@@ -3058,6 +3373,21 @@ export class CasimirD3D12Renderer {
           0,
         ],
       });
+      if (dynamic) {
+        this._writer.executeIndirect({
+          kind: 'mesh',
+          pipeline: this._decalPipeline,
+          argsBuffer: this._dynamicVisibleDecalArgsBuffer,
+          maxCommandCount: 1,
+          countBuffer: this._indirectCountBuffer,
+          constants: [
+            dynamic.frameSrv,
+            dynamic.constants[5],
+            dynamic.drawCount,
+            0,
+          ],
+        });
+      }
       this._writer.endRenderPass();
       this._writer.timestampMarker(1, 1, 'GBuffer');
       this._writer.timestampMarker(3, 0, 'RayTracing_Lighting');
@@ -3184,6 +3514,21 @@ export class CasimirD3D12Renderer {
           0,
         ],
       });
+      if (dynamic) {
+        this._writer.executeIndirect({
+          kind: 'mesh',
+          pipeline: this._transparentPipeline,
+          argsBuffer: this._dynamicVisibleTransparentArgsBuffer,
+          maxCommandCount: 1,
+          countBuffer: this._indirectCountBuffer,
+          constants: [
+            dynamic.frameSrv,
+            dynamic.constants[4],
+            dynamic.drawCount,
+            0,
+          ],
+        });
+      }
       this._writer.endRenderPass();
       this._writer.timestampMarker(5, 1, 'Composite_Transparent');
       this._writer.timestampMarker(6, 0, 'Upscaler_DLSS_FSR');
@@ -3262,6 +3607,34 @@ export class CasimirD3D12Renderer {
       countBuffer: this._indirectCountBuffer,
       constants: [this._frameSrv, this._visibleDoubleArgsSrv, drawCount, 0],
     });
+    if (dynamic) {
+      encoder.executeIndirect({
+        kind: 'mesh',
+        pipeline: this._gbufferPipeline,
+        argsBuffer: this._dynamicVisibleArgsBuffer,
+        maxCommandCount: 1,
+        countBuffer: this._indirectCountBuffer,
+        constants: [
+          dynamic.frameSrv,
+          dynamic.constants[1],
+          dynamic.drawCount,
+          0,
+        ],
+      });
+      encoder.executeIndirect({
+        kind: 'mesh',
+        pipeline: this._gbufferPipelineDouble,
+        argsBuffer: this._dynamicVisibleDoubleArgsBuffer,
+        maxCommandCount: 1,
+        countBuffer: this._indirectCountBuffer,
+        constants: [
+          dynamic.frameSrv,
+          dynamic.constants[3],
+          dynamic.drawCount,
+          0,
+        ],
+      });
+    }
     encoder.endRenderPass();
     encoder.beginRenderPass({
       colors: [
@@ -3285,6 +3658,21 @@ export class CasimirD3D12Renderer {
         0,
       ],
     });
+    if (dynamic) {
+      encoder.executeIndirect({
+        kind: 'mesh',
+        pipeline: this._decalPipeline,
+        argsBuffer: this._dynamicVisibleDecalArgsBuffer,
+        maxCommandCount: 1,
+        countBuffer: this._indirectCountBuffer,
+        constants: [
+          dynamic.frameSrv,
+          dynamic.constants[5],
+          dynamic.drawCount,
+          0,
+        ],
+      });
+    }
     encoder.endRenderPass();
     encoder.dispatchCompute({
       pipeline: this._lightingPipeline,
@@ -3405,6 +3793,21 @@ export class CasimirD3D12Renderer {
         0,
       ],
     });
+    if (dynamic) {
+      encoder.executeIndirect({
+        kind: 'mesh',
+        pipeline: this._transparentPipeline,
+        argsBuffer: this._dynamicVisibleTransparentArgsBuffer,
+        maxCommandCount: 1,
+        countBuffer: this._indirectCountBuffer,
+        constants: [
+          dynamic.frameSrv,
+          dynamic.constants[4],
+          dynamic.drawCount,
+          0,
+        ],
+      });
+    }
     encoder.endRenderPass();
     if (this._useDlssRrThisFrame) dispatchDlssRr();
     else if (this._useFsr3ThisFrame) dispatchFsr3();
@@ -3578,6 +3981,12 @@ export class CasimirD3D12Renderer {
         !tables.materialSrv || !tables.instanceSrv) {
       return this._gpu.createCommandEncoder().submit(true);
     }
+    const dynamicTables = this._dynamicTables(frame);
+    const mergedRayTracing = this._prepareMergedRayTracing(
+      frame,
+      tables,
+      dynamicTables,
+    );
     this._ensureVisibleArgsCapacity(tables.drawCount);
     this._gpu.writeBuffer(
       this._visibleArgsBuffer,
@@ -3599,8 +4008,44 @@ export class CasimirD3D12Renderer {
       0,
       new Uint32Array([0, 1, 1, 0]),
     );
-    const constants = this._writeFrameUniform(frame, tables);
-    const submitted = this._recordCommands(constants, tables.drawCount, frame);
+    let dynamic = null;
+    if (dynamicTables) {
+      this._ensureDynamicVisibleArgsCapacity(dynamicTables.drawCount);
+      for (const buffer of [
+        this._dynamicVisibleArgsBuffer,
+        this._dynamicVisibleDoubleArgsBuffer,
+        this._dynamicVisibleTransparentArgsBuffer,
+        this._dynamicVisibleDecalArgsBuffer,
+      ]) {
+        this._gpu.writeBuffer(
+          buffer,
+          0,
+          new Uint32Array([0, 1, 1, 0]),
+        );
+      }
+    }
+    const constants = this._writeFrameUniform(
+      frame,
+      tables,
+      mergedRayTracing,
+    );
+    if (dynamicTables) {
+      dynamic = {
+        frameSrv: this._dynamicFrameSrv,
+        constants: this._writeDynamicFrameUniform(
+          frame,
+          dynamicTables,
+          mergedRayTracing,
+        ),
+        drawCount: dynamicTables.drawCount,
+      };
+    }
+    const submitted = this._recordCommands(
+      constants,
+      tables.drawCount,
+      frame,
+      { dynamic, mergedRayTracing },
+    );
     if (submitted) this._bridge.commitFrame?.();
     if (this._useUpscalerThisFrame) {
       this._dlssPreviousView = new Float32Array(this._dlssViewMatrix);
@@ -3611,7 +4056,12 @@ export class CasimirD3D12Renderer {
     this._stats.submitResult = submitted === true;
     this._stats.binaryFastPath = this._useBinaryFastPath;
     this._stats.framesExecuted++;
-    this._stats.visibleMeshlets = tables.drawCount;
+    this._stats.visibleMeshlets =
+      tables.drawCount + (dynamic?.drawCount || 0);
+    this._stats.dynamicDrawCount = dynamic?.drawCount || 0;
+    this._stats.tlasInstanceCount = mergedRayTracing.tlasInstanceCount || 0;
+    this._stats.staticTlasInstanceCount =
+      mergedRayTracing.staticTlasInstanceCount || 0;
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
     this._stats.blasUpdateEnabledGeometryCount =
       frame.blasUpdateEnabledGeometryCount || 0;
@@ -3645,6 +4095,9 @@ export class CasimirD3D12Renderer {
         skinnedMeshCount: 0,
         skinningDispatches: 0,
         blasRefits: 0,
+        dynamicDrawCount: 0,
+        tlasInstanceCount: 0,
+        staticTlasInstanceCount: 0,
         width: this._width,
         height: this._height,
       };
@@ -3689,6 +4142,9 @@ export class CasimirD3D12Renderer {
       blasRefits: this._stats.blasRefits,
       blasUpdateEnabledGeometryCount:
         this._stats.blasUpdateEnabledGeometryCount || 0,
+      dynamicDrawCount: this._stats.dynamicDrawCount || 0,
+      tlasInstanceCount: this._stats.tlasInstanceCount || 0,
+      staticTlasInstanceCount: this._stats.staticTlasInstanceCount || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
@@ -3775,9 +4231,17 @@ export class CasimirD3D12Renderer {
       this._destroyTargets();
       for (const resource of [
         this._frameUniformBuffer,
+        this._dynamicFrameUniformBuffer,
         this._visibleArgsBuffer,
         this._visibleDoubleArgsBuffer,
         this._visibleTransparentArgsBuffer,
+        this._visibleDecalArgsBuffer,
+        this._dynamicVisibleArgsBuffer,
+        this._dynamicVisibleDoubleArgsBuffer,
+        this._dynamicVisibleTransparentArgsBuffer,
+        this._dynamicVisibleDecalArgsBuffer,
+        this._mergedRtMetaBuffer,
+        this._mergedTlas,
         this._indirectCountBuffer,
         this._gbufferPipeline,
         this._gbufferPipelineDouble,

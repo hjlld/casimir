@@ -992,6 +992,7 @@ export class SceneSyncBridge {
       rtInstanceMetaSrv: this._rtMetaBuffer
         ? this.gpu.getDescriptorIndex(this._rtMetaBuffer, 'srv')
         : 0,
+      rtInstanceMetaBytes: metaBytes,
       tlasUpdate: pendingTlasUpdate,
       blasUpdateEnabledGeometryCount: Array.from(unique.keys()).filter(
         (geometry) => geometry.rtBlasAllowUpdate === true,
