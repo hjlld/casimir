@@ -103,9 +103,11 @@ uint CasimirReSTIRSampleLight(
       NonUniformResourceIndex(frame.Load(312u))];
   float2 motion = motionVectors.Load(int3(pixel, 0)).rg;
   float2 currentUv = (float2(pixel) + 0.5) / max(float2(screenSize), 1.0);
-  float2 previousNdc = currentUv * 2.0 - 1.0 - motion * 2.0;
+  float2 previousUv = currentUv + motion;
+  bool reprojectionValid =
+      !any(previousUv < 0.0) && !any(previousUv > 1.0);
   int2 reprojected = clamp(
-      (int2)((previousNdc * 0.5 + 0.5) * float2(screenSize)),
+      (int2)(previousUv * float2(screenSize)),
       int2(0, 0), int2(screenSize) - 1);
   uint neighborChoice = CasimirPcgHash(random + 0x27D4EB2Fu) & 3u;
   int2 neighborOffset = neighborChoice == 0u ? int2(0, 0) :
@@ -123,7 +125,8 @@ uint CasimirReSTIRSampleLight(
       CasimirDiDecodeNormal(normalRoughness.Load(int3(pixel, 0)).xy);
   float3 historyNormal =
       CasimirDiDecodeNormal(normalRoughness.Load(int3(previousPixel, 0)).xy);
-  bool historyValid = previousDepth > 0.0 && relativeDepth < 0.08 &&
+  bool historyValid = reprojectionValid &&
+      previousDepth > 0.0 && relativeDepth < 0.08 &&
       dot(centerNormal, historyNormal) > 0.88;
   uint previousCount = min(previous.Load(previousHistoryOffset), 20u);
   if (asfloat(frame.Load(484u)) < 0.05) previousCount = 0u;

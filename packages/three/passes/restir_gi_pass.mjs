@@ -151,7 +151,7 @@ float4 CasimirLoadReprojectedGiHistory(
       NonUniformResourceIndex(frame.Load(352u))];
   float2 motion = motionVectors.Load(int3(pixel, 0)).rg;
   float2 currentUv = (float2(pixel) + 0.5) / max(float2(screenSize), 1.0);
-  float2 previousUv = currentUv - motion;
+  float2 previousUv = currentUv + motion;
   historyValid =
       !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
       length(motion) <= 0.08;

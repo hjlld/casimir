@@ -30,7 +30,7 @@ float2 CasimirHitUv(
     CasimirRtInstanceMeta meta,
     uint triangleIndex,
     float2 barycentrics) {
-  bool dynamicInstance = (meta.flags & 1u) != 0u;
+  bool dynamicInstance = (meta.flags & 0x80000000u) != 0u;
   ByteAddressBuffer indices =
       ResourceDescriptorHeap[NonUniformResourceIndex(
           frame.Load(dynamicInstance ? 972u : 340u))];
@@ -52,7 +52,7 @@ float4 CasimirHitMaterialGroup(
     ByteAddressBuffer frame,
     CasimirRtInstanceMeta meta,
     uint group) {
-  bool dynamicInstance = (meta.flags & 1u) != 0u;
+  bool dynamicInstance = (meta.flags & 0x80000000u) != 0u;
   uint tableSrv = frame.Load(dynamicInstance ? 964u : 292u);
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
   return asfloat(table.Load4(meta.materialIndex * 64u + group * 16u));
@@ -62,7 +62,7 @@ uint CasimirHitMaterialSrv(
     ByteAddressBuffer frame,
     CasimirRtInstanceMeta meta,
     uint slot) {
-  bool dynamicInstance = (meta.flags & 1u) != 0u;
+  bool dynamicInstance = (meta.flags & 0x80000000u) != 0u;
   uint tableSrv = frame.Load(dynamicInstance ? 964u : 292u);
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
   return table.Load(meta.materialIndex * 64u + 48u + slot * 4u);
@@ -89,7 +89,7 @@ float3 CasimirEvalHitNormal(
     CasimirRtInstanceMeta meta,
     uint triangleIndex,
     float2 barycentrics) {
-  bool dynamicInstance = (meta.flags & 1u) != 0u;
+  bool dynamicInstance = (meta.flags & 0x80000000u) != 0u;
   ByteAddressBuffer indices =
       ResourceDescriptorHeap[NonUniformResourceIndex(
           frame.Load(dynamicInstance ? 972u : 340u))];

@@ -930,7 +930,11 @@ export class SceneSyncBridge {
       const base = unique.get(entry.geometry);
       const offset = index * RT_INSTANCE_META_STRIDE;
       metaView.setUint32(offset, index, true);
-      metaView.setUint32(offset + 4, base?.vertexBase ?? 0, true);
+      metaView.setUint32(
+        offset + 4,
+        (base?.vertexBase ?? 0) * 48,
+        true,
+      );
       metaView.setUint32(offset + 8, base?.indexBase ?? 0, true);
       metaView.setUint32(offset + 12, entry.materialIndex, true);
       metaView.setUint32(offset + 16, 0, true);

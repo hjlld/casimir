@@ -590,7 +590,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float2 motion = motionVectors.Load(pixel).rg;
     float2 currentUv =
         (float2(threadId.xy) + 0.5) / max(float2(screenSize), 1.0);
-    float2 previousUv = currentUv - motion;
+    float2 previousUv = currentUv + motion;
     bool historyValid =
         !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
         length(motion) <= 0.08;
@@ -2491,7 +2491,7 @@ export class CasimirD3D12Renderer {
       );
       view.setUint32(
         flagsOffset,
-        view.getUint32(flagsOffset, true) | 1,
+        (view.getUint32(flagsOffset, true) | 0x80000000) >>> 0,
         true,
       );
     }
@@ -2543,8 +2543,11 @@ export class CasimirD3D12Renderer {
         tlasUpdate: null,
       };
     }
+    const hasSkinningDispatches =
+      (frame?.skinningDispatches?.length ?? 0) > 0;
     const tlasUpdate =
-      this._mergedTlas && signature !== this._mergedTlasSignature
+      this._mergedTlas &&
+        (signature !== this._mergedTlasSignature || hasSkinningDispatches)
         ? {
             tlas: this._mergedTlas,
             instances: combinedInstances,
