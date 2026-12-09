@@ -46,7 +46,7 @@ uint CasimirReSTIRSampleLight(
   reservoirWeight = 0.0;
   if (lightCount == 0u) return 0xffffffffu;
   uint clusterLightCount =
-      min(CasimirClusterLightCount(frame, worldPosition), 32u);
+      min(CasimirClusterLightCount(frame, worldPosition), 80u);
   if (clusterLightCount == 0u) return 0u;
   ByteAddressBuffer lights =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(304u))];
