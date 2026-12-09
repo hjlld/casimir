@@ -328,6 +328,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
   float scaleZ = length(world2.xyz);
   float radius = radiusLocal * max(scaleX, max(scaleY, scaleZ));
   uint materialIndex = instances.Load(instanceOffset + 168u);
+  uint instanceFlags = instances.Load(instanceOffset + 172u);
   uint flags = materials.Load(materialIndex * 64u + 44u);
 
   float4 vp0 = asfloat(frame.Load4(0u));
@@ -341,6 +342,9 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
                  SphereOutsidePlane(r3 - r0, center, radius) ||
                  SphereOutsidePlane(r3 + r1, center, radius) ||
                  SphereOutsidePlane(r3 - r1, center, radius);
+  if ((instanceFlags & 1u) != 0u) {
+    outside = false;
+  }
 
   bool doubleSided = (flags & 16u) != 0u;
   uint shaderClass = flags & 3u;

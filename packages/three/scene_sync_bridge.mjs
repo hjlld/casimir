@@ -1128,7 +1128,11 @@ export class SceneSyncBridge {
       instanceView.setUint32(offset + 160, 0, true);
       instanceView.setUint32(offset + 164, entry.geometry.cpu.meshletCount, true);
       instanceView.setUint32(offset + 168, entry.materialIndex, true);
-      instanceView.setUint32(offset + 172, 0, true);
+      instanceView.setUint32(
+        offset + 172,
+        entry.isSkinnedMesh ? 1 : 0,
+        true,
+      );
     }
     const instanceTable = ensureTableCapacity(
       this._instanceBuffer,
