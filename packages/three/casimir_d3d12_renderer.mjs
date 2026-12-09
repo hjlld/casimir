@@ -1102,6 +1102,8 @@ export class CasimirD3D12Renderer {
     this._dlssPreviousView = null;
     this._dlssPreviousProjection = null;
     this._lastRenderTimestamp = 0;
+    this._lastTargetCanvasW = 0;
+    this._lastTargetCanvasH = 0;
     this._preferredPresentationContext =
       options.presentationContext === 'webgl2' ||
       options.presentationContext === 'webgpu'
@@ -1270,7 +1272,12 @@ export class CasimirD3D12Renderer {
     if (!this.domElement) return;
     const width = Math.max(1, Math.round(this._width * this._pixelRatio));
     const height = Math.max(1, Math.round(this._height * this._pixelRatio));
-    this._gpu?.setTargetCanvasSize?.(width, height);
+    if (width !== this._lastTargetCanvasW ||
+        height !== this._lastTargetCanvasH) {
+      this._gpu?.setTargetCanvasSize?.(width, height);
+      this._lastTargetCanvasW = width;
+      this._lastTargetCanvasH = height;
+    }
     if (
       this._presentationBackend === 'webgpu' &&
       this._wgpuContext &&
@@ -3441,6 +3448,8 @@ export class CasimirD3D12Renderer {
   }
 
   dispose() {
+    this._lastTargetCanvasW = 0;
+    this._lastTargetCanvasH = 0;
     if (this.isNative) {
       this._destroyTargets();
       for (const resource of [
