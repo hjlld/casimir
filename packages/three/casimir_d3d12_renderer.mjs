@@ -458,7 +458,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 worldPosition = worldPositionValue.xyz;
   float3 viewDirection = normalize(asfloat(frame.Load3(192u)) - worldPosition);
   float3 normal = CasimirDecodeOctahedral(normalRough.xy);
-  uint rayMask = normalRough.w > 0.5 ? 0x01u : 0xFFu;
+  bool isDynamicReceiver = normalRough.w > 0.5;
+  float characterMask = isDynamicReceiver ? 1.0 : 0.0;
+  uint rayMask = isDynamicReceiver ? 0x01u : 0xFFu;
   float ndvRaw = dot(normal, viewDirection);
   if (ndvRaw < 0.02) {
     normal = normalize(normal + viewDirection * (0.02 - ndvRaw));
@@ -508,9 +510,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     CasimirLight mainLight = CasimirLoadLight(lights, 0u);
     float mainVisibility = CasimirSoftShadowVisibility(
         tlasSrv, mainLight, worldPosition, normal, randomShadow, rayMask);
-    mainDirect = CasimirEvaluateDirectLight(
+    mainDirect = CasimirEvaluateDirectLightEx(
         mainLight, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale) * mainVisibility;
+        metallic, roughness, f0, intensityScale, characterMask) *
+        mainVisibility;
   }
 
   uint localLightIndices[4] = {
@@ -553,9 +556,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float visibility = CasimirSoftShadowVisibility(
         tlasSrv, light, worldPosition, normal,
         frac(randomShadow + 0.173 * (float)(localSlot + 1u)), rayMask);
-    deterministicLocalDirect += CasimirEvaluateDirectLight(
+    deterministicLocalDirect += CasimirEvaluateDirectLightEx(
         light, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale) * visibility;
+        metallic, roughness, f0, intensityScale, characterMask) * visibility;
   }
 
   float3 selectedIrradiance = 0.0;
@@ -574,7 +577,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float selectedVisibility = CasimirSoftShadowVisibility(
         tlasSrv, selectedCandidate, worldPosition, normal,
         frac(randomShadow + 0.413), rayMask);
-    float selectedNdotL = saturate(dot(normal, selectedDirection));
+    const float selectedNdotLRaw = dot(normal, selectedDirection);
+    float selectedNdotL =
+        isDynamicReceiver && metallic < 0.2
+        ? CasimirCharacterWrapNdl(selectedNdotLRaw)
+        : saturate(selectedNdotLRaw);
     selectedIrradiance = selectedCandidate.color *
         selectedCandidate.intensity * intensityScale *
         selectedAttenuation * selectedNdotL * selectedVisibility;

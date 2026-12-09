@@ -190,7 +190,13 @@ float CasimirHorizonSpecularOcclusion(
   return saturate((occlusion - 1.0) * rcp(max(1.0e-4, 1.0 - ao)) + 1.0);
 }
 
-float3 CasimirEvaluateDirectLight(
+float CasimirCharacterWrapNdl(const float nDotLRaw) {
+  const float wrap = 0.35;
+  return saturate((nDotLRaw + wrap) / (1.0 + wrap)) /
+      (1.0 + 0.5 * wrap);
+}
+
+float3 CasimirEvaluateDirectLightEx(
     CasimirLight light,
     float3 worldPosition,
     float3 normal,
@@ -199,13 +205,19 @@ float3 CasimirEvaluateDirectLight(
     float metallic,
     float roughness,
     float3 f0,
-    float intensityScale) {
+    float intensityScale,
+    float characterMask) {
   float3 toLight;
   float distanceToLight;
   float attenuation = CasimirLightAttenuation(
       light, worldPosition, toLight, distanceToLight);
-  float nDotL = saturate(dot(normal, toLight));
-  if (nDotL <= 0.0 || attenuation <= 0.0) return 0.0;
+  const float nDotLRaw = dot(normal, toLight);
+  const float nDotL = saturate(nDotLRaw);
+  const float characterDiffuse =
+      characterMask * (1.0 - smoothstep(0.15, 0.2, metallic));
+  const float diffuseNdl =
+      lerp(nDotL, CasimirCharacterWrapNdl(nDotLRaw), characterDiffuse);
+  if (max(nDotL, diffuseNdl) <= 0.0 || attenuation <= 0.0) return 0.0;
   float3 h = normalize(viewDirection + toLight);
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);
   float nDotH = saturate(dot(normal, h));
@@ -220,8 +232,32 @@ float3 CasimirEvaluateDirectLight(
   specular = min(specular, 10.0.xxx);
   float3 kd = (1.0 - f) * (1.0 - metallic);
   float3 radiance = light.color * light.intensity * intensityScale;
+  const float skinWarmth =
+      saturate((albedo.r - albedo.b) * 2.5) *
+      saturate(albedo.r * 2.2) * (1.0 - metallic);
+  float sssBand = saturate(1.0 - abs(nDotLRaw - 0.05) / 0.55);
+  sssBand *= sssBand;
+  const float3 sssTint = float3(0.45, 0.14, 0.08);
+  const float3 diffuse =
+      kd * albedo / CasimirPi * diffuseNdl +
+      kd * sssTint * (sssBand * skinWarmth * 0.32 * characterDiffuse);
   return min(
-      (kd * albedo / CasimirPi + specular) * radiance * nDotL * attenuation,
+      (diffuse + specular * nDotL) * radiance * attenuation,
       24.0.xxx);
+}
+
+float3 CasimirEvaluateDirectLight(
+    CasimirLight light,
+    float3 worldPosition,
+    float3 normal,
+    float3 viewDirection,
+    float3 albedo,
+    float metallic,
+    float roughness,
+    float3 f0,
+    float intensityScale) {
+  return CasimirEvaluateDirectLightEx(
+      light, worldPosition, normal, viewDirection, albedo, metallic,
+      roughness, f0, intensityScale, 0.0);
 }
 `;
