@@ -1118,7 +1118,7 @@ export class SceneSyncBridge {
     this._previousUnjitteredViewProj = null;
     this._previousStandardGlProjMatrix = null;
     this._staticAssetWorld = null;
-    this._objectTransforms.clear();
+    this._objectTransforms = new WeakMap();
   }
 
   dispose() {
