@@ -1140,6 +1140,17 @@ export class CasimirD3D12Renderer {
     this._initialized = false;
     this._pendingPipelineModules = null;
     this._resourceWarmup = 0;
+    this._warmupListener =
+      typeof options.onWarmupProgress === 'function'
+        ? options.onWarmupProgress
+        : null;
+    this._warmupState = {
+      active: false,
+      phase: 'idle',
+      completed: 0,
+      total: 5,
+      label: '',
+    };
     this._targetWidth = 0;
     this._targetHeight = 0;
     this._frameIndex = 0;
@@ -1180,6 +1191,27 @@ export class CasimirD3D12Renderer {
     return this._exposureEv100;
   }
 
+  getWarmupState() {
+    return { ...this._warmupState };
+  }
+
+  setWarmupListener(listener) {
+    this._warmupListener =
+      typeof listener === 'function' ? listener : null;
+  }
+
+  _setWarmupState(next) {
+    this._warmupState = {
+      ...this._warmupState,
+      ...next,
+    };
+    try {
+      this._warmupListener?.(this.getWarmupState());
+    } catch {
+      // Warmup progress is informational and must never block rendering.
+    }
+  }
+
   async init() {
     if (this._initPromise) return this._initPromise;
     this._initPromise = (async () => {
@@ -1188,6 +1220,12 @@ export class CasimirD3D12Renderer {
           await this._fallback.init();
         }
         this._presentationBackend = 'fallback';
+        this._setWarmupState({
+          active: false,
+          phase: 'ready',
+          completed: 5,
+          label: 'Ready',
+        });
         return this;
       }
       if (
@@ -1223,6 +1261,12 @@ export class CasimirD3D12Renderer {
                 Math.max(1, Math.round(this._width * this._pixelRatio)),
                 Math.max(1, Math.round(this._height * this._pixelRatio)),
               );
+              this._setWarmupState({
+                active: false,
+                phase: 'ready',
+                completed: 5,
+                label: 'Ready',
+              });
               return this;
             }
             device?.destroy?.();
@@ -1978,6 +2022,12 @@ export class CasimirD3D12Renderer {
       data: new Uint32Array([1]),
     });
 
+    this._setWarmupState({
+      active: true,
+      phase: 'shaders',
+      completed: 0,
+      label: 'GBuffer',
+    });
     const builder = new CasimirHLSLNodeBuilder();
     const pbr = buildStandardPbrGBufferShader();
     const emissive = buildEmissiveGBufferShader();
@@ -2092,6 +2142,12 @@ export class CasimirD3D12Renderer {
   }
 
   _createPipelinesFromModules(modules) {
+    this._setWarmupState({
+      active: true,
+      phase: 'pipelines',
+      completed: 0,
+      label: 'GBuffer',
+    });
     this._gbufferPipeline = this._gpu.createMeshPipeline({
       meshShader: modules.mesh,
       pixelShader: modules.pbr,
@@ -2132,6 +2188,12 @@ export class CasimirD3D12Renderer {
       depthWrite: false,
       depthCompare: 'greater',
     });
+    this._setWarmupState({
+      active: true,
+      phase: 'pipelines',
+      completed: 1,
+      label: 'GBuffer',
+    });
     this._cullPipeline = this._gpu.createComputePipeline({
       shader: modules.cull,
       bindless: true,
@@ -2152,9 +2214,21 @@ export class CasimirD3D12Renderer {
       shader: modules.lightCluster,
       bindless: true,
     });
+    this._setWarmupState({
+      active: true,
+      phase: 'pipelines',
+      completed: 2,
+      label: 'LightCluster',
+    });
     this._dlssGuidePipeline = this._gpu.createComputePipeline({
       shader: modules.dlssGuide,
       bindless: true,
+    });
+    this._setWarmupState({
+      active: true,
+      phase: 'pipelines',
+      completed: 3,
+      label: 'RT Lighting',
     });
     this._postOutputPipeline = this._gpu.createComputePipeline({
       shader: modules.postOutput,
@@ -2172,9 +2246,21 @@ export class CasimirD3D12Renderer {
       shader: modules.volumetricSmooth,
       bindless: true,
     });
+    this._setWarmupState({
+      active: true,
+      phase: 'pipelines',
+      completed: 4,
+      label: 'Volumetric',
+    });
     this._pendingPipelineModules = null;
     this._initialized = true;
     this._resourceWarmup = 1;
+    this._setWarmupState({
+      active: false,
+      phase: 'ready',
+      completed: 5,
+      label: 'Bloom & Post',
+    });
     this._gpu.createCommandEncoder().submit(true);
     const pipelineError = this._gpu.getLastError();
     if (pipelineError?.seq > 0) {
@@ -3567,6 +3653,7 @@ export class CasimirD3D12Renderer {
       upscalerQuality:
         this._resolvedUpscalerQuality ?? this._upscalerQuality,
       requestedUpscalerQuality: this._upscalerQuality,
+      warmupState: this.getWarmupState(),
       activeUpscaler: this._useDlssRrThisFrame
         ? 'dlss_rr'
         : this._useFsr3ThisFrame

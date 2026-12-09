@@ -428,6 +428,15 @@ export interface CasimirD3D12RendererOptions {
   lightIntensityScale?: number;
   ambientFill?: number;
   fallbackRendererFactory?: (canvas: RenderCanvasLike | null) => ThreeRendererLike;
+  onWarmupProgress?: (state: CasimirWarmupState) => void;
+}
+
+export interface CasimirWarmupState {
+  active: boolean;
+  phase: 'idle' | 'shaders' | 'pipelines' | 'ready';
+  completed: number;
+  total: number;
+  label: string;
 }
 
 export interface CasimirAtmosphereOptions {
@@ -478,6 +487,7 @@ export interface CasimirRendererStats {
   visibleMeshlets: number;
   width: number;
   height: number;
+  warmupState?: CasimirWarmupState;
   adapter?: CasimirGpuAdapterInfo;
   shaderDiag?: {
     ok: boolean;
@@ -562,6 +572,10 @@ export class CasimirD3D12Renderer {
   setAtmosphere(options: CasimirAtmosphereOptions): void;
   setSimulationTime(seconds: number): void;
   getRecordTarget(): CasimirTextureResource | null;
+  getWarmupState(): CasimirWarmupState;
+  setWarmupListener(
+    listener: ((state: CasimirWarmupState) => void) | null,
+  ): void;
   setPostProcess(options: CasimirPostProcessOptions): void;
   setColorGrading(options: CasimirColorGradingOptions): void;
   getResolvedGiMode(): CasimirResolvedGiMode;
