@@ -1584,7 +1584,11 @@ export class CasimirD3D12Renderer {
     lifetimeStartPass, lifetimeEndPass,
   ) {
     const adapter = this._gpu.getAdapterInfo?.();
-    if (adapter?.apiSupport?.transientPool === true &&
+    const transientSupported =
+      adapter?.valid === true
+        ? adapter?.apiSupport?.transientPool === true
+        : true;
+    if (transientSupported &&
         typeof this._gpu.createTransientTexture === 'function') {
       const texture = this._gpu.createTransientTexture({
         width,
