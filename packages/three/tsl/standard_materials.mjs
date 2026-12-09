@@ -462,10 +462,10 @@ export function buildStandardPbrGBufferShader() {
             vec4(clusterColor, 1),
             vec4(m.albedo.x, m.albedo.y, m.albedo.z, m.metallic),
           )),
-          output('output.rt1', vec4(oct.x, oct.y, m.roughness, m.flags)),
+          output('output.rt1', vec4(
+            oct.x, oct.y, m.roughness, m.dynamicReceiver)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
-          output('output.rt3', vec4(
-            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
+          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
       }, 'hlsl');
     },
@@ -493,10 +493,10 @@ export function buildStandardPbrGBufferShader() {
             vec4(clusterColor, 1),
             vec4(m.albedo.x, m.albedo.y, m.albedo.z, m.metallic),
           )),
-          output('output.rt1', vec4(oct.x, oct.y, m.roughness, m.flags)),
+          output('output.rt1', vec4(
+            oct.x, oct.y, m.roughness, m.dynamicReceiver)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
-          output('output.rt3', vec4(
-            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
+          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
       }, 'wgsl');
     },
@@ -516,10 +516,10 @@ export function buildEmissiveGBufferShader() {
           local('emissive', 'vec3', m.emissive.mul(float(1.8))),
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(encodeOctahedral(normalize(m.worldNormal)).x,
-            encodeOctahedral(normalize(m.worldNormal)).y, 1, m.flags)),
+            encodeOctahedral(normalize(m.worldNormal)).y, 1,
+            m.dynamicReceiver)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, 1)),
-          output('output.rt3', vec4(
-            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
+          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
       }, 'hlsl');
     },
@@ -533,10 +533,9 @@ export function buildEmissiveGBufferShader() {
         statements: [
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(normalize(m.worldNormal).x,
-            normalize(m.worldNormal).y, 1, m.flags)),
+            normalize(m.worldNormal).y, 1, m.dynamicReceiver)),
           output('output.rt2', vec4(emissive.x, emissive.y, emissive.z, 1)),
-          output('output.rt3', vec4(
-            m.motion.x, m.motion.y, m.dynamicReceiver, 1)),
+          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
       }, 'wgsl');
     },
@@ -656,7 +655,7 @@ export function buildSurfaceDecalShader() {
             encodeOctahedral(m.worldNormalDecoded).x,
             encodeOctahedral(m.worldNormalDecoded).y,
             m.roughness,
-            opacity,
+            m.dynamicReceiver,
           )),
           output('output.rt2', vec4(
             m.emissive.x,
@@ -687,7 +686,7 @@ export function buildSurfaceDecalShader() {
             encodeOctahedral(m.worldNormalDecoded).x,
             encodeOctahedral(m.worldNormalDecoded).y,
             m.roughness,
-            opacity,
+            m.dynamicReceiver,
           )),
           output('output.rt2', vec4(
             m.emissive.x,

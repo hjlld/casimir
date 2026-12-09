@@ -433,8 +433,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(312u))];
   Texture2D<float4> rt2 =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(316u))];
-  Texture2D<float4> rt3 =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(320u))];
   Texture2D<float> depthTexture =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(324u))];
   ByteAddressBuffer lights =
@@ -460,7 +458,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 worldPosition = worldPositionValue.xyz;
   float3 viewDirection = normalize(asfloat(frame.Load3(192u)) - worldPosition);
   float3 normal = CasimirDecodeOctahedral(normalRough.xy);
-  uint rayMask = rt3.Load(pixel).z > 0.5 ? 0x01u : 0xFFu;
+  uint rayMask = normalRough.w > 0.5 ? 0x01u : 0xFFu;
   float ndvRaw = dot(normal, viewDirection);
   if (ndvRaw < 0.02) {
     normal = normalize(normal + viewDirection * (0.02 - ndvRaw));
