@@ -8,6 +8,7 @@ const EXECUTE_INDIRECT_BYTES = 288;
 const COMPOSITE_CANVAS_BYTES = 16;
 const RUN_DENOISER_BYTES = 336;
 const TIMESTAMP_MARKER_BYTES = 40;
+const TRANSIENT_TEXTURE_BYTES = 4;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -140,6 +141,34 @@ export class BinaryFrameCommandWriter {
   endRenderPass() {
     const offset = this._begin(CASIMIR_GPU_FRAME_OP.END_RENDER_PASS, 0);
     this._finish(CASIMIR_GPU_FRAME_OP.END_RENDER_PASS, offset, 0);
+    return this;
+  }
+
+  acquireTransientTexture(texture) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.ACQUIRE_TRANSIENT_TEXTURE,
+      TRANSIENT_TEXTURE_BYTES,
+    );
+    this.writeU32(handleOf(texture));
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.ACQUIRE_TRANSIENT_TEXTURE,
+      offset,
+      TRANSIENT_TEXTURE_BYTES,
+    );
+    return this;
+  }
+
+  releaseTransientTexture(texture) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.RELEASE_TRANSIENT_TEXTURE,
+      TRANSIENT_TEXTURE_BYTES,
+    );
+    this.writeU32(handleOf(texture));
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.RELEASE_TRANSIENT_TEXTURE,
+      offset,
+      TRANSIENT_TEXTURE_BYTES,
+    );
     return this;
   }
 
@@ -304,4 +333,5 @@ export const BINARY_FRAME_SIZES = Object.freeze({
   COMPOSITE_CANVAS_BYTES,
   RUN_DENOISER_BYTES,
   TIMESTAMP_MARKER_BYTES,
+  TRANSIENT_TEXTURE_BYTES,
 });

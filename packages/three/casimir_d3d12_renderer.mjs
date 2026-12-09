@@ -709,6 +709,7 @@ float3 CasimirPostDustMotes(
 [numthreads(8, 8, 1)]
 void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint frameSrv = gParams[0].x;
+  uint recordUav = gParams[0].y;
   ByteAddressBuffer frame = ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
   uint2 outputSize = asuint(frame.Load2(840u));
   if (threadId.x >= outputSize.x || threadId.y >= outputSize.y) return;
@@ -736,7 +737,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       : threadId.y;
   if (debugView == 1u) {
     float4 albedoOnly = float4(CasimirLinearToSrgbPost(color), 1.0);
-    recordTarget[threadId.xy] = albedoOnly;
+    if (recordUav != 0u) recordTarget[threadId.xy] = albedoOnly;
     canvasTarget[uint2(threadId.x, canvasY)] = albedoOnly;
     return;
   }
@@ -746,7 +747,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     color *= diagnosticExposure;
     float4 diagnostic = float4(
         CasimirLinearToSrgbPost(CasimirAgxToneMap(color)), 1.0);
-    recordTarget[threadId.xy] = diagnostic;
+    if (recordUav != 0u) recordTarget[threadId.xy] = diagnostic;
     canvasTarget[uint2(threadId.x, canvasY)] = diagnostic;
     return;
   }
@@ -829,7 +830,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   color = CasimirLinearToSrgbPost(color);
   color = CasimirApplyGrade(color, frame, threadId.xy);
   float4 result = float4(color, 1.0);
-  recordTarget[threadId.xy] = result;
+  if (recordUav != 0u) recordTarget[threadId.xy] = result;
   canvasTarget[uint2(threadId.x, canvasY)] = result;
 }
 `;
@@ -1093,6 +1094,7 @@ export class CasimirD3D12Renderer {
     this._activeFrameGeneration = 'off';
     this._outputWidth = this._width * this._pixelRatio;
     this._outputHeight = this._height * this._pixelRatio;
+    this._transientTextures = new Set();
     this._resolvedUpscalerQuality =
       this._resolveUpscalerQuality(this._outputHeight);
     this._dlssRrAvailable =
@@ -1552,6 +1554,7 @@ export class CasimirD3D12Renderer {
   }
 
   getRecordTarget() {
+    if (this.isNative) this._ensureRecordTarget();
     return this._recordTarget ?? null;
   }
 
@@ -1564,6 +1567,66 @@ export class CasimirD3D12Renderer {
       arrayLayers: 1,
       usage,
     });
+  }
+
+  _createTransientTexture(
+    width, height, format, usage, aliasGroup,
+    lifetimeStartPass, lifetimeEndPass,
+  ) {
+    const adapter = this._gpu.getAdapterInfo?.();
+    if (adapter?.apiSupport?.transientPool === true &&
+        typeof this._gpu.createTransientTexture === 'function') {
+      const texture = this._gpu.createTransientTexture({
+        width,
+        height,
+        format,
+        mipLevels: 1,
+        arrayLayers: 1,
+        usage,
+        aliasGroup,
+        lifetimeStartPass,
+        lifetimeEndPass,
+      });
+      this._transientTextures.add(texture);
+      return texture;
+    }
+    return this._createTexture(width, height, format, usage);
+  }
+
+  _ensureAtrousTargets() {
+    if (this._giDenoiseA) return;
+    const width = this._targetWidth;
+    const height = this._targetHeight;
+    const usage =
+      CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED;
+    this._giDenoiseA = this._createTexture(
+      width, height, 'rgba16float', usage,
+    );
+    this._giDenoiseB = this._createTexture(
+      width, height, 'rgba16float', usage,
+    );
+    this._reflectionDenoiseA = this._createTexture(
+      width, height, 'rgba16float', usage,
+    );
+    this._reflectionDenoiseB = this._createTexture(
+      width, height, 'rgba16float', usage,
+    );
+    this._directDenoiseA = this._createTexture(
+      width, height, 'rgba16float', usage,
+    );
+    this._directDenoiseB = this._createTexture(
+      width, height, 'rgba16float', usage,
+    );
+  }
+
+  _ensureRecordTarget() {
+    if (this._recordTarget) return;
+    this._recordTarget = this._createTexture(
+      this._outputWidth, this._outputHeight, 'rgba16float',
+      CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+    );
+    this._recordUav =
+      this._gpu.getDescriptorIndex(this._recordTarget, 'uav');
   }
 
   _createNativeResources(targetsOnly = false) {
@@ -1622,34 +1685,38 @@ export class CasimirD3D12Renderer {
       outputWidth, outputHeight, 'rgba16float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
     );
-    this._dlssDepth = this._createTexture(
+    this._dlssDepth = this._createTransientTexture(
       width, height, 'r32float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      4, 6, 6,
     );
-    this._dlssMotion = this._createTexture(
+    this._dlssMotion = this._createTransientTexture(
       width, height, 'rg16float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      5, 6, 6,
     );
-    this._dlssDiffuseAlbedo = this._createTexture(
+    this._dlssDiffuseAlbedo = this._createTransientTexture(
       width, height, 'rgba16float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      1, 6, 6,
     );
-    this._dlssSpecularAlbedo = this._createTexture(
+    this._dlssSpecularAlbedo = this._createTransientTexture(
       width, height, 'rgba16float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      2, 6, 6,
     );
-    this._dlssNormalRough = this._createTexture(
+    this._dlssNormalRough = this._createTransientTexture(
       width, height, 'rgba16float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      3, 6, 6,
     );
-    this._dlssHitDistance = this._createTexture(
+    this._dlssHitDistance = this._createTransientTexture(
       width, height, 'r32float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
+      6, 6, 6,
     );
-    this._recordTarget = this._createTexture(
-      outputWidth, outputHeight, 'rgba16float',
-      CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
-    );
+    this._recordTarget = null;
+    this._recordUav = 0;
     this._canvasTarget = this._createTexture(
       outputWidth, outputHeight, 'rgba16float',
       CASIMIR_TEXTURE_USAGE.STORAGE | CASIMIR_TEXTURE_USAGE.SAMPLED,
@@ -1670,33 +1737,27 @@ export class CasimirD3D12Renderer {
     this._directHistoryB = this._createTexture(
       width, height, 'rgba16float', historyUsage,
     );
-    this._giDenoiseA = this._createTexture(width, height, 'rgba16float', historyUsage);
-    this._giDenoiseB = this._createTexture(width, height, 'rgba16float', historyUsage);
-    this._reflectionDenoiseA = this._createTexture(
-      width, height, 'rgba16float', historyUsage,
-    );
-    this._reflectionDenoiseB = this._createTexture(
-      width, height, 'rgba16float', historyUsage,
-    );
-    this._directDenoiseA = this._createTexture(
-      width, height, 'rgba16float', historyUsage,
-    );
-    this._directDenoiseB = this._createTexture(
-      width, height, 'rgba16float', historyUsage,
-    );
-    this._volumetricTexture = this._createTexture(
+    this._giDenoiseA = null;
+    this._giDenoiseB = null;
+    this._reflectionDenoiseA = null;
+    this._reflectionDenoiseB = null;
+    this._directDenoiseA = null;
+    this._directDenoiseB = null;
+    this._volumetricTexture = this._createTransientTexture(
       Math.max(1, Math.ceil(width / 2)),
       Math.max(1, Math.ceil(height / 2)),
       'rgba16float',
       historyUsage,
+      3, 7, 7,
     );
     this._volumeWidth = Math.max(1, Math.ceil(width / 2));
     this._volumeHeight = Math.max(1, Math.ceil(height / 2));
-    this._volumetricSmoothTexture = this._createTexture(
+    this._volumetricSmoothTexture = this._createTransientTexture(
       this._volumeWidth,
       this._volumeHeight,
       'rgba16float',
       historyUsage,
+      4, 7, 8,
     );
     this._bloomWidth = Math.max(1, Math.ceil(outputWidth / 2));
     this._bloomHeight = Math.max(1, Math.ceil(outputHeight / 2));
@@ -1706,23 +1767,26 @@ export class CasimirD3D12Renderer {
       [Math.max(1, Math.ceil(outputWidth / 8)), Math.max(1, Math.ceil(outputHeight / 8))],
       [Math.max(1, Math.ceil(outputWidth / 16)), Math.max(1, Math.ceil(outputHeight / 16))],
     ].map(([widthValue, heightValue]) => Object.freeze([widthValue, heightValue]));
-    this._bloomTextureA = this._createTexture(
+    this._bloomTextureA = this._createTransientTexture(
       this._bloomWidth,
       this._bloomHeight,
       'rgba16float',
       historyUsage,
+      1, 8, 8,
     );
-    this._bloomTextureB = this._createTexture(
+    this._bloomTextureB = this._createTransientTexture(
       this._bloomMipSizes[1][0],
       this._bloomMipSizes[1][1],
       'rgba16float',
       historyUsage,
+      5, 8, 8,
     );
-    this._bloomTextureC = this._createTexture(
+    this._bloomTextureC = this._createTransientTexture(
       this._bloomMipSizes[2][0],
       this._bloomMipSizes[2][1],
       'rgba16float',
       historyUsage,
+      3, 8, 8,
     );
     this._bloomTextureD = this._createTexture(
       this._bloomMipSizes[3][0],
@@ -1736,17 +1800,19 @@ export class CasimirD3D12Renderer {
       'rgba16float',
       historyUsage,
     );
-    this._bloomUpsample1 = this._createTexture(
+    this._bloomUpsample1 = this._createTransientTexture(
       this._bloomMipSizes[1][0],
       this._bloomMipSizes[1][1],
       'rgba16float',
       historyUsage,
+      6, 8, 8,
     );
-    this._bloomUpsample0 = this._createTexture(
+    this._bloomUpsample0 = this._createTransientTexture(
       this._bloomMipSizes[0][0],
       this._bloomMipSizes[0][1],
       'rgba16float',
       historyUsage,
+      2, 8, 8,
     );
     const reservoirBytes = Math.max(
       RESTIR_DI_STRIDE,
@@ -1773,8 +1839,9 @@ export class CasimirD3D12Renderer {
         this._gpu.getDescriptorIndex(this._lightingOut, 'uav');
       this._compositeUav =
         this._gpu.getDescriptorIndex(this._compositeOut, 'uav');
-      this._recordUav =
-        this._gpu.getDescriptorIndex(this._recordTarget, 'uav');
+      this._recordUav = this._recordTarget
+        ? this._gpu.getDescriptorIndex(this._recordTarget, 'uav')
+        : 0;
       this._canvasUav =
         this._gpu.getDescriptorIndex(this._canvasTarget, 'uav');
       this._volumetricUav =
@@ -1820,7 +1887,9 @@ export class CasimirD3D12Renderer {
     this._frameSrv = this._gpu.getDescriptorIndex(this._frameUniformBuffer, 'srv');
     this._lightingUav = this._gpu.getDescriptorIndex(this._lightingOut, 'uav');
     this._compositeUav = this._gpu.getDescriptorIndex(this._compositeOut, 'uav');
-    this._recordUav = this._gpu.getDescriptorIndex(this._recordTarget, 'uav');
+    this._recordUav = this._recordTarget
+      ? this._gpu.getDescriptorIndex(this._recordTarget, 'uav')
+      : 0;
     this._canvasUav = this._gpu.getDescriptorIndex(this._canvasTarget, 'uav');
     this._volumetricUav =
       this._gpu.getDescriptorIndex(this._volumetricTexture, 'uav');
@@ -2191,6 +2260,8 @@ export class CasimirD3D12Renderer {
     this._restirDiA = null;
     this._restirDiB = null;
     this._lightClusterBuffer = null;
+    this._transientTextures.clear();
+    this._recordUav = 0;
     this._descriptorCache = new WeakMap();
   }
 
@@ -2538,6 +2609,33 @@ export class CasimirD3D12Renderer {
     const binary = this._useBinaryFastPath;
     const encoder = binary ? null : this._gpu.createCommandEncoder();
     this._writer.reset();
+    if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
+    const acquireTransient = (texture) => {
+      if (!this._transientTextures.has(texture)) return;
+      if (binary) this._writer.acquireTransientTexture(texture);
+      else encoder.acquireTransientTexture(texture);
+    };
+    const releaseTransient = (texture) => {
+      if (!this._transientTextures.has(texture)) return;
+      if (binary) this._writer.releaseTransientTexture(texture);
+      else encoder.releaseTransientTexture(texture);
+    };
+    const acquireUpscalerGuides = () => {
+      acquireTransient(this._dlssDiffuseAlbedo);
+      acquireTransient(this._dlssSpecularAlbedo);
+      acquireTransient(this._dlssNormalRough);
+      acquireTransient(this._dlssDepth);
+      acquireTransient(this._dlssMotion);
+      acquireTransient(this._dlssHitDistance);
+    };
+    const releaseUpscalerGuides = () => {
+      releaseTransient(this._dlssDiffuseAlbedo);
+      releaseTransient(this._dlssSpecularAlbedo);
+      releaseTransient(this._dlssNormalRough);
+      releaseTransient(this._dlssDepth);
+      releaseTransient(this._dlssMotion);
+      releaseTransient(this._dlssHitDistance);
+    };
     const dispatchCull = (pipeline, constants, workgroups, uavs) => {
       if (binary) {
         this._writer.dispatchCompute({
@@ -2558,6 +2656,7 @@ export class CasimirD3D12Renderer {
       }
     };
     const dispatchUpscalerGuides = () => {
+      acquireUpscalerGuides();
       const workgroups = [
         Math.ceil(this._targetWidth / 8),
         Math.ceil(this._targetHeight / 8),
@@ -2594,6 +2693,11 @@ export class CasimirD3D12Renderer {
       }
     };
     const dispatchBloom = () => {
+      acquireTransient(this._bloomTextureA);
+      acquireTransient(this._bloomTextureB);
+      acquireTransient(this._bloomTextureC);
+      acquireTransient(this._bloomUpsample1);
+      acquireTransient(this._bloomUpsample0);
       const sourceSrv = this._descriptorIndex(
         this._useUpscalerThisFrame ? this._dlssColorOut : this._compositeOut,
         'srv',
@@ -2644,6 +2748,10 @@ export class CasimirD3D12Renderer {
         this._descriptorIndex(this._bloomTextureA, 'srv'),
         this._bloomUpsampleUav0, this._bloomUpsample0,
         this._bloomMipSizes[0], 2);
+      releaseTransient(this._bloomTextureA);
+      releaseTransient(this._bloomTextureB);
+      releaseTransient(this._bloomTextureC);
+      releaseTransient(this._bloomUpsample1);
     };
     const dispatchVolumetricSmooth = () => {
       dispatchCompute(
@@ -2687,6 +2795,7 @@ export class CasimirD3D12Renderer {
         cameraPos: this._frameCameraPosition,
       };
       recordDenoiserPass(descriptor);
+      releaseUpscalerGuides();
     };
     const dispatchFsr3 = () => {
       dispatchUpscalerGuides();
@@ -2708,6 +2817,7 @@ export class CasimirD3D12Renderer {
         prevProjMatrix: this._dlssPreviousProjectionForFrame,
         cameraPos: this._frameCameraPosition,
       });
+      releaseUpscalerGuides();
     };
     dispatchCull(
       this._cullPipeline,
@@ -2912,6 +3022,8 @@ export class CasimirD3D12Renderer {
       this._writer.timestampMarker(6, 1, 'Upscaler_DLSS_FSR');
       this._writer.timestampMarker(7, 0, 'Volumetric_Fog');
       if (this._enableVolumetric) {
+        acquireTransient(this._volumetricTexture);
+        acquireTransient(this._volumetricSmoothTexture);
         this._writer.dispatchCompute({
           pipeline: this._volumetricPipeline,
           workgroups: [
@@ -2923,6 +3035,10 @@ export class CasimirD3D12Renderer {
           uavs: [this._volumetricTexture],
         });
         dispatchVolumetricSmooth();
+        releaseTransient(this._volumetricTexture);
+        if (!this._enablePostProcessing) {
+          releaseTransient(this._volumetricSmoothTexture);
+        }
       }
       this._writer.timestampMarker(7, 1, 'Volumetric_Fog');
       this._writer.timestampMarker(8, 0, 'Bloom_PostAgX');
@@ -2936,8 +3052,12 @@ export class CasimirD3D12Renderer {
             1,
           ],
           constants: [this._frameSrv, this._recordUav, this._canvasUav],
-          uavs: [this._recordTarget, this._canvasTarget],
+          uavs: this._recordTarget
+            ? [this._recordTarget, this._canvasTarget]
+            : [this._canvasTarget],
         });
+        releaseTransient(this._bloomUpsample0);
+        releaseTransient(this._volumetricSmoothTexture);
       }
       this._writer.timestampMarker(8, 1, 'Bloom_PostAgX');
       this._writer.compositeToCanvas({
@@ -3119,6 +3239,8 @@ export class CasimirD3D12Renderer {
     if (this._useDlssRrThisFrame) dispatchDlssRr();
     else if (this._useFsr3ThisFrame) dispatchFsr3();
     if (this._enableVolumetric) {
+      acquireTransient(this._volumetricTexture);
+      acquireTransient(this._volumetricSmoothTexture);
       encoder.dispatchCompute({
         pipeline: this._volumetricPipeline,
         workgroups: [
@@ -3130,6 +3252,10 @@ export class CasimirD3D12Renderer {
         uavs: [this._volumetricTexture],
       });
       dispatchVolumetricSmooth();
+      releaseTransient(this._volumetricTexture);
+      if (!this._enablePostProcessing) {
+        releaseTransient(this._volumetricSmoothTexture);
+      }
     }
     if (this._enablePostProcessing) {
       dispatchBloom();
@@ -3141,8 +3267,12 @@ export class CasimirD3D12Renderer {
           1,
         ],
         constants: [this._frameSrv, this._recordUav, this._canvasUav],
-        uavs: [this._recordTarget, this._canvasTarget],
+        uavs: this._recordTarget
+          ? [this._recordTarget, this._canvasTarget]
+          : [this._canvasTarget],
       });
+      releaseTransient(this._bloomUpsample0);
+      releaseTransient(this._volumetricSmoothTexture);
     }
     encoder.compositeToCanvas({
       source: this._enablePostProcessing ? this._canvasTarget : this._lightingOut,
