@@ -209,6 +209,9 @@ void MSMain(in uint3 groupId : SV_GroupID,
   float4 inverse3 = asfloat(instances.Load4(instanceOffset + 112u));
   uint materialIndex = instances.Load(instanceOffset + 168u);
   uint flags = instances.Load(instanceOffset + 172u);
+  ByteAddressBuffer materials =
+      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(292))];
+  uint materialFlags = materials.Load(materialIndex * 64u + 44u);
 
   ByteAddressBuffer meshletVertices =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(284))];
@@ -248,6 +251,9 @@ void MSMain(in uint3 groupId : SV_GroupID,
     float4 worldTangent =
         TransformColumnMajor(float4(tangent.xyz, 0.0), world0, world1, world2, world3);
     float4 clip = TransformColumnMajor(worldPosition, vp0, vp1, vp2, vp3);
+    if ((materialFlags & 3u) == 3u) {
+      clip.z += 1.5e-5f * clip.w;
+    }
     float4 unjitteredClip =
         TransformColumnMajor(worldPosition, unjit0, unjit1, unjit2, unjit3);
     float4 prevWorldPosition = TransformColumnMajor(
@@ -3277,7 +3283,7 @@ export class CasimirD3D12Renderer {
     if (dynamic) {
       dispatchCull(
         this._cullPipeline,
-        [dynamic.frameSrv, dynamic.constants[1], dynamic.drawCount, 0],
+        dynamic.constants,
         [Math.max(1, Math.ceil(dynamic.drawCount / 64)), 1, 1],
         [
           this._dynamicVisibleArgsBuffer,
@@ -3331,7 +3337,7 @@ export class CasimirD3D12Renderer {
           countBuffer: this._indirectCountBuffer,
           constants: [
             dynamic.frameSrv,
-            dynamic.constants[1],
+            this._dynamicVisibleArgsSrv,
             dynamic.drawCount,
             0,
           ],
@@ -3344,7 +3350,7 @@ export class CasimirD3D12Renderer {
           countBuffer: this._indirectCountBuffer,
           constants: [
             dynamic.frameSrv,
-            dynamic.constants[3],
+            this._dynamicVisibleDoubleArgsSrv,
             dynamic.drawCount,
             0,
           ],
@@ -3382,7 +3388,7 @@ export class CasimirD3D12Renderer {
           countBuffer: this._indirectCountBuffer,
           constants: [
             dynamic.frameSrv,
-            dynamic.constants[5],
+            this._dynamicVisibleDecalArgsSrv,
             dynamic.drawCount,
             0,
           ],
@@ -3523,7 +3529,7 @@ export class CasimirD3D12Renderer {
           countBuffer: this._indirectCountBuffer,
           constants: [
             dynamic.frameSrv,
-            dynamic.constants[4],
+            this._dynamicVisibleTransparentArgsSrv,
             dynamic.drawCount,
             0,
           ],
@@ -3616,7 +3622,7 @@ export class CasimirD3D12Renderer {
         countBuffer: this._indirectCountBuffer,
         constants: [
           dynamic.frameSrv,
-          dynamic.constants[1],
+          this._dynamicVisibleArgsSrv,
           dynamic.drawCount,
           0,
         ],
@@ -3629,7 +3635,7 @@ export class CasimirD3D12Renderer {
         countBuffer: this._indirectCountBuffer,
         constants: [
           dynamic.frameSrv,
-          dynamic.constants[3],
+          this._dynamicVisibleDoubleArgsSrv,
           dynamic.drawCount,
           0,
         ],
@@ -3667,7 +3673,7 @@ export class CasimirD3D12Renderer {
         countBuffer: this._indirectCountBuffer,
         constants: [
           dynamic.frameSrv,
-          dynamic.constants[5],
+          this._dynamicVisibleDecalArgsSrv,
           dynamic.drawCount,
           0,
         ],
@@ -3802,7 +3808,7 @@ export class CasimirD3D12Renderer {
         countBuffer: this._indirectCountBuffer,
         constants: [
           dynamic.frameSrv,
-          dynamic.constants[4],
+          this._dynamicVisibleTransparentArgsSrv,
           dynamic.drawCount,
           0,
         ],
