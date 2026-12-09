@@ -27,7 +27,13 @@ export const CASIMIR_RASTER_FLAGS = Object.freeze({
   WIREFRAME: 1 << 2,
 });
 
+export const CASIMIR_BLAS_FLAGS = Object.freeze({
+  PREFER_FAST_BUILD: 1 << 0,
+  ALLOW_UPDATE: 1 << 1,
+});
+
 export const CASIMIR_GPU_FRAME_OP = Object.freeze({
+  CREATE_BLAS: 7,
   BEGIN_RENDER_PASS: 20,
   END_RENDER_PASS: 21,
   DISPATCH_MESH: 22,
@@ -43,6 +49,7 @@ export const CASIMIR_GPU_FRAME_OP = Object.freeze({
   COMPOSITE_CANVAS: 13,
   UPDATE_TLAS: 9,
   TIMESTAMP_MARKER: 39,
+  UPDATE_BLAS: 40,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -434,6 +441,8 @@ export function requestCasimirGpuDevice() {
     },
 
     createBLAS(desc = {}) {
+      const flags = (desc.flags || 0) |
+        (desc.allowUpdate ? CASIMIR_BLAS_FLAGS.ALLOW_UPDATE : 0);
       const h = raw
         ? raw.createBLAS({
             vertexBuffer: unwrap(desc.vertexBuffer),
@@ -443,7 +452,7 @@ export function requestCasimirGpuDevice() {
             indexBuffer: unwrap(desc.indexBuffer),
             indexByteOffset: desc.indexByteOffset || 0,
             indexCount: desc.indexCount || 0,
-            flags: desc.flags || 0,
+            flags,
             opaque: desc.opaque !== false,
             geometryFlags: desc.geometryFlags,
           })

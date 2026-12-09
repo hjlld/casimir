@@ -3,7 +3,7 @@ import {
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
 
-const INSTANCE_STRIDE = 176;
+const INSTANCE_STRIDE = 240;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
 const RT_INSTANCE_META_STRIDE = 32;
@@ -441,6 +441,7 @@ export class SceneSyncBridge {
     this._previousViewProj = null;
     this._previousUnjitteredViewProj = null;
     this._previousStandardGlProjMatrix = null;
+    this._staticAssetWorld = null;
     this._jitterEnabled = options.jitter !== false;
     this._resources = [];
     this._whiteTexture = null;
@@ -833,6 +834,11 @@ export class SceneSyncBridge {
       for (let value = 0; value < 16; value++) {
         instanceView.setFloat32(offset + value * 4, entry.world[value], true);
         instanceView.setFloat32(offset + 64 + value * 4, entry.inverseTranspose[value], true);
+        instanceView.setFloat32(
+          offset + 176 + value * 4,
+          entry.prevModelMatrix[value],
+          true,
+        );
       }
       for (let axis = 0; axis < 4; axis++) {
         instanceView.setFloat32(offset + 128 + axis * 4, entry.aabbMin[axis] ?? 0, true);
@@ -972,7 +978,15 @@ export class SceneSyncBridge {
     const staticAssets = directChildren.filter(
       (object) => object?.visible !== false && object?.isCasimirMeshletAsset,
     );
+    const staticAssetWorld = staticAssets.length === 1
+      ? matrixElements(staticAssets[0].matrixWorld)
+      : null;
+    const staticAssetChanged = staticAssetWorld !== null &&
+      (this._staticAssetWorld === null ||
+       !matrixEqual(staticAssetWorld, this._staticAssetWorld));
     if (staticAssets.length === 1 &&
+        directChildren.length === 1 &&
+        !staticAssetChanged &&
         !staticAssets[0].assetDirty &&
         this._lastFrame?.meshletAsset === staticAssets[0]) {
       const currentCamera = cameraFrame(
@@ -1021,7 +1035,9 @@ export class SceneSyncBridge {
       const world = matrixElements(object.matrixWorld);
       const previous = this._objectTransforms.get(object);
       const changed = !previous || !matrixEqual(previous, world);
-      if (changed) this._objectTransforms.set(object, new Float32Array(world));
+      const prevModelMatrix = previous
+        ? new Float32Array(previous)
+        : new Float32Array(world);
       const bounds = object.geometry.boundingBox;
       const aabbMin = bounds?.min
         ? [finite(bounds.min.x), finite(bounds.min.y), finite(bounds.min.z), 0]
@@ -1033,6 +1049,7 @@ export class SceneSyncBridge {
         object,
         geometry,
         world,
+        prevModelMatrix,
         inverseTranspose: transposeColumnMajor(invertColumnMajor(world), true),
         material: materialObject,
         materialIndex: this._material(materialObject),
@@ -1079,14 +1096,29 @@ export class SceneSyncBridge {
       frameIndex: this._frameIndex,
       nativeSynced: !!tableState,
     };
+    if (staticAssetWorld !== null) {
+      this._staticAssetWorld = new Float32Array(staticAssetWorld);
+    }
     this._lastFrame = frame;
     return frame;
+  }
+
+  commitFrame() {
+    const entries = this._lastFrame?.entries ?? [];
+    for (const entry of entries) {
+      this._objectTransforms.set(
+        entry.object,
+        new Float32Array(entry.world),
+      );
+    }
   }
 
   resetTemporalHistory() {
     this._previousViewProj = null;
     this._previousUnjitteredViewProj = null;
     this._previousStandardGlProjMatrix = null;
+    this._staticAssetWorld = null;
+    this._objectTransforms.clear();
   }
 
   dispose() {

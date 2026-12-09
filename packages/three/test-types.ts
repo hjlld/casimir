@@ -2,6 +2,7 @@ import {
   CasimirD3D12Renderer,
   CasimirMeshletAsset,
   CasimirThreePipeline,
+  BinaryFrameCommandWriter,
   ChromeUnlimitedThreeAdapter,
   DirectStorageLoader,
   SceneSyncBridge,
@@ -60,6 +61,24 @@ const uri = validateCasimirAssetUri(
 );
 const pendingAsset: Promise<CasimirMeshletAsset> = loader.loadScene(uri);
 void pendingAsset;
+
+const writer = new BinaryFrameCommandWriter();
+writer.createBlas({
+  handle: 10,
+  vertexBuffer: 11,
+  vertexCount: 3,
+  indexBuffer: 12,
+  indexCount: 3,
+  allowUpdate: true,
+});
+writer.updateBlas({
+  handle: 10,
+  vertexBuffer: 11,
+  vertexCount: 3,
+  indexBuffer: 12,
+  indexCount: 3,
+  geometryFlags: 0,
+});
 
 const adapter = new ChromeUnlimitedThreeAdapter();
 void adapter.isNative;

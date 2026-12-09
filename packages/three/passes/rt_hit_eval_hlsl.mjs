@@ -98,7 +98,7 @@ float3 CasimirEvalHitNormal(
   float3 localNormal = normalize(cross(p1 - p0, p2 - p0));
   ByteAddressBuffer instances =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296u))];
-  uint instanceOffset = meta.instanceIndex * 176u;
+  uint instanceOffset = meta.instanceIndex * 240u;
   float3 world0 = asfloat(instances.Load3(instanceOffset));
   float3 world1 = asfloat(instances.Load3(instanceOffset + 16u));
   float3 world2 = asfloat(instances.Load3(instanceOffset + 32u));

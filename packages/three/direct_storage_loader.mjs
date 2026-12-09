@@ -11,7 +11,7 @@ const SUBMESH_ENTRY_BYTES = 64;
 const TEX_HEADER_BYTES = 48;
 const TEX_ENTRY_BYTES = 32;
 const TEX_MIP_BYTES = 40;
-const INSTANCE_STRIDE = 176;
+const INSTANCE_STRIDE = 240;
 const RT_INSTANCE_META_STRIDE = 32;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
@@ -1181,6 +1181,11 @@ export class DirectStorageLoader {
       for (let value = 0; value < 16; value++) {
         instanceView.setFloat32(offset + value * 4, instance.world[value], true);
         instanceView.setFloat32(offset + 64 + value * 4, instance.inverseTranspose[value], true);
+        instanceView.setFloat32(
+          offset + 176 + value * 4,
+          instance.world[value],
+          true,
+        );
       }
       for (let axis = 0; axis < 3; axis++) {
         instanceView.setFloat32(offset + 128 + axis * 4, instance.aabbMin[axis], true);

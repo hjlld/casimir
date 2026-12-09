@@ -1,6 +1,8 @@
 import { CASIMIR_GPU_FRAME_OP } from '../gpu/index.mjs';
 
 const HEADER_BYTES = 8;
+const CREATE_BLAS_BYTES = 40;
+const UPDATE_BLAS_BYTES = 36;
 const BEGIN_RENDER_PASS_BYTES = 124;
 const DISPATCH_COMPUTE_BYTES = 340;
 const DISPATCH_MESH_BYTES = 276;
@@ -112,6 +114,63 @@ export class BinaryFrameCommandWriter {
       }
     }
     return words;
+  }
+
+  createBlas(descriptor = {}) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.CREATE_BLAS,
+      CREATE_BLAS_BYTES,
+    );
+    this.writeU32(handleOf(descriptor.handle));
+    this.writeU32(
+      handleOf(descriptor.vertexBuffer ?? descriptor.vertexBufferHandle),
+    );
+    this.writeU32(descriptor.vertexCount);
+    this.writeU32(descriptor.vertexStride ?? 12);
+    this.writeU32(
+      handleOf(descriptor.indexBuffer ?? descriptor.indexBufferHandle),
+    );
+    this.writeU32(descriptor.indexCount);
+    const fastBuild = descriptor.preferFastBuild ? 1 : 0;
+    this.writeU32((descriptor.flags || 0) | fastBuild |
+      (descriptor.allowUpdate ? 2 : 0));
+    this.writeU32(descriptor.vertexByteOffset);
+    this.writeU32(descriptor.indexByteOffset);
+    const geometryFlags = descriptor.geometryFlags ??
+      (descriptor.opaque === false ? 1 : 0);
+    this.writeU32(geometryFlags);
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.CREATE_BLAS,
+      offset,
+      CREATE_BLAS_BYTES,
+    );
+    return this;
+  }
+
+  updateBlas(descriptor = {}) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.UPDATE_BLAS,
+      UPDATE_BLAS_BYTES,
+    );
+    this.writeU32(handleOf(descriptor.handle));
+    this.writeU32(
+      handleOf(descriptor.vertexBuffer ?? descriptor.vertexBufferHandle),
+    );
+    this.writeU32(descriptor.vertexCount);
+    this.writeU32(descriptor.vertexStride ?? 12);
+    this.writeU32(
+      handleOf(descriptor.indexBuffer ?? descriptor.indexBufferHandle),
+    );
+    this.writeU32(descriptor.indexCount);
+    this.writeU32(descriptor.vertexByteOffset);
+    this.writeU32(descriptor.indexByteOffset);
+    this.writeU32(descriptor.geometryFlags);
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.UPDATE_BLAS,
+      offset,
+      UPDATE_BLAS_BYTES,
+    );
+    return this;
   }
 
   beginRenderPass(desc) {
@@ -328,6 +387,8 @@ export class BinaryFrameCommandWriter {
 }
 
 export const BINARY_FRAME_SIZES = Object.freeze({
+  CREATE_BLAS_BYTES,
+  UPDATE_BLAS_BYTES,
   BEGIN_RENDER_PASS_BYTES,
   DISPATCH_COMPUTE_BYTES,
   DISPATCH_MESH_BYTES,

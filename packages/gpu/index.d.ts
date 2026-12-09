@@ -555,8 +555,10 @@ export interface CasimirBlasDescriptor {
   indexByteOffset?: number;
   /** Index count. */
   indexCount: number;
-  /** `0` prefers fast trace, `1` prefers fast build. */
+  /** Bitmask from `CASIMIR_BLAS_FLAGS`; `0` prefers fast trace. */
   flags?: number;
+  /** Enables in-place refit through `CuGpuUpdateBlasPayload`. */
+  allowUpdate?: boolean;
   /** Defaults to true. */
   opaque?: boolean;
   /** Explicit geometry flag override: 0 opaque, 1 non-opaque, 2 no duplicate any-hit. */
@@ -1200,6 +1202,7 @@ export declare const CASIMIR_RASTER_FLAGS: {
 
 /** Read-only opcode values accepted by {@link CasimirNativeGpuDevice.submitBinaryCommands}. */
 export declare const CASIMIR_GPU_FRAME_OP: Readonly<{
+  CREATE_BLAS: 7;
   BEGIN_RENDER_PASS: 20;
   END_RENDER_PASS: 21;
   DISPATCH_MESH: 22;
@@ -1215,6 +1218,13 @@ export declare const CASIMIR_GPU_FRAME_OP: Readonly<{
   RUN_DENOISER: 12;
   COMPOSITE_CANVAS: 13;
   UPDATE_TLAS: 9;
+  UPDATE_BLAS: 40;
+}>;
+
+/** BLAS creation flags shared by the native and binary command APIs. */
+export declare const CASIMIR_BLAS_FLAGS: Readonly<{
+  PREFER_FAST_BUILD: 1;
+  ALLOW_UPDATE: 2;
 }>;
 
 /** Returns true when `window.casimir.gpu` exists. */

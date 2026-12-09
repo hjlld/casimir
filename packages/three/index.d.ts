@@ -278,6 +278,7 @@ export class SceneSyncBridge {
   );
   readonly gpu: CasimirNativeGpuDevice | null;
   sync(scene: ThreeSceneLike, camera?: ThreeCameraLike): SceneSyncFrame;
+  commitFrame(): void;
   resetTemporalHistory(): void;
   dispose(): void;
 }
@@ -593,6 +594,8 @@ export class BinaryFrameCommandWriter {
   reset(): this;
   writeU32(value: number): this;
   writeF32(value: number): this;
+  createBlas(descriptor: BinaryBlasDescriptor): this;
+  updateBlas(descriptor: BinaryBlasUpdateDescriptor): this;
   beginRenderPass(descriptor: BinaryRenderPassDescriptor): this;
   endRenderPass(): this;
   dispatchCompute(descriptor: BinaryComputeDescriptor): this;
@@ -605,6 +608,38 @@ export class BinaryFrameCommandWriter {
 
 export interface BinaryHandleLike {
   readonly handle?: number;
+}
+
+export interface BinaryBlasDescriptor {
+  handle: BinaryHandleLike | number;
+  vertexBuffer?: BinaryHandleLike | number;
+  vertexBufferHandle?: BinaryHandleLike | number;
+  vertexCount: number;
+  vertexStride?: number;
+  vertexByteOffset?: number;
+  indexBuffer?: BinaryHandleLike | number;
+  indexBufferHandle?: BinaryHandleLike | number;
+  indexByteOffset?: number;
+  indexCount: number;
+  flags?: number;
+  preferFastBuild?: boolean;
+  allowUpdate?: boolean;
+  opaque?: boolean;
+  geometryFlags?: 0 | 1 | 2;
+}
+
+export interface BinaryBlasUpdateDescriptor {
+  handle: BinaryHandleLike | number;
+  vertexBuffer?: BinaryHandleLike | number;
+  vertexBufferHandle?: BinaryHandleLike | number;
+  vertexCount: number;
+  vertexStride?: number;
+  vertexByteOffset?: number;
+  indexBuffer?: BinaryHandleLike | number;
+  indexBufferHandle?: BinaryHandleLike | number;
+  indexByteOffset?: number;
+  indexCount: number;
+  geometryFlags: 0 | 1 | 2;
 }
 
 export interface BinaryRenderTargetDescriptor {

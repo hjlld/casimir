@@ -193,7 +193,7 @@ void MSMain(in uint3 groupId : SV_GroupID,
 
   ByteAddressBuffer instances =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296))];
-  uint instanceOffset = instanceIndex * 176u;
+  uint instanceOffset = instanceIndex * 240u;
   float4 world0 = asfloat(instances.Load4(instanceOffset + 0u));
   float4 world1 = asfloat(instances.Load4(instanceOffset + 16u));
   float4 world2 = asfloat(instances.Load4(instanceOffset + 32u));
@@ -223,6 +223,10 @@ void MSMain(in uint3 groupId : SV_GroupID,
   float4 prevUnjit1 = asfloat(frame.Load4(592u));
   float4 prevUnjit2 = asfloat(frame.Load4(608u));
   float4 prevUnjit3 = asfloat(frame.Load4(624u));
+  float4 prevWorld0 = asfloat(instances.Load4(instanceOffset + 176u));
+  float4 prevWorld1 = asfloat(instances.Load4(instanceOffset + 192u));
+  float4 prevWorld2 = asfloat(instances.Load4(instanceOffset + 208u));
+  float4 prevWorld3 = asfloat(instances.Load4(instanceOffset + 224u));
 
   for (uint vertexIndex = groupThread.x; vertexIndex < vertexCount; vertexIndex += 32u) {
     uint globalVertex = meshletVertices.Load((vertexOffset + vertexIndex) * 4u);
@@ -241,9 +245,11 @@ void MSMain(in uint3 groupId : SV_GroupID,
     float4 clip = TransformColumnMajor(worldPosition, vp0, vp1, vp2, vp3);
     float4 unjitteredClip =
         TransformColumnMajor(worldPosition, unjit0, unjit1, unjit2, unjit3);
+    float4 prevWorldPosition = TransformColumnMajor(
+        localPosition, prevWorld0, prevWorld1, prevWorld2, prevWorld3);
     float4 previousUnjitteredClip =
         TransformColumnMajor(
-            worldPosition, prevUnjit0, prevUnjit1, prevUnjit2, prevUnjit3);
+            prevWorldPosition, prevUnjit0, prevUnjit1, prevUnjit2, prevUnjit3);
     float2 currUnjitteredNdc =
         unjitteredClip.xy / max(abs(unjitteredClip.w), 1e-6);
     float2 prevUnjitteredNdc =
@@ -301,7 +307,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
   ByteAddressBuffer materials =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(292))];
   uint2 pair = drawTable.Load2(drawIndex * 8u);
-  uint instanceOffset = pair.x * 176u;
+  uint instanceOffset = pair.x * 240u;
   uint descOffset = pair.y * 60u;
   float4 world0 = asfloat(instances.Load4(instanceOffset + 0u));
   float4 world1 = asfloat(instances.Load4(instanceOffset + 16u));
@@ -3531,6 +3537,7 @@ export class CasimirD3D12Renderer {
     );
     const constants = this._writeFrameUniform(frame, tables);
     const submitted = this._recordCommands(constants, tables.drawCount);
+    if (submitted) this._bridge.commitFrame?.();
     if (this._useUpscalerThisFrame) {
       this._dlssPreviousView = new Float32Array(this._dlssViewMatrix);
       this._dlssPreviousProjection =
