@@ -519,6 +519,21 @@ export function requestCasimirGpuDevice() {
     createCommandEncoder() {
       const ops = [];
       const enc = {
+        updateBLAS(blas, desc = {}) {
+          ops.push({
+            op: 'updateBLAS',
+            handle: unwrap(blas),
+            vertexBuffer: unwrap(desc.vertexBuffer),
+            vertexCount: desc.vertexCount || 0,
+            vertexStride: desc.vertexStride || 12,
+            vertexByteOffset: desc.vertexByteOffset || 0,
+            indexBuffer: unwrap(desc.indexBuffer),
+            indexByteOffset: desc.indexByteOffset || 0,
+            indexCount: desc.indexCount || 0,
+            geometryFlags: desc.geometryFlags || 0,
+          });
+          return enc;
+        },
         updateTLAS(tlas, instances = []) {
           ops.push({
             op: 'updateTLAS',
@@ -739,6 +754,7 @@ export function requestCasimirGpuDevice() {
           'pipeline', 'handle', 'source', 'colorIn', 'depth', 'mvec',
           'diffAlbedo', 'specAlbedo', 'normalRough', 'colorOut', 'tlas',
           'lightsBuffer', 'output', 'argsBuffer', 'countBuffer',
+          'vertexBuffer', 'indexBuffer',
         ];
         for (const key of handleFields) {
           if (out[key] != null) out[key] = unwrap(out[key]);

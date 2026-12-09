@@ -86,16 +86,27 @@ export interface ThreeGeometryLike {
     position?: ThreeBufferAttributeLike;
     normal?: ThreeBufferAttributeLike;
     uv?: ThreeBufferAttributeLike;
+    skinIndex?: ThreeBufferAttributeLike;
+    skinWeight?: ThreeBufferAttributeLike;
   };
   index?: { array: ArrayLike<number> } | null;
 }
 
+export interface ThreeSkeletonLike {
+  boneMatrices: ArrayLike<number>;
+  update?: () => void;
+}
+
 export interface ThreeMeshLike {
-  isMesh: true;
+  isMesh?: true;
+  isSkinnedMesh?: boolean;
   visible?: boolean;
   geometry?: ThreeGeometryLike;
   material?: ThreeMaterialLike | readonly ThreeMaterialLike[];
   matrixWorld?: MatrixElementsLike;
+  skeleton?: ThreeSkeletonLike;
+  bindMatrix?: MatrixElementsLike;
+  bindMatrixInverse?: MatrixElementsLike;
   isInstancedMesh?: boolean;
   instanceMatrix?: { array: ArrayLike<number> };
   count?: number;
@@ -486,6 +497,9 @@ export interface CasimirRendererStats {
   binaryFastPath: boolean;
   submitResult: boolean;
   visibleMeshlets: number;
+  skinnedMeshCount: number;
+  skinningDispatches: number;
+  blasRefits: number;
   width: number;
   height: number;
   warmupState?: CasimirWarmupState;
@@ -596,6 +610,7 @@ export class BinaryFrameCommandWriter {
   writeF32(value: number): this;
   createBlas(descriptor: BinaryBlasDescriptor): this;
   updateBlas(descriptor: BinaryBlasUpdateDescriptor): this;
+  updateTlas(descriptor: BinaryTlasUpdateDescriptor): this;
   beginRenderPass(descriptor: BinaryRenderPassDescriptor): this;
   endRenderPass(): this;
   dispatchCompute(descriptor: BinaryComputeDescriptor): this;
@@ -640,6 +655,19 @@ export interface BinaryBlasUpdateDescriptor {
   indexByteOffset?: number;
   indexCount: number;
   geometryFlags: 0 | 1 | 2;
+}
+
+export interface BinaryTlasUpdateDescriptor {
+  tlas?: BinaryHandleLike | number;
+  handle?: BinaryHandleLike | number;
+  bindlessToken?: number;
+  instances: readonly {
+    blas: BinaryHandleLike | number;
+    instanceId?: number;
+    mask?: number;
+    flags?: number;
+    transform: ArrayLike<number>;
+  }[];
 }
 
 export interface BinaryRenderTargetDescriptor {

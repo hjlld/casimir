@@ -348,6 +348,54 @@ function packGeometry(geometry) {
   };
 }
 
+function isSkinnedObject(object) {
+  return object?.isSkinnedMesh === true &&
+    !!object.geometry?.attributes?.skinIndex &&
+    !!object.geometry?.attributes?.skinWeight &&
+    !!object.skeleton;
+}
+
+function packSkinData(geometry, vertexCount) {
+  const skinIndex = geometry?.attributes?.skinIndex;
+  const skinWeight = geometry?.attributes?.skinWeight;
+  if (!skinIndex?.array || !skinWeight?.array || vertexCount <= 0) return null;
+  const bytes = new Uint8Array(vertexCount * 32);
+  const view = new DataView(bytes.buffer);
+  const indexSize = Math.max(1, Math.trunc(skinIndex.itemSize || 4));
+  const weightSize = Math.max(1, Math.trunc(skinWeight.itemSize || 4));
+  const weights = new Float32Array(4);
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    const offset = vertex * 32;
+    const indexBase = vertex * indexSize;
+    const weightBase = vertex * weightSize;
+    let weightSum = 0;
+    for (let component = 0; component < 4; component++) {
+      const value = Math.max(
+        0,
+        finite(skinWeight.array[weightBase + Math.min(component, weightSize - 1)]),
+      );
+      weights[component] = value;
+      weightSum += value;
+    }
+    if (weightSum > 1e-8) {
+      for (let component = 0; component < 4; component++) {
+        weights[component] /= weightSum;
+      }
+    }
+    for (let component = 0; component < 4; component++) {
+      const joint = Math.max(
+        0,
+        Math.trunc(finite(
+          skinIndex.array[indexBase + Math.min(component, indexSize - 1)],
+        )),
+      );
+      view.setUint32(offset + component * 4, joint, true);
+      view.setFloat32(offset + 16 + component * 4, weights[component], true);
+    }
+  }
+  return bytes;
+}
+
 function halton(index, base) {
   let result = 0;
   let fraction = 1 / base;
@@ -437,6 +485,8 @@ export class SceneSyncBridge {
     this._geometryCache = new WeakMap();
     this._materialCache = new WeakMap();
     this._objectTransforms = new WeakMap();
+    this._skinObjectCache = new WeakMap();
+    this._skinParity = 0;
     this._frameIndex = 0;
     this._previousViewProj = null;
     this._previousUnjitteredViewProj = null;
@@ -475,12 +525,23 @@ export class SceneSyncBridge {
     this._resources.push(this._whiteTexture);
   }
 
-  _geometry(geometry) {
+  _geometry(geometry, object = null) {
     const cached = this._geometryCache.get(geometry);
-    if (cached) return cached;
+    if (cached) {
+      if (isSkinnedObject(object) && !cached.cpu.skinData) {
+        cached.cpu.skinData = packSkinData(geometry, cached.cpu.vertexCount);
+        cached.isSkinned = !!cached.cpu.skinData;
+        this._ensureSkinGeometryBuffer(cached);
+      }
+      return cached;
+    }
     const cpu = packGeometry(geometry);
     if (!cpu) return null;
     const record = { cpu, gpu: null };
+    if (isSkinnedObject(object)) {
+      cpu.skinData = packSkinData(geometry, cpu.vertexCount);
+      record.isSkinned = !!cpu.skinData;
+    }
     if (this.gpu?.isNative) {
       const gpu = this.gpu;
       const vertexBuffer = gpu.createBuffer({
@@ -521,6 +582,8 @@ export class SceneSyncBridge {
         descSrv: gpu.getDescriptorIndex(descBuffer, 'srv'),
         meshletVertexSrv: gpu.getDescriptorIndex(meshletVertexBuffer, 'srv'),
         meshletTriSrv: gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
+        skinBuffer: null,
+        skinSrv: 0,
       };
       this._resources.push(
         vertexBuffer,
@@ -529,9 +592,97 @@ export class SceneSyncBridge {
         meshletVertexBuffer,
         meshletTriBuffer,
       );
+      this._ensureSkinGeometryBuffer(record);
     }
     this._geometryCache.set(geometry, record);
     return record;
+  }
+
+  _ensureSkinGeometryBuffer(record) {
+    if (!record?.isSkinned || !record.cpu?.skinData ||
+        !record.gpu || record.gpu.skinBuffer || !this.gpu?.isNative) {
+      return;
+    }
+    record.gpu.skinBuffer = this.gpu.createBuffer({
+      size: Math.max(4, record.cpu.skinData.byteLength),
+      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+      data: record.cpu.skinData,
+    });
+    record.gpu.skinSrv = this.gpu.getDescriptorIndex(
+      record.gpu.skinBuffer,
+      'srv',
+    );
+    this._resources.push(record.gpu.skinBuffer);
+  }
+
+  _skinObject(object, geometry) {
+    if (!this.gpu?.isNative || !geometry?.gpu?.skinBuffer) return null;
+    const skeleton = object.skeleton;
+    if (typeof skeleton.update === 'function') skeleton.update();
+    const source = skeleton.boneMatrices;
+    if (!source || source.length < 16 || source.length % 16 !== 0) return null;
+    const boneCount = source.length / 16;
+    const boneMatrices = new Float32Array(source.length);
+    for (let index = 0; index < source.length; index++) {
+      const value = Number(source[index]);
+      if (!Number.isFinite(value)) {
+        throw new Error('SkinnedMesh skeleton produced a non-finite bone matrix');
+      }
+      boneMatrices[index] = value;
+    }
+
+    const bind = object.bindMatrix?.elements;
+    const bindInverse = object.bindMatrixInverse?.elements;
+    if (bind?.length === 16 && bindInverse?.length === 16) {
+      const effective = new Float32Array(boneMatrices.length);
+      for (let bone = 0; bone < boneCount; bone++) {
+        const start = bone * 16;
+        const boneMatrix = boneMatrices.subarray(start, start + 16);
+        const bound = multiplyColumnMajor(boneMatrix, bind);
+        effective.set(multiplyColumnMajor(bindInverse, bound), start);
+      }
+      boneMatrices.set(effective);
+    }
+
+    let runtime = this._skinObjectCache.get(object);
+    const requiredBytes = Math.max(64, boneMatrices.byteLength);
+    const changed = !runtime?.boneMatrices ||
+      runtime.boneMatrices.length !== boneMatrices.length ||
+      !matrixEqual(runtime.boneMatrices, boneMatrices);
+    if (!runtime) {
+      runtime = {
+        boneBuffer: null,
+        boneSrv: 0,
+        boneCapacityBytes: 0,
+        boneMatrices: null,
+        boneBaseOffset: 0,
+        boneCount,
+        skinBuffer: geometry.gpu.skinBuffer,
+        skinSrv: geometry.gpu.skinSrv,
+      };
+      this._skinObjectCache.set(object, runtime);
+    }
+    if (!runtime.boneBuffer || runtime.boneCapacityBytes < requiredBytes) {
+      if (runtime.boneBuffer) this.gpu.destroy(runtime.boneBuffer);
+      runtime.boneCapacityBytes = Math.max(
+        64,
+        1 << Math.ceil(Math.log2(Math.max(1, requiredBytes))),
+      );
+      runtime.boneBuffer = this.gpu.createBuffer({
+        size: runtime.boneCapacityBytes,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: boneMatrices,
+      });
+      runtime.boneSrv = this.gpu.getDescriptorIndex(runtime.boneBuffer, 'srv');
+      this._resources.push(runtime.boneBuffer);
+    } else if (changed) {
+      this.gpu.writeBuffer(runtime.boneBuffer, 0, boneMatrices);
+    }
+    runtime.boneMatrices = boneMatrices;
+    runtime.boneCount = boneCount;
+    runtime.skinBuffer = geometry.gpu.skinBuffer;
+    runtime.skinSrv = geometry.gpu.skinSrv;
+    return runtime;
   }
 
   _material(materialObject) {
@@ -545,11 +696,14 @@ export class SceneSyncBridge {
 
   _ensureCombinedGeometry(entries) {
     if (!this.gpu?.isNative) return null;
+    const hasSkinning = entries.some((entry) => entry.isSkinnedMesh);
     const key = entries.map((entry) => entry.geometry);
     const previousKey = this._combinedGeometryKey;
     if (this._combinedGeometry &&
+        this._combinedGeometryHasSkinning === hasSkinning &&
         previousKey?.length === key.length &&
         key.every((geometry, index) => geometry === previousKey[index])) {
+      this._selectSkinnedBuffers(this._combinedGeometry);
       return this._combinedGeometry;
     }
 
@@ -573,6 +727,8 @@ export class SceneSyncBridge {
         meshletBase,
         triangleBase,
         indexBase,
+        vertexCount: record.cpu.vertexCount,
+        indexCount: record.cpu.indices.length,
         meshletCount: record.cpu.meshletCount,
       });
       vertexBase += record.cpu.vertexCount;
@@ -639,6 +795,20 @@ export class SceneSyncBridge {
     });
     const storage = CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST;
     const vertexBuffer = create(combinedVertices, storage | CASIMIR_GPU_USAGE.RT_BUILD);
+    const skinnedVertexBuffers = hasSkinning
+      ? [
+        create(
+          combinedVertices,
+          CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST |
+            CASIMIR_GPU_USAGE.RT_BUILD,
+        ),
+        create(
+          combinedVertices,
+          CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST |
+            CASIMIR_GPU_USAGE.RT_BUILD,
+        ),
+      ]
+      : null;
     const globalIndexBuffer = create(
       combinedHitIndices,
       storage | CASIMIR_GPU_USAGE.INDEX | CASIMIR_GPU_USAGE.RT_BUILD,
@@ -658,10 +828,15 @@ export class SceneSyncBridge {
       meshletTriBuffer,
       drawTableBuffer,
     ];
+    if (skinnedVertexBuffers) {
+      this._combinedGeometryResources.push(...skinnedVertexBuffers);
+    }
     this._resources.push(...this._combinedGeometryResources);
     this._combinedGeometryKey = key;
-    this._combinedGeometry = {
+    this._combinedGeometryHasSkinning = hasSkinning;
+    const combined = {
       vertexBuffer,
+      skinnedVertexBuffers,
       globalIndexBuffer,
       vertexSrv: this.gpu.getDescriptorIndex(vertexBuffer, 'srv'),
       globalIndexSrv: this.gpu.getDescriptorIndex(globalIndexBuffer, 'srv'),
@@ -670,8 +845,32 @@ export class SceneSyncBridge {
       meshletTriSrv: this.gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
       drawCount: drawEntries.length / 2,
+      unique,
     };
-    return this._combinedGeometry;
+    this._selectSkinnedBuffers(combined);
+    this._combinedGeometry = combined;
+    return combined;
+  }
+
+  _selectSkinnedBuffers(combined) {
+    if (!combined) return;
+    if (!combined.skinnedVertexBuffers) {
+      combined.currentSkinnedVertexBuffer = null;
+      combined.previousSkinnedVertexBuffer = null;
+      combined.renderVertexBuffer = combined.vertexBuffer;
+      combined.renderVertexSrv = combined.vertexSrv;
+      return;
+    }
+    const currentIndex = this._skinParity & 1;
+    combined.currentSkinnedVertexBuffer =
+      combined.skinnedVertexBuffers[currentIndex];
+    combined.previousSkinnedVertexBuffer =
+      combined.skinnedVertexBuffers[currentIndex ^ 1];
+    combined.renderVertexBuffer = combined.currentSkinnedVertexBuffer;
+    combined.renderVertexSrv = this.gpu.getDescriptorIndex(
+      combined.currentSkinnedVertexBuffer,
+      'srv',
+    );
   }
 
   _writeRayTracing(entries, geometryTables) {
@@ -679,35 +878,33 @@ export class SceneSyncBridge {
     if (!adapter?.features?.dxr || !this.gpu?.createBLAS || !this.gpu?.createTLAS) {
       return { tlasSrv: 0, rtInstanceMetaSrv: 0 };
     }
-    const unique = new Map();
-    let vertexBase = 0;
-    let indexBase = 0;
-    for (const entry of entries) {
-      if (unique.has(entry.geometry)) continue;
-      unique.set(entry.geometry, {
-        vertexBase,
-        indexBase,
-        vertexCount: entry.geometry.cpu.vertexCount,
-        indexCount: entry.geometry.cpu.indices.length,
-      });
-      vertexBase += entry.geometry.cpu.vertexCount * 48;
-      indexBase += entry.geometry.cpu.indices.byteLength;
-    }
+    const unique = geometryTables.unique;
 
     for (const [geometry, base] of unique) {
-      if (geometry.rtBlas || !base.vertexCount || !base.indexCount) continue;
+      if (!base.vertexCount || !base.indexCount) continue;
+      const allowUpdate = geometry.isSkinned === true;
+      if (geometry.rtBlas &&
+          geometry.rtBlasAllowUpdate !== allowUpdate) {
+        this.gpu.destroy(geometry.rtBlas);
+        geometry.rtBlas = null;
+      }
+      if (geometry.rtBlas) continue;
       const blas = this.gpu.createBLAS({
-        vertexBuffer: geometryTables.vertexBuffer,
-        vertexByteOffset: base.vertexBase,
+        vertexBuffer: allowUpdate
+          ? geometryTables.currentSkinnedVertexBuffer
+          : geometryTables.vertexBuffer,
+        vertexByteOffset: base.vertexBase * 48,
         vertexCount: base.vertexCount,
         vertexStride: 48,
         indexBuffer: geometryTables.globalIndexBuffer,
         indexByteOffset: base.indexBase,
         indexCount: base.indexCount,
         opaque: true,
+        allowUpdate,
       });
       if (blas?.handle) {
         geometry.rtBlas = blas;
+        geometry.rtBlasAllowUpdate = allowUpdate;
         this._resources.push(blas);
       }
     }
@@ -757,14 +954,25 @@ export class SceneSyncBridge {
     const signature = tlasInstances.map((instance) =>
       `${instance.instanceId}:${instance.transform.join(',')}`
     ).join('|');
-    if (signature !== this._rtTlasSignature && tlasInstances.length) {
-      if (this._rtTlas && typeof this.gpu.updateTLAS === 'function') {
-        this.gpu.updateTLAS(this._rtTlas, tlasInstances);
-      } else {
+    const hasSkinning = entries.some((entry) => entry.isSkinnedMesh);
+    let pendingTlasUpdate = null;
+    if (tlasInstances.length) {
+      if (!this._rtTlas) {
         this._rtTlas = this.gpu.createTLAS({ instances: tlasInstances });
         if (this._rtTlas) this._resources.push(this._rtTlas);
       }
-      this._rtTlasSignature = signature;
+      if (hasSkinning) {
+        pendingTlasUpdate = {
+          tlas: this._rtTlas,
+          instances: tlasInstances,
+          signature,
+        };
+      } else if (this._rtTlas &&
+                 signature !== this._rtTlasSignature &&
+                 typeof this.gpu.updateTLAS === 'function') {
+        this.gpu.updateTLAS(this._rtTlas, tlasInstances);
+        this._rtTlasSignature = signature;
+      }
     }
     return {
       tlasSrv: this._rtTlas
@@ -773,6 +981,7 @@ export class SceneSyncBridge {
       rtInstanceMetaSrv: this._rtMetaBuffer
         ? this.gpu.getDescriptorIndex(this._rtMetaBuffer, 'srv')
         : 0,
+      tlasUpdate: pendingTlasUpdate,
     };
   }
 
@@ -955,9 +1164,54 @@ export class SceneSyncBridge {
     }
     const geometryTables = this._ensureCombinedGeometry(entries);
     const rayTracingTables = this._writeRayTracing(entries, geometryTables);
+    const skinningDispatches = [];
+    if (geometryTables.currentSkinnedVertexBuffer) {
+      const dispatchedGeometries = new Set();
+      for (const entry of entries) {
+        if (!entry.isSkinnedMesh || !entry.skin ||
+            dispatchedGeometries.has(entry.geometry)) {
+          continue;
+        }
+        dispatchedGeometries.add(entry.geometry);
+        const base = geometryTables.unique.get(entry.geometry);
+        if (!base || !entry.geometry.rtBlas) continue;
+        const indexCount = entry.geometry.cpu.indices.length;
+        skinningDispatches.push({
+          entry,
+          sourceBuffer: geometryTables.vertexBuffer,
+          skinBuffer: entry.skin.skinBuffer,
+          boneBuffer: entry.skin.boneBuffer,
+          outputBuffer: geometryTables.currentSkinnedVertexBuffer,
+          previousOutputBuffer: geometryTables.previousSkinnedVertexBuffer,
+          vertexOffset: base.vertexBase,
+          vertexCount: entry.geometry.cpu.vertexCount,
+          boneBaseOffset: entry.skin.boneBaseOffset,
+          boneCount: entry.skin.boneCount,
+          blas: entry.geometry.rtBlas,
+          blasUpdate: {
+            handle: entry.geometry.rtBlas,
+            vertexBuffer: geometryTables.currentSkinnedVertexBuffer,
+            vertexByteOffset: base.vertexBase * 48,
+            vertexCount: entry.geometry.cpu.vertexCount,
+            vertexStride: 48,
+            indexBuffer: geometryTables.globalIndexBuffer,
+            indexByteOffset: base.indexBase,
+            indexCount,
+            geometryFlags: 0,
+          },
+        });
+      }
+    }
     return {
       ...geometryTables,
       ...rayTracingTables,
+      vertexSrv: geometryTables.renderVertexSrv,
+      currentSkinnedVertexBuffer: geometryTables.currentSkinnedVertexBuffer,
+      previousSkinnedVertexBuffer: geometryTables.previousSkinnedVertexBuffer,
+      skinningDispatches,
+      skinnedMeshCount: entries.filter((entry) => entry.isSkinnedMesh).length,
+      skinDispatchCount: skinningDispatches.length,
+      combinedHasSkinning: geometryTables.skinnedVertexBuffers !== null,
       materialBuffer: this._materialBuffer,
       materialSrv: this._materialSrv,
       instanceBuffer: this._instanceBuffer,
@@ -1026,9 +1280,17 @@ export class SceneSyncBridge {
         dynamicObjects.push(object);
         return;
       }
-      if (!object.isMesh || !object.geometry) return;
-      const geometry = this._geometry(object.geometry);
+      if ((!object.isMesh && object.isSkinnedMesh !== true) ||
+          !object.geometry) return;
+      const skinned = isSkinnedObject(object);
+      const geometry = this._geometry(object.geometry, object);
       if (!geometry) return;
+      const skin = skinned ? this._skinObject(object, geometry) : null;
+      if (skinned && !skin) {
+        throw new Error(
+          'SkinnedMesh requires skinIndex, skinWeight, skeleton, and valid boneMatrices',
+        );
+      }
       const materialObject = Array.isArray(object.material)
         ? object.material[0]
         : object.material;
@@ -1056,6 +1318,8 @@ export class SceneSyncBridge {
         aabbMin,
         aabbMax,
         changed,
+        isSkinnedMesh: skinned,
+        skin,
       });
       dynamicObjects.push(object);
     };
@@ -1091,6 +1355,10 @@ export class SceneSyncBridge {
       lights,
       lightCount: lights.length,
       instanceCount: entries.length,
+      skinnedMeshCount: tableState?.skinnedMeshCount ?? 0,
+      skinningDispatches: tableState?.skinningDispatches ?? [],
+      tlasUpdate: tableState?.tlasUpdate ?? null,
+      tlasSignature: tableState?.tlasUpdate?.signature ?? '',
       tableState,
       cameraState: currentCamera,
       frameIndex: this._frameIndex,
@@ -1110,6 +1378,12 @@ export class SceneSyncBridge {
         entry.object,
         new Float32Array(entry.world),
       );
+    }
+    if (this._lastFrame?.skinningDispatches?.length) {
+      this._skinParity ^= 1;
+      if (this._lastFrame.tlasSignature) {
+        this._rtTlasSignature = this._lastFrame.tlasSignature;
+      }
     }
   }
 

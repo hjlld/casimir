@@ -918,6 +918,18 @@ export interface CasimirCompositeDescriptor {
 
 /** Raw command accepted by {@link CasimirNativeGpuDevice.submitCommands}. */
 export type CasimirRawGpuCommand =
+  | {
+    op: 'updateBLAS';
+    handle: CasimirBlasResource | CasimirBlasHandle;
+    vertexBuffer: CasimirBufferResource | CasimirBufferHandle;
+    vertexCount: number;
+    vertexStride?: number;
+    vertexByteOffset?: number;
+    indexBuffer?: CasimirBufferResource | CasimirBufferHandle;
+    indexByteOffset?: number;
+    indexCount: number;
+    geometryFlags?: 0 | 1 | 2;
+  }
   | ({ op: 'dispatch' } & CasimirDispatchComputeDescriptor)
   | ({ op: 'denoise' } & CasimirDenoiserPassDescriptor)
   | ({ op: 'restirDi' } & CasimirRestirDiPassDescriptor)
@@ -936,6 +948,20 @@ export type CasimirRawGpuCommand =
  * @remarks Create one encoder per frame. It is not reusable after `submit()`.
  */
 export interface CasimirCommandEncoder {
+  /** Refits an update-enabled BLAS from its current topology and vertex data. */
+  updateBLAS(
+    blas: CasimirBlasResource | CasimirBlasHandle,
+    desc: {
+      vertexBuffer: CasimirBufferResource | CasimirBufferHandle;
+      vertexCount: number;
+      vertexStride?: number;
+      vertexByteOffset?: number;
+      indexBuffer?: CasimirBufferResource | CasimirBufferHandle;
+      indexByteOffset?: number;
+      indexCount: number;
+      geometryFlags?: 0 | 1 | 2;
+    },
+  ): this;
   /** Updates TLAS instances before later passes in the same frame. */
   updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): this;
   /** Queues a compute dispatch. */

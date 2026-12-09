@@ -26,6 +26,7 @@ import {
 } from './passes/atrous_denoise_pass.mjs';
 import { LIGHT_CLUSTER_HLSL } from './passes/light_cluster_pass.mjs';
 import { DLSS_RR_GUIDE_HLSL } from './passes/dlss_rr_guide_pass.mjs';
+import { SKINNING_PASS_HLSL } from './passes/skinning_pass.mjs';
 
 const DEBUG_VIEWS = Object.freeze({
   final: 0,
@@ -1168,6 +1169,9 @@ export class CasimirD3D12Renderer {
       binaryFastPath: false,
       submitResult: false,
       visibleMeshlets: 0,
+      skinnedMeshCount: 0,
+      skinningDispatches: 0,
+      blasRefits: 0,
     };
     this._warmupError = null;
     this._pipelineError = null;
@@ -2100,6 +2104,12 @@ export class CasimirD3D12Renderer {
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      skinning: this._gpu.createShaderModule({
+        hlsl: SKINNING_PASS_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       dlssGuide: this._gpu.createShaderModule({
         hlsl: DLSS_RR_GUIDE_HLSL,
         entryPoint: 'CSMain',
@@ -2218,6 +2228,10 @@ export class CasimirD3D12Renderer {
     });
     this._lightClusterPipeline = this._gpu.createComputePipeline({
       shader: modules.lightCluster,
+      bindless: true,
+    });
+    this._skinningPipeline = this._gpu.createComputePipeline({
+      shader: modules.skinning,
       bindless: true,
     });
     this._setWarmupState({
@@ -2711,10 +2725,15 @@ export class CasimirD3D12Renderer {
     ]);
   }
 
-  _recordCommands(cullingConstants, drawCount) {
+  _recordCommands(cullingConstants, drawCount, frame) {
     const binary = this._useBinaryFastPath;
     const encoder = binary ? null : this._gpu.createCommandEncoder();
     this._writer.reset();
+    this._lastRecordedPassStats = {
+      skinnedMeshCount: Number(frame?.skinnedMeshCount || 0),
+      skinningDispatches: 0,
+      blasRefits: 0,
+    };
     if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
       if (!this._transientTextures.has(texture)) return;
@@ -2925,6 +2944,51 @@ export class CasimirD3D12Renderer {
       });
       releaseUpscalerGuides();
     };
+    const skinningDispatches = frame?.skinningDispatches ?? [];
+    for (const skinning of skinningDispatches) {
+      dispatchCompute(
+        this._skinningPipeline,
+        [
+          this._descriptorIndex(skinning.sourceBuffer, 'srv'),
+          this._descriptorIndex(skinning.skinBuffer, 'srv'),
+          this._descriptorIndex(skinning.boneBuffer, 'srv'),
+          this._descriptorIndex(skinning.outputBuffer, 'uav'),
+          skinning.vertexOffset,
+          skinning.vertexCount,
+          skinning.boneBaseOffset,
+          skinning.boneCount,
+        ],
+        [Math.max(1, Math.ceil(skinning.vertexCount / 64)), 1, 1],
+        [skinning.outputBuffer],
+      );
+      this._lastRecordedPassStats.skinningDispatches++;
+      if (binary) {
+        this._writer.updateBlas(skinning.blasUpdate);
+      } else {
+        const update = skinning.blasUpdate;
+        encoder.updateBLAS(update.handle, {
+          vertexBuffer: update.vertexBuffer,
+          vertexByteOffset: update.vertexByteOffset,
+          vertexCount: update.vertexCount,
+          vertexStride: update.vertexStride,
+          indexBuffer: update.indexBuffer,
+          indexByteOffset: update.indexByteOffset,
+          indexCount: update.indexCount,
+          geometryFlags: update.geometryFlags,
+        });
+      }
+      this._lastRecordedPassStats.blasRefits++;
+    }
+    if (frame?.tlasUpdate) {
+      if (binary) {
+        this._writer.updateTlas(frame.tlasUpdate);
+      } else {
+        encoder.updateTLAS(
+          frame.tlasUpdate.tlas,
+          frame.tlasUpdate.instances,
+        );
+      }
+    }
     dispatchCull(
       this._cullPipeline,
       cullingConstants,
@@ -3536,7 +3600,7 @@ export class CasimirD3D12Renderer {
       new Uint32Array([0, 1, 1, 0]),
     );
     const constants = this._writeFrameUniform(frame, tables);
-    const submitted = this._recordCommands(constants, tables.drawCount);
+    const submitted = this._recordCommands(constants, tables.drawCount, frame);
     if (submitted) this._bridge.commitFrame?.();
     if (this._useUpscalerThisFrame) {
       this._dlssPreviousView = new Float32Array(this._dlssViewMatrix);
@@ -3548,6 +3612,13 @@ export class CasimirD3D12Renderer {
     this._stats.binaryFastPath = this._useBinaryFastPath;
     this._stats.framesExecuted++;
     this._stats.visibleMeshlets = tables.drawCount;
+    this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
+    if (submitted) {
+      this._stats.skinningDispatches +=
+        this._lastRecordedPassStats?.skinningDispatches || 0;
+      this._stats.blasRefits +=
+        this._lastRecordedPassStats?.blasRefits || 0;
+    }
     if (refreshDiagnostics) {
       const lastError = this._gpu.getLastError();
       this._stats.errorSeq = Number(lastError?.seq || 0);
@@ -3569,6 +3640,9 @@ export class CasimirD3D12Renderer {
         binaryFastPath: false,
         passTimings: null,
         nativeFps: 0,
+        skinnedMeshCount: 0,
+        skinningDispatches: 0,
+        blasRefits: 0,
         width: this._width,
         height: this._height,
       };
@@ -3608,6 +3682,9 @@ export class CasimirD3D12Renderer {
       binaryFastPath: this._stats.binaryFastPath,
       submitResult: this._stats.submitResult,
       visibleMeshlets: this._stats.visibleMeshlets,
+      skinnedMeshCount: this._stats.skinnedMeshCount,
+      skinningDispatches: this._stats.skinningDispatches,
+      blasRefits: this._stats.blasRefits,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
@@ -3640,6 +3717,7 @@ export class CasimirD3D12Renderer {
       ),
       pipelineHandles: {
         cull: Number(this._cullPipeline?.handle || 0),
+        skinning: Number(this._skinningPipeline?.handle || 0),
         lighting: Number(this._lightingPipeline?.handle || 0),
         lightCluster: Number(this._lightClusterPipeline?.handle || 0),
         dlssGuide: Number(this._dlssGuidePipeline?.handle || 0),
@@ -3702,6 +3780,7 @@ export class CasimirD3D12Renderer {
         this._decalPipeline,
         this._transparentPipeline,
         this._cullPipeline,
+        this._skinningPipeline,
         this._lightingPipeline,
         this._lightClusterPipeline,
         this._dlssGuidePipeline,

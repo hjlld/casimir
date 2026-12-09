@@ -3,6 +3,8 @@ import { CASIMIR_GPU_FRAME_OP } from '../gpu/index.mjs';
 const HEADER_BYTES = 8;
 const CREATE_BLAS_BYTES = 40;
 const UPDATE_BLAS_BYTES = 36;
+const UPDATE_TLAS_BASE_BYTES = 12;
+const TLAS_INSTANCE_BYTES = 64;
 const BEGIN_RENDER_PASS_BYTES = 124;
 const DISPATCH_COMPUTE_BYTES = 340;
 const DISPATCH_MESH_BYTES = 276;
@@ -170,6 +172,29 @@ export class BinaryFrameCommandWriter {
       offset,
       UPDATE_BLAS_BYTES,
     );
+    return this;
+  }
+
+  updateTlas(descriptor = {}) {
+    const instances = descriptor.instances ?? [];
+    const payloadBytes =
+      UPDATE_TLAS_BASE_BYTES + instances.length * TLAS_INSTANCE_BYTES;
+    const offset = this._begin(CASIMIR_GPU_FRAME_OP.UPDATE_TLAS, payloadBytes);
+    this.writeU32(handleOf(descriptor.tlas ?? descriptor.handle));
+    this.writeU32(instances.length);
+    this.writeU32(descriptor.bindlessToken || 0);
+    for (const instance of instances) {
+      this.writeU32(handleOf(instance.blas));
+      this.writeU32(instance.instanceId ?? 0);
+      this.writeU32(instance.mask ?? 0xFF);
+      this.writeU32(instance.flags ?? 0);
+      const transform = instance.transform ??
+        [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+      for (let index = 0; index < 12; index++) {
+        this.writeF32(transform[index]);
+      }
+    }
+    this._finish(CASIMIR_GPU_FRAME_OP.UPDATE_TLAS, offset, payloadBytes);
     return this;
   }
 
@@ -389,6 +414,8 @@ export class BinaryFrameCommandWriter {
 export const BINARY_FRAME_SIZES = Object.freeze({
   CREATE_BLAS_BYTES,
   UPDATE_BLAS_BYTES,
+  UPDATE_TLAS_BASE_BYTES,
+  TLAS_INSTANCE_BYTES,
   BEGIN_RENDER_PASS_BYTES,
   DISPATCH_COMPUTE_BYTES,
   DISPATCH_MESH_BYTES,
