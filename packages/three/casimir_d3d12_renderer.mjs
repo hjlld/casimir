@@ -1328,6 +1328,7 @@ export class CasimirD3D12Renderer {
       this._fallback?.setSize?.(this._width, this._height);
     } else if (this._initialized) {
       this._destroyTargets();
+      this._createNativeResources(true);
     }
     this.resetHistory();
   }
