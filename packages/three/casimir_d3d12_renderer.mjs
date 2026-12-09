@@ -736,8 +736,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   if (debugView == 1u) {
     float4 albedoOnly = float4(CasimirLinearToSrgbPost(color), 1.0);
     if (recordUav != 0u) {
-      ResourceDescriptorHeap[
-          NonUniformResourceIndex(recordUav)][threadId.xy] = albedoOnly;
+      RWTexture2D<float4> recordTarget =
+          ResourceDescriptorHeap[NonUniformResourceIndex(recordUav)];
+      recordTarget[threadId.xy] = albedoOnly;
     }
     canvasTarget[uint2(threadId.x, canvasY)] = albedoOnly;
     return;
@@ -749,8 +750,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float4 diagnostic = float4(
         CasimirLinearToSrgbPost(CasimirAgxToneMap(color)), 1.0);
     if (recordUav != 0u) {
-      ResourceDescriptorHeap[
-          NonUniformResourceIndex(recordUav)][threadId.xy] = diagnostic;
+      RWTexture2D<float4> recordTarget =
+          ResourceDescriptorHeap[NonUniformResourceIndex(recordUav)];
+      recordTarget[threadId.xy] = diagnostic;
     }
     canvasTarget[uint2(threadId.x, canvasY)] = diagnostic;
     return;
@@ -835,8 +837,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   color = CasimirApplyGrade(color, frame, threadId.xy);
   float4 result = float4(color, 1.0);
   if (recordUav != 0u) {
-    ResourceDescriptorHeap[
-        NonUniformResourceIndex(recordUav)][threadId.xy] = result;
+    RWTexture2D<float4> recordTarget =
+        ResourceDescriptorHeap[NonUniformResourceIndex(recordUav)];
+    recordTarget[threadId.xy] = result;
   }
   canvasTarget[uint2(threadId.x, canvasY)] = result;
 }
