@@ -8,7 +8,7 @@ const EXECUTE_INDIRECT_BYTES = 288;
 const COMPOSITE_CANVAS_BYTES = 16;
 const RUN_DENOISER_BYTES = 336;
 const TIMESTAMP_MARKER_BYTES = 40;
-const TRANSIENT_TEXTURE_BYTES = 4;
+const TRANSIENT_TEXTURE_BYTES = 8;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -150,6 +150,7 @@ export class BinaryFrameCommandWriter {
       TRANSIENT_TEXTURE_BYTES,
     );
     this.writeU32(handleOf(texture));
+    this.writeU32(0);
     this._finish(
       CASIMIR_GPU_FRAME_OP.ACQUIRE_TRANSIENT_TEXTURE,
       offset,
@@ -164,6 +165,7 @@ export class BinaryFrameCommandWriter {
       TRANSIENT_TEXTURE_BYTES,
     );
     this.writeU32(handleOf(texture));
+    this.writeU32(0);
     this._finish(
       CASIMIR_GPU_FRAME_OP.RELEASE_TRANSIENT_TEXTURE,
       offset,
