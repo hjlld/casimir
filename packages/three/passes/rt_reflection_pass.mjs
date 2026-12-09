@@ -57,6 +57,46 @@ float4 CasimirBilateralReflectionHistory(
       : float4(0.0, 0.0, 0.0, 1.0);
 }
 
+float4 CasimirLoadReprojectedReflectionHistory(
+    ByteAddressBuffer frame,
+    uint2 pixel,
+    float3 centerNormal,
+    out bool historyValid) {
+  historyValid = false;
+  uint2 screenSize = asuint(frame.Load2(224u));
+  Texture2D<float4> motionVectors = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(320u))];
+  Texture2D<float> depthTexture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(324u))];
+  Texture2D<float4> normalRoughness = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(312u))];
+  Texture2D<float4> history = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(360u))];
+  float2 motion = motionVectors.Load(int3(pixel, 0)).rg;
+  float2 currentUv = (float2(pixel) + 0.5) / max(float2(screenSize), 1.0);
+  float2 previousUv = currentUv - motion;
+  historyValid =
+      !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
+      length(motion) <= 0.08;
+  if (!historyValid) return float4(0.0, 0.0, 0.0, 1.0);
+  int2 previousPixel = clamp(
+      (int2)(previousUv * float2(screenSize)),
+      int2(0, 0),
+      int2(screenSize) - 1);
+  float centerDepth = depthTexture.Load(int3(pixel, 0));
+  float previousDepth = depthTexture.Load(int3(previousPixel, 0));
+  float relativeDepth =
+      abs(previousDepth - centerDepth) / max(abs(centerDepth), 1.0e-5);
+  float3 previousNormal = CasimirDecodeReflectionNormal(
+      normalRoughness.Load(int3(previousPixel, 0)).xy);
+  historyValid =
+      previousDepth > 0.0 &&
+      relativeDepth <= 0.05 &&
+      dot(centerNormal, previousNormal) >= 0.85;
+  if (!historyValid) return float4(0.0, 0.0, 0.0, 1.0);
+  return history.Load(int3(previousPixel, 0));
+}
+
 float3 CasimirRtReflection(
     ByteAddressBuffer frame,
     uint2 pixel,
@@ -67,8 +107,6 @@ float3 CasimirRtReflection(
     float metallic,
     float3 f0,
     float ao) {
-  Texture2D<float4> previous = ResourceDescriptorHeap[
-      NonUniformResourceIndex(frame.Load(360u))];
   RWTexture2D<float4> current = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(364u))];
   float3 reflected = reflect(-viewDirection, normal);
@@ -114,9 +152,20 @@ float3 CasimirRtReflection(
           frame, hitPosition, hitNormal, hitAlbedo, true);
     }
   }
-  float4 history = previous.Load(int3(pixel, 0));
   float historyWeight = asfloat(frame.Load(484u));
-  float temporalWeight = (roughness < 0.24 ? 0.88 : 0.76) * historyWeight;
+  float4 history = float4(radiance, hitDistance);
+  float validHistoryWeight = 0.0;
+  if (historyWeight > 0.0) {
+    bool historyValid = false;
+    float4 reprojectedHistory = CasimirLoadReprojectedReflectionHistory(
+        frame, pixel, normal, historyValid);
+    if (historyValid) {
+      history = reprojectedHistory;
+      validHistoryWeight = historyWeight;
+    }
+  }
+  float temporalWeight =
+      (roughness < 0.24 ? 0.88 : 0.76) * validHistoryWeight;
   radiance = lerp(radiance, history.rgb, temporalWeight);
   radiance = min(radiance, 8.0);
   current[pixel] = float4(radiance, hitDistance);

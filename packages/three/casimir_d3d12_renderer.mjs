@@ -582,10 +582,41 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       NonUniformResourceIndex(frame.Load(492u))];
   RWTexture2D<float4> directCurrent = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(496u))];
-  float3 directHistoryValue = directHistory.Load(int3(threadId.xy, 0)).rgb;
+  float historyWeight = asfloat(frame.Load(484u));
+  float3 directHistoryValue = selectedIrradiance;
+  if (historyWeight > 0.0) {
+    Texture2D<float4> motionVectors = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(320u))];
+    float2 motion = motionVectors.Load(pixel).rg;
+    float2 currentUv =
+        (float2(threadId.xy) + 0.5) / max(float2(screenSize), 1.0);
+    float2 previousUv = currentUv - motion;
+    bool historyValid =
+        !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
+        length(motion) <= 0.08;
+    if (historyValid) {
+      int2 previousPixel = clamp(
+          (int2)(previousUv * float2(screenSize)),
+          int2(0, 0),
+          int2(screenSize) - 1);
+      float previousDepth = depthTexture.Load(int3(previousPixel, 0));
+      float relativeDepth =
+          abs(previousDepth - depth) / max(abs(depth), 1.0e-5);
+      float3 previousNormal = CasimirDecodeOctahedral(
+          rt1.Load(int3(previousPixel, 0)).xy);
+      historyValid =
+          previousDepth > 0.0 &&
+          relativeDepth <= 0.05 &&
+          dot(normal, previousNormal) >= 0.85;
+      if (historyValid) {
+        directHistoryValue =
+            directHistory.Load(int3(previousPixel, 0)).rgb;
+      }
+    }
+  }
   selectedIrradiance = lerp(
       selectedIrradiance, directHistoryValue,
-      0.9 * asfloat(frame.Load(484u)));
+      0.9 * historyWeight);
   directCurrent[threadId.xy] = float4(selectedIrradiance, 1.0);
 
   CasimirReSTIRGi(

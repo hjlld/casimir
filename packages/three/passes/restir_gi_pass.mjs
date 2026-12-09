@@ -134,6 +134,46 @@ float3 CasimirVarianceClampGi(
   return clamp(irradiance, mean - sigma * 3.0, mean + sigma * 3.0);
 }
 
+float4 CasimirLoadReprojectedGiHistory(
+    ByteAddressBuffer frame,
+    uint2 pixel,
+    float3 centerNormal,
+    out bool historyValid) {
+  historyValid = false;
+  uint2 screenSize = asuint(frame.Load2(224u));
+  Texture2D<float4> motionVectors = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(320u))];
+  Texture2D<float> depthTexture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(324u))];
+  Texture2D<float4> normalRoughness = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(312u))];
+  Texture2D<float4> history = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(352u))];
+  float2 motion = motionVectors.Load(int3(pixel, 0)).rg;
+  float2 currentUv = (float2(pixel) + 0.5) / max(float2(screenSize), 1.0);
+  float2 previousUv = currentUv - motion;
+  historyValid =
+      !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
+      length(motion) <= 0.08;
+  if (!historyValid) return float4(0.0, 0.0, 0.0, 1.0);
+  int2 previousPixel = clamp(
+      (int2)(previousUv * float2(screenSize)),
+      int2(0, 0),
+      int2(screenSize) - 1);
+  float centerDepth = depthTexture.Load(int3(pixel, 0));
+  float previousDepth = depthTexture.Load(int3(previousPixel, 0));
+  float relativeDepth =
+      abs(previousDepth - centerDepth) / max(abs(centerDepth), 1.0e-5);
+  float3 previousNormal = CasimirDecodeGiNormal(
+      normalRoughness.Load(int3(previousPixel, 0)).xy);
+  historyValid =
+      previousDepth > 0.0 &&
+      relativeDepth <= 0.05 &&
+      dot(centerNormal, previousNormal) >= 0.85;
+  if (!historyValid) return float4(0.0, 0.0, 0.0, 1.0);
+  return history.Load(int3(previousPixel, 0));
+}
+
 float4 CasimirReSTIRGi(
     ByteAddressBuffer frame,
     uint2 pixel,
@@ -145,8 +185,6 @@ float4 CasimirReSTIRGi(
     float thickness) {
   uint2 screenSize = asuint(frame.Load2(224u));
   uint pixelIndex = pixel.y * screenSize.x + pixel.x;
-  Texture2D<float4> previous = ResourceDescriptorHeap[
-      NonUniformResourceIndex(frame.Load(352u))];
   RWTexture2D<float4> current = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(356u))];
   uint tlasSrv = frame.Load(272u);
@@ -244,11 +282,21 @@ float4 CasimirReSTIRGi(
   irradiance = lerp(environment, irradiance, tlasSrv != 0u ? 0.9 : 0.0);
   irradiance = min(irradiance, 2.5.xxx);
   irradiance = CasimirVarianceClampGi(frame, pixel, irradiance);
-  float4 previousValue = previous.Load(int3(pixel, 0));
+  float4 previousValue = float4(irradiance, rtao);
+  float validHistoryWeight = 0.0;
+  if (historyWeight > 0.0) {
+    bool historyValid = false;
+    float4 reprojectedHistory = CasimirLoadReprojectedGiHistory(
+        frame, pixel, normal, historyValid);
+    if (historyValid) {
+      previousValue = reprojectedHistory;
+      validHistoryWeight = historyWeight;
+    }
+  }
   float3 accumulated = lerp(
-      irradiance, previousValue.rgb, 0.9 * historyWeight);
+      irradiance, previousValue.rgb, 0.9 * validHistoryWeight);
   current[pixel] = float4(accumulated,
-      lerp(rtao, previousValue.a, 0.94 * historyWeight));
+      lerp(rtao, previousValue.a, 0.94 * validHistoryWeight));
   // Keep the signal demodulated. Surface albedo, AO, and metalness are applied
   // once in LIGHTING_COMPOSITE_HLSL after all spatial filtering completes.
   return float4(accumulated, current[pixel].a);
