@@ -7,6 +7,11 @@ const INSTANCE_STRIDE = 240;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
 const RT_INSTANCE_META_STRIDE = 32;
+const DYNAMIC_MATERIAL_FLAG = Object.freeze({
+  DOUBLE_SIDED: 1 << 4,
+  HAS_BASE_COLOR: 1 << 10,
+  HAS_EMISSIVE: 1 << 11,
+});
 
 function finite(value, fallback = 0) {
   return Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -502,6 +507,9 @@ export class SceneSyncBridge {
     this._jitterEnabled = options.jitter !== false;
     this._resources = [];
     this._whiteTexture = null;
+    this._normalTexture = null;
+    this._aoMetalTexture = null;
+    this._blackTexture = null;
     this._materialBuffer = null;
     this._instanceBuffer = null;
     this._lightBuffer = null;
@@ -518,18 +526,25 @@ export class SceneSyncBridge {
 
   _ensureDefaultTexture() {
     if (this._whiteTexture || !this.gpu?.isNative) return;
-    this._whiteTexture = this.gpu.createTexture({
-      width: 1,
-      height: 1,
-      format: 'rgba8unorm',
-      usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.COPY_DST,
-    });
-    this.gpu.writeTexture(
-      this._whiteTexture,
-      { width: 1, height: 1 },
-      new Uint8Array([255, 255, 255, 255]),
-    );
-    this._resources.push(this._whiteTexture);
+    const createDefault = (texels) => {
+      const texture = this.gpu.createTexture({
+        width: 1,
+        height: 1,
+        format: 'rgba8unorm',
+        usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.COPY_DST,
+      });
+      this.gpu.writeTexture(
+        texture,
+        { width: 1, height: 1 },
+        new Uint8Array(texels),
+      );
+      this._resources.push(texture);
+      return texture;
+    };
+    this._whiteTexture = createDefault([255, 255, 255, 255]);
+    this._normalTexture = createDefault([128, 128, 255, 255]);
+    this._aoMetalTexture = createDefault([255, 255, 255, 255]);
+    this._blackTexture = createDefault([0, 0, 0, 255]);
   }
 
   _geometry(geometry, object = null) {
@@ -886,10 +901,15 @@ export class SceneSyncBridge {
       return { tlasSrv: 0, rtInstanceMetaSrv: 0 };
     }
     const unique = geometryTables.unique;
+    const skinnedGeometries = new Set(
+      entries
+        .filter((entry) => entry.isSkinnedMesh)
+        .map((entry) => entry.geometry),
+    );
 
     for (const [geometry, base] of unique) {
       if (!base.vertexCount || !base.indexCount) continue;
-      const allowUpdate = geometry.isSkinned === true;
+      const allowUpdate = skinnedGeometries.has(geometry);
       if (geometry.rtBlas &&
           geometry.rtBlasAllowUpdate !== allowUpdate) {
         this.gpu.destroy(geometry.rtBlas);
@@ -1019,6 +1039,9 @@ export class SceneSyncBridge {
       if (index !== undefined && !materialObjects[index]) materialObjects[index] = key;
     }
     const whiteSrv = this.gpu.getDescriptorIndex(this._whiteTexture, 'srv');
+    const normalSrv = this.gpu.getDescriptorIndex(this._normalTexture, 'srv');
+    const aoMetalSrv = this.gpu.getDescriptorIndex(this._aoMetalTexture, 'srv');
+    const blackSrv = this.gpu.getDescriptorIndex(this._blackTexture, 'srv');
     for (let index = 1; index < materialCount; index++) {
       const material = materialObjects[index] ?? {};
       const offset = index * MATERIAL_STRIDE;
@@ -1036,11 +1059,28 @@ export class SceneSyncBridge {
       materialView.setFloat32(offset + 36, finite(material.metalness), true);
       materialView.setFloat32(offset + 40, 0.5, true);
       const doubleSided = material.side === 2 || material.transparent === true;
-      materialView.setUint32(offset + 44, doubleSided ? (1 << 4) : 0, true);
-      materialView.setUint32(offset + 48, whiteSrv, true);
-      materialView.setUint32(offset + 52, whiteSrv, true);
-      materialView.setUint32(offset + 56, whiteSrv, true);
-      materialView.setUint32(offset + 60, whiteSrv, true);
+      const textureConfig =
+        material.casimirTextures ?? material.casimirMaterial ?? null;
+      const flagConfig = material.casimirMaterial ?? textureConfig;
+      let flags = doubleSided ? DYNAMIC_MATERIAL_FLAG.DOUBLE_SIDED : 0;
+      if (flagConfig && Number.isFinite(Number(flagConfig.flags))) {
+        flags = Number(flagConfig.flags) >>> 0;
+      }
+      let baseSrv = whiteSrv;
+      let normalMapSrv = whiteSrv;
+      let metallicAoSrv = whiteSrv;
+      let emissiveSrv = whiteSrv;
+      if (textureConfig) {
+        baseSrv = Number(textureConfig.baseColorSrv) >>> 0 || whiteSrv;
+        normalMapSrv = Number(textureConfig.normalRoughnessSrv) >>> 0 || normalSrv;
+        metallicAoSrv = Number(textureConfig.metallicAoSrv) >>> 0 || aoMetalSrv;
+        emissiveSrv = Number(textureConfig.emissiveSrv) >>> 0 || blackSrv;
+      }
+      materialView.setUint32(offset + 44, flags >>> 0, true);
+      materialView.setUint32(offset + 48, baseSrv >>> 0, true);
+      materialView.setUint32(offset + 52, normalMapSrv >>> 0, true);
+      materialView.setUint32(offset + 56, metallicAoSrv >>> 0, true);
+      materialView.setUint32(offset + 60, emissiveSrv >>> 0, true);
     }
     if (!this._materialBuffer) {
       this._materialBuffer = this.gpu.createBuffer({
@@ -1344,8 +1384,17 @@ export class SceneSyncBridge {
       });
       dynamicObjects.push(object);
     };
-    if (typeof scene?.traverse === 'function') scene.traverse(collect);
-    else directChildren.forEach(collect);
+    if (typeof scene?.traverse === 'function') {
+      scene.traverse(collect);
+    } else {
+      const collectRecursive = (object) => {
+        collect(object);
+        if (Array.isArray(object?.children)) {
+          object.children.forEach(collectRecursive);
+        }
+      };
+      directChildren.forEach(collectRecursive);
+    }
     const tableState = this._writeTables(entries, lights);
     const currentCamera = cameraFrame(
       camera,
