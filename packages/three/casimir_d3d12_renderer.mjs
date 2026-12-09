@@ -1270,6 +1270,7 @@ export class CasimirD3D12Renderer {
     if (!this.domElement) return;
     const width = Math.max(1, Math.round(this._width * this._pixelRatio));
     const height = Math.max(1, Math.round(this._height * this._pixelRatio));
+    this._gpu?.setTargetCanvasSize?.(width, height);
     if (
       this._presentationBackend === 'webgpu' &&
       this._wgpuContext &&

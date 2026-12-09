@@ -377,6 +377,14 @@ export function requestCasimirGpuDevice() {
       return raw.getPassTimings();
     },
 
+    setTargetCanvasSize(width, height) {
+      if (!raw || typeof raw.setTargetCanvasSize !== 'function') return false;
+      return !!raw.setTargetCanvasSize(
+        Math.max(0, Math.trunc(Number(width) || 0)),
+        Math.max(0, Math.trunc(Number(height) || 0)),
+      );
+    },
+
     writeTexture(texture, desc = {}, data) {
       if (!raw) return false;
       const rawWrite = raw.writeTexture;

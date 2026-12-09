@@ -42,6 +42,7 @@ corresponding `apiSupport` entry is true.
 | `createTransientTexture(desc)` | texture resource | Explicit alias group and pass lifetime |
 | `getMemoryStats()` | memory statistics | Transient, committed texture, and DXGI memory |
 | `getPassTimings()` | pass timing snapshot or `null` | Latest completed hardware-timestamped native passes |
+| `setTargetCanvasSize(width, height)` | `boolean` | Binds native frame execution to the active canvas physical size |
 | `writeTexture(texture, desc, data)` | `boolean` | Uploads one mip/array layer rectangle |
 | `loadAssetToBuffer(uri, buffer, options?)` | `boolean` | Authorized DirectStorage transfer |
 | `loadAssetToTexture(uri, texture, options)` | `boolean` | Authorized DirectStorage texture transfer |
@@ -120,6 +121,10 @@ Timestamps resolve through a three-frame readback ring. The snapshot is
 published only after its associated queue fence completes, so querying it never
 waits for the current render frame. A standard browser without the native host
 returns `null`.
+
+`setTargetCanvasSize(width, height)` identifies the primary native presentation
+surface. Canvas surfaces with different dimensions are passed through without
+entering the Native GPU executor, isolating DevTools and unrelated canvases.
 
 ## BLAS descriptor
 

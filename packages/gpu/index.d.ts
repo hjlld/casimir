@@ -1094,6 +1094,8 @@ export interface CasimirNativeGpuDevice {
   getMemoryStats(): CasimirMemoryStats;
   /** Returns the latest completed hardware-timestamped pass snapshot, or null in a standard browser. */
   getPassTimings(): CasimirGpuPassTimings | null;
+  /** Binds native frame execution to the active presentation canvas physical size. */
+  setTargetCanvasSize(width: number, height: number): boolean;
   /**
    * Uploads bytes into one texture mip/array slice.
    *
