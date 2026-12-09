@@ -61,6 +61,7 @@ float4 CasimirLoadReprojectedReflectionHistory(
     ByteAddressBuffer frame,
     uint2 pixel,
     float3 centerNormal,
+    float centerRoughness,
     out bool historyValid) {
   historyValid = false;
   uint2 screenSize = asuint(frame.Load2(224u));
@@ -78,7 +79,7 @@ float4 CasimirLoadReprojectedReflectionHistory(
   historyValid =
       !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
       length(motion) <= 0.08;
-  if (!historyValid) return float4(0.0, 0.0, 0.0, 1.0);
+  if (!historyValid) return float4(0.0, 0.0, 0.0, 0.0);
   int2 previousPixel = clamp(
       (int2)(previousUv * float2(screenSize)),
       int2(0, 0),
@@ -87,14 +88,21 @@ float4 CasimirLoadReprojectedReflectionHistory(
   float previousDepth = depthTexture.Load(int3(previousPixel, 0));
   float relativeDepth =
       abs(previousDepth - centerDepth) / max(abs(centerDepth), 1.0e-5);
-  float3 previousNormal = CasimirDecodeReflectionNormal(
-      normalRoughness.Load(int3(previousPixel, 0)).xy);
+  float4 previousNormalRough =
+      normalRoughness.Load(int3(previousPixel, 0));
+  float3 previousNormal =
+      CasimirDecodeReflectionNormal(previousNormalRough.xy);
+  float4 historySample = history.Load(int3(previousPixel, 0));
+  float previousRoughness =
+      clamp(previousNormalRough.z, 0.12, 1.0);
   historyValid =
       previousDepth > 0.0 &&
       relativeDepth <= 0.05 &&
-      dot(centerNormal, previousNormal) >= 0.85;
-  if (!historyValid) return float4(0.0, 0.0, 0.0, 1.0);
-  return history.Load(int3(previousPixel, 0));
+      dot(centerNormal, previousNormal) >= 0.85 &&
+      historySample.a > 0.0 &&
+      abs(previousRoughness - centerRoughness) <= 0.15;
+  if (!historyValid) return float4(0.0, 0.0, 0.0, 0.0);
+  return historySample;
 }
 
 float3 CasimirRtReflection(
@@ -109,8 +117,20 @@ float3 CasimirRtReflection(
     float ao) {
   RWTexture2D<float4> current = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(364u))];
-  float3 reflected = reflect(-viewDirection, normal);
   uint tlasSrv = frame.Load(272u);
+  bool shouldTrace =
+      roughness < 0.48 &&
+      (roughness < 0.45 || metallic > 0.25) &&
+      tlasSrv != 0u;
+  float3 radiance = float3(0.0, 0.0, 0.0);
+  float hitDistance = 0.0;
+  if (!shouldTrace) {
+    current[pixel] = float4(0.0, 0.0, 0.0, 0.0);
+    return 0.0;
+  }
+  radiance = float3(0.18, 0.23, 0.28) * 0.65;
+  hitDistance = 1000.0;
+  float3 reflected = reflect(-viewDirection, normal);
   float random = CasimirRandom3d(
       pixel, frame.Load(488u), 0xB5297A4Du).y;
   float3 tangent = CasimirOrthogonal(reflected);
@@ -119,38 +139,32 @@ float3 CasimirRtReflection(
   float2 disk = float2(cos(random * 6.2831853), sin(random * 6.2831853)) *
       sqrt(frac(random * 5.17)) * coneAngle;
   float3 direction = normalize(reflected + tangent * disk.x + bitangent * disk.y);
-  float3 radiance = float3(0.18, 0.23, 0.28) * 0.65;
-  float hitDistance = 1000.0;
-  if (roughness < 0.48 &&
-      (roughness < 0.45 || metallic > 0.25) &&
-      tlasSrv != 0u) {
-    RaytracingAccelerationStructure accel =
-        ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
-    RayDesc ray = { worldPosition + normal * 0.018, 0.015, direction, 80.0 };
-    RayQuery<RAY_FLAG_FORCE_OPAQUE |
-             RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(
-        accel,
-        RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES,
-        0xffu,
-        ray);
-    while (query.Proceed()) {}
-    if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
-      hitDistance = query.CommittedRayT();
-      CasimirRtInstanceMeta meta =
-          CasimirLoadRtMeta(frame, query.CommittedInstanceID());
-      uint primitive = query.CommittedPrimitiveIndex();
-      float2 barycentrics = query.CommittedTriangleBarycentrics();
-      float3 hitAlbedo = CasimirEvalHitAlbedo(frame, meta, primitive, barycentrics);
-      float3 hitEmissive = min(
-          CasimirEvalHitEmissive(frame, meta, primitive, barycentrics),
-          12.0.xxx);
-      float3 hitNormal = CasimirEvalHitNormal(
-          frame, meta, primitive, barycentrics);
-      float3 hitPosition = worldPosition + direction * query.CommittedRayT();
-      radiance = hitEmissive + CasimirEvalHitDirect(
-          frame, hitPosition, hitNormal, hitAlbedo, true);
-    }
+  RaytracingAccelerationStructure accel =
+      ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
+  RayDesc ray = { worldPosition + normal * 0.018, 0.015, direction, 80.0 };
+  RayQuery<RAY_FLAG_FORCE_OPAQUE |
+           RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+  query.TraceRayInline(
+      accel,
+      RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES,
+      0xffu,
+      ray);
+  while (query.Proceed()) {}
+  if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+    hitDistance = query.CommittedRayT();
+    CasimirRtInstanceMeta meta =
+        CasimirLoadRtMeta(frame, query.CommittedInstanceID());
+    uint primitive = query.CommittedPrimitiveIndex();
+    float2 barycentrics = query.CommittedTriangleBarycentrics();
+    float3 hitAlbedo = CasimirEvalHitAlbedo(frame, meta, primitive, barycentrics);
+    float3 hitEmissive = min(
+        CasimirEvalHitEmissive(frame, meta, primitive, barycentrics),
+        12.0.xxx);
+    float3 hitNormal = CasimirEvalHitNormal(
+        frame, meta, primitive, barycentrics);
+    float3 hitPosition = worldPosition + direction * query.CommittedRayT();
+    radiance = hitEmissive + CasimirEvalHitDirect(
+        frame, hitPosition, hitNormal, hitAlbedo, true);
   }
   float historyWeight = asfloat(frame.Load(484u));
   float4 history = float4(radiance, hitDistance);
@@ -158,7 +172,7 @@ float3 CasimirRtReflection(
   if (historyWeight > 0.0) {
     bool historyValid = false;
     float4 reprojectedHistory = CasimirLoadReprojectedReflectionHistory(
-        frame, pixel, normal, historyValid);
+        frame, pixel, normal, roughness, historyValid);
     if (historyValid) {
       history = reprojectedHistory;
       validHistoryWeight = historyWeight;

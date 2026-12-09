@@ -39,6 +39,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float4 centerNormalRough = normalRoughness.Load(int3(center, 0));
   float3 centerNormal = CasimirAtrousDecodeNormal(centerNormalRough.xy);
   float roughness = clamp(centerNormalRough.z, 0.12, 1.0);
+  float4 reflectionCenter = reflectionInput.Load(int3(center, 0));
   uint baseStep = max(1u, gParams[1].y);
   float reflectionStepScale = lerp(0.55, 1.35, smoothstep(0.08, 0.7, roughness));
   int giStep = (int)baseStep;
@@ -76,39 +77,53 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         directWeightSum += weight;
       }
 
-      int2 reflectionCoordinate = clamp(
-          center + int2(x * reflectionStep, y * reflectionStep),
-          int2(0, 0),
-          int2(screenSize) - 1);
-      float reflectionDepthValue =
-          depthTexture.Load(int3(reflectionCoordinate, 0));
-      if (reflectionDepthValue > 0.0) {
-        float reflectionRelativeDepth = abs(
-            reflectionDepthValue - centerDepth) /
-            max(abs(centerDepth), 1.0e-5);
-        float3 reflectionNormal = CasimirAtrousDecodeNormal(
-            normalRoughness.Load(int3(reflectionCoordinate, 0)).xy);
-        float alignment = saturate(dot(centerNormal, reflectionNormal));
-        float depthWeight = exp(
-            -reflectionRelativeDepth * (24.0 / max(1.0, (float)baseStep)));
-        float normalWeight = pow(alignment, reflectionNormalPower);
-        float spatialWeight = (x == 0 && y == 0) ? 1.0 : 0.72;
-        float weight = depthWeight * normalWeight * spatialWeight;
-        reflectionAccumulated +=
-            reflectionInput.Load(int3(reflectionCoordinate, 0)).rgb * weight;
-        reflectionWeightSum += weight;
+      if (reflectionCenter.a > 0.0) {
+        int2 reflectionCoordinate = clamp(
+            center + int2(x * reflectionStep, y * reflectionStep),
+            int2(0, 0),
+            int2(screenSize) - 1);
+        float4 reflectionSample =
+            reflectionInput.Load(int3(reflectionCoordinate, 0));
+        if (reflectionSample.a <= 0.0) continue;
+        float reflectionDepthValue =
+            depthTexture.Load(int3(reflectionCoordinate, 0));
+        if (reflectionDepthValue > 0.0) {
+          float reflectionRelativeDepth = abs(
+              reflectionDepthValue - centerDepth) /
+              max(abs(centerDepth), 1.0e-5);
+          float4 reflectionNormalRough =
+              normalRoughness.Load(int3(reflectionCoordinate, 0));
+          float3 reflectionNormal =
+              CasimirAtrousDecodeNormal(reflectionNormalRough.xy);
+          float neighborRoughness =
+              clamp(reflectionNormalRough.z, 0.12, 1.0);
+          float roughnessWeight =
+              exp(-abs(neighborRoughness - roughness) * 16.0);
+          float alignment = saturate(dot(centerNormal, reflectionNormal));
+          float depthWeight = exp(
+              -reflectionRelativeDepth * (24.0 / max(1.0, (float)baseStep)));
+          float normalWeight = pow(alignment, reflectionNormalPower);
+          float spatialWeight = (x == 0 && y == 0) ? 1.0 : 0.72;
+          float weight =
+              depthWeight * normalWeight * spatialWeight * roughnessWeight;
+          reflectionAccumulated += reflectionSample.rgb * weight;
+          reflectionWeightSum += weight;
+        }
       }
     }
   }
 
   float4 giCenter = giInput.Load(int3(center, 0));
-  float3 reflectionCenter = reflectionInput.Load(int3(center, 0)).rgb;
   giOutput[threadId.xy] = giWeightSum > 1.0e-5
       ? float4(giAccumulated / giWeightSum, giCenter.a)
       : giCenter;
-  reflectionOutput[threadId.xy] = reflectionWeightSum > 1.0e-5
-      ? float4(reflectionAccumulated / reflectionWeightSum, 1.0)
-      : float4(reflectionCenter, 1.0);
+  reflectionOutput[threadId.xy] = reflectionCenter.a <= 0.0
+      ? float4(0.0, 0.0, 0.0, 0.0)
+      : reflectionWeightSum > 1.0e-5
+        ? float4(
+            reflectionAccumulated / reflectionWeightSum,
+            reflectionCenter.a)
+        : reflectionCenter;
   float3 directCenter = directInput.Load(int3(center, 0)).rgb;
   directOutput[threadId.xy] = directWeightSum > 1.0e-5
       ? float4(directAccumulated / directWeightSum, 1.0)
@@ -228,7 +243,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       reflection, reflectionRadiance, metallicEnvWeight);
   }
   float roughnessResponse =
-      1.0 - smoothstep(0.18, 0.55, roughness);
+      1.0 - smoothstep(0.18, 0.45, roughness);
   float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
       lerp(roughnessResponse, 1.0, metallic) * specOcclusion;
   float3 color = directTotal + indirect + reflectionContribution;
