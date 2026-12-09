@@ -83,12 +83,19 @@ float3 CasimirRtReflection(
   float3 direction = normalize(reflected + tangent * disk.x + bitangent * disk.y);
   float3 radiance = float3(0.18, 0.23, 0.28) * 0.65;
   float hitDistance = 1000.0;
-  if ((roughness < 0.45 || metallic > 0.25) && tlasSrv != 0u) {
+  if (roughness < 0.48 &&
+      (roughness < 0.45 || metallic > 0.25) &&
+      tlasSrv != 0u) {
     RaytracingAccelerationStructure accel =
         ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
     RayDesc ray = { worldPosition + normal * 0.018, 0.015, direction, 80.0 };
-    RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
+    RayQuery<RAY_FLAG_FORCE_OPAQUE |
+             RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+    query.TraceRayInline(
+        accel,
+        RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES,
+        0xffu,
+        ray);
     while (query.Proceed()) {}
     if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
       hitDistance = query.CommittedRayT();
@@ -104,7 +111,7 @@ float3 CasimirRtReflection(
           frame, meta, primitive, barycentrics);
       float3 hitPosition = worldPosition + direction * query.CommittedRayT();
       radiance = hitEmissive + CasimirEvalHitDirect(
-          frame, hitPosition, hitNormal, hitAlbedo);
+          frame, hitPosition, hitNormal, hitAlbedo, true);
     }
   }
   float4 history = previous.Load(int3(pixel, 0));

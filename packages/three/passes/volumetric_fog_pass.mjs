@@ -39,6 +39,7 @@ float CasimirVolShadow(
       clamp(distanceToLight, 0.05, 64.0)
   };
   RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
+           RAY_FLAG_FORCE_OPAQUE |
            RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
   query.TraceRayInline(accel, RAY_FLAG_NONE, 0xffu, ray);
   while (query.Proceed()) {}
@@ -51,6 +52,7 @@ float3 CasimirVolumetricLightContribution(
     float3 samplePosition,
     float3 rayDirection,
     uint step,
+    uint clusterSlot,
     uint tlasSrv,
     float godStrength) {
   CasimirLight light = CasimirLoadLight(lights, lightIndex);
@@ -68,7 +70,8 @@ float3 CasimirVolumetricLightContribution(
   float visibility = 1.0;
   const bool heroShadowSample = lightIndex == 0u && (step & 1u) == 0u;
   const bool practicalShadowSample =
-      lightIndex != 0u && light.volumetricScatter >= 0.2 &&
+      lightIndex != 0u && clusterSlot < 2u &&
+      light.volumetricScatter >= 0.2 &&
       (step & 7u) == 0u;
   if (heroShadowSample || practicalShadowSample) {
     visibility = CasimirVolShadow(
@@ -125,7 +128,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   };
   uint bayerIndex = ((pixel.y & 3u) << 2u) | (pixel.x & 3u);
   float orderedJitter = bayer4x4[bayerIndex];
-  uint stepCount = clamp((uint)asfloat(frame.Load(472u)), 16u, 48u);
+  uint stepCount = clamp((uint)asfloat(frame.Load(472u)), 16u, 24u);
   float stepSize = maxDistance / max((float)stepCount, 1.0);
   float hazeDensity = max(asfloat(frame.Load(460u)), 0.0);
   float heightFalloff = max(asfloat(frame.Load(464u)), 0.0);
@@ -136,6 +139,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 scattered = 0.0;
   float transmittance = 1.0;
   for (uint step = 0u; step < stepCount; ++step) {
+    if (transmittance < 0.02) break;
     float distanceAlongRay = (step + orderedJitter) * stepSize;
     float3 samplePosition = cameraPosition + rayDirection * distanceAlongRay;
     float heightDensity = max(
@@ -147,7 +151,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float3 localScatter = 0.0;
     if (lightCount > 0u) {
       localScatter += CasimirVolumetricLightContribution(
-          lights, 0u, samplePosition, rayDirection, step, tlasSrv,
+          lights, 0u, samplePosition, rayDirection, step, 0u, tlasSrv,
           godStrength);
     }
     uint clusterLightCount = min(
@@ -157,7 +161,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           CasimirClusterLightIndex(frame, samplePosition, slot);
       if (lightIndex >= lightCount || lightIndex == 0u) continue;
       localScatter += CasimirVolumetricLightContribution(
-          lights, lightIndex, samplePosition, rayDirection, step, tlasSrv,
+          lights, lightIndex, samplePosition, rayDirection, step, slot, tlasSrv,
           godStrength);
     }
     scattered += localScatter * density * transmittance;

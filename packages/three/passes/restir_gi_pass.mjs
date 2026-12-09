@@ -3,7 +3,8 @@ float3 CasimirEvalHitDirect(
     ByteAddressBuffer frame,
     float3 hitPosition,
     float3 hitNormal,
-    float3 hitAlbedo) {
+    float3 hitAlbedo,
+    bool traceShadow) {
   ByteAddressBuffer lights =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(304u))];
   uint lightCount = frame.Load(240u);
@@ -35,9 +36,12 @@ float3 CasimirEvalHitDirect(
       light, hitPosition, toLight, distanceToLight);
   float nDotL = saturate(dot(hitNormal, toLight));
   if (nDotL <= 0.0 || attenuation <= 0.0) return 0.0;
-  float visibility = CasimirSoftShadowVisibility(
-      tlasSrv, light, hitPosition, hitNormal,
-      frac(dot(hitPosition.xz, float2(0.173, 0.317)) + 0.211));
+  float visibility = 1.0;
+  if (traceShadow) {
+    visibility = CasimirSoftShadowVisibility(
+        tlasSrv, light, hitPosition, hitNormal,
+        frac(dot(hitPosition.xz, float2(0.173, 0.317)) + 0.211));
+  }
   float3 lightRadiance = light.color * light.intensity *
       nDotL * attenuation * visibility;
   return min(hitAlbedo / CasimirPi * lightRadiance, 6.0.xxx);
@@ -146,7 +150,9 @@ float4 CasimirReSTIRGi(
   RWTexture2D<float4> current = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(356u))];
   uint tlasSrv = frame.Load(272u);
-  float3 randomSource = CasimirRandom3d(pixel, frame.Load(488u), 0x7A31D02Fu);
+  uint frameIndex = frame.Load(488u);
+  float historyWeight = asfloat(frame.Load(484u));
+  float3 randomSource = CasimirRandom3d(pixel, frameIndex, 0x7A31D02Fu);
   float random = randomSource.x;
   float2 disk = float2(cos(random * 6.2831853), sin(random * 6.2831853)) *
       sqrt(frac(random * 7.31));
@@ -178,7 +184,7 @@ float4 CasimirReSTIRGi(
           frame, meta, query.CommittedPrimitiveIndex(), barycentrics);
       float3 hitPosition = worldPosition + direction * hitDistance;
       irradiance = CasimirEvalHitDirect(
-          frame, hitPosition, hitNormal, hitAlbedo) + hitEmissive;
+          frame, hitPosition, hitNormal, hitAlbedo, false) + hitEmissive;
     }
   }
   float rtaoSum = 0.0;
@@ -188,9 +194,12 @@ float4 CasimirReSTIRGi(
     const uint aoSalts[4] = {
         0x3C6EF372u, 0xBB67AE85u, 0x510E527Fu, 0x9B05688Cu
     };
-    for (uint aoIdx = 0u; aoIdx < 4u; ++aoIdx) {
-      float3 aoRand = CasimirRandom3d(pixel, frame.Load(488u), aoSalts[aoIdx]);
-      float aoAngle = (aoIdx * 1.5707963) + aoRand.x * 1.5707963;
+    if (historyWeight < 0.05) {
+      uint quadrant =
+          (frameIndex + ((pixel.x & 1u) | ((pixel.y & 1u) << 1u))) & 3u;
+      float3 aoRand = CasimirRandom3d(
+          pixel, frameIndex, aoSalts[quadrant]);
+      float aoAngle = (quadrant * 1.5707963) + aoRand.x * 1.5707963;
       float aoCosTheta = lerp(0.12, 0.72, aoRand.y);
       float aoSinTheta = sqrt(max(1.0 - aoCosTheta * aoCosTheta, 0.0));
       float3 aoDir = normalize(
@@ -205,7 +214,27 @@ float4 CasimirReSTIRGi(
       while (aoQuery.Proceed()) {}
       float aoHit = aoQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT
           ? aoQuery.CommittedRayT() : 1.1;
-      rtaoSum += saturate(aoHit / 1.1);
+      rtaoSum = 4.0 * saturate(aoHit / 1.1);
+    } else {
+      for (uint aoIdx = 0u; aoIdx < 4u; ++aoIdx) {
+        float3 aoRand = CasimirRandom3d(pixel, frameIndex, aoSalts[aoIdx]);
+        float aoAngle = (aoIdx * 1.5707963) + aoRand.x * 1.5707963;
+        float aoCosTheta = lerp(0.12, 0.72, aoRand.y);
+        float aoSinTheta = sqrt(max(1.0 - aoCosTheta * aoCosTheta, 0.0));
+        float3 aoDir = normalize(
+            normal * aoCosTheta +
+            tangent * (cos(aoAngle) * aoSinTheta) +
+            bitangent * (sin(aoAngle) * aoSinTheta));
+        RayDesc aoRay = { worldPosition + normal * 0.012, 0.008, aoDir, 1.1 };
+        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
+                 RAY_FLAG_FORCE_OPAQUE |
+                 RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> aoQuery;
+        aoQuery.TraceRayInline(aoAccel, RAY_FLAG_NONE, 0xffu, aoRay);
+        while (aoQuery.Proceed()) {}
+        float aoHit = aoQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT
+            ? aoQuery.CommittedRayT() : 1.1;
+        rtaoSum += saturate(aoHit / 1.1);
+      }
     }
   } else {
     rtaoSum = 4.0;
@@ -216,7 +245,6 @@ float4 CasimirReSTIRGi(
   irradiance = min(irradiance, 2.5.xxx);
   irradiance = CasimirVarianceClampGi(frame, pixel, irradiance);
   float4 previousValue = previous.Load(int3(pixel, 0));
-  float historyWeight = asfloat(frame.Load(484u));
   float3 accumulated = lerp(
       irradiance, previousValue.rgb, 0.9 * historyWeight);
   current[pixel] = float4(accumulated,

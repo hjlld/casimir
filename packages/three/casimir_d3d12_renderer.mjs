@@ -500,7 +500,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   };
   float localLightScores[4] = { -1.0, -1.0, -1.0, -1.0 };
   uint clusterLightCount =
-      min(CasimirClusterLightCount(frame, worldPosition), 80u);
+      min(CasimirClusterLightCount(frame, worldPosition), 24u);
   for (uint clusterSlot = 0u;
        clusterSlot < clusterLightCount;
        ++clusterSlot) {
@@ -533,7 +533,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     if (lightIndex >= lightCount) continue;
     CasimirLight light = CasimirLoadLight(lights, lightIndex);
     float visibility = 1.0;
-    if (localSlot < 4u) {
+    if (localSlot < 2u) {
       visibility = CasimirSoftShadowVisibility(
           tlasSrv, light, worldPosition, normal,
           frac(randomShadow + 0.173 * (float)(localSlot + 1u)));
