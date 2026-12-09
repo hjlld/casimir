@@ -42,6 +42,7 @@ export const CASIMIR_GPU_FRAME_OP = Object.freeze({
   RUN_DENOISER: 12,
   COMPOSITE_CANVAS: 13,
   UPDATE_TLAS: 9,
+  TIMESTAMP_MARKER: 39,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -369,6 +370,11 @@ export function requestCasimirGpuDevice() {
         videoMemoryBudgetBytes: 0,
         videoMemoryUsageBytes: 0,
       };
+    },
+
+    getPassTimings() {
+      if (!raw || typeof raw.getPassTimings !== 'function') return null;
+      return raw.getPassTimings();
     },
 
     writeTexture(texture, desc = {}, data) {

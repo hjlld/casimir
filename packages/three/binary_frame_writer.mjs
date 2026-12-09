@@ -7,6 +7,7 @@ const DISPATCH_MESH_BYTES = 276;
 const EXECUTE_INDIRECT_BYTES = 288;
 const COMPOSITE_CANVAS_BYTES = 16;
 const RUN_DENOISER_BYTES = 336;
+const TIMESTAMP_MARKER_BYTES = 40;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -234,6 +235,29 @@ export class BinaryFrameCommandWriter {
     return this;
   }
 
+  timestampMarker(passId, phase, name) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.TIMESTAMP_MARKER,
+      TIMESTAMP_MARKER_BYTES,
+    );
+    this.writeU32(passId);
+    this.writeU32(phase === 1 ? 1 : 0);
+    const encoded = new TextEncoder().encode(String(name || ''));
+    for (let index = 0; index < 32; index++) {
+      const value = index < encoded.length && encoded[index] < 0x80
+        ? encoded[index]
+        : 0;
+      this._ensure(1);
+      this._view.setUint8(this._length++, value);
+    }
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.TIMESTAMP_MARKER,
+      offset,
+      TIMESTAMP_MARKER_BYTES,
+    );
+    return this;
+  }
+
   executeIndirect(desc) {
     const offset = this._begin(CASIMIR_GPU_FRAME_OP.EXECUTE_INDIRECT, EXECUTE_INDIRECT_BYTES);
     const constants = this._constants(desc?.constants);
@@ -279,4 +303,5 @@ export const BINARY_FRAME_SIZES = Object.freeze({
   EXECUTE_INDIRECT_BYTES,
   COMPOSITE_CANVAS_BYTES,
   RUN_DENOISER_BYTES,
+  TIMESTAMP_MARKER_BYTES,
 });

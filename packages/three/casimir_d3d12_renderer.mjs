@@ -2711,13 +2711,16 @@ export class CasimirD3D12Renderer {
         this._visibleDecalArgsBuffer,
       ],
     );
+    if (binary) this._writer.timestampMarker(2, 0, 'LightCluster');
     dispatchCompute(
       this._lightClusterPipeline,
       [this._frameSrv, this._lightClusterUav],
       [Math.ceil(16 / 8), Math.ceil(9 / 8), 24],
       [this._lightClusterBuffer],
     );
+    if (binary) this._writer.timestampMarker(2, 1, 'LightCluster');
     if (binary) {
+      this._writer.timestampMarker(1, 0, 'GBuffer');
       this._writer.beginRenderPass({
         colors: [
           { texture: this._rt0, loadOp: 'clear', clear: [0, 0, 0, 0] },
@@ -2767,6 +2770,8 @@ export class CasimirD3D12Renderer {
         ],
       });
       this._writer.endRenderPass();
+      this._writer.timestampMarker(1, 1, 'GBuffer');
+      this._writer.timestampMarker(3, 0, 'ReSTIR_DI');
       this._writer.dispatchCompute({
         pipeline: this._lightingPipeline,
         workgroups: [
@@ -2777,6 +2782,10 @@ export class CasimirD3D12Renderer {
         constants: [this._frameSrv, this._lightingUav],
         uavs: [this._lightingOut],
       });
+      this._writer.timestampMarker(3, 1, 'ReSTIR_DI');
+      this._writer.timestampMarker(4, 0, 'ReSTIR_GI_RTAO');
+      this._writer.timestampMarker(4, 1, 'ReSTIR_GI_RTAO');
+      this._writer.timestampMarker(6, 0, 'ATrous_Denoise');
       if (!this._useDlssRrThisFrame) {
         dispatchCompute(
         this._atrousPipeline,
@@ -2840,6 +2849,8 @@ export class CasimirD3D12Renderer {
         [this._giDenoiseA, this._reflectionDenoiseA, this._directDenoiseA],
       );
       }
+      this._writer.timestampMarker(6, 1, 'ATrous_Denoise');
+      this._writer.timestampMarker(5, 0, 'RT_Reflection');
       dispatchCompute(
         this._compositePipeline,
         [
@@ -2869,6 +2880,7 @@ export class CasimirD3D12Renderer {
         ],
         [this._compositeOut],
       );
+      this._writer.timestampMarker(5, 1, 'RT_Reflection');
       this._writer.beginRenderPass({
         colors: [{ texture: this._compositeOut, loadOp: 'load' }],
         depth: { texture: this._depth, loadOp: 'load' },
@@ -2887,8 +2899,11 @@ export class CasimirD3D12Renderer {
         ],
       });
       this._writer.endRenderPass();
+      this._writer.timestampMarker(8, 0, 'Upscaler_DLSS_FSR');
       if (this._useDlssRrThisFrame) dispatchDlssRr();
       else if (this._useFsr3ThisFrame) dispatchFsr3();
+      this._writer.timestampMarker(8, 1, 'Upscaler_DLSS_FSR');
+      this._writer.timestampMarker(7, 0, 'Volumetric_Fog');
       if (this._enableVolumetric) {
         this._writer.dispatchCompute({
           pipeline: this._volumetricPipeline,
@@ -2902,6 +2917,8 @@ export class CasimirD3D12Renderer {
         });
         dispatchVolumetricSmooth();
       }
+      this._writer.timestampMarker(7, 1, 'Volumetric_Fog');
+      this._writer.timestampMarker(9, 0, 'Bloom_PostAgX');
       if (this._enablePostProcessing) {
         dispatchBloom();
         this._writer.dispatchCompute({
@@ -2915,6 +2932,7 @@ export class CasimirD3D12Renderer {
           uavs: [this._recordTarget, this._canvasTarget],
         });
       }
+      this._writer.timestampMarker(9, 1, 'Bloom_PostAgX');
       this._writer.compositeToCanvas({
         source: this._enablePostProcessing ? this._canvasTarget : this._lightingOut,
         mode: 'replace',
@@ -3305,12 +3323,18 @@ export class CasimirD3D12Renderer {
         framesExecuted: this._fallback?.framesExecuted || 0,
         errorSeq: 0,
         binaryFastPath: false,
+        passTimings: null,
+        nativeFps: 0,
         width: this._width,
         height: this._height,
       };
     }
     const lastDiag = this._gpu.getLastShaderDiag();
     const lastError = this._gpu.getLastError();
+    const passTimings =
+      typeof this._gpu.getPassTimings === 'function'
+        ? this._gpu.getPassTimings()
+        : null;
     let motionMean = 0;
     if (this._dlssProjectionMatrix &&
         this._dlssPreviousProjectionForFrame &&
@@ -3340,6 +3364,8 @@ export class CasimirD3D12Renderer {
       binaryFastPath: this._stats.binaryFastPath,
       submitResult: this._stats.submitResult,
       visibleMeshlets: this._stats.visibleMeshlets,
+      passTimings,
+      nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
       height: this._targetHeight || this._height,
       adapter: this._gpu.getAdapterInfo(),

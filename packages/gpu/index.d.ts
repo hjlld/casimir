@@ -434,6 +434,28 @@ export interface CasimirMemoryStats {
   videoMemoryUsageBytes: number;
 }
 
+/** One hardware-timestamped native render/compute/upscaler pass. */
+export interface CasimirGpuPassTiming {
+  /** Stable pass identifier supplied by the frame producer. */
+  passId: number;
+  /** 1=RenderPass, 2=Compute, 3=Upscaler/Denoiser, 4=Other. */
+  opType: number;
+  /** Hardware GPU duration in milliseconds. */
+  gpuMs: number;
+  /** Short ASCII pass name. */
+  name: string;
+}
+
+/** Latest completed native GPU pass timing snapshot. */
+export interface CasimirGpuPassTimings {
+  valid: boolean;
+  frameSeq: number;
+  totalGpuMs: number;
+  cpuSubmitMs: number;
+  nativeFps: number;
+  passes: CasimirGpuPassTiming[];
+}
+
 /** Options for a DirectStorage-backed mounted asset transfer. */
 export interface CasimirAssetBufferLoadOptions {
   /** Destination byte offset. D3D12 buffer copies require 4-byte alignment. */
@@ -1070,6 +1092,8 @@ export interface CasimirNativeGpuDevice {
   createTransientTexture(desc: CasimirTransientTextureDescriptor): CasimirTextureResource;
   /** Returns transient-pool and DXGI video-memory accounting. */
   getMemoryStats(): CasimirMemoryStats;
+  /** Returns the latest completed hardware-timestamped pass snapshot, or null in a standard browser. */
+  getPassTimings(): CasimirGpuPassTimings | null;
   /**
    * Uploads bytes into one texture mip/array slice.
    *
@@ -1184,6 +1208,7 @@ export declare const CASIMIR_GPU_FRAME_OP: Readonly<{
   DISPATCH_RAYS: 30;
   ACQUIRE_TRANSIENT_TEXTURE: 37;
   RELEASE_TRANSIENT_TEXTURE: 38;
+  TIMESTAMP_MARKER: 39;
   DISPATCH_COMPUTE: 11;
   RUN_DENOISER: 12;
   COMPOSITE_CANVAS: 13;

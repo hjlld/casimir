@@ -41,6 +41,7 @@ corresponding `apiSupport` entry is true.
 | `createTexture(desc?)` | texture resource | Canvas-sized textures use width/height 0 |
 | `createTransientTexture(desc)` | texture resource | Explicit alias group and pass lifetime |
 | `getMemoryStats()` | memory statistics | Transient, committed texture, and DXGI memory |
+| `getPassTimings()` | pass timing snapshot or `null` | Latest completed hardware-timestamped native passes |
 | `writeTexture(texture, desc, data)` | `boolean` | Uploads one mip/array layer rectangle |
 | `loadAssetToBuffer(uri, buffer, options?)` | `boolean` | Authorized DirectStorage transfer |
 | `loadAssetToTexture(uri, texture, options)` | `boolean` | Authorized DirectStorage texture transfer |
@@ -108,6 +109,17 @@ When `bytesPerRow` is 0, compressed rows are interpreted as compact
 `ceil(width / 4) * blockBytes` rows and can use DirectStorage texture-region
 transfer. A non-zero value selects an explicitly pitched source. All BC formats
 support full-size 2x2 and 1x1 tail mips.
+
+## GPU pass timings
+
+`getPassTimings()` returns the latest completed native snapshot as
+`{ valid, frameSeq, totalGpuMs, cpuSubmitMs, nativeFps, passes }`. Each pass
+contains `passId`, `opType`, `name`, and hardware-timestamped `gpuMs`.
+
+Timestamps resolve through a three-frame readback ring. The snapshot is
+published only after its associated queue fence completes, so querying it never
+waits for the current render frame. A standard browser without the native host
+returns `null`.
 
 ## BLAS descriptor
 
