@@ -664,7 +664,7 @@ float3 CasimirDustLighting(
   }
 
   uint clusterCount = min(
-      CasimirClusterLightCount(frame, samplePosition), 6u);
+      CasimirClusterLightCount(frame, samplePosition), 80u);
   for (uint slot = 0u; slot < clusterCount; ++slot) {
     uint lightIndex =
         CasimirClusterLightIndex(frame, samplePosition, slot);

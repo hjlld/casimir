@@ -949,6 +949,12 @@ export class SceneSyncBridge {
       metaView.setUint32(offset + 16, 0, true);
       const blas = entry.geometry.rtBlas;
       if (!blas) continue;
+      const material = entry.material;
+      const flagConfig =
+        material?.casimirMaterial ?? material?.casimirTextures ?? null;
+      const materialFlags = Number(flagConfig?.flags) >>> 0;
+      const alphaMode = (materialFlags >> 2) & 3;
+      if (material?.transparent === true || alphaMode !== 0) continue;
       tlasInstances.push({
         blas,
         instanceId: index,

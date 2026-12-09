@@ -12,7 +12,7 @@ float3 CasimirEvalHitDirect(
   uint bestIndex = 0xffffffffu;
   float bestScore = -1.0;
   uint clusterLightCount = min(
-      CasimirClusterLightCount(frame, hitPosition), 4u);
+      CasimirClusterLightCount(frame, hitPosition), 80u);
   for (uint slot = 0u; slot < clusterLightCount; ++slot) {
     uint index = CasimirClusterLightIndex(frame, hitPosition, slot);
     if (index >= lightCount) continue;
