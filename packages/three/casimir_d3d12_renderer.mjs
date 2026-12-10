@@ -685,10 +685,14 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         mainVisibility;
   }
 
-  uint localLightIndices[4] = {
+  uint localLightIndices[8] = {
+      0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
       0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu
   };
-  float localLightScores[4] = { -1.0, -1.0, -1.0, -1.0 };
+  float localLightScores[8] = {
+      -1.0, -1.0, -1.0, -1.0,
+      -1.0, -1.0, -1.0, -1.0
+  };
   uint clusterLightCount =
       min(CasimirClusterLightCount(frame, worldPosition), 80u);
   for (uint clusterSlot = 0u;
@@ -713,9 +717,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float score = candidateNdotL * candidateAttenuation *
         CasimirLuminance(candidate.color) * candidate.intensity;
     if (score <= 0.0) continue;
-    for (uint localSlot = 0u; localSlot < 4u; ++localSlot) {
+    for (uint localSlot = 0u; localSlot < 8u; ++localSlot) {
       if (score > localLightScores[localSlot]) {
-        for (uint move = 3u; move > localSlot; --move) {
+        for (uint move = 7u; move > localSlot; --move) {
           localLightScores[move] = localLightScores[move - 1u];
           localLightIndices[move] = localLightIndices[move - 1u];
         }
@@ -729,10 +733,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 deterministicLocalUnshadowed = 0.0;
   bool hasPositiveCandidate = false;
   uint directVisibilityMask = 0u;
-  uint localFallbackIndices[4] = {
-      0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu
-  };
-  for (uint localSlot = 0u; localSlot < 4u; ++localSlot) {
+  for (uint localSlot = 0u; localSlot < 8u; ++localSlot) {
     uint lightIndex = localLightIndices[localSlot];
     if (lightIndex >= lightCount) continue;
     hasPositiveCandidate = true;
@@ -740,7 +741,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float visibility = CasimirSoftShadowVisibility(
         directTlasSrv, light, worldPosition, normal,
         frac(randomShadow + 0.173 * (float)(localSlot + 1u)), rayMask);
-    if (visibility > 0.5 && localSlot < 4u) {
+    if (visibility > 0.5) {
       directVisibilityMask |= 1u << localSlot;
     } else if (isDynamicReceiver && diagStatsUav != 0u) {
       float ignoredHitDistance;
@@ -763,55 +764,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     deterministicLocalDirect += localContribution * visibility;
   }
 
-  if (isDynamicReceiver &&
-      dot(deterministicLocalDirect, float3(0.2126, 0.7152, 0.0722)) <
-          0.002) {
-    uint fallbackSlots = 0u;
-    for (uint fallbackClusterSlot = 4u;
-         fallbackClusterSlot < clusterLightCount && fallbackSlots < 4u;
-         ++fallbackClusterSlot) {
-      uint fallbackIndex =
-          CasimirClusterLightIndex(
-              frame, worldPosition, fallbackClusterSlot);
-      if (fallbackIndex >= lightCount || fallbackIndex == 0u) continue;
-      bool alreadySelected = false;
-      for (uint selectedSlot = 0u; selectedSlot < 4u; ++selectedSlot) {
-        alreadySelected =
-            alreadySelected || fallbackIndex == localLightIndices[selectedSlot];
-      }
-      if (alreadySelected) continue;
-      CasimirLight fallbackLight =
-          CasimirLoadLight(lights, fallbackIndex);
-      float3 fallbackContribution = CasimirEvaluateDirectLightEx(
-          fallbackLight, worldPosition, normal, viewDirection, albedo,
-          metallic, roughness, f0, intensityScale, characterMask);
-      if (dot(fallbackContribution, float3(0.2126, 0.7152, 0.0722)) <
-          0.002) {
-        continue;
-      }
-      float fallbackVisibility = CasimirSoftShadowVisibility(
-          directTlasSrv, fallbackLight, worldPosition, normal,
-          frac(randomShadow + 0.271 + 0.137 * (float)fallbackSlots),
-          rayMask);
-      float3 fallbackVisibleContribution =
-          fallbackContribution * fallbackVisibility;
-      if (dot(fallbackVisibleContribution,
-              float3(0.2126, 0.7152, 0.0722)) < 0.002) {
-        continue;
-      }
-      deterministicLocalDirect += fallbackVisibleContribution;
-      localFallbackIndices[fallbackSlots] = fallbackIndex;
-      ++fallbackSlots;
-    }
-  }
-
   float3 selectedIrradiance = 0.0;
   bool selectedIsDeterministic = false;
-  for (uint localSlot = 0u; localSlot < 4u; ++localSlot) {
+  for (uint localSlot = 0u; localSlot < 8u; ++localSlot) {
     selectedIsDeterministic =
         selectedIsDeterministic || selectedLight == localLightIndices[localSlot];
-    selectedIsDeterministic =
-        selectedIsDeterministic || selectedLight == localFallbackIndices[localSlot];
   }
   if (selectedLight < lightCount && selectedLight != 0u &&
       directReservoirWeight > 0.0 && !selectedIsDeterministic) {
@@ -905,7 +862,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             CasimirClusterLightIndex(frame, worldPosition, recoverySlot);
         if (recoveryIndex >= lightCount || recoveryIndex == 0u) continue;
         bool alreadySelected = false;
-        for (uint selectedSlot = 0u; selectedSlot < 4u; ++selectedSlot) {
+        for (uint selectedSlot = 0u; selectedSlot < 8u; ++selectedSlot) {
           alreadySelected =
               alreadySelected || recoveryIndex == localLightIndices[selectedSlot];
         }
@@ -1100,6 +1057,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           detailBase + 160u,
           CasimirClusterIndexFromWorld(frame, worldPosition));
       diagnostics.Store(detailBase + 164u, clusterLightCount);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, detailBase + 168u, 0.0);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, detailBase + 172u, 0.0);
       for (uint detailLightSlot = 0u;
            detailLightSlot < 4u;
            ++detailLightSlot) {
@@ -2423,6 +2384,8 @@ export class CasimirD3D12Renderer {
         mainDirectLuminance: floats[offset + 37],
         clusterLightCount: words[offset + 38],
         clusterIndex: words[offset + 40],
+        fallbackActive: floats[offset + 42] > 0.5,
+        fallbackSlots: floats[offset + 43],
         localLights: Array.from({ length: 4 }, (_, slot) => {
           const lightOffset = offset + 44 + slot * 10;
           return {
@@ -2510,6 +2473,8 @@ export class CasimirD3D12Renderer {
       p25: percentile(0.25),
       median: percentile(0.50),
       mean: weighted / dynamicPixels,
+      histogramTotal: histogram.reduce((sum, value) => sum + value, 0),
+      weightedLuminanceRaw: weighted,
       p90: percentile(0.90),
       bin0Pixels: histogram[0],
       bin0Ratio: histogram[0] / dynamicPixels,
