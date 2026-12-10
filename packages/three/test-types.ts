@@ -134,7 +134,48 @@ const physicsBody = physics.addBody({
   position: [0, 2, 0],
   rotation: [0, 0, 0, 1],
 }, physicsMesh);
+if (!physicsBody) throw new Error('native body unavailable');
 physics.applyImpulse(physicsBody, [1, 0, 0]);
+physics.applyForce(physicsBody, [0, 1, 0]);
+const physicsShape = physics.createShape({
+  shapeType: 'sphere',
+  radius: 0.25,
+});
+physics.destroyShape(physicsShape);
+const rayOrigins = new Float32Array([0, 3, 0]);
+const rayDirections = new Float32Array([0, -1, 0]);
+const rayDistances = new Float32Array([5]);
+const rayHits: number = physics.raycastBatch(
+  rayOrigins,
+  rayDirections,
+  rayDistances,
+);
+void rayHits;
+const physicsHit = physics.shapeCast({
+  shapeType: 'sphere',
+  radius: 0.25,
+  position: [0, 3, 0],
+  direction: [0, -5, 0],
+});
+void physicsHit;
+physics.drainContactEvents();
+const hinge = physics.addConstraint({
+  type: 1,
+  bodyA: 0,
+  bodyB: physicsBody,
+  pointA: [0, 2, 0],
+  pointB: [0, 2, 0],
+  axis: [0, 0, 1],
+});
+physics.removeConstraint(hinge);
+const character = physics.createCharacter({
+  radius: 0.3,
+  halfHeight: 0.45,
+  position: [0, 0.1, 0],
+  stepUpHeight: 0.35,
+}, physicsMesh);
+physics.updateCharacter(character, 1 / 60, [1, 0, 0]);
+physics.destroyCharacter(character);
 physics.step(1 / 60);
 const activeTransforms: number = physics.syncTransforms();
 void activeTransforms;

@@ -1,26 +1,20 @@
-// Tier 2 rigid-body bridge for Casimir's native physics ABI.
-//
-// The render loop performs one TypedArray snapshot per frame. Bodies are never
-// queried one at a time from JavaScript.
+// Tier 2 Three.js bridge built strictly on @casimir-gpu/jolt-physics.
+
+import { requestCasimirPhysics } from '../jolt-physics/index.mjs';
 
 const FIXED_STEP_SECONDS = 1 / 60;
 const MAX_FRAME_DELTA_SECONDS = 0.25;
 const DEFAULT_MAX_SUBSTEPS = 4;
 const INVALID_HANDLE = 0;
 
-function resolvePhysicsApi(api) {
-  const native = api ?? globalThis.window?.casimir?.physics;
-  if (!native || typeof native.createWorld !== 'function') {
-    throw new Error(
-      'window.casimir.physics is unavailable; run this example inside Casimir',
-    );
-  }
-  return native;
-}
-
 function finiteOr(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
+}
+
+function handleId(value) {
+  if (value && typeof value === 'object') return Number(value.id) || 0;
+  return Number(value) || 0;
 }
 
 function setPosition(position, x, y, z) {
@@ -98,7 +92,7 @@ function applyTransform(mesh, values, offset) {
 
 export class CasimirPhysicsWorld {
   constructor(options = {}) {
-    this._api = resolvePhysicsApi(options.api);
+    this._physics = options.physics ?? requestCasimirPhysics();
     this.maxBodies = Math.max(1, Math.trunc(finiteOr(options.maxBodies, 1024)));
     this.fixedTimeStep = Math.max(
       1e-4,
@@ -108,7 +102,7 @@ export class CasimirPhysicsWorld {
       1,
       Math.trunc(finiteOr(options.maxSubSteps, DEFAULT_MAX_SUBSTEPS)),
     );
-    this._worldId = this._api.createWorld({
+    this._world = this._physics.createWorld({
       maxBodies: this.maxBodies,
       maxBodyPairs: Math.max(
         this.maxBodies * 4,
@@ -131,19 +125,25 @@ export class CasimirPhysicsWorld {
         Math.trunc(finiteOr(options.maxThreads, 0)),
       ),
       gravity: options.gravity ?? [0, -9.81, 0],
+      maxRays: Math.max(1, Math.trunc(finiteOr(options.maxRays, 256))),
+      maxContactEvents: Math.max(
+        1,
+        Math.trunc(finiteOr(options.maxContactEvents, 256)),
+      ),
     });
-    if (!this._worldId) {
-      throw new Error(
-        `CasimirPhysicsWorld createWorld failed: ${
-          this._api.getLastError?.()?.message || 'unknown error'
-        }`,
-      );
-    }
+    this._worldId = this._world.id;
+    this._shapeHandles = new Set();
+    this._constraintHandles = new Set();
+    this._characterBindings = new Map();
     this._bodyIds = new Uint32Array(this.maxBodies);
     this._positions = new Float32Array(this.maxBodies * 7);
     this._bindings = new Map();
     this._accumulator = 0;
     this._disposed = false;
+    this.raycastScratch = this._world.raycastScratch;
+    this.raycastHitCount = 0;
+    this.contactEventCount = 0;
+    this.contactDroppedCount = 0;
     this.lastStepStats = {
       activeCount: 0,
       totalBodies: 0,
@@ -174,13 +174,38 @@ export class CasimirPhysicsWorld {
     this._positions = positions;
   }
 
+  createShape(desc) {
+    this._assertLive();
+    const handle = this._world.createShape(desc);
+    if (this._physics.isNative && !handle.id) {
+      throw new Error(
+        `CasimirPhysicsWorld createShape failed: ${
+          this._physics.getLastError()?.message || 'unknown error'
+        }`,
+      );
+    }
+    if (handle.id) this._shapeHandles.add(handle);
+    return handle.id;
+  }
+
+  destroyShape(shapeId) {
+    this._assertLive();
+    const id = handleId(shapeId);
+    this._world.destroyShape(id);
+    for (const handle of this._shapeHandles) {
+      if (handle.id === id) this._shapeHandles.delete(handle);
+    }
+  }
+
   addBody(desc, mesh = null) {
     this._assertLive();
-    const bodyId = Number(this._api.createBody(this._worldId, desc));
+    const handle = this._world.createBody(desc);
+    const bodyId = handle.id;
     if (!bodyId) {
+      if (!this._physics.isNative) return 0;
       throw new Error(
         `CasimirPhysicsWorld createBody failed: ${
-          this._api.getLastError?.()?.message || 'unknown error'
+          this._physics.getLastError()?.message || 'unknown error'
         }`,
       );
     }
@@ -205,15 +230,15 @@ export class CasimirPhysicsWorld {
 
   removeBody(bodyId) {
     this._assertLive();
-    this._bindings.delete(Number(bodyId));
-    this._api.removeBody(this._worldId, Number(bodyId));
+    const id = handleId(bodyId);
+    this._bindings.delete(id);
+    this._world.removeBody(id);
   }
 
   setBodyTransform(bodyId, position, rotation, activate = true) {
     this._assertLive();
-    this._api.setBodyTransform(
-      this._worldId,
-      Number(bodyId),
+    this._world.setBodyTransform(
+      handleId(bodyId),
       position,
       rotation,
       activate,
@@ -222,9 +247,8 @@ export class CasimirPhysicsWorld {
 
   setBodyVelocity(bodyId, linearVelocity, angularVelocity) {
     this._assertLive();
-    this._api.setBodyVelocity(
-      this._worldId,
-      Number(bodyId),
+    this._world.setBodyVelocity(
+      handleId(bodyId),
       linearVelocity,
       angularVelocity,
     );
@@ -232,12 +256,142 @@ export class CasimirPhysicsWorld {
 
   applyImpulse(bodyId, impulse, worldPoint = null) {
     this._assertLive();
-    this._api.applyImpulse(
-      this._worldId,
-      Number(bodyId),
+    this._world.applyImpulse(
+      handleId(bodyId),
       impulse,
       worldPoint ?? undefined,
     );
+  }
+
+  applyForce(bodyId, force, worldPoint = null) {
+    this._assertLive();
+    this._world.applyForce(
+      handleId(bodyId),
+      force,
+      worldPoint ?? undefined,
+    );
+  }
+
+  raycastBatch(
+    origins,
+    directions,
+    maxDistances,
+    outBodyIds = null,
+    outHits = null,
+  ) {
+    this._assertLive();
+    this.raycastHitCount = this._world.raycastBatch(
+      origins,
+      directions,
+      maxDistances,
+      outBodyIds,
+      outHits,
+    );
+    return this.raycastHitCount;
+  }
+
+  shapeCast(desc) {
+    this._assertLive();
+    return this._world.shapeCast(desc);
+  }
+
+  drainContactEvents() {
+    this._assertLive();
+    const result = this._world.drainContactEvents();
+    this.contactEventCount = result.count;
+    this.contactDroppedCount = result.droppedCount;
+    return result;
+  }
+
+  getContactEvent(index) {
+    return this._world.getContactEvent(index);
+  }
+
+  addConstraint(desc) {
+    this._assertLive();
+    const handle = this._world.createConstraint(desc);
+    if (this._physics.isNative && !handle.id) {
+      throw new Error(
+        `CasimirPhysicsWorld createConstraint failed: ${
+          this._physics.getLastError()?.message || 'unknown error'
+        }`,
+      );
+    }
+    if (handle.id) this._constraintHandles.add(handle);
+    return handle.id;
+  }
+
+  removeConstraint(constraintId) {
+    this._assertLive();
+    const id = handleId(constraintId);
+    this._world.removeConstraint(id);
+    for (const handle of this._constraintHandles) {
+      if (handle.id === id) this._constraintHandles.delete(handle);
+    }
+  }
+
+  createCharacter(desc, mesh = null) {
+    this._assertLive();
+    const handle = this._world.createCharacter(desc);
+    if (this._physics.isNative && !handle.id) {
+      throw new Error(
+        `CasimirPhysicsWorld createCharacter failed: ${
+          this._physics.getLastError()?.message || 'unknown error'
+        }`,
+      );
+    }
+    if (mesh && handle.id) this._characterBindings.set(handle.id, mesh);
+    return handle.id;
+  }
+
+  updateCharacter(characterId, fixedDeltaSeconds, desiredVelocity) {
+    this._assertLive();
+    const id = handleId(characterId);
+    const state = this._world.updateCharacter(
+      id,
+      fixedDeltaSeconds,
+      desiredVelocity,
+    );
+    const mesh = this._characterBindings.get(id);
+    if (state && mesh) {
+      setPosition(
+        mesh.position,
+        state.position[0],
+        state.position[1],
+        state.position[2],
+      );
+      const yaw = Math.atan2(desiredVelocity[0], desiredVelocity[2]);
+      const halfYaw = yaw * 0.5;
+      setQuaternion(
+        mesh.quaternion,
+        0,
+        Math.sin(halfYaw),
+        0,
+        Math.cos(halfYaw),
+      );
+      if (typeof mesh.updateMatrixWorld === 'function') {
+        mesh.updateMatrixWorld(true);
+      } else {
+        writePhysicsMatrix(
+          mesh,
+          state.position[0],
+          state.position[1],
+          state.position[2],
+          0,
+          Math.sin(halfYaw),
+          0,
+          Math.cos(halfYaw),
+        );
+      }
+    }
+    return state;
+  }
+
+  destroyCharacter(characterId) {
+    this._assertLive();
+    const id = handleId(characterId);
+    this._characterBindings.delete(id);
+    this._world.destroyCharacter(id);
   }
 
   step(frameDeltaSeconds) {
@@ -255,8 +409,7 @@ export class CasimirPhysicsWorld {
       this._accumulator + 1e-9 >= this.fixedTimeStep &&
       substeps < this.maxSubSteps
     ) {
-      const stats = this._api.step(
-        this._worldId,
+      const stats = this._world.step(
         this.fixedTimeStep,
         1,
       );
@@ -264,7 +417,7 @@ export class CasimirPhysicsWorld {
         this._accumulator = 0;
         throw new Error(
           `CasimirPhysicsWorld step failed: ${
-            this._api.getLastError?.()?.message || 'unknown error'
+            this._physics.getLastError()?.message || 'unknown error'
           }`,
         );
       }
@@ -298,11 +451,7 @@ export class CasimirPhysicsWorld {
       this._positions.length / 7,
     );
     const written = Number(
-      this._api.readActiveTransforms(
-        this._worldId,
-        this._bodyIds,
-        this._positions,
-      ),
+      this._world.readActiveTransforms(this._bodyIds, this._positions),
     );
     const count = Math.min(
       Math.max(0, Math.trunc(Number.isFinite(written) ? written : 0)),
@@ -319,7 +468,10 @@ export class CasimirPhysicsWorld {
     if (this._disposed) return;
     this._disposed = true;
     this._bindings.clear();
-    this._api.destroyWorld(this._worldId);
+    this._shapeHandles.clear();
+    this._constraintHandles.clear();
+    this._characterBindings.clear();
+    this._world.destroy();
   }
 
   _assertLive() {

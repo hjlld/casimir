@@ -34,5 +34,8 @@
   "peerDependencies": {
     "three": ">=0.160.0"
   },
+  "dependencies": {
+    "@casimir-gpu/jolt-physics": "1.0.0"
+  },
   "description": "DirectX 12 and TSL bridge for structural Three.js scenes."
 }
