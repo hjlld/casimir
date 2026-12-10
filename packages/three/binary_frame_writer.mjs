@@ -3,6 +3,7 @@ import { CASIMIR_GPU_FRAME_OP } from '../gpu/index.mjs';
 const HEADER_BYTES = 8;
 const CREATE_BLAS_BYTES = 40;
 const UPDATE_BLAS_BYTES = 36;
+const READBACK_BUFFER_BYTES = 16;
 const UPDATE_TLAS_BASE_BYTES = 12;
 const TLAS_INSTANCE_BYTES = 64;
 const BEGIN_RENDER_PASS_BYTES = 124;
@@ -195,6 +196,23 @@ export class BinaryFrameCommandWriter {
       }
     }
     this._finish(CASIMIR_GPU_FRAME_OP.UPDATE_TLAS, offset, payloadBytes);
+    return this;
+  }
+
+  readbackBuffer(descriptor = {}) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.READBACK_BUFFER,
+      READBACK_BUFFER_BYTES,
+    );
+    this.writeU32(handleOf(descriptor.buffer ?? descriptor.handle));
+    this.writeU32(descriptor.offsetBytes ?? 0);
+    this.writeU32(descriptor.dataBytes ?? 0);
+    this.writeU32(descriptor.requestId ?? 0);
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.READBACK_BUFFER,
+      offset,
+      READBACK_BUFFER_BYTES,
+    );
     return this;
   }
 
@@ -414,6 +432,7 @@ export class BinaryFrameCommandWriter {
 export const BINARY_FRAME_SIZES = Object.freeze({
   CREATE_BLAS_BYTES,
   UPDATE_BLAS_BYTES,
+  READBACK_BUFFER_BYTES,
   UPDATE_TLAS_BASE_BYTES,
   TLAS_INSTANCE_BYTES,
   BEGIN_RENDER_PASS_BYTES,

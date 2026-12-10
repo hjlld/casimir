@@ -27,6 +27,7 @@ import {
 import { LIGHT_CLUSTER_HLSL } from './passes/light_cluster_pass.mjs';
 import { DLSS_RR_GUIDE_HLSL } from './passes/dlss_rr_guide_pass.mjs';
 import { SKINNING_PASS_HLSL } from './passes/skinning_pass.mjs';
+import { DIRECT_STATS_HLSL } from './passes/direct_stats_pass.mjs';
 
 const DEBUG_VIEWS = Object.freeze({
   final: 0,
@@ -42,6 +43,11 @@ const DEBUG_VIEWS = Object.freeze({
 });
 
 const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
+const DIRECT_STATS_MAGIC = 0x44534749;
+const DIRECT_STATS_BINS = 1024;
+const DIRECT_STATS_INSTANCE_BINS = 704;
+const DIRECT_STATS_BYTE_LENGTH =
+  196 + (DIRECT_STATS_BINS + DIRECT_STATS_INSTANCE_BINS) * 4;
 
 const FRAME_OFFSET = Object.freeze({
   viewProj: 0,
@@ -116,6 +122,7 @@ const FRAME_OFFSET = Object.freeze({
   secondaryMaterialSrv: 964,
   secondaryInstanceSrv: 968,
   secondaryGlobalIndexSrv: 972,
+  staticTlasSrv: 976,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -344,7 +351,7 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
                  SphereOutsidePlane(r3 - r0, center, radius) ||
                  SphereOutsidePlane(r3 + r1, center, radius) ||
                  SphereOutsidePlane(r3 - r1, center, radius);
-  if ((instanceFlags & 1u) != 0u) {
+  if ((instanceFlags & 2u) != 0u) {
     outside = false;
   }
 
@@ -388,6 +395,42 @@ ${RT_HIT_EVAL_HLSL}
 ${RESTIR_DI_HLSL}
 ${RESTIR_GI_HLSL}
 ${RT_REFLECTION_HLSL}
+
+uint CasimirTraceShadowInstance(
+    uint tlasSrv,
+    CasimirLight light,
+    float3 worldPosition,
+    float3 normal,
+    float random) {
+  if (tlasSrv == 0u) return 0u;
+  float3 toLight;
+  float distance;
+  float attenuation = CasimirLightAttenuation(
+      light, worldPosition, toLight, distance);
+  if (attenuation <= 0.0) return 0u;
+  float3 jittered = CasimirSampleCone(
+      toLight,
+      saturate(light.sourceRadius / max(distance, light.sourceRadius + 0.2)),
+      random,
+      frac(random * 13.37));
+  float3 origin = worldPosition + normal * 0.015 + toLight * 0.012;
+  RaytracingAccelerationStructure accel =
+      ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
+  RayDesc ray = {
+    origin,
+    0.008,
+    jittered,
+    max(distance - 0.015, 0.01),
+  };
+  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
+           RAY_FLAG_FORCE_OPAQUE |
+           RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+  query.TraceRayInline(accel, RAY_FLAG_NONE, 0x01u, ray);
+  while (query.Proceed()) {}
+  return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT
+      ? query.CommittedInstanceID() + 1u
+      : 0u;
+}
 
 float3 CasimirDecodeOctahedral(float2 encoded) {
   float2 f = encoded * 2.0 - 1.0;
@@ -461,6 +504,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   bool isDynamicReceiver = normalRough.w > 0.5;
   float characterMask = isDynamicReceiver ? 1.0 : 0.0;
   uint rayMask = isDynamicReceiver ? 0x01u : 0xFFu;
+  uint staticTlasSrv = frame.Load(976u);
   float ndvRaw = dot(normal, viewDirection);
   if (ndvRaw < 0.02) {
     normal = normalize(normal + viewDirection * (0.02 - ndvRaw));
@@ -498,6 +542,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint lightCount = frame.Load(240u);
   float intensityScale = asfloat(frame.Load(264u));
   uint tlasSrv = frame.Load(272u);
+  uint directTlasSrv =
+      isDynamicReceiver && staticTlasSrv != 0u
+      ? staticTlasSrv
+      : tlasSrv;
+  uint diagStatsUav = gParams[0].z;
   float directReservoirWeight = 0.0;
   uint selectedLight = CasimirReSTIRSampleLight(
       frame, threadId.xy, worldPosition, normal, viewDirection, albedo,
@@ -509,7 +558,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   if (lightCount > 0u) {
     CasimirLight mainLight = CasimirLoadLight(lights, 0u);
     float mainVisibility = CasimirSoftShadowVisibility(
-        tlasSrv, mainLight, worldPosition, normal, randomShadow, rayMask);
+        directTlasSrv, mainLight, worldPosition, normal, randomShadow, rayMask);
     mainDirect = CasimirEvaluateDirectLightEx(
         mainLight, worldPosition, normal, viewDirection, albedo,
         metallic, roughness, f0, intensityScale, characterMask) *
@@ -549,16 +598,81 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     }
   }
   float3 deterministicLocalDirect = 0.0;
+  float3 deterministicLocalUnshadowed = 0.0;
+  bool hasPositiveCandidate = false;
+  uint directVisibilityMask = 0u;
+  uint localFallbackIndices[4] = {
+      0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu
+  };
   for (uint localSlot = 0u; localSlot < 4u; ++localSlot) {
     uint lightIndex = localLightIndices[localSlot];
     if (lightIndex >= lightCount) continue;
+    hasPositiveCandidate = true;
     CasimirLight light = CasimirLoadLight(lights, lightIndex);
     float visibility = CasimirSoftShadowVisibility(
-        tlasSrv, light, worldPosition, normal,
+        directTlasSrv, light, worldPosition, normal,
         frac(randomShadow + 0.173 * (float)(localSlot + 1u)), rayMask);
-    deterministicLocalDirect += CasimirEvaluateDirectLightEx(
+    if (visibility > 0.5) {
+      directVisibilityMask |= 1u << localSlot;
+    } else if (isDynamicReceiver && diagStatsUav != 0u) {
+      uint hitCode = CasimirTraceShadowInstance(
+          directTlasSrv, light, worldPosition, normal,
+          frac(randomShadow + 0.173 * (float)(localSlot + 1u)));
+      if (hitCode < 704u) {
+        RWByteAddressBuffer diagnostics = ResourceDescriptorHeap[
+            NonUniformResourceIndex(diagStatsUav)];
+        uint ignored;
+        diagnostics.InterlockedAdd(
+            4292u + hitCode * 4u, 1u, ignored);
+      }
+    }
+    float3 localContribution = CasimirEvaluateDirectLightEx(
         light, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale, characterMask) * visibility;
+        metallic, roughness, f0, intensityScale, characterMask);
+    deterministicLocalUnshadowed += localContribution;
+    deterministicLocalDirect += localContribution * visibility;
+  }
+
+  if (isDynamicReceiver &&
+      dot(deterministicLocalDirect, float3(0.2126, 0.7152, 0.0722)) <
+          0.002) {
+    uint fallbackSlots = 0u;
+    for (uint fallbackClusterSlot = 4u;
+         fallbackClusterSlot < clusterLightCount && fallbackSlots < 4u;
+         ++fallbackClusterSlot) {
+      uint fallbackIndex =
+          CasimirClusterLightIndex(
+              frame, worldPosition, fallbackClusterSlot);
+      if (fallbackIndex >= lightCount || fallbackIndex == 0u) continue;
+      bool alreadySelected = false;
+      for (uint selectedSlot = 0u; selectedSlot < 4u; ++selectedSlot) {
+        alreadySelected =
+            alreadySelected || fallbackIndex == localLightIndices[selectedSlot];
+      }
+      if (alreadySelected) continue;
+      CasimirLight fallbackLight =
+          CasimirLoadLight(lights, fallbackIndex);
+      float3 fallbackContribution = CasimirEvaluateDirectLightEx(
+          fallbackLight, worldPosition, normal, viewDirection, albedo,
+          metallic, roughness, f0, intensityScale, characterMask);
+      if (dot(fallbackContribution, float3(0.2126, 0.7152, 0.0722)) <
+          0.002) {
+        continue;
+      }
+      float fallbackVisibility = CasimirSoftShadowVisibility(
+          directTlasSrv, fallbackLight, worldPosition, normal,
+          frac(randomShadow + 0.271 + 0.137 * (float)fallbackSlots),
+          rayMask);
+      float3 fallbackVisibleContribution =
+          fallbackContribution * fallbackVisibility;
+      if (dot(fallbackVisibleContribution,
+              float3(0.2126, 0.7152, 0.0722)) < 0.002) {
+        continue;
+      }
+      deterministicLocalDirect += fallbackVisibleContribution;
+      localFallbackIndices[fallbackSlots] = fallbackIndex;
+      ++fallbackSlots;
+    }
   }
 
   float3 selectedIrradiance = 0.0;
@@ -566,6 +680,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   for (uint localSlot = 0u; localSlot < 4u; ++localSlot) {
     selectedIsDeterministic =
         selectedIsDeterministic || selectedLight == localLightIndices[localSlot];
+    selectedIsDeterministic =
+        selectedIsDeterministic || selectedLight == localFallbackIndices[localSlot];
   }
   if (selectedLight < lightCount && selectedLight != 0u &&
       directReservoirWeight > 0.0 && !selectedIsDeterministic) {
@@ -575,7 +691,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float selectedAttenuation = CasimirLightAttenuation(
         selectedCandidate, worldPosition, selectedDirection, selectedDistance);
     float selectedVisibility = CasimirSoftShadowVisibility(
-        tlasSrv, selectedCandidate, worldPosition, normal,
+        directTlasSrv, selectedCandidate, worldPosition, normal,
         frac(randomShadow + 0.413), rayMask);
     const float selectedNdotLRaw = dot(normal, selectedDirection);
     float selectedNdotL =
@@ -636,6 +752,64 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   CasimirRtReflection(
       frame, threadId.xy, worldPosition, normal, viewDirection,
       roughness, metallic, f0, ao, rayMask);
+  if (isDynamicReceiver && diagStatsUav != 0u) {
+    RWByteAddressBuffer diagnostics = ResourceDescriptorHeap[
+        NonUniformResourceIndex(diagStatsUav)];
+    uint ignored;
+    float mainLuma = dot(mainDirect, float3(0.2126, 0.7152, 0.0722));
+    float localLuma = dot(
+        deterministicLocalDirect, float3(0.2126, 0.7152, 0.0722));
+    float unshadowedLuma = dot(
+        deterministicLocalUnshadowed, float3(0.2126, 0.7152, 0.0722));
+    diagnostics.InterlockedAdd(104u, 1u, ignored);
+    if (mainLuma < 0.002) {
+      diagnostics.InterlockedAdd(108u, 1u, ignored);
+    }
+    if (localLuma < 0.002) {
+      diagnostics.InterlockedAdd(112u, 1u, ignored);
+      bool additionalVisible = false;
+      for (uint recoverySlot = 4u;
+           recoverySlot < clusterLightCount && !additionalVisible;
+           ++recoverySlot) {
+        uint recoveryIndex =
+            CasimirClusterLightIndex(frame, worldPosition, recoverySlot);
+        if (recoveryIndex >= lightCount || recoveryIndex == 0u) continue;
+        bool alreadySelected = false;
+        for (uint selectedSlot = 0u; selectedSlot < 4u; ++selectedSlot) {
+          alreadySelected =
+              alreadySelected || recoveryIndex == localLightIndices[selectedSlot];
+        }
+        if (alreadySelected) continue;
+        CasimirLight recoveryLight =
+            CasimirLoadLight(lights, recoveryIndex);
+        float3 recoveryContribution = CasimirEvaluateDirectLightEx(
+            recoveryLight, worldPosition, normal, viewDirection, albedo,
+            metallic, roughness, f0, intensityScale, characterMask);
+        if (dot(recoveryContribution, float3(0.2126, 0.7152, 0.0722)) <
+            0.002) {
+          continue;
+        }
+        float recoveryVisibility = CasimirSoftShadowVisibility(
+            directTlasSrv, recoveryLight, worldPosition, normal,
+            frac(randomShadow + 0.271), rayMask);
+        additionalVisible = recoveryVisibility > 0.5;
+      }
+      if (additionalVisible) {
+        diagnostics.InterlockedAdd(192u, 1u, ignored);
+      }
+    }
+    if (mainLuma < 0.002 && localLuma < 0.002) {
+      diagnostics.InterlockedAdd(116u, 1u, ignored);
+    }
+    if (!hasPositiveCandidate || unshadowedLuma < 0.002) {
+      diagnostics.InterlockedAdd(120u, 1u, ignored);
+    }
+    if (clusterLightCount == 0u) {
+      diagnostics.InterlockedAdd(124u, 1u, ignored);
+    }
+    diagnostics.InterlockedAdd(
+        128u + directVisibilityMask * 4u, 1u, ignored);
+  }
   output[threadId.xy] = float4(
       mainDirect + deterministicLocalDirect, 1.0);
 }
@@ -1225,7 +1399,15 @@ export class CasimirD3D12Renderer {
       dynamicTlasMaskInvalidCount: 0,
       staticTlasMaskFFCount: 0,
       dynamicReceiverFlagCount: 0,
+      mergedTlasHandle: 0,
+      staticTlasHandle: 0,
     };
+    this._directDiagnosticsPending = false;
+    this._directDiagnosticsRequestId = 0;
+    this._directStatsBuffer = null;
+    this._directStatsSrv = 0;
+    this._directStatsUav = 0;
+    this._directStatsPipeline = null;
     this._warmupError = null;
     this._pipelineError = null;
     this._compileHandles = new Map();
@@ -1463,6 +1645,135 @@ export class CasimirD3D12Renderer {
 
   setDebugView(view) {
     if (Object.hasOwn(DEBUG_VIEWS, view)) this._debugView = view;
+  }
+
+  requestDirectDiagnostics() {
+    if (!this.isNative || this._debugView !== 'direct') return 0;
+    const requestId = (this._directDiagnosticsRequestId + 1) >>> 0;
+    this._directDiagnosticsRequestId = requestId;
+    if (!this._directStatsBuffer) {
+      const byteLength = DIRECT_STATS_BYTE_LENGTH;
+      const initial = new Uint32Array(byteLength / 4);
+      initial[0] = DIRECT_STATS_MAGIC;
+      initial[15] = 0xffffffff;
+      initial[17] = 0xffffffff;
+      initial[19] = 0xffffffff;
+      this._directStatsBuffer = this._gpu.createBuffer({
+        size: byteLength,
+        usage: CASIMIR_GPU_USAGE.STORAGE |
+          CASIMIR_GPU_USAGE.COPY_SRC |
+          CASIMIR_GPU_USAGE.COPY_DST,
+        data: initial,
+      });
+      this._directStatsSrv =
+        this._gpu.getDescriptorIndex(this._directStatsBuffer, 'srv');
+      this._directStatsUav =
+        this._gpu.getDescriptorIndex(this._directStatsBuffer, 'uav');
+    } else {
+      const initial = new Uint32Array(DIRECT_STATS_BYTE_LENGTH / 4);
+      initial[0] = DIRECT_STATS_MAGIC;
+      initial[15] = 0xffffffff;
+      initial[17] = 0xffffffff;
+      initial[19] = 0xffffffff;
+      this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
+    }
+    this._directDiagnosticsPending = true;
+    return requestId;
+  }
+
+  getDirectDiagnostics() {
+    const readback = this._gpu?.getBufferReadback?.();
+    if (!readback?.valid || readback.status !== 1 ||
+        readback.requestId !== this._directDiagnosticsRequestId ||
+        readback.dataBytes < DIRECT_STATS_BYTE_LENGTH) {
+      return readback ?? null;
+    }
+    const words = new Uint32Array(
+      readback.data.buffer,
+      readback.data.byteOffset,
+      DIRECT_STATS_BYTE_LENGTH / 4,
+    );
+    if (words[0] !== DIRECT_STATS_MAGIC) return null;
+    const dynamicPixels = words[1];
+    if (dynamicPixels === 0) {
+      return {
+        status: readback.status,
+        requestId: readback.requestId,
+        dynamicPixels: 0,
+        nearBlackPixels: 0,
+        nearBlackRatio: null,
+      };
+    }
+    const histogram = words.subarray(
+      49,
+      49 + DIRECT_STATS_BINS,
+    );
+    const percentile = (ratio) => {
+      const target = Math.max(1, Math.ceil(dynamicPixels * ratio));
+      let cumulative = 0;
+      for (let index = 0; index < histogram.length; index++) {
+        cumulative += histogram[index];
+        if (cumulative >= target) {
+          return index === histogram.length - 1
+            ? 8
+            : (index + 0.5) / 128;
+        }
+      }
+      return 8;
+    };
+    let weighted = 0;
+    for (let index = 0; index < histogram.length; index++) {
+      weighted += (index + 0.5) / 128 * histogram[index];
+    }
+    const nearBlackPixels = words[2];
+    return {
+      status: readback.status,
+      requestId: readback.requestId,
+      dynamicPixels,
+      min: words[3] / 1000000,
+      max: words[4] / 1000000,
+      p10: percentile(0.10),
+      median: percentile(0.50),
+      mean: weighted / dynamicPixels,
+      p90: percentile(0.90),
+      nearBlackPixels,
+      nearBlackRatio: nearBlackPixels / dynamicPixels,
+      raySamples: words[5],
+      mergedMask01Hits: words[6],
+      mergedMaskFFHits: words[7],
+      staticMask01Hits: words[8],
+      staticMaskFFHits: words[9],
+      inwardSamples: words[10],
+      inwardMergedMask01Hits: words[11],
+      inwardMergedMaskFFHits: words[12],
+      inwardStaticMask01Hits: words[13],
+      inwardStaticMaskFFHits: words[14],
+      worldBounds: {
+        min: [
+          words[15] / 4096 - 64,
+          words[17] / 4096 - 64,
+          words[19] / 4096 - 64,
+        ],
+        max: [
+          words[16] / 4096 - 64,
+          words[18] / 4096 - 64,
+          words[20] / 4096 - 64,
+        ],
+      },
+      lightingNearBlackPixels: words[24],
+      compositeNearBlackLightingVisible: words[25],
+      lightingDynamicPixels: words[26],
+      lightingMainZeroPixels: words[27],
+      lightingLocalZeroPixels: words[28],
+      lightingMainAndLocalZeroPixels: words[29],
+      lightingNoPositiveCandidatePixels: words[30],
+      lightingNoClusterPixels: words[31],
+      lightingVisibilityMaskHistogram:
+        Array.from(words.subarray(32, 48)),
+      lightingAdditionalVisibleRecoveryPixels: words[48],
+      shadowHitInstanceHistogram:
+        Array.from(words.subarray(1073, 1073 + DIRECT_STATS_INSTANCE_BINS)),
+    };
   }
 
   setGiMode(mode) {
@@ -2171,6 +2482,12 @@ export class CasimirD3D12Renderer {
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      directStats: this._gpu.createShaderModule({
+        hlsl: DIRECT_STATS_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       dlssGuide: this._gpu.createShaderModule({
         hlsl: DLSS_RR_GUIDE_HLSL,
         entryPoint: 'CSMain',
@@ -2295,6 +2612,10 @@ export class CasimirD3D12Renderer {
       shader: modules.skinning,
       bindless: true,
     });
+    this._directStatsPipeline = this._gpu.createComputePipeline({
+      shader: modules.directStats,
+      bindless: true,
+    });
     this._setWarmupState({
       active: true,
       phase: 'pipelines',
@@ -2398,6 +2719,7 @@ export class CasimirD3D12Renderer {
       this._restirDiA,
       this._restirDiB,
       this._lightClusterBuffer,
+      this._directStatsBuffer,
     ]) {
       if (resource) this._gpu.destroy(resource);
     }
@@ -2441,6 +2763,9 @@ export class CasimirD3D12Renderer {
     this._restirDiA = null;
     this._restirDiB = null;
     this._lightClusterBuffer = null;
+    this._directStatsBuffer = null;
+    this._directStatsSrv = 0;
+    this._directStatsUav = 0;
     this._transientTextures.clear();
     this._recordUav = 0;
     this._descriptorCache = new WeakMap();
@@ -2476,6 +2801,8 @@ export class CasimirD3D12Renderer {
             (instance) => (instance.mask & 0xFF) === 0xFF,
           ).length ?? 0,
         dynamicReceiverFlagCount: 0,
+        mergedTlasHandle: 0,
+        staticTlasHandle: Number(asset?.tlas?.handle || 0),
         tlasUpdate: null,
       };
     }
@@ -2570,6 +2897,8 @@ export class CasimirD3D12Renderer {
         ).length,
         dynamicReceiverFlagCount:
           frame?.tableState?.dynamicReceiverFlagCount ?? 0,
+        mergedTlasHandle: 0,
+        staticTlasHandle: Number(asset?.tlas?.handle || 0),
         tlasUpdate: null,
       };
     }
@@ -2606,6 +2935,8 @@ export class CasimirD3D12Renderer {
       ).length,
       dynamicReceiverFlagCount:
         frame?.tableState?.dynamicReceiverFlagCount ?? 0,
+      mergedTlasHandle: Number(this._mergedTlas?.handle || 0),
+      staticTlasHandle: Number(asset?.tlas?.handle || 0),
       tlasUpdate,
     };
   }
@@ -2854,6 +3185,7 @@ export class CasimirD3D12Renderer {
       mergedRayTracing?.tlasSrv || tables.tlasSrv,
       true,
     );
+    view.setUint32(FRAME_OFFSET.staticTlasSrv, tables.tlasSrv || 0, true);
     view.setUint32(FRAME_OFFSET.vertexSrv, tables.vertexSrv, true);
     view.setUint32(FRAME_OFFSET.meshletDescSrv, tables.meshletDescSrv, true);
     view.setUint32(FRAME_OFFSET.meshletVertexSrv, tables.meshletVertexSrv, true);
@@ -3085,6 +3417,10 @@ export class CasimirD3D12Renderer {
         Number(mergedRayTracing?.staticTlasMaskFFCount || 0),
       dynamicReceiverFlagCount:
         Number(mergedRayTracing?.dynamicReceiverFlagCount || 0),
+      mergedTlasHandle:
+        Number(mergedRayTracing?.mergedTlasHandle || 0),
+      staticTlasHandle:
+        Number(mergedRayTracing?.staticTlasHandle || 0),
     };
     if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
@@ -3296,6 +3632,32 @@ export class CasimirD3D12Renderer {
       });
       releaseUpscalerGuides();
     };
+    const dispatchDirectStats = () => {
+      dispatchCompute(
+        this._directStatsPipeline,
+        [
+          this._frameSrv,
+          this._descriptorIndex(this._compositeOut, 'srv'),
+          this._directStatsUav,
+          this._descriptorIndex(this._lightingOut, 'srv'),
+        ],
+        [
+          Math.ceil(this._targetWidth / 8),
+          Math.ceil(this._targetHeight / 8),
+          1,
+        ],
+        [this._directStatsBuffer],
+      );
+      const descriptor = {
+        buffer: this._directStatsBuffer,
+        offsetBytes: 0,
+        dataBytes: DIRECT_STATS_BYTE_LENGTH,
+        requestId: this._directDiagnosticsRequestId,
+      };
+      if (binary) this._writer.readbackBuffer(descriptor);
+      else encoder.readbackBuffer(descriptor.buffer, descriptor);
+      this._directDiagnosticsPending = false;
+    };
     const skinningDispatches = frame?.skinningDispatches ?? [];
     for (const skinning of skinningDispatches) {
       dispatchCompute(
@@ -3477,7 +3839,11 @@ export class CasimirD3D12Renderer {
           Math.ceil(this._targetHeight / 8),
           1,
         ],
-        constants: [this._frameSrv, this._lightingUav],
+        constants: [
+          this._frameSrv,
+          this._lightingUav,
+          this._directDiagnosticsPending ? this._directStatsUav : 0,
+        ],
         uavs: [this._lightingOut],
       });
       this._writer.timestampMarker(3, 1, 'RayTracing_Lighting');
@@ -3609,6 +3975,10 @@ export class CasimirD3D12Renderer {
         });
       }
       this._writer.endRenderPass();
+      if (this._directDiagnosticsPending &&
+          this._debugView === 'direct') {
+        dispatchDirectStats();
+      }
       this._writer.timestampMarker(5, 1, 'Composite_Transparent');
       this._writer.timestampMarker(6, 0, 'Upscaler_DLSS_FSR');
       if (this._useDlssRrThisFrame) dispatchDlssRr();
@@ -3760,7 +4130,11 @@ export class CasimirD3D12Renderer {
         Math.ceil(this._targetHeight / 8),
         1,
       ],
-      constants: [this._frameSrv, this._lightingUav],
+      constants: [
+        this._frameSrv,
+        this._lightingUav,
+        this._directDiagnosticsPending ? this._directStatsUav : 0,
+      ],
       uavs: [this._lightingOut],
     });
     if (!this._useDlssRrThisFrame) {
@@ -3888,6 +4262,10 @@ export class CasimirD3D12Renderer {
       });
     }
     encoder.endRenderPass();
+    if (this._directDiagnosticsPending &&
+        this._debugView === 'direct') {
+      dispatchDirectStats();
+    }
     if (this._useDlssRrThisFrame) dispatchDlssRr();
     else if (this._useFsr3ThisFrame) dispatchFsr3();
     if (this._enableVolumetric) {
@@ -4151,6 +4529,10 @@ export class CasimirD3D12Renderer {
       mergedRayTracing.staticTlasMaskFFCount || 0;
     this._stats.dynamicReceiverFlagCount =
       mergedRayTracing.dynamicReceiverFlagCount || 0;
+    this._stats.mergedTlasHandle =
+      mergedRayTracing.mergedTlasHandle || 0;
+    this._stats.staticTlasHandle =
+      mergedRayTracing.staticTlasHandle || 0;
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
     this._stats.blasUpdateEnabledGeometryCount =
       frame.blasUpdateEnabledGeometryCount || 0;
@@ -4191,6 +4573,8 @@ export class CasimirD3D12Renderer {
         dynamicTlasMaskInvalidCount: 0,
         staticTlasMaskFFCount: 0,
         dynamicReceiverFlagCount: 0,
+        mergedTlasHandle: 0,
+        staticTlasHandle: 0,
         width: this._width,
         height: this._height,
       };
@@ -4243,6 +4627,8 @@ export class CasimirD3D12Renderer {
         this._stats.dynamicTlasMaskInvalidCount || 0,
       staticTlasMaskFFCount: this._stats.staticTlasMaskFFCount || 0,
       dynamicReceiverFlagCount: this._stats.dynamicReceiverFlagCount || 0,
+      mergedTlasHandle: this._stats.mergedTlasHandle || 0,
+      staticTlasHandle: this._stats.staticTlasHandle || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
@@ -4276,6 +4662,7 @@ export class CasimirD3D12Renderer {
       pipelineHandles: {
         cull: Number(this._cullPipeline?.handle || 0),
         skinning: Number(this._skinningPipeline?.handle || 0),
+        directStats: Number(this._directStatsPipeline?.handle || 0),
         lighting: Number(this._lightingPipeline?.handle || 0),
         lightCluster: Number(this._lightClusterPipeline?.handle || 0),
         dlssGuide: Number(this._dlssGuidePipeline?.handle || 0),
@@ -4347,6 +4734,7 @@ export class CasimirD3D12Renderer {
         this._transparentPipeline,
         this._cullPipeline,
         this._skinningPipeline,
+        this._directStatsPipeline,
         this._lightingPipeline,
         this._lightClusterPipeline,
         this._dlssGuidePipeline,

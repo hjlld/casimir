@@ -300,7 +300,7 @@ function materialCommon() {
   const instanceFlags = attribute('input.instanceFlags', 'uint');
   const dynamicReceiver = hlslFn(
     `float CasimirDynamicReceiver(uint flags) {
-  return (flags & 1u) != 0u ? 1.0 : 0.0;
+  return (flags & 2u) != 0u ? 1.0 : 0.0;
 }`,
     [instanceFlags],
     'float',

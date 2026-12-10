@@ -342,6 +342,16 @@ export interface CasimirGpuAdapterInfo {
   framesExecuted: number;
   /** Human-readable adapter description. */
   deviceName: string;
+  /** Handle most recently populated into the native TLAS upload descriptors. */
+  lastTlasHandle: number;
+  /** Instance count observed in the native TLAS upload descriptors. */
+  lastTlasInstanceCount: number;
+  /** Dynamic mask instance count in the native TLAS upload descriptors. */
+  lastTlasMask02Count: number;
+  /** Static mask instance count in the native TLAS upload descriptors. */
+  lastTlasMaskFFCount: number;
+  /** Unexpected mask instance count in the native TLAS upload descriptors. */
+  lastTlasMaskOtherCount: number;
   /** Physical hardware and driver capabilities. */
   features: CasimirGpuAdapterFeatures;
   /** APIs implemented by this Casimir build. */
@@ -940,7 +950,14 @@ export type CasimirRawGpuCommand =
   | ({ op: 'dispatchMesh' } & CasimirDispatchMeshDescriptor)
   | ({ op: 'dispatchRays' } & CasimirDispatchRaysDescriptor)
   | ({ op: 'executeIndirect' } & CasimirExecuteIndirectDescriptor)
-  | { op: 'updateTLAS'; handle: CasimirTlasResource | CasimirTlasHandle; instances: CasimirTlasInstance[] };
+  | { op: 'updateTLAS'; handle: CasimirTlasResource | CasimirTlasHandle; instances: CasimirTlasInstance[] }
+  | {
+      op: 'readbackBuffer';
+      buffer: CasimirBufferResource | CasimirBufferHandle;
+      offsetBytes?: number;
+      dataBytes: number;
+      requestId?: number;
+    };
 
 /**
  * Records a frame of native GPU work and submits it atomically.
@@ -964,6 +981,11 @@ export interface CasimirCommandEncoder {
   ): this;
   /** Updates TLAS instances before later passes in the same frame. */
   updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): this;
+  /** Queues an asynchronous 4-byte-aligned buffer copy into the readback ring. */
+  readbackBuffer(
+    buffer: CasimirBufferResource | CasimirBufferHandle,
+    desc: { offsetBytes?: number; dataBytes: number; requestId?: number },
+  ): this;
   /** Queues a compute dispatch. */
   dispatchCompute(desc: CasimirDispatchComputeDescriptor): this;
   /** Begins a native render pass with color/depth/VRS attachments. */
@@ -1160,6 +1182,15 @@ export interface CasimirNativeGpuDevice {
   createTLAS(desc: CasimirTlasDescriptor): CasimirTlasResource;
   /** Replaces TLAS instances without recreating the handle. */
   updateTLAS(tlas: CasimirTlasResource | CasimirTlasHandle, instances: CasimirTlasInstance[]): boolean;
+  /** Returns the latest completed asynchronous buffer readback, without a GPU wait. */
+  getBufferReadback(): {
+    valid: boolean;
+    seq: number;
+    requestId: number;
+    status: number;
+    dataBytes: number;
+    data: Uint8Array;
+  } | null;
   /** Creates a compute pipeline using the legacy fixed descriptor tables. */
   createComputePipeline(desc: CasimirComputePipelineDescriptor): CasimirComputePipelineResource;
   /** Creates a mesh/amplification pipeline using the Bindless root signature. */
@@ -1245,6 +1276,7 @@ export declare const CASIMIR_GPU_FRAME_OP: Readonly<{
   COMPOSITE_CANVAS: 13;
   UPDATE_TLAS: 9;
   UPDATE_BLAS: 40;
+  READBACK_BUFFER: 41;
 }>;
 
 /** BLAS creation flags shared by the native and binary command APIs. */

@@ -1142,7 +1142,7 @@ export class SceneSyncBridge {
       instanceView.setUint32(offset + 168, entry.materialIndex, true);
       instanceView.setUint32(
         offset + 172,
-        entry.isSkinnedMesh ? 1 : 0,
+        entry.isSkinnedMesh ? 0x02 : 0,
         true,
       );
     }
@@ -1298,7 +1298,7 @@ export class SceneSyncBridge {
     }
     let dynamicReceiverFlagCount = 0;
     for (let index = 0; index < entries.length; index++) {
-      if ((instanceView.getUint32(index * INSTANCE_STRIDE + 172, true) & 1) !== 0) {
+      if ((instanceView.getUint32(index * INSTANCE_STRIDE + 172, true) & 0x02) !== 0) {
         dynamicReceiverFlagCount++;
       }
     }

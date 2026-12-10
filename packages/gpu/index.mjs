@@ -50,6 +50,7 @@ export const CASIMIR_GPU_FRAME_OP = Object.freeze({
   UPDATE_TLAS: 9,
   TIMESTAMP_MARKER: 39,
   UPDATE_BLAS: 40,
+  READBACK_BUFFER: 41,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -484,6 +485,18 @@ export function requestCasimirGpuDevice() {
       return !!raw.updateTLAS(unwrap(tlas), mapped);
     },
 
+    getBufferReadback() {
+      if (!raw || typeof raw.getBufferReadback !== 'function') {
+        return null;
+      }
+      const result = raw.getBufferReadback();
+      if (!result || !result.valid) return result ?? null;
+      return {
+        ...result,
+        data: Uint8Array.from(result.data ?? []),
+      };
+    },
+
     createComputePipeline(desc = {}) {
       const h = raw ? raw.createComputePipeline({
         shader: unwrap(desc.shader),
@@ -545,6 +558,16 @@ export function requestCasimirGpuDevice() {
               flags: inst.flags ?? 0,
               transform: inst.transform ? Array.from(inst.transform) : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
             })),
+          });
+          return enc;
+        },
+        readbackBuffer(buffer, desc = {}) {
+          ops.push({
+            op: 'readbackBuffer',
+            buffer: unwrap(buffer),
+            offsetBytes: desc.offsetBytes || 0,
+            dataBytes: desc.dataBytes || 0,
+            requestId: desc.requestId || 0,
           });
           return enc;
         },
@@ -754,7 +777,7 @@ export function requestCasimirGpuDevice() {
           'pipeline', 'handle', 'source', 'colorIn', 'depth', 'mvec',
           'diffAlbedo', 'specAlbedo', 'normalRough', 'colorOut', 'tlas',
           'lightsBuffer', 'output', 'argsBuffer', 'countBuffer',
-          'vertexBuffer', 'indexBuffer',
+          'vertexBuffer', 'indexBuffer', 'buffer',
         ];
         for (const key of handleFields) {
           if (out[key] != null) out[key] = unwrap(out[key]);
