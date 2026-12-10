@@ -51,7 +51,7 @@ const TOOLS = [
   {
     name: 'pix_capture_timing',
     description:
-      'Attach pixtool.exe to a running Casimir process, or launch a host with --pix-capture, and save a real .wpix Timing Capture. Never reads image or texture exports.',
+      'Attach pixtool.exe to the running CEF GPU subprocess, or launch a host with --pix-capture, and save a real .wpix Timing Capture. A live capture can trigger a Windows UAC confirmation. Never reads image or texture exports.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -59,7 +59,7 @@ const TOOLS = [
           type: 'integer',
           minimum: 1,
           description:
-            'Running Casimir browser-process ID. Recommended when the host is already active.',
+            'CEF GPU-process PID (the process whose command line contains --type=gpu-process), not the browser main-process PID. A live capture can trigger a Windows UAC confirmation.',
         },
         hostPath: {
           type: 'string',
@@ -97,7 +97,7 @@ const TOOLS = [
   {
     name: 'pix_query_timing_passes',
     description:
-      'Open a .wpix capture with pixtool.exe and summarize GPU/CPU timing distributions for Casimir pass markers from the exported event list.',
+      'Offline-read .wpix Timing Capture SQLite with no UAC and no Developer Mode requirement. PixCpuMarkerRange records CPU command-recording spans; parent and child scopes are nested and must not be added as exclusive costs. Use the Casimir built-in three-frame GPU Timestamp Ring for authoritative GPU pass durations.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -123,7 +123,7 @@ const TOOLS = [
   {
     name: 'pix_capture_gpu_events',
     description:
-      'Capture one real .wpix GPU frame through pixtool.exe and export a structured Pass event summary. No screenshots or texture images are read or produced.',
+      'Capture one real .wpix GPU frame through pixtool.exe and export a structured Pass event summary. Windows Developer Mode is required only for the event-tree export; a live capture can trigger a Windows UAC confirmation. No screenshots or texture images are read or produced.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -131,7 +131,7 @@ const TOOLS = [
           type: 'integer',
           minimum: 1,
           description:
-            'Running Casimir browser-process ID. Recommended when the host is already active.',
+            'CEF GPU-process PID (the process whose command line contains --type=gpu-process), not the browser main-process PID. A live capture can trigger a Windows UAC confirmation.',
         },
         hostPath: {
           type: 'string',
@@ -484,15 +484,17 @@ async function ensureCaptureDirectory() {
 }
 
 function discoverHostPath(explicitPath = '') {
+  const genericCandidates = [
+    path.join(REPOSITORY_ROOT, 'bin', 'Casimir.exe'),
+    path.join(REPOSITORY_ROOT, 'Casimir.exe'),
+    path.resolve(process.cwd(), 'bin', 'Casimir.exe'),
+    path.resolve(process.cwd(), 'Casimir.exe'),
+  ];
   const candidates = explicitPath
     ? [path.resolve(explicitPath)]
     : [
         process.env.CASIMIR_HOST_PATH,
-        path.join(
-          REPOSITORY_ROOT,
-          'cef_workspace/chromium_git/chromium/src/out/Release_GN_x64/Casimir.exe',
-        ),
-        path.join(REPOSITORY_ROOT, 'out/Release_GN_x64/Casimir.exe'),
+        ...genericCandidates,
       ].filter(Boolean);
   return candidates.find((candidate) => existsSync(candidate)) || null;
 }
