@@ -45,6 +45,7 @@ const DEBUG_VIEWS = Object.freeze({
 const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
 const DIAGNOSTICS_VERSION = 1;
 const DIAGNOSTICS_HISTORY_LIMIT = 100;
+const physicsDiagnosticErrors = [];
 let diagnosticsSnapshot = Object.freeze({
   version: DIAGNOSTICS_VERSION,
   errorSeq: 0,
@@ -82,8 +83,9 @@ function publishRendererTelemetry(snapshot) {
 }
 
 function publishDiagnosticsSnapshot(errorSeq, errors) {
+  const combinedErrors = errors.concat(physicsDiagnosticErrors);
   const recentErrors = Object.freeze(
-    errors.slice(-DIAGNOSTICS_HISTORY_LIMIT).map((error) =>
+    combinedErrors.slice(-DIAGNOSTICS_HISTORY_LIMIT).map((error) =>
       Object.freeze({
         seq: Number(error.seq || 0),
         code: String(error.code || 'E_UNKNOWN'),
@@ -94,9 +96,12 @@ function publishDiagnosticsSnapshot(errorSeq, errors) {
         timestampMs: Number(error.timestampMs || 0),
       })),
   );
+  const physicsErrorSeq = Number(
+    globalThis.__casimirPhysicsDiagnostics?.errorSeq || 0,
+  );
   diagnosticsSnapshot = Object.freeze({
     version: DIAGNOSTICS_VERSION,
-    errorSeq: Number(errorSeq || 0),
+    errorSeq: Math.max(Number(errorSeq || 0), physicsErrorSeq),
     lastError: recentErrors.at(-1) || null,
     recentErrors,
   });
@@ -110,6 +115,26 @@ function publishDiagnosticsSnapshot(errorSeq, errors) {
       },
     });
   }
+}
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('casimir-physics-error', (event) => {
+    const detail = event?.detail;
+    if (!detail || typeof detail !== 'object') return;
+    physicsDiagnosticErrors.push(Object.freeze({
+      seq: Number(detail.seq || 0),
+      code: String(detail.code || 'E_PHYSICS'),
+      category: String(detail.category || 'physics'),
+      phase: String(detail.phase || 'physics'),
+      context: String(detail.context || ''),
+      message: String(detail.message || 'physics operation failed'),
+      timestampMs: Number(detail.timestampMs || 0),
+    }));
+    publishDiagnosticsSnapshot(
+      diagnosticsSnapshot.errorSeq,
+      [],
+    );
+  });
 }
 
 function warnDegraded(operation, error) {

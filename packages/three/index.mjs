@@ -18,3 +18,4 @@ export {
   MATERIAL_FLAG,
   encodeGBufferFeatureFlags,
 } from './material_flags.mjs';
+export { CasimirPhysicsWorld } from './physics_bridge.mjs';

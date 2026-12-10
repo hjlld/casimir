@@ -1,6 +1,7 @@
 import {
   CasimirD3D12Renderer,
   CasimirMeshletAsset,
+  CasimirPhysicsWorld,
   CasimirThreePipeline,
   BinaryFrameCommandWriter,
   ChromeUnlimitedThreeAdapter,
@@ -115,6 +116,29 @@ writer.updateBlas({
 
 const adapter = new ChromeUnlimitedThreeAdapter();
 void adapter.isNative;
+
+const physics = new CasimirPhysicsWorld({
+  maxBodies: 128,
+  gravity: [0, -9.81, 0],
+});
+const physicsMesh = {
+  position: { x: 0, y: 0, z: 0 },
+  quaternion: { x: 0, y: 0, z: 0, w: 1 },
+  matrixWorld: { elements: new Float32Array(16) },
+  updateMatrixWorld() {},
+};
+const physicsBody = physics.addBody({
+  shapeType: 'box',
+  motionType: 'dynamic',
+  halfExtents: [0.5, 0.5, 0.5],
+  position: [0, 2, 0],
+  rotation: [0, 0, 0, 1],
+}, physicsMesh);
+physics.applyImpulse(physicsBody, [1, 0, 0]);
+physics.step(1 / 60);
+const activeTransforms: number = physics.syncTransforms();
+void activeTransforms;
+physics.dispose();
 
 const rendererLike: ThreeRendererLike = renderer;
 const pipeline = new CasimirThreePipeline(rendererLike, scene, camera);

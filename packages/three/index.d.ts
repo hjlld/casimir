@@ -828,3 +828,201 @@ export interface BinaryCompositeDescriptor {
   mode?: 'replace' | 'alpha' | 'additive';
   opacity?: number;
 }
+
+export type CasimirPhysicsWorldId = number & {
+  readonly __brand: 'CasimirPhysicsWorldId';
+};
+
+export type CasimirPhysicsBodyId = number & {
+  readonly __brand: 'CasimirPhysicsBodyId';
+};
+
+export type CasimirPhysicsVec3 =
+  | readonly [number, number, number]
+  | Float32Array;
+
+export type CasimirPhysicsQuat =
+  | readonly [number, number, number, number]
+  | Float32Array;
+
+export type CasimirPhysicsMotionType =
+  | 'static'
+  | 'kinematic'
+  | 'dynamic';
+
+interface CasimirPhysicsBodyCommon {
+  position?: CasimirPhysicsVec3;
+  rotation?: CasimirPhysicsQuat;
+  mass?: number;
+  friction?: number;
+  restitution?: number;
+  linearDamping?: number;
+  angularDamping?: number;
+  isSensor?: boolean;
+}
+
+export type CasimirPhysicsBodyDesc =
+  | (CasimirPhysicsBodyCommon & {
+      shapeType: 'box';
+      motionType?: CasimirPhysicsMotionType;
+      halfExtents: CasimirPhysicsVec3;
+    })
+  | (CasimirPhysicsBodyCommon & {
+      shapeType: 'sphere';
+      motionType?: CasimirPhysicsMotionType;
+      radius: number;
+    })
+  | (CasimirPhysicsBodyCommon & {
+      shapeType: 'capsule';
+      motionType?: CasimirPhysicsMotionType;
+      radius: number;
+      halfHeight: number;
+    })
+  | (CasimirPhysicsBodyCommon & {
+      shapeType: 'convex_hull';
+      motionType?: CasimirPhysicsMotionType;
+      vertices: Float32Array;
+    })
+  | (CasimirPhysicsBodyCommon & {
+      shapeType: 'static_mesh';
+      motionType: 'static';
+      vertices: Float32Array;
+      indices: Uint32Array;
+    });
+
+export interface CasimirPhysicsPositionLike {
+  x: number;
+  y: number;
+  z: number;
+  set?: (x: number, y: number, z: number) => void;
+}
+
+export interface CasimirPhysicsQuaternionLike {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  set?: (x: number, y: number, z: number, w: number) => void;
+}
+
+export interface CasimirPhysicsMeshLike {
+  position?: CasimirPhysicsPositionLike;
+  quaternion?: CasimirPhysicsQuaternionLike;
+  matrixWorld?: MatrixElementsLike;
+  updateMatrixWorld?: (force?: boolean) => unknown;
+}
+
+export interface CasimirPhysicsWorldOptions {
+  api?: CasimirPhysicsNativeApi;
+  maxBodies?: number;
+  maxBodyPairs?: number;
+  maxContactConstraints?: number;
+  tempAllocatorBytes?: number;
+  maxThreads?: number;
+  fixedTimeStep?: number;
+  maxSubSteps?: number;
+  gravity?: CasimirPhysicsVec3;
+}
+
+export interface CasimirPhysicsCaps {
+  readonly structSize: number;
+  readonly abiVersion: number;
+  readonly joltVersion: string;
+  readonly deterministic: boolean;
+  readonly avx2: boolean;
+  readonly maxThreads: number;
+  readonly supportedShapes: number;
+}
+
+export interface CasimirPhysicsStepStats {
+  activeCount: number;
+  totalBodies: number;
+  stepMs: number;
+  substeps: number;
+  errorSeq: number;
+}
+
+export interface CasimirPhysicsLastError {
+  readonly seq: number;
+  readonly message: string;
+}
+
+export interface CasimirPhysicsNativeApi {
+  getCaps(): CasimirPhysicsCaps | null;
+  createWorld(options: Readonly<Record<string, unknown>>): number;
+  destroyWorld(worldId: number): void;
+  createBody(
+    worldId: number,
+    desc: CasimirPhysicsBodyDesc,
+  ): number;
+  removeBody(worldId: number, bodyId: number): void;
+  setBodyTransform(
+    worldId: number,
+    bodyId: number,
+    position: CasimirPhysicsVec3,
+    rotation: CasimirPhysicsQuat,
+    activate?: boolean,
+  ): void;
+  setBodyVelocity(
+    worldId: number,
+    bodyId: number,
+    linearVelocity: CasimirPhysicsVec3,
+    angularVelocity: CasimirPhysicsVec3,
+  ): void;
+  applyImpulse(
+    worldId: number,
+    bodyId: number,
+    impulse: CasimirPhysicsVec3,
+    worldPoint?: CasimirPhysicsVec3,
+  ): void;
+  step(
+    worldId: number,
+    fixedDeltaSeconds: number,
+    collisionSteps?: number,
+  ): Omit<CasimirPhysicsStepStats, 'substeps'> | null;
+  readActiveTransforms(
+    worldId: number,
+    bodyIds: Uint32Array,
+    positions: Float32Array,
+  ): number;
+  getLastError?(): CasimirPhysicsLastError;
+}
+
+export class CasimirPhysicsWorld {
+  constructor(options?: CasimirPhysicsWorldOptions);
+  readonly worldId: CasimirPhysicsWorldId;
+  readonly disposed: boolean;
+  readonly fixedTimeStep: number;
+  readonly maxSubSteps: number;
+  maxBodies: number;
+  lastStepStats: CasimirPhysicsStepStats;
+  addBody(
+    desc: CasimirPhysicsBodyDesc,
+    mesh?: CasimirPhysicsMeshLike | null,
+  ): CasimirPhysicsBodyId;
+  bindMesh(
+    bodyId: CasimirPhysicsBodyId,
+    mesh: CasimirPhysicsMeshLike,
+  ): CasimirPhysicsMeshLike;
+  unbindMesh(bodyId: CasimirPhysicsBodyId): boolean;
+  removeBody(bodyId: CasimirPhysicsBodyId): void;
+  setBodyTransform(
+    bodyId: CasimirPhysicsBodyId,
+    position: CasimirPhysicsVec3,
+    rotation: CasimirPhysicsQuat,
+    activate?: boolean,
+  ): void;
+  setBodyVelocity(
+    bodyId: CasimirPhysicsBodyId,
+    linearVelocity: CasimirPhysicsVec3,
+    angularVelocity: CasimirPhysicsVec3,
+  ): void;
+  applyImpulse(
+    bodyId: CasimirPhysicsBodyId,
+    impulse: CasimirPhysicsVec3,
+    worldPoint?: CasimirPhysicsVec3 | null,
+  ): void;
+  step(frameDeltaSeconds: number): CasimirPhysicsStepStats;
+  syncTransforms(): number;
+  dispose(): void;
+}
