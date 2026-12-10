@@ -545,6 +545,11 @@ export interface CasimirRendererStats {
   submitResult: boolean;
   visibleMeshlets: number;
   skinnedMeshCount: number;
+  morphMeshCount: number;
+  deformedMeshCount: number;
+  morphActiveMeshCount: number;
+  morphInfluenceUploads: number;
+  morphIdleSkips: number;
   skinningDispatches: number;
   blasRefits: number;
   width: number;
@@ -610,6 +615,15 @@ export interface CasimirRendererStats {
   motionMean?: number;
 }
 
+export interface CasimirDeformationMotionDiagnostics {
+  status: number;
+  requestId: number;
+  checkedVertexCount: number;
+  nonzeroVertexCount: number;
+  nonFiniteVertexCount: number;
+  maxMotion: number;
+}
+
 export class CasimirD3D12Renderer {
   constructor(options?: CasimirD3D12RendererOptions);
   readonly domElement: RenderCanvasLike | null;
@@ -645,6 +659,16 @@ export class CasimirD3D12Renderer {
     passFn: ((frame: SceneSyncFrame) => boolean | void) | null,
   ): void;
   render(scene: ThreeSceneLike, camera: ThreeCameraLike): unknown;
+  requestDeformationMotionDiagnostics(): number;
+  getDeformationMotionDiagnostics():
+    CasimirDeformationMotionDiagnostics | {
+      valid: boolean;
+      seq: number;
+      requestId: number;
+      status: number;
+      dataBytes: number;
+      data: Uint8Array;
+    } | null;
   getStats(): CasimirRendererStats;
   dispose(): void;
 }

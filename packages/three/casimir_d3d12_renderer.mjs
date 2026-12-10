@@ -213,6 +213,7 @@ const FRAME_OFFSET = Object.freeze({
   secondaryInstanceSrv: 968,
   secondaryGlobalIndexSrv: 972,
   staticTlasSrv: 976,
+  previousVertexSrv: 980,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -314,6 +315,10 @@ void MSMain(in uint3 groupId : SV_GroupID,
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(288))];
   ByteAddressBuffer packedVertices =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(276))];
+  uint previousVertexSrv = frame.Load(980);
+  if (previousVertexSrv == 0u) previousVertexSrv = frame.Load(276);
+  ByteAddressBuffer previousPackedVertices =
+      ResourceDescriptorHeap[NonUniformResourceIndex(previousVertexSrv)];
   float4 vp0 = asfloat(frame.Load4(0u));
   float4 vp1 = asfloat(frame.Load4(16u));
   float4 vp2 = asfloat(frame.Load4(32u));
@@ -335,6 +340,8 @@ void MSMain(in uint3 groupId : SV_GroupID,
     uint globalVertex = meshletVertices.Load((vertexOffset + vertexIndex) * 4u);
     uint byteOffset = globalVertex * 48u;
     float3 position = asfloat(packedVertices.Load3(byteOffset + 0u));
+    float3 previousPosition =
+        asfloat(previousPackedVertices.Load3(byteOffset + 0u));
     float3 normal = asfloat(packedVertices.Load3(byteOffset + 12u));
     float4 tangent = asfloat(packedVertices.Load4(byteOffset + 24u));
     float2 uv = asfloat(packedVertices.Load2(byteOffset + 40u));
@@ -349,10 +356,15 @@ void MSMain(in uint3 groupId : SV_GroupID,
     float4 unjitteredClip =
         TransformColumnMajor(worldPosition, unjit0, unjit1, unjit2, unjit3);
     float4 prevWorldPosition = TransformColumnMajor(
-        localPosition, prevWorld0, prevWorld1, prevWorld2, prevWorld3);
+        float4(previousPosition, 1.0f),
+        prevWorld0,
+        prevWorld1,
+        prevWorld2,
+        prevWorld3);
     float4 previousUnjitteredClip =
         TransformColumnMajor(
-            prevWorldPosition, prevUnjit0, prevUnjit1, prevUnjit2, prevUnjit3);
+            prevWorldPosition,
+            prevUnjit0, prevUnjit1, prevUnjit2, prevUnjit3);
     float2 currUnjitteredNdc =
         unjitteredClip.xy / max(abs(unjitteredClip.w), 1e-6);
     float2 prevUnjitteredNdc =
@@ -1786,6 +1798,11 @@ export class CasimirD3D12Renderer {
       submitResult: false,
       visibleMeshlets: 0,
       skinnedMeshCount: 0,
+      morphMeshCount: 0,
+      deformedMeshCount: 0,
+      morphActiveMeshCount: 0,
+      morphInfluenceUploads: 0,
+      morphIdleSkips: 0,
       skinningDispatches: 0,
       blasRefits: 0,
       dynamicDrawCount: 0,
@@ -1813,6 +1830,11 @@ export class CasimirD3D12Renderer {
     this._directPairCount = 0;
     this._directPairFramesRemaining = 0;
     this._directLastHardEdgePairCount = 0;
+    this._motionDiagnosticsBuffer = null;
+    this._motionDiagnosticsUav = 0;
+    this._motionDiagnosticsRequestId =
+      (Date.now() ^ (globalThis.performance?.now?.() ?? 0)) >>> 0;
+    this._motionDiagnosticsCapturePending = false;
     this._warmupError = null;
     this._pipelineError = null;
     this._compileHandles = new Map();
@@ -2228,6 +2250,54 @@ export class CasimirD3D12Renderer {
     this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
     this._directDiagnosticsPending = true;
     return this._directDiagnosticsRequestId;
+  }
+
+  requestDeformationMotionDiagnostics() {
+    if (!this.isNative) return 0;
+    if (!this._motionDiagnosticsBuffer) {
+      this._motionDiagnosticsBuffer = this._gpu.createBuffer({
+        size: 16,
+        usage: CASIMIR_GPU_USAGE.STORAGE |
+          CASIMIR_GPU_USAGE.COPY_SRC |
+          CASIMIR_GPU_USAGE.COPY_DST,
+        data: new Uint32Array(4),
+      });
+      this._motionDiagnosticsUav = this._gpu.getDescriptorIndex(
+        this._motionDiagnosticsBuffer,
+        'uav',
+      );
+    }
+    this._motionDiagnosticsRequestId =
+      (this._motionDiagnosticsRequestId + 1) >>> 0;
+    this._motionDiagnosticsCapturePending = true;
+    return this._motionDiagnosticsRequestId;
+  }
+
+  getDeformationMotionDiagnostics() {
+    const readback = this._gpu?.getBufferReadback?.();
+    if (!readback?.valid || readback.status !== 1 ||
+        readback.requestId !== this._motionDiagnosticsRequestId ||
+        readback.dataBytes < 16) {
+      return readback ?? null;
+    }
+    const words = new Uint32Array(
+      readback.data.buffer,
+      readback.data.byteOffset,
+      4,
+    );
+    const floats = new Float32Array(
+      readback.data.buffer,
+      readback.data.byteOffset,
+      4,
+    );
+    return {
+      status: readback.status,
+      requestId: readback.requestId,
+      checkedVertexCount: words[0],
+      nonzeroVertexCount: words[1],
+      nonFiniteVertexCount: words[2],
+      maxMotion: floats[3],
+    };
   }
 
   getDirectDiagnostics() {
@@ -3851,6 +3921,7 @@ export class CasimirD3D12Renderer {
     if (!tables) return null;
     return {
       vertexSrv: tables.vertexSrv,
+      previousVertexSrv: tables.previousVertexSrv ?? tables.vertexSrv,
       meshletDescSrv: tables.meshletDescSrv,
       meshletVertexSrv: tables.meshletVertexSrv,
       meshletTriSrv: tables.meshletTriSrv,
@@ -3876,6 +3947,7 @@ export class CasimirD3D12Renderer {
     }
     return {
       vertexSrv: tables.vertexSrv,
+      previousVertexSrv: tables.previousVertexSrv ?? tables.vertexSrv,
       meshletDescSrv: tables.meshletDescSrv,
       meshletVertexSrv: tables.meshletVertexSrv,
       meshletTriSrv: tables.meshletTriSrv,
@@ -4073,6 +4145,11 @@ export class CasimirD3D12Renderer {
     );
     view.setUint32(FRAME_OFFSET.staticTlasSrv, tables.tlasSrv || 0, true);
     view.setUint32(FRAME_OFFSET.vertexSrv, tables.vertexSrv, true);
+    view.setUint32(
+      FRAME_OFFSET.previousVertexSrv,
+      tables.previousVertexSrv ?? tables.vertexSrv,
+      true,
+    );
     view.setUint32(FRAME_OFFSET.meshletDescSrv, tables.meshletDescSrv, true);
     view.setUint32(FRAME_OFFSET.meshletVertexSrv, tables.meshletVertexSrv, true);
     view.setUint32(FRAME_OFFSET.meshletTriSrv, tables.meshletTriSrv, true);
@@ -4294,6 +4371,16 @@ export class CasimirD3D12Renderer {
     const dynamic = batches?.dynamic ?? null;
     const mergedRayTracing = batches?.mergedRayTracing ?? null;
     this._writer.reset();
+    const captureMotionDiagnostics =
+      this._motionDiagnosticsCapturePending === true &&
+      !!this._motionDiagnosticsBuffer;
+    if (captureMotionDiagnostics) {
+      this._gpu.writeBuffer(
+        this._motionDiagnosticsBuffer,
+        0,
+        new Uint32Array(4),
+      );
+    }
     this._lastRecordedPassStats = {
       skinnedMeshCount: Number(frame?.skinnedMeshCount || 0),
       skinningDispatches: 0,
@@ -4573,10 +4660,16 @@ export class CasimirD3D12Renderer {
       this._directDiagnosticsPending = false;
     };
     const skinningDispatches = frame?.skinningDispatches ?? [];
+    const skinningFrameSrv = dynamic?.frameSrv ?? this._frameSrv;
+    const skinningInstanceSrv =
+      frame?.tableState?.instanceSrv ?? 0;
     if (binary && skinningDispatches.length > 0) {
       this._writer.timestampMarker(10, 0, 'Skinning');
     }
     for (const skinning of skinningDispatches) {
+      const motionCounterUav = captureMotionDiagnostics
+        ? this._motionDiagnosticsUav
+        : 0;
       dispatchCompute(
         this._skinningPipeline,
         [
@@ -4588,14 +4681,29 @@ export class CasimirD3D12Renderer {
           skinning.vertexCount,
           skinning.boneBaseOffset,
           skinning.boneCount,
+          this._descriptorIndex(skinning.morphBuffer, 'srv'),
+          this._descriptorIndex(skinning.morphInfluenceBuffer, 'srv'),
+          skinning.morphTargetCount,
+          skinning.morphFlags,
+          skinning.morphPositionBase,
+          skinning.morphTargetStride,
+          skinning.morphNormalBase,
+          this._descriptorIndex(skinning.previousOutputBuffer, 'srv'),
+          skinningFrameSrv,
+          skinningInstanceSrv,
+          skinning.instanceIndex,
+          captureMotionDiagnostics ? 1 : 0,
+          motionCounterUav,
         ],
         [Math.max(1, Math.ceil(skinning.vertexCount / 64)), 1, 1],
-        [skinning.outputBuffer],
+        captureMotionDiagnostics
+          ? [skinning.outputBuffer, this._motionDiagnosticsBuffer]
+          : [skinning.outputBuffer],
       );
       this._lastRecordedPassStats.skinningDispatches++;
-      if (binary) {
+      if (binary && skinning.blasUpdate) {
         this._writer.updateBlas(skinning.blasUpdate);
-      } else {
+      } else if (skinning.blasUpdate) {
         const update = skinning.blasUpdate;
         encoder.updateBLAS(update.handle, {
           vertexBuffer: update.vertexBuffer,
@@ -4608,7 +4716,20 @@ export class CasimirD3D12Renderer {
           geometryFlags: update.geometryFlags,
         });
       }
-      this._lastRecordedPassStats.blasRefits++;
+      if (skinning.blasUpdate) {
+        this._lastRecordedPassStats.blasRefits++;
+      }
+    }
+    if (captureMotionDiagnostics) {
+      const descriptor = {
+        buffer: this._motionDiagnosticsBuffer,
+        offsetBytes: 0,
+        dataBytes: 16,
+        requestId: this._motionDiagnosticsRequestId,
+      };
+      if (binary) this._writer.readbackBuffer(descriptor);
+      else encoder.readbackBuffer(descriptor.buffer, descriptor);
+      this._motionDiagnosticsCapturePending = false;
     }
     if (binary && skinningDispatches.length > 0) {
       this._writer.timestampMarker(10, 1, 'Skinning');
@@ -5489,6 +5610,12 @@ export class CasimirD3D12Renderer {
     this._stats.staticTlasHandle =
       mergedRayTracing.staticTlasHandle || 0;
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
+    this._stats.morphMeshCount = frame.morphMeshCount || 0;
+    this._stats.deformedMeshCount = frame.deformedMeshCount || 0;
+    this._stats.morphActiveMeshCount = frame.morphActiveMeshCount || 0;
+    this._stats.morphInfluenceUploads =
+      frame.morphInfluenceUploads || 0;
+    this._stats.morphIdleSkips = frame.morphIdleSkips || 0;
     this._stats.materialBindings =
       frame.tableState?.materialBindings ?? [];
     this._stats.gbufferFeatureFlags =
@@ -5523,6 +5650,11 @@ export class CasimirD3D12Renderer {
         passTimings: null,
         nativeFps: 0,
         skinnedMeshCount: 0,
+        morphMeshCount: 0,
+        deformedMeshCount: 0,
+        morphActiveMeshCount: 0,
+        morphInfluenceUploads: 0,
+        morphIdleSkips: 0,
         skinningDispatches: 0,
         blasRefits: 0,
         dynamicDrawCount: 0,
@@ -5574,6 +5706,11 @@ export class CasimirD3D12Renderer {
       submitResult: this._stats.submitResult,
       visibleMeshlets: this._stats.visibleMeshlets,
       skinnedMeshCount: this._stats.skinnedMeshCount,
+      morphMeshCount: this._stats.morphMeshCount,
+      deformedMeshCount: this._stats.deformedMeshCount,
+      morphActiveMeshCount: this._stats.morphActiveMeshCount,
+      morphInfluenceUploads: this._stats.morphInfluenceUploads,
+      morphIdleSkips: this._stats.morphIdleSkips,
       materialBindings: this._stats.materialBindings || [],
       gbufferFeatureFlags: this._stats.gbufferFeatureFlags || [],
       skinningDispatches: this._stats.skinningDispatches,
@@ -5689,6 +5826,7 @@ export class CasimirD3D12Renderer {
         this._mergedRtMetaBuffer,
         this._mergedTlas,
         this._indirectCountBuffer,
+        this._motionDiagnosticsBuffer,
         this._gbufferPipeline,
         this._gbufferPipelineDouble,
         this._decalPipeline,

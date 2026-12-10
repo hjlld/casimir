@@ -386,6 +386,13 @@ function isSkinnedObject(object) {
     !!object.skeleton;
 }
 
+function isMorphObject(object) {
+  const positions = object?.geometry?.morphAttributes?.position;
+  return Array.isArray(positions) && positions.length > 0 &&
+    typeof object?.morphTargetInfluences?.length === 'number' &&
+    object.morphTargetInfluences.length > 0;
+}
+
 function packSkinData(geometry, vertexCount) {
   const skinIndex = geometry?.attributes?.skinIndex;
   const skinWeight = geometry?.attributes?.skinWeight;
@@ -425,6 +432,57 @@ function packSkinData(geometry, vertexCount) {
     }
   }
   return bytes;
+}
+
+function packMorphData(geometry, vertexCount) {
+  const positions = geometry?.morphAttributes?.position;
+  const normals = geometry?.morphAttributes?.normal;
+  if (!Array.isArray(positions) || positions.length === 0 ||
+      vertexCount <= 0) {
+    return null;
+  }
+  const targetCount = Math.max(
+    positions.length,
+    Array.isArray(normals) ? normals.length : 0,
+  );
+  const targetStride = vertexCount * 12;
+  const bytes = new Uint8Array(targetCount * targetStride * 2);
+  const view = new DataView(bytes.buffer);
+  const writeTarget = (attributes, blockBase, target) => {
+    const attribute = attributes?.[target];
+    const values = attribute?.array;
+    const itemSize = Math.max(3, Math.trunc(attribute?.itemSize || 3));
+    const count = Math.min(vertexCount, Math.trunc(attribute?.count || 0));
+    const targetBase = blockBase + target * targetStride;
+    if (!values) return;
+    for (let vertex = 0; vertex < count; vertex++) {
+      const source = vertex * itemSize;
+      const destination = targetBase + vertex * 12;
+      view.setFloat32(destination, finite(values[source]), true);
+      view.setFloat32(destination + 4, finite(values[source + 1]), true);
+      view.setFloat32(destination + 8, finite(values[source + 2]), true);
+    }
+  };
+  for (let target = 0; target < targetCount; target++) {
+    writeTarget(
+      positions,
+      0,
+      target,
+    );
+    writeTarget(
+      Array.isArray(normals) ? normals : null,
+      targetCount * targetStride,
+      target,
+    );
+  }
+  return {
+    bytes,
+    targetCount,
+    targetStride,
+    normalBase: targetCount * targetStride,
+    relative: geometry.morphTargetsRelative === true,
+    hasNormals: Array.isArray(normals) && normals.length > 0,
+  };
 }
 
 function halton(index, base) {
@@ -517,6 +575,7 @@ export class SceneSyncBridge {
     this._materialCache = new WeakMap();
     this._objectTransforms = new WeakMap();
     this._skinObjectCache = new WeakMap();
+    this._morphObjectCache = new WeakMap();
     this._skeletonBufferCache = new WeakMap();
     this._skinParity = 0;
     this._frameIndex = 0;
@@ -544,6 +603,8 @@ export class SceneSyncBridge {
     this._instanceSrv = 0;
     this._lightSrv = 0;
     this._materialCacheSize = 0;
+    this._morphInfluenceUploads = 0;
+    this._morphIdleSkips = 0;
     this._lastFrame = null;
   }
 
@@ -578,6 +639,14 @@ export class SceneSyncBridge {
         cached.isSkinned = !!cached.cpu.skinData;
         this._ensureSkinGeometryBuffer(cached);
       }
+      if (isMorphObject(object) && !cached.cpu.morphData) {
+        cached.cpu.morphData = packMorphData(
+          geometry,
+          cached.cpu.vertexCount,
+        );
+        cached.isMorphTarget = !!cached.cpu.morphData;
+        this._ensureMorphGeometryBuffer(cached);
+      }
       return cached;
     }
     const cpu = packGeometry(geometry);
@@ -587,12 +656,19 @@ export class SceneSyncBridge {
       cpu.skinData = packSkinData(geometry, cpu.vertexCount);
       record.isSkinned = !!cpu.skinData;
     }
+    if (isMorphObject(object)) {
+      cpu.morphData = packMorphData(geometry, cpu.vertexCount);
+      record.isMorphTarget = !!cpu.morphData;
+    }
     if (this.gpu?.isNative) {
       record.gpu = {
         skinBuffer: null,
         skinSrv: 0,
+        morphBuffer: null,
+        morphSrv: 0,
       };
       this._ensureSkinGeometryBuffer(record);
+      this._ensureMorphGeometryBuffer(record);
     }
     this._geometryCache.set(geometry, record);
     return record;
@@ -616,6 +692,27 @@ export class SceneSyncBridge {
       'srv',
     );
     this._resources.push(record.gpu.skinBuffer);
+  }
+
+  _ensureMorphGeometryBuffer(record) {
+    if (!record?.isMorphTarget || !record.cpu?.morphData ||
+        !record.gpu || record.gpu.morphBuffer ||
+        !this.gpu?.isNative) {
+      return;
+    }
+    record.gpu.morphBuffer = this.gpu.createBuffer({
+      size: Math.max(4, record.cpu.morphData.bytes.byteLength),
+      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+      data: record.cpu.morphData.bytes,
+    });
+    if (!record.gpu.morphBuffer?.handle) {
+      throw new Error('SceneSyncBridge morph target buffer allocation rejected');
+    }
+    record.gpu.morphSrv = this.gpu.getDescriptorIndex(
+      record.gpu.morphBuffer,
+      'srv',
+    );
+    this._resources.push(record.gpu.morphBuffer);
   }
 
   _skinObject(object, geometry) {
@@ -706,6 +803,78 @@ export class SceneSyncBridge {
     return runtime;
   }
 
+  _morphObject(object, geometry) {
+    if (!this.gpu?.isNative || !geometry?.gpu?.morphBuffer) return null;
+    const influences = object?.morphTargetInfluences;
+    if (typeof influences?.length !== 'number' ||
+        influences.length === 0) {
+      return null;
+    }
+    const packedCount = geometry.cpu?.morphData?.targetCount ?? 0;
+    const targetCount = Math.min(packedCount, influences.length);
+    if (targetCount <= 0) return null;
+    const values = new Float32Array(targetCount);
+    let active = false;
+    for (let target = 0; target < targetCount; target++) {
+      const value = Number(influences[target]);
+      if (!Number.isFinite(value)) {
+        throw new Error(
+          'Mesh morphTargetInfluences produced a non-finite value',
+        );
+      }
+      values[target] = value;
+      active = active || Math.abs(value) > 1.0e-7;
+    }
+    let runtime = this._morphObjectCache.get(object);
+    if (!runtime) {
+      runtime = {
+        influenceBuffer: null,
+        influenceSrv: 0,
+        values: null,
+        targetCount,
+        active: false,
+      };
+      this._morphObjectCache.set(object, runtime);
+    }
+    const changed = !runtime.values ||
+      runtime.values.length !== values.length ||
+      runtime.values.some(
+        (value, index) => Math.abs(value - values[index]) > 1.0e-7,
+      );
+    if (!runtime.influenceBuffer ||
+        runtime.values?.length !== values.length) {
+      if (runtime.influenceBuffer) {
+        this.gpu.destroy(runtime.influenceBuffer);
+      }
+      runtime.influenceBuffer = this.gpu.createBuffer({
+        size: Math.max(4, values.byteLength),
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: values,
+      });
+      if (!runtime.influenceBuffer?.handle) {
+        throw new Error(
+          'SceneSyncBridge morph influence buffer allocation rejected',
+        );
+      }
+      runtime.influenceSrv = this.gpu.getDescriptorIndex(
+        runtime.influenceBuffer,
+        'srv',
+      );
+      this._resources.push(runtime.influenceBuffer);
+      this._morphInfluenceUploads++;
+    } else if (changed) {
+      this.gpu.writeBuffer(runtime.influenceBuffer, 0, values);
+      this._morphInfluenceUploads++;
+    }
+    runtime.values = values;
+    runtime.targetCount = targetCount;
+    runtime.active = active;
+    runtime.morphBuffer = geometry.gpu.morphBuffer;
+    runtime.morphSrv = geometry.gpu.morphSrv;
+    runtime.geometry = geometry;
+    return runtime;
+  }
+
   _material(materialObject) {
     if (!materialObject) return 0;
     const current = this._materialCache.get(materialObject);
@@ -717,14 +886,14 @@ export class SceneSyncBridge {
 
   _ensureCombinedGeometry(entries) {
     if (!this.gpu?.isNative) return null;
-    const hasSkinning = entries.some((entry) => entry.isSkinnedMesh);
+    const hasDeformation = entries.some((entry) => entry.isDeformedMesh);
     const key = entries.map((entry) => entry.geometry);
     const previousKey = this._combinedGeometryKey;
     if (this._combinedGeometry &&
-        this._combinedGeometryHasSkinning === hasSkinning &&
+        this._combinedGeometryHasDeformation === hasDeformation &&
         previousKey?.length === key.length &&
         key.every((geometry, index) => geometry === previousKey[index])) {
-      this._selectSkinnedBuffers(this._combinedGeometry);
+      this._selectDeformedBuffers(this._combinedGeometry);
       return this._combinedGeometry;
     }
 
@@ -830,7 +999,7 @@ export class SceneSyncBridge {
       allocate(data.byteLength, usage, data);
     const storage = CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST;
     const vertexBuffer = create(combinedVertices, storage | CASIMIR_GPU_USAGE.RT_BUILD);
-    const skinnedVertexBuffers = hasSkinning
+    const deformedVertexBuffers = hasDeformation
       ? [
         create(
           combinedVertices,
@@ -863,15 +1032,16 @@ export class SceneSyncBridge {
       meshletTriBuffer,
       drawTableBuffer,
     ];
-    if (skinnedVertexBuffers) {
-      this._combinedGeometryResources.push(...skinnedVertexBuffers);
+    if (deformedVertexBuffers) {
+      this._combinedGeometryResources.push(...deformedVertexBuffers);
     }
     this._resources.push(...this._combinedGeometryResources);
     this._combinedGeometryKey = key;
-    this._combinedGeometryHasSkinning = hasSkinning;
+    this._combinedGeometryHasDeformation = hasDeformation;
     const combined = {
       vertexBuffer,
-      skinnedVertexBuffers,
+      deformedVertexBuffers,
+      skinnedVertexBuffers: deformedVertexBuffers,
       globalIndexBuffer,
       vertexSrv: this.gpu.getDescriptorIndex(vertexBuffer, 'srv'),
       globalIndexSrv: this.gpu.getDescriptorIndex(globalIndexBuffer, 'srv'),
@@ -881,31 +1051,48 @@ export class SceneSyncBridge {
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
       drawCount: drawEntries.length / 2,
       unique,
+      dynamicHistoryInitialized: false,
+      dynamicBufferActive: new WeakMap(),
     };
-    this._selectSkinnedBuffers(combined);
+    this._selectDeformedBuffers(combined);
     this._combinedGeometry = combined;
     return combined;
   }
 
-  _selectSkinnedBuffers(combined) {
+  _selectDeformedBuffers(combined) {
     if (!combined) return;
-    if (!combined.skinnedVertexBuffers) {
+    if (!combined.deformedVertexBuffers) {
       combined.currentSkinnedVertexBuffer = null;
       combined.previousSkinnedVertexBuffer = null;
+      combined.currentDeformedVertexBuffer = null;
+      combined.previousDeformedVertexBuffer = null;
       combined.renderVertexBuffer = combined.vertexBuffer;
       combined.renderVertexSrv = combined.vertexSrv;
+      combined.previousVertexSrv = combined.vertexSrv;
+      combined.skinningParity = 0;
       return;
     }
     const currentIndex = this._skinParity & 1;
     combined.currentSkinnedVertexBuffer =
-      combined.skinnedVertexBuffers[currentIndex];
+      combined.deformedVertexBuffers[currentIndex];
     combined.previousSkinnedVertexBuffer =
-      combined.skinnedVertexBuffers[currentIndex ^ 1];
+      combined.deformedVertexBuffers[currentIndex ^ 1];
+    combined.currentDeformedVertexBuffer =
+      combined.currentSkinnedVertexBuffer;
+    combined.previousDeformedVertexBuffer =
+      combined.previousSkinnedVertexBuffer;
     combined.renderVertexBuffer = combined.currentSkinnedVertexBuffer;
     combined.renderVertexSrv = this.gpu.getDescriptorIndex(
       combined.currentSkinnedVertexBuffer,
       'srv',
     );
+    combined.previousVertexSrv = combined.dynamicHistoryInitialized
+      ? this.gpu.getDescriptorIndex(
+        combined.previousSkinnedVertexBuffer,
+        'srv',
+      )
+      : combined.renderVertexSrv;
+    combined.skinningParity = currentIndex;
   }
 
   _writeRayTracing(entries, geometryTables) {
@@ -914,15 +1101,15 @@ export class SceneSyncBridge {
       return { tlasSrv: 0, rtInstanceMetaSrv: 0 };
     }
     const unique = geometryTables.unique;
-    const skinnedGeometries = new Set(
+    const deformedGeometries = new Set(
       entries
-        .filter((entry) => entry.isSkinnedMesh)
+        .filter((entry) => entry.isDeformedMesh)
         .map((entry) => entry.geometry),
     );
 
     for (const [geometry, base] of unique) {
       if (!base.vertexCount || !base.indexCount) continue;
-      const allowUpdate = skinnedGeometries.has(geometry);
+      const allowUpdate = deformedGeometries.has(geometry);
       if (geometry.rtBlas &&
           geometry.rtBlasAllowUpdate !== allowUpdate) {
         this.gpu.destroy(geometry.rtBlas);
@@ -1289,31 +1476,70 @@ export class SceneSyncBridge {
     const geometryTables = this._ensureCombinedGeometry(entries);
     const rayTracingTables = this._writeRayTracing(entries, geometryTables);
     const skinningDispatches = [];
-    if (geometryTables.currentSkinnedVertexBuffer) {
+    let morphIdleSkips = 0;
+    let morphActiveMeshCount = 0;
+    if (geometryTables.currentDeformedVertexBuffer) {
       const dispatchedGeometries = new Set();
       for (const entry of entries) {
-        if (!entry.isSkinnedMesh || !entry.skin ||
-            dispatchedGeometries.has(entry.geometry) ||
-            geometryTables.newBlasGeometries?.has(entry.geometry)) {
+        if (!entry.isDeformedMesh ||
+            dispatchedGeometries.has(entry.geometry)) {
           continue;
         }
         dispatchedGeometries.add(entry.geometry);
         const base = geometryTables.unique.get(entry.geometry);
-        if (!base || !entry.geometry.rtBlas) continue;
+        if (!base ||
+            geometryTables.newBlasGeometries?.has(entry.geometry)) {
+          continue;
+        }
+        const parity = geometryTables.skinningParity & 1;
+        const activeByBuffer = geometryTables.dynamicBufferActive.get(
+          entry.geometry,
+        ) ?? [false, false];
+        geometryTables.dynamicBufferActive.set(
+          entry.geometry,
+          activeByBuffer,
+        );
+        const skinned = entry.isSkinnedMesh === true && !!entry.skin;
+        const morphActive = entry.morphTargetInfluencesActive === true;
+        const mustResetOutput = !skinned && activeByBuffer[parity];
+        if (!skinned && !morphActive && !mustResetOutput) {
+          morphIdleSkips++;
+          continue;
+        }
+        morphActiveMeshCount +=
+          entry.isMorphTargetMesh && morphActive ? 1 : 0;
+        activeByBuffer[parity] = skinned || morphActive;
         const indexCount = entry.geometry.cpu.indices.length;
+        const morphData = entry.morph?.morphData ??
+          entry.geometry.cpu.morphData;
+        const morphTargetCount = entry.morph?.targetCount ?? 0;
         skinningDispatches.push({
           entry,
           sourceBuffer: geometryTables.vertexBuffer,
-          skinBuffer: entry.skin.skinBuffer,
-          boneBuffer: entry.skin.boneBuffer,
+          skinBuffer: entry.skin?.skinBuffer ?? geometryTables.vertexBuffer,
+          boneBuffer: entry.skin?.boneBuffer ?? geometryTables.vertexBuffer,
           outputBuffer: geometryTables.currentSkinnedVertexBuffer,
-          previousOutputBuffer: geometryTables.previousSkinnedVertexBuffer,
+          previousOutputBuffer: geometryTables.dynamicHistoryInitialized
+            ? geometryTables.previousSkinnedVertexBuffer
+            : geometryTables.currentSkinnedVertexBuffer,
+          morphBuffer: entry.morph?.morphBuffer ??
+            geometryTables.vertexBuffer,
+          morphInfluenceBuffer:
+            entry.morph?.influenceBuffer ?? geometryTables.vertexBuffer,
+          morphTargetCount,
+          morphFlags:
+            (morphData?.relative ? 1 : 0) |
+            (morphData?.hasNormals ? 2 : 0),
+          morphPositionBase: 0,
+          morphTargetStride: morphData?.targetStride ?? 0,
+          morphNormalBase: morphData?.normalBase ?? 0,
           vertexOffset: base.vertexBase,
           vertexCount: entry.geometry.cpu.vertexCount,
-          boneBaseOffset: entry.skin.boneBaseOffset,
-          boneCount: entry.skin.boneCount,
-          blas: entry.geometry.rtBlas,
-          blasUpdate: {
+          boneBaseOffset: entry.skin?.boneBaseOffset ?? 0,
+          boneCount: entry.skin?.boneCount ?? 0,
+          instanceIndex: entry.instanceIndex,
+          blas: entry.geometry.rtBlas ?? null,
+          blasUpdate: entry.geometry.rtBlas ? {
             handle: entry.geometry.rtBlas,
             vertexBuffer: geometryTables.currentSkinnedVertexBuffer,
             vertexByteOffset: base.vertexBase * 48,
@@ -1323,11 +1549,11 @@ export class SceneSyncBridge {
             indexByteOffset: base.indexBase,
             indexCount,
             geometryFlags: 0,
-          },
+          } : null,
         });
       }
-      geometryTables.newBlasGeometries?.clear();
     }
+    geometryTables.newBlasGeometries?.clear();
     let dynamicReceiverFlagCount = 0;
     const gbufferFeatureFlags = [];
     for (let index = 0; index < entries.length; index++) {
@@ -1360,14 +1586,29 @@ export class SceneSyncBridge {
       ...geometryTables,
       ...rayTracingTables,
       vertexSrv: geometryTables.renderVertexSrv,
+      previousVertexSrv: geometryTables.previousVertexSrv,
       currentSkinnedVertexBuffer: geometryTables.currentSkinnedVertexBuffer,
       previousSkinnedVertexBuffer: geometryTables.previousSkinnedVertexBuffer,
+      currentDeformedVertexBuffer:
+        geometryTables.currentDeformedVertexBuffer,
+      previousDeformedVertexBuffer:
+        geometryTables.previousDeformedVertexBuffer,
       skinningDispatches,
       skinnedMeshCount: entries.filter((entry) => entry.isSkinnedMesh).length,
+      morphMeshCount: entries.filter(
+        (entry) => entry.isMorphTargetMesh,
+      ).length,
+      deformedMeshCount: entries.filter(
+        (entry) => entry.isDeformedMesh,
+      ).length,
+      morphActiveMeshCount,
+      morphInfluenceUploads: this._morphInfluenceUploads,
+      morphIdleSkips,
       dynamicReceiverFlagCount,
       gbufferFeatureFlags,
       skinDispatchCount: skinningDispatches.length,
-      combinedHasSkinning: geometryTables.skinnedVertexBuffers !== null,
+      combinedHasDeformation:
+        geometryTables.deformedVertexBuffers !== null,
       materialBuffer: this._materialBuffer,
       materialSrv: this._materialSrv,
       instanceBuffer: this._instanceBuffer,
@@ -1429,6 +1670,9 @@ export class SceneSyncBridge {
     const dynamicObjects = [];
     const lights = [];
     const entries = [];
+    const previousObjects = new Set(
+      (this._lastFrame?.entries ?? []).map((entry) => entry.object),
+    );
     const collect = (object) => {
       if (!object || object.visible === false) return;
       if (object.isCasimirMeshletAsset) return;
@@ -1440,6 +1684,7 @@ export class SceneSyncBridge {
       if ((!object.isMesh && object.isSkinnedMesh !== true) ||
           !object.geometry) return;
       const skinned = isSkinnedObject(object);
+      const morphTarget = isMorphObject(object);
       const geometry = this._geometry(object.geometry, object);
       if (!geometry) return;
       const skin = skinned ? this._skinObject(object, geometry) : null;
@@ -1448,13 +1693,21 @@ export class SceneSyncBridge {
           'SkinnedMesh requires skinIndex, skinWeight, skeleton, and valid boneMatrices',
         );
       }
+      const morph = morphTarget ? this._morphObject(object, geometry) : null;
+      if (morphTarget && !morph) {
+        throw new Error(
+          'Morph mesh requires position targets and valid morphTargetInfluences',
+        );
+      }
+      const deformed = skinned || !!morph;
       const materialObject = Array.isArray(object.material)
         ? object.material[0]
         : object.material;
       const world = matrixElements(object.matrixWorld);
       const previous = this._objectTransforms.get(object);
+      const wasPresent = previousObjects.has(object);
       const changed = !previous || !matrixEqual(previous, world);
-      const prevModelMatrix = previous
+      const prevModelMatrix = previous && wasPresent
         ? new Float32Array(previous)
         : new Float32Array(world);
       const bounds = object.geometry.boundingBox;
@@ -1467,6 +1720,7 @@ export class SceneSyncBridge {
       entries.push({
         object,
         geometry,
+        instanceIndex: entries.length,
         world,
         prevModelMatrix,
         inverseTranspose: transposeColumnMajor(invertColumnMajor(world), true),
@@ -1476,10 +1730,14 @@ export class SceneSyncBridge {
         aabbMax,
         changed,
         isSkinnedMesh: skinned,
+        isMorphTargetMesh: morphTarget,
+        isDeformedMesh: deformed,
+        morphTargetInfluencesActive: morph?.active === true,
         instanceFlags:
           explicitInstanceFlags(object, materialObject) |
-          (skinned ? INSTANCE_FLAG.DYNAMIC_RECEIVER : 0),
+          (deformed ? INSTANCE_FLAG.DYNAMIC_RECEIVER : 0),
         skin,
+        morph,
       });
       dynamicObjects.push(object);
     };
@@ -1525,6 +1783,11 @@ export class SceneSyncBridge {
       lightCount: lights.length,
       instanceCount: entries.length,
       skinnedMeshCount: tableState?.skinnedMeshCount ?? 0,
+      morphMeshCount: tableState?.morphMeshCount ?? 0,
+      deformedMeshCount: tableState?.deformedMeshCount ?? 0,
+      morphActiveMeshCount: tableState?.morphActiveMeshCount ?? 0,
+      morphInfluenceUploads: tableState?.morphInfluenceUploads ?? 0,
+      morphIdleSkips: tableState?.morphIdleSkips ?? 0,
       skinningDispatches: tableState?.skinningDispatches ?? [],
       tlasUpdate: tableState?.tlasUpdate ?? null,
       tlasSignature: tableState?.tlasUpdate?.signature ?? '',
@@ -1552,6 +1815,9 @@ export class SceneSyncBridge {
     }
     if (this._lastFrame?.skinningDispatches?.length) {
       this._skinParity ^= 1;
+      if (this._combinedGeometry?.deformedVertexBuffers) {
+        this._combinedGeometry.dynamicHistoryInitialized = true;
+      }
       if (this._lastFrame.tlasSignature) {
         this._rtTlasSignature = this._lastFrame.tlasSignature;
       }
@@ -1564,6 +1830,9 @@ export class SceneSyncBridge {
     this._previousStandardGlProjMatrix = null;
     this._staticAssetWorld = null;
     this._objectTransforms = new WeakMap();
+    if (this._combinedGeometry) {
+      this._combinedGeometry.dynamicHistoryInitialized = false;
+    }
   }
 
   dispose() {
