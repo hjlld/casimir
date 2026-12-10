@@ -48,13 +48,20 @@ if (motionDiagnostics && 'checkedVertexCount' in motionDiagnostics) {
   const completed: CasimirDeformationMotionDiagnostics =
     motionDiagnostics;
   const checkedVertices: number = completed.checkedVertexCount;
+  const nonzeroVertices: number =
+    completed.nonzeroDeformedVertexCount;
   void checkedVertices;
+  void nonzeroVertices;
 }
 const morphMeshCount: number = stats.morphMeshCount;
 const deformedMeshCount: number = stats.deformedMeshCount;
 const deformedVertexSlotCount: number =
   stats.deformedVertexSlotCount;
 const deformedBlasCount: number = stats.deformedBlasCount;
+const staticOffsetSrv: number =
+  stats.staticDeformedVertexOffsetSrv;
+const dynamicOffsetSrv: number =
+  stats.dynamicDeformedVertexOffsetSrv;
 const blasUpdateCount: number =
   stats.blasUpdateEnabledGeometryCount;
 void motionRequestId;
@@ -62,6 +69,8 @@ void morphMeshCount;
 void deformedMeshCount;
 void deformedVertexSlotCount;
 void deformedBlasCount;
+void staticOffsetSrv;
+void dynamicOffsetSrv;
 void blasUpdateCount;
 const statsBackend: CasimirPresentationBackend = stats.presentationBackend;
 void stats;

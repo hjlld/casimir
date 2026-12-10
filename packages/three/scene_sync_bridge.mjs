@@ -596,6 +596,9 @@ export class SceneSyncBridge {
     this._blackTexture = null;
     this._materialBuffer = null;
     this._instanceBuffer = null;
+    this._deformedVertexOffsetBuffer = null;
+    this._deformedVertexOffsetCapacity = 0;
+    this._deformedVertexOffsetSrv = 0;
     this._lightBuffer = null;
     this._materialCapacity = 0;
     this._instanceCapacity = 0;
@@ -907,6 +910,7 @@ export class SceneSyncBridge {
         dynamicKey.every(
           (object, index) => object === previousDynamicKey[index],
         )) {
+      this._ensureSecondaryDeformedBuffer(this._combinedGeometry);
       this._bindDeformedSlots(this._combinedGeometry, entries);
       this._selectDeformedBuffers(this._combinedGeometry);
       return this._combinedGeometry;
@@ -1063,11 +1067,7 @@ export class SceneSyncBridge {
           CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST |
             CASIMIR_GPU_USAGE.RT_BUILD,
         ),
-        allocate(
-          deformedVertices.byteLength,
-          CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST |
-            CASIMIR_GPU_USAGE.RT_BUILD,
-        ),
+        null,
       ]
       : null;
     const globalIndexBuffer = create(
@@ -1090,7 +1090,7 @@ export class SceneSyncBridge {
       drawTableBuffer,
     ];
     if (deformedVertexBuffers) {
-      this._combinedGeometryResources.push(...deformedVertexBuffers);
+      this._combinedGeometryResources.push(...deformedVertexBuffers.filter(Boolean));
     }
     this._resources.push(...this._combinedGeometryResources);
     this._combinedGeometryKey = key;
@@ -1099,6 +1099,7 @@ export class SceneSyncBridge {
     const combined = {
       vertexBuffer,
       deformedVertexBuffers,
+      deformedInitialBytes: deformedVertices,
       skinnedVertexBuffers: deformedVertexBuffers,
       globalIndexBuffer,
       vertexSrv: this.gpu.getDescriptorIndex(vertexBuffer, 'srv'),
@@ -1112,6 +1113,7 @@ export class SceneSyncBridge {
       deformedSlots,
       deformedSlotCount,
       dynamicHistoryInitialized: false,
+      waitingForSecondaryBuffer: false,
       dynamicBufferActive: new WeakMap(),
       newBlasEntries: new Set(),
     };
@@ -1119,6 +1121,31 @@ export class SceneSyncBridge {
     this._selectDeformedBuffers(combined);
     this._combinedGeometry = combined;
     return combined;
+  }
+
+  _ensureSecondaryDeformedBuffer(combined) {
+    if (!combined?.deformedVertexBuffers?.[0] ||
+        combined.deformedVertexBuffers[1] ||
+        !combined.deformedInitialBytes ||
+        !this.gpu?.isNative) {
+      return;
+    }
+    const buffer = this.gpu.createBuffer({
+      size: Math.max(4, align4(combined.deformedInitialBytes.byteLength)),
+      usage: CASIMIR_GPU_USAGE.STORAGE |
+        CASIMIR_GPU_USAGE.COPY_DST |
+        CASIMIR_GPU_USAGE.RT_BUILD,
+      data: combined.deformedInitialBytes,
+    });
+    if (!buffer?.handle) {
+      throw new Error(
+        'SceneSyncBridge secondary deformed buffer allocation rejected',
+      );
+    }
+    combined.deformedVertexBuffers[1] = buffer;
+    combined.waitingForSecondaryBuffer = true;
+    this._combinedGeometryResources.push(buffer);
+    this._resources.push(buffer);
   }
 
   _bindDeformedSlots(combined, entries) {
@@ -1152,11 +1179,15 @@ export class SceneSyncBridge {
       combined.skinningParity = 0;
       return;
     }
-    const currentIndex = this._skinParity & 1;
+    const currentIndex = combined.waitingForSecondaryBuffer
+      ? 0
+      : this._skinParity & 1;
     combined.currentSkinnedVertexBuffer =
       combined.deformedVertexBuffers[currentIndex];
     combined.previousSkinnedVertexBuffer =
-      combined.deformedVertexBuffers[currentIndex ^ 1];
+      combined.waitingForSecondaryBuffer
+        ? combined.currentSkinnedVertexBuffer
+        : combined.deformedVertexBuffers[currentIndex ^ 1];
     combined.currentDeformedVertexBuffer =
       combined.currentSkinnedVertexBuffer;
     combined.previousDeformedVertexBuffer =
@@ -1166,7 +1197,9 @@ export class SceneSyncBridge {
       combined.currentSkinnedVertexBuffer,
       'srv',
     );
-    combined.previousVertexSrv = combined.dynamicHistoryInitialized
+    combined.previousVertexSrv =
+      combined.dynamicHistoryInitialized &&
+        !combined.waitingForSecondaryBuffer
       ? this.gpu.getDescriptorIndex(
         combined.previousSkinnedVertexBuffer,
         'srv',
@@ -1477,6 +1510,51 @@ export class SceneSyncBridge {
     }
 
     const geometryTables = this._ensureCombinedGeometry(entries);
+    let deformedVertexOffsetSrv = 0;
+    if (entries.some((entry) => entry.isDeformedMesh)) {
+      const deformedVertexOffsets = new Uint32Array(
+        Math.max(1, entries.length),
+      );
+      for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index];
+        deformedVertexOffsets[index] = entry.isDeformedMesh
+          ? entry.deformedVertexOffset
+          : 0;
+      }
+      if (!this._deformedVertexOffsetBuffer ||
+          this._deformedVertexOffsetCapacity <
+            deformedVertexOffsets.byteLength) {
+        if (this._deformedVertexOffsetBuffer) {
+          this.gpu.destroy(this._deformedVertexOffsetBuffer);
+        }
+        this._deformedVertexOffsetCapacity = Math.max(
+          4,
+          deformedVertexOffsets.byteLength,
+        );
+        this._deformedVertexOffsetBuffer = this.gpu.createBuffer({
+          size: this._deformedVertexOffsetCapacity,
+          usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+          data: deformedVertexOffsets,
+        });
+        if (!this._deformedVertexOffsetBuffer?.handle) {
+          throw new Error(
+            'SceneSyncBridge deformed vertex offset buffer allocation rejected',
+          );
+        }
+        this._deformedVertexOffsetSrv = this.gpu.getDescriptorIndex(
+          this._deformedVertexOffsetBuffer,
+          'srv',
+        );
+        this._resources.push(this._deformedVertexOffsetBuffer);
+      } else {
+        this.gpu.writeBuffer(
+          this._deformedVertexOffsetBuffer,
+          0,
+          deformedVertexOffsets,
+        );
+      }
+      deformedVertexOffsetSrv = this._deformedVertexOffsetSrv;
+    }
     const instanceBytes = new Uint8Array(Math.max(1, entries.length) * INSTANCE_STRIDE);
     const instanceView = new DataView(instanceBytes.buffer);
     for (let index = 0; index < entries.length; index++) {
@@ -1495,11 +1573,7 @@ export class SceneSyncBridge {
         instanceView.setFloat32(offset + 128 + axis * 4, entry.aabbMin[axis] ?? 0, true);
         instanceView.setFloat32(offset + 144 + axis * 4, entry.aabbMax[axis] ?? 0, true);
       }
-      instanceView.setUint32(
-        offset + 160,
-        entry.deformedVertexOffset || 0,
-        true,
-      );
+      instanceView.setUint32(offset + 160, 0, true);
       instanceView.setUint32(offset + 164, entry.geometry.cpu.meshletCount, true);
       instanceView.setUint32(offset + 168, entry.materialIndex, true);
       instanceView.setUint32(offset + 172, entry.instanceFlags, true);
@@ -1666,7 +1740,8 @@ export class SceneSyncBridge {
           morphPositionBase: 0,
           morphTargetStride: morphData?.targetStride ?? 0,
           morphNormalBase: morphData?.normalBase ?? 0,
-          vertexOffset: entry.deformedVertexBase,
+          sourceVertexOffset: base.vertexBase,
+          outputVertexOffset: entry.deformedVertexBase,
           vertexCount: entry.geometry.cpu.vertexCount,
           boneBaseOffset: entry.skin?.boneBaseOffset ?? 0,
           boneCount: entry.skin?.boneCount ?? 0,
@@ -1735,6 +1810,8 @@ export class SceneSyncBridge {
         (entry) => entry.isDeformedMesh,
       ).length,
       deformedVertexSlotCount: geometryTables.deformedSlotCount,
+      deformedVertexOffsetSrv,
+      deferredSecondaryBuffer: geometryTables.waitingForSecondaryBuffer,
       morphActiveMeshCount,
       morphInfluenceUploads: this._morphInfluenceUploads,
       morphIdleSkips,
@@ -1951,7 +2028,13 @@ export class SceneSyncBridge {
       );
     }
     if (this._lastFrame?.skinningDispatches?.length) {
-      this._skinParity ^= 1;
+      const deferredSecondaryBuffer =
+        this._combinedGeometry?.waitingForSecondaryBuffer === true;
+      if (!deferredSecondaryBuffer) {
+        this._skinParity ^= 1;
+      } else {
+        this._combinedGeometry.waitingForSecondaryBuffer = false;
+      }
       if (this._combinedGeometry?.deformedVertexBuffers) {
         this._combinedGeometry.dynamicHistoryInitialized = true;
       }

@@ -51,6 +51,35 @@ let diagnosticsSnapshot = Object.freeze({
   lastError: null,
   recentErrors: Object.freeze([]),
 });
+let rendererTelemetrySnapshot = Object.freeze({});
+
+function publishRendererTelemetry(snapshot) {
+  rendererTelemetrySnapshot = Object.freeze({
+    framesExecuted: Number(snapshot?.framesExecuted || 0),
+    errorSeq: Number(snapshot?.errorSeq || 0),
+    skinnedMeshCount: Number(snapshot?.skinnedMeshCount || 0),
+    deformedMeshCount: Number(snapshot?.deformedMeshCount || 0),
+    deformedVertexSlotCount:
+      Number(snapshot?.deformedVertexSlotCount || 0),
+    deformedBlasCount: Number(snapshot?.deformedBlasCount || 0),
+    staticDeformedVertexOffsetSrv:
+      Number(snapshot?.staticDeformedVertexOffsetSrv || 0),
+    dynamicDeformedVertexOffsetSrv:
+      Number(snapshot?.dynamicDeformedVertexOffsetSrv || 0),
+    dynamicTlasMaskInvalidCount:
+      Number(snapshot?.dynamicTlasMaskInvalidCount || 0),
+  });
+  if (!Object.prototype.hasOwnProperty.call(
+    globalThis, '__casimirRendererTelemetry')) {
+    Object.defineProperty(globalThis, '__casimirRendererTelemetry', {
+      configurable: false,
+      enumerable: true,
+      get() {
+        return rendererTelemetrySnapshot;
+      },
+    });
+  }
+}
 
 function publishDiagnosticsSnapshot(errorSeq, errors) {
   const recentErrors = Object.freeze(
@@ -214,6 +243,7 @@ const FRAME_OFFSET = Object.freeze({
   secondaryGlobalIndexSrv: 972,
   staticTlasSrv: 976,
   previousVertexSrv: 980,
+  deformedVertexOffsetSrv: 984,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -306,9 +336,17 @@ void MSMain(in uint3 groupId : SV_GroupID,
   float4 inverse1 = asfloat(instances.Load4(instanceOffset + 80u));
   float4 inverse2 = asfloat(instances.Load4(instanceOffset + 96u));
   float4 inverse3 = asfloat(instances.Load4(instanceOffset + 112u));
-  uint deformedVertexOffset = instances.Load(instanceOffset + 160u);
   uint materialIndex = instances.Load(instanceOffset + 168u);
   uint flags = instances.Load(instanceOffset + 172u);
+  uint deformedVertexOffsetSrv = frame.Load(984);
+  uint deformedVertexOffset = 0u;
+  if (deformedVertexOffsetSrv != 0u) {
+    ByteAddressBuffer deformedVertexOffsets =
+        ResourceDescriptorHeap[
+            NonUniformResourceIndex(deformedVertexOffsetSrv)];
+    deformedVertexOffset =
+        deformedVertexOffsets.Load(instanceIndex * 4u);
+  }
 
   ByteAddressBuffer meshletVertices =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(284))];
@@ -1804,6 +1842,8 @@ export class CasimirD3D12Renderer {
       deformedMeshCount: 0,
       deformedVertexSlotCount: 0,
       deformedBlasCount: 0,
+      staticDeformedVertexOffsetSrv: 0,
+      dynamicDeformedVertexOffsetSrv: 0,
       morphActiveMeshCount: 0,
       morphInfluenceUploads: 0,
       morphIdleSkips: 0,
@@ -1839,6 +1879,8 @@ export class CasimirD3D12Renderer {
     this._motionDiagnosticsRequestId =
       (Date.now() ^ (globalThis.performance?.now?.() ?? 0)) >>> 0;
     this._motionDiagnosticsCapturePending = false;
+    this._motionDiagnosticsLastIssuedRequestId = 0;
+    this._motionDiagnosticsIssueCount = 0;
     this._warmupError = null;
     this._pipelineError = null;
     this._compileHandles = new Map();
@@ -2294,14 +2336,15 @@ export class CasimirD3D12Renderer {
       readback.data.byteOffset,
       4,
     );
-    return {
+    const result = {
       status: readback.status,
       requestId: readback.requestId,
       checkedVertexCount: words[0],
       nonzeroVertexCount: words[1],
       nonFiniteVertexCount: words[2],
-      maxMotion: floats[3],
+      nonzeroDeformedVertexCount: words[3],
     };
+    return result;
   }
 
   getDirectDiagnostics() {
@@ -2659,7 +2702,7 @@ export class CasimirD3D12Renderer {
         darkDetails,
       });
     }
-    return {
+    const result = {
       status: readback.status,
       requestId: readback.requestId,
       scope: this._directStaticScope ? 'static' : 'dynamic',
@@ -2722,6 +2765,7 @@ export class CasimirD3D12Renderer {
       materialRoughness,
       pairs,
     };
+    return result;
   }
 
   getDirectDiagnosticState() {
@@ -3926,6 +3970,7 @@ export class CasimirD3D12Renderer {
     return {
       vertexSrv: tables.vertexSrv,
       previousVertexSrv: tables.previousVertexSrv ?? tables.vertexSrv,
+      deformedVertexOffsetSrv: tables.deformedVertexOffsetSrv ?? 0,
       meshletDescSrv: tables.meshletDescSrv,
       meshletVertexSrv: tables.meshletVertexSrv,
       meshletTriSrv: tables.meshletTriSrv,
@@ -3952,6 +3997,7 @@ export class CasimirD3D12Renderer {
     return {
       vertexSrv: tables.vertexSrv,
       previousVertexSrv: tables.previousVertexSrv ?? tables.vertexSrv,
+      deformedVertexOffsetSrv: tables.deformedVertexOffsetSrv ?? 0,
       meshletDescSrv: tables.meshletDescSrv,
       meshletVertexSrv: tables.meshletVertexSrv,
       meshletTriSrv: tables.meshletTriSrv,
@@ -4152,6 +4198,11 @@ export class CasimirD3D12Renderer {
     view.setUint32(
       FRAME_OFFSET.previousVertexSrv,
       tables.previousVertexSrv ?? tables.vertexSrv,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.deformedVertexOffsetSrv,
+      tables.deformedVertexOffsetSrv ?? 0,
       true,
     );
     view.setUint32(FRAME_OFFSET.meshletDescSrv, tables.meshletDescSrv, true);
@@ -4681,7 +4732,7 @@ export class CasimirD3D12Renderer {
           this._descriptorIndex(skinning.skinBuffer, 'srv'),
           this._descriptorIndex(skinning.boneBuffer, 'srv'),
           this._descriptorIndex(skinning.outputBuffer, 'uav'),
-          skinning.vertexOffset,
+          skinning.sourceVertexOffset,
           skinning.vertexCount,
           skinning.boneBaseOffset,
           skinning.boneCount,
@@ -4698,6 +4749,7 @@ export class CasimirD3D12Renderer {
           skinning.instanceIndex,
           captureMotionDiagnostics ? 1 : 0,
           motionCounterUav,
+          skinning.outputVertexOffset,
         ],
         [Math.max(1, Math.ceil(skinning.vertexCount / 64)), 1, 1],
         captureMotionDiagnostics
@@ -4733,6 +4785,9 @@ export class CasimirD3D12Renderer {
       };
       if (binary) this._writer.readbackBuffer(descriptor);
       else encoder.readbackBuffer(descriptor.buffer, descriptor);
+      this._motionDiagnosticsLastIssuedRequestId =
+        this._motionDiagnosticsRequestId;
+      this._motionDiagnosticsIssueCount++;
       this._motionDiagnosticsCapturePending = false;
     }
     if (binary && skinningDispatches.length > 0) {
@@ -5519,6 +5574,15 @@ export class CasimirD3D12Renderer {
       return this._gpu.createCommandEncoder().submit(true);
     }
     const dynamicTables = this._dynamicTables(frame);
+    this._stats.staticDeformedVertexOffsetSrv =
+      frame?.meshletAsset
+        ? tables.deformedVertexOffsetSrv ?? 0
+        : 0;
+    this._stats.dynamicDeformedVertexOffsetSrv =
+      dynamicTables?.deformedVertexOffsetSrv ??
+      (frame?.meshletAsset
+        ? 0
+        : tables.deformedVertexOffsetSrv ?? 0);
     const mergedRayTracing = this._prepareMergedRayTracing(
       frame,
       tables,
@@ -5661,6 +5725,8 @@ export class CasimirD3D12Renderer {
         deformedMeshCount: 0,
         deformedVertexSlotCount: 0,
         deformedBlasCount: 0,
+        staticDeformedVertexOffsetSrv: 0,
+        dynamicDeformedVertexOffsetSrv: 0,
         morphActiveMeshCount: 0,
         morphInfluenceUploads: 0,
         morphIdleSkips: 0,
@@ -5703,7 +5769,7 @@ export class CasimirD3D12Renderer {
       }
       motionMean = sum / 32;
     }
-    return {
+    const result = {
       isNative: true,
       presentationBackend: this._presentationBackend,
       renderMode: this._renderMode,
@@ -5719,6 +5785,10 @@ export class CasimirD3D12Renderer {
       deformedMeshCount: this._stats.deformedMeshCount,
       deformedVertexSlotCount: this._stats.deformedVertexSlotCount,
       deformedBlasCount: this._stats.deformedBlasCount,
+      staticDeformedVertexOffsetSrv:
+        this._stats.staticDeformedVertexOffsetSrv,
+      dynamicDeformedVertexOffsetSrv:
+        this._stats.dynamicDeformedVertexOffsetSrv,
       morphActiveMeshCount: this._stats.morphActiveMeshCount,
       morphInfluenceUploads: this._stats.morphInfluenceUploads,
       morphIdleSkips: this._stats.morphIdleSkips,
@@ -5816,6 +5886,8 @@ export class CasimirD3D12Renderer {
         this._host?.getCapabilities?.().fsr31FrameGen === true,
       motionMean,
     };
+    publishRendererTelemetry(result);
+    return result;
   }
 
   dispose() {

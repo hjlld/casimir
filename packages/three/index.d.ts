@@ -555,6 +555,8 @@ export interface CasimirRendererStats {
   deformedMeshCount: number;
   deformedVertexSlotCount: number;
   deformedBlasCount: number;
+  staticDeformedVertexOffsetSrv: number;
+  dynamicDeformedVertexOffsetSrv: number;
   morphActiveMeshCount: number;
   morphInfluenceUploads: number;
   morphIdleSkips: number;
@@ -637,7 +639,8 @@ export interface CasimirDeformationMotionDiagnostics {
   checkedVertexCount: number;
   nonzeroVertexCount: number;
   nonFiniteVertexCount: number;
-  maxMotion: number;
+  maxMotion?: number;
+  nonzeroDeformedVertexCount: number;
 }
 
 export class CasimirD3D12Renderer {

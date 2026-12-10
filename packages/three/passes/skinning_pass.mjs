@@ -65,7 +65,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint skinSrv = gSkinParams[0].y;
   uint boneSrv = gSkinParams[0].z;
   uint outputUav = gSkinParams[0].w;
-  uint vertexOffset = gSkinParams[1].x;
+  uint sourceVertexOffset = gSkinParams[1].x;
   uint vertexCount = gSkinParams[1].y;
   uint boneBaseOffset = gSkinParams[1].z;
   uint boneCount = gSkinParams[1].w;
@@ -81,10 +81,13 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint instanceSrv = gSkinParams[4].y;
   uint instanceIndex = gSkinParams[4].z;
   uint motionDiagnosticsEnabled = gSkinParams[4].w;
+  uint outputVertexOffset = gSkinParams[5].y;
   if (threadId.x >= vertexCount) return;
 
-  uint vertexIndex = vertexOffset + threadId.x;
-  uint sourceOffset = vertexIndex * kVertexStride;
+  uint sourceOffset =
+      (sourceVertexOffset + threadId.x) * kVertexStride;
+  uint outputOffset =
+      (outputVertexOffset + threadId.x) * kVertexStride;
   uint skinOffset = threadId.x * kSkinStride;
   ByteAddressBuffer source =
       ResourceDescriptorHeap[NonUniformResourceIndex(sourceSrv)];
@@ -183,11 +186,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     }
   }
 
-  output.Store3(sourceOffset + 0u, asuint(skinnedPosition));
-  output.Store3(sourceOffset + 12u, asuint(skinnedNormal));
-  output.Store3(sourceOffset + 24u, asuint(skinnedTangent));
-  output.Store(sourceOffset + 36u, asuint(tangent.w));
-  output.Store2(sourceOffset + 40u, asuint(uv0));
+  output.Store3(outputOffset + 0u, asuint(skinnedPosition));
+  output.Store3(outputOffset + 12u, asuint(skinnedNormal));
+  output.Store3(outputOffset + 24u, asuint(skinnedTangent));
+  output.Store(outputOffset + 36u, asuint(tangent.w));
+  output.Store2(outputOffset + 40u, asuint(uv0));
 
   if (motionDiagnosticsEnabled != 0u) {
     ByteAddressBuffer previousOutput =
@@ -198,7 +201,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         ResourceDescriptorHeap[NonUniformResourceIndex(instanceSrv)];
     RWByteAddressBuffer motionCounters =
         ResourceDescriptorHeap[NonUniformResourceIndex(gSkinParams[5].x)];
-    uint previousOffset = vertexIndex * kVertexStride;
+    uint previousOffset = outputOffset;
     float3 previousPosition =
         asfloat(previousOutput.Load3(previousOffset + 0u));
     uint instanceOffset = instanceIndex * kInstanceStride;
@@ -233,6 +236,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
     uint previousCounterValue = 0u;
     motionCounters.InterlockedAdd(0u, 1u, previousCounterValue);
+    if (length(skinnedPosition) > 1.0e-4f) {
+      motionCounters.InterlockedAdd(12u, 1u, previousCounterValue);
+    }
     bool finiteMotion =
         isfinite(currentWorld.x) && isfinite(currentWorld.y) &&
         isfinite(currentWorld.z) && isfinite(currentWorld.w) &&
@@ -261,8 +267,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       } else {
         motionCounters.InterlockedAdd(4u, 1u, previousCounterValue);
       }
-      motionCounters.InterlockedMax(
-          12u, asuint(motionLength), previousCounterValue);
     }
   }
 }
