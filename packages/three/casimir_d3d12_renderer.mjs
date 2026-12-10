@@ -46,6 +46,7 @@ const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
 const DIAGNOSTICS_VERSION = 1;
 const DIAGNOSTICS_HISTORY_LIMIT = 100;
 const physicsDiagnosticErrors = [];
+let lastGpuDiagnosticErrors = [];
 let diagnosticsSnapshot = Object.freeze({
   version: DIAGNOSTICS_VERSION,
   errorSeq: 0,
@@ -83,7 +84,8 @@ function publishRendererTelemetry(snapshot) {
 }
 
 function publishDiagnosticsSnapshot(errorSeq, errors) {
-  const combinedErrors = errors.concat(physicsDiagnosticErrors);
+  lastGpuDiagnosticErrors = Array.isArray(errors) ? errors : [];
+  const combinedErrors = lastGpuDiagnosticErrors.concat(physicsDiagnosticErrors);
   const recentErrors = Object.freeze(
     combinedErrors.slice(-DIAGNOSTICS_HISTORY_LIMIT).map((error) =>
       Object.freeze({
@@ -132,7 +134,7 @@ if (typeof globalThis.addEventListener === 'function') {
     }));
     publishDiagnosticsSnapshot(
       diagnosticsSnapshot.errorSeq,
-      [],
+      lastGpuDiagnosticErrors,
     );
   });
 }

@@ -47,6 +47,31 @@ function align4Bytes(value) {
   return aligned;
 }
 
+function bytesEqual(left, right) {
+  if (left === right) return true;
+  if (!left || !right || left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+function writeBufferIfChanged(bridge, buffer, snapshotKey, bytes) {
+  const previous = bridge[snapshotKey];
+  if (bytesEqual(previous, bytes)) return false;
+  bridge.gpu.writeBuffer(buffer, 0, bytes);
+  if (previous?.byteLength === bytes.byteLength) {
+    previous.set(bytes);
+  } else {
+    bridge[snapshotKey] = new Uint8Array(bytes);
+  }
+  return true;
+}
+
+function rememberBufferBytes(bridge, snapshotKey, bytes) {
+  bridge[snapshotKey] = new Uint8Array(bytes);
+}
+
 function identityMatrix() {
   return new Float32Array([
     1, 0, 0, 0,
@@ -631,6 +656,10 @@ export class SceneSyncBridge {
     this._lightCapacity = 0;
     this._rtMetaBuffer = null;
     this._rtMetaCapacity = 0;
+    this._materialWriteSnapshot = null;
+    this._instanceWriteSnapshot = null;
+    this._lightWriteSnapshot = null;
+    this._rtMetaWriteSnapshot = null;
     this._rtTlas = null;
     this._rtTlasSignature = '';
     this._materialSrv = 0;
@@ -1420,9 +1449,15 @@ export class SceneSyncBridge {
         usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
         data: metaBytes,
       });
+      rememberBufferBytes(this, '_rtMetaWriteSnapshot', metaBytes);
       this._resources.push(this._rtMetaBuffer);
     } else {
-      this.gpu.writeBuffer(this._rtMetaBuffer, 0, metaBytes);
+      writeBufferIfChanged(
+        this,
+        this._rtMetaBuffer,
+        '_rtMetaWriteSnapshot',
+        metaBytes,
+      );
     }
 
     const signature = tlasInstances.map((instance) =>
@@ -1438,17 +1473,13 @@ export class SceneSyncBridge {
         this._rtTlas = this.gpu.createTLAS({ instances: tlasInstances });
         if (this._rtTlas) this._resources.push(this._rtTlas);
       }
-      if (hasDynamicInstances) {
+      if (this._rtTlas &&
+          (hasDynamicInstances || signature !== this._rtTlasSignature)) {
         pendingTlasUpdate = {
           tlas: this._rtTlas,
           instances: tlasInstances,
           signature,
         };
-      } else if (this._rtTlas &&
-                 signature !== this._rtTlasSignature &&
-                 typeof this.gpu.updateTLAS === 'function') {
-        this.gpu.updateTLAS(this._rtTlas, tlasInstances);
-        this._rtTlasSignature = signature;
       }
     }
     return {
@@ -1575,9 +1606,15 @@ export class SceneSyncBridge {
     this._materialBuffer = materialTable.buffer;
     this._materialCapacity = materialTable.capacity;
     if (materialTable.created) {
+      rememberBufferBytes(this, '_materialWriteSnapshot', materialBytes);
       this._materialSrv = this.gpu.getDescriptorIndex(this._materialBuffer, 'srv');
     } else {
-      this.gpu.writeBuffer(this._materialBuffer, 0, materialBytes);
+      writeBufferIfChanged(
+        this,
+        this._materialBuffer,
+        '_materialWriteSnapshot',
+        materialBytes,
+      );
     }
 
     const geometryTables = this._ensureCombinedGeometry(entries);
@@ -1658,9 +1695,15 @@ export class SceneSyncBridge {
     this._instanceBuffer = instanceTable.buffer;
     this._instanceCapacity = instanceTable.capacity;
     if (instanceTable.created) {
+      rememberBufferBytes(this, '_instanceWriteSnapshot', instanceBytes);
       this._instanceSrv = this.gpu.getDescriptorIndex(this._instanceBuffer, 'srv');
     } else {
-      this.gpu.writeBuffer(this._instanceBuffer, 0, instanceBytes);
+      writeBufferIfChanged(
+        this,
+        this._instanceBuffer,
+        '_instanceWriteSnapshot',
+        instanceBytes,
+      );
     }
 
     const lightBytes = new Uint8Array(Math.max(1, lights.length) * LIGHT_STRIDE);
@@ -1753,9 +1796,15 @@ export class SceneSyncBridge {
     this._lightBuffer = lightTable.buffer;
     this._lightCapacity = lightTable.capacity;
     if (lightTable.created) {
+      rememberBufferBytes(this, '_lightWriteSnapshot', lightBytes);
       this._lightSrv = this.gpu.getDescriptorIndex(this._lightBuffer, 'srv');
     } else {
-      this.gpu.writeBuffer(this._lightBuffer, 0, lightBytes);
+      writeBufferIfChanged(
+        this,
+        this._lightBuffer,
+        '_lightWriteSnapshot',
+        lightBytes,
+      );
     }
     const rayTracingTables = this._writeRayTracing(entries, geometryTables);
     const skinningDispatches = [];
@@ -2098,6 +2147,9 @@ export class SceneSyncBridge {
         new Float32Array(entry.world),
       );
     }
+    if (this._lastFrame?.tlasSignature) {
+      this._rtTlasSignature = this._lastFrame.tlasSignature;
+    }
     if (this._lastFrame?.skinningDispatches?.length) {
       const deferredSecondaryBuffer =
         this._combinedGeometry?.waitingForSecondaryBuffer === true;
@@ -2108,9 +2160,6 @@ export class SceneSyncBridge {
       }
       if (this._combinedGeometry?.deformedVertexBuffers) {
         this._combinedGeometry.dynamicHistoryInitialized = true;
-      }
-      if (this._lastFrame.tlasSignature) {
-        this._rtTlasSignature = this._lastFrame.tlasSignature;
       }
     }
   }
