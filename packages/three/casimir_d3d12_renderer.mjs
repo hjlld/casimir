@@ -4573,6 +4573,9 @@ export class CasimirD3D12Renderer {
       this._directDiagnosticsPending = false;
     };
     const skinningDispatches = frame?.skinningDispatches ?? [];
+    if (binary && skinningDispatches.length > 0) {
+      this._writer.timestampMarker(10, 0, 'Skinning');
+    }
     for (const skinning of skinningDispatches) {
       dispatchCompute(
         this._skinningPipeline,
@@ -4606,6 +4609,9 @@ export class CasimirD3D12Renderer {
         });
       }
       this._lastRecordedPassStats.blasRefits++;
+    }
+    if (binary && skinningDispatches.length > 0) {
+      this._writer.timestampMarker(10, 1, 'Skinning');
     }
     const tlasUpdate = mergedRayTracing?.tlasUpdate ?? frame?.tlasUpdate;
     if (tlasUpdate) {
@@ -4905,7 +4911,9 @@ export class CasimirD3D12Renderer {
       this._writer.endRenderPass();
       if (this._directDiagnosticsPending &&
           (this._debugView === 'direct' || this._debugView === 'final')) {
+        this._writer.timestampMarker(9, 0, 'DirectStatsProbe');
         dispatchDirectStats();
+        this._writer.timestampMarker(9, 1, 'DirectStatsProbe');
       }
       this._writer.timestampMarker(5, 1, 'Composite_Transparent');
       this._writer.timestampMarker(6, 0, 'Upscaler_DLSS_FSR');
