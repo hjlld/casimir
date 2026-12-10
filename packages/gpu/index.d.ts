@@ -376,6 +376,18 @@ export interface CasimirGpuError {
   shaderHandle?: number;
 }
 
+/** Incremental snapshot of the native 100-entry error history ring. */
+export interface CasimirGpuErrorHistory {
+  /** Monotonic native error sequence at the time of the read. */
+  errorSeq: number;
+  /** Errors newer than the requested sequence, oldest first. */
+  recentErrors: Array<CasimirGpuError & {
+    seq: number;
+    /** Unix epoch timestamp in milliseconds. */
+    timestampMs: number;
+  }>;
+}
+
 /** Result of the most recent DXC compilation. */
 export interface CasimirShaderDiagnostics {
   /** Monotonic diagnostic sequence. */
@@ -1042,6 +1054,11 @@ export interface CasimirNativeGpuDevice {
   getLastShaderDiag(): CasimirShaderDiagnostics;
   /** Returns the most recent structured host error plus `seq` and `message` compatibility fields. */
   getLastError(): CasimirGpuError & { seq: number };
+  /**
+   * Returns native errors newer than `sinceSeq` from the 100-entry history ring.
+   * The read is incremental and does not wait for GPU completion.
+   */
+  getErrorHistory(sinceSeq?: number): CasimirGpuErrorHistory;
   /**
    * Clears the page-owned last-error record after the caller has handled it.
    * @remarks This is diagnostic state only; it does not repair failed GPU work.

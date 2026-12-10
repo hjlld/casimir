@@ -731,7 +731,12 @@ export class SceneSyncBridge {
     for (const resource of this._combinedGeometryResources ?? []) {
       try {
         this.gpu.destroy(resource);
-      } catch (_) {}
+      } catch (error) {
+        console.warn(
+          '[Casimir/fallback] combined geometry teardown failed',
+          { resource, error },
+        );
+      }
     }
     const unique = new Map();
     let vertexBase = 0;
@@ -1568,7 +1573,12 @@ export class SceneSyncBridge {
       seen.add(resource.handle);
       try {
         this.gpu?.destroy?.(resource);
-      } catch (_) {}
+      } catch (error) {
+        console.warn(
+          '[Casimir/fallback] scene bridge resource teardown failed',
+          { resource, error },
+        );
+      }
     }
     this._resources.length = 0;
     this._lastFrame = null;

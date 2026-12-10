@@ -511,7 +511,11 @@ export class DirectStorageLoader {
     this.stats.cpuHeaderBytesRead += bytes.byteLength;
     try {
       return JSON.parse(new TextDecoder().decode(bytes));
-    } catch (_) {
+    } catch (error) {
+      console.warn(
+        '[Casimir/fallback] scene manifest JSON parse failed',
+        { error },
+      );
       throw new Error('Casimir DirectStorageLoader: invalid scene JSON');
     }
   }
@@ -1499,7 +1503,12 @@ export class DirectStorageLoader {
           destroyed.add(resource.handle);
           try {
             this.gpu.destroy(resource);
-          } catch (_) {}
+          } catch (error) {
+            console.warn(
+              '[Casimir/fallback] DirectStorage resource teardown failed',
+              { resource, error },
+            );
+          }
         }
       },
     };

@@ -223,6 +223,13 @@ export function requestCasimirGpuDevice() {
       };
     },
 
+    getErrorHistory(sinceSeq = 0) {
+      if (raw && typeof raw.getErrorHistory === 'function') {
+        return raw.getErrorHistory(Math.max(0, Number(sinceSeq) || 0));
+      }
+      return { errorSeq: 0, recentErrors: [] };
+    },
+
     clearLastError() {
       if (!raw || typeof raw.clearLastError !== 'function') return false;
       return !!raw.clearLastError();

@@ -43,6 +43,53 @@ const DEBUG_VIEWS = Object.freeze({
 });
 
 const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
+const DIAGNOSTICS_VERSION = 1;
+const DIAGNOSTICS_HISTORY_LIMIT = 100;
+let diagnosticsSnapshot = Object.freeze({
+  version: DIAGNOSTICS_VERSION,
+  errorSeq: 0,
+  lastError: null,
+  recentErrors: Object.freeze([]),
+});
+
+function publishDiagnosticsSnapshot(errorSeq, errors) {
+  const recentErrors = Object.freeze(
+    errors.slice(-DIAGNOSTICS_HISTORY_LIMIT).map((error) =>
+      Object.freeze({
+        seq: Number(error.seq || 0),
+        code: String(error.code || 'E_UNKNOWN'),
+        category: String(error.category || 'internal'),
+        phase: String(error.phase || ''),
+        context: String(error.context || ''),
+        message: String(error.message || ''),
+        timestampMs: Number(error.timestampMs || 0),
+      })),
+  );
+  diagnosticsSnapshot = Object.freeze({
+    version: DIAGNOSTICS_VERSION,
+    errorSeq: Number(errorSeq || 0),
+    lastError: recentErrors.at(-1) || null,
+    recentErrors,
+  });
+  if (!Object.prototype.hasOwnProperty.call(
+    globalThis, '__casimirDiagnostics')) {
+    Object.defineProperty(globalThis, '__casimirDiagnostics', {
+      configurable: false,
+      enumerable: true,
+      get() {
+        return diagnosticsSnapshot;
+      },
+    });
+  }
+}
+
+function warnDegraded(operation, error) {
+  console.warn(
+    `[Casimir/fallback] ${operation}: ${error?.message || error}`,
+    { operation, error },
+  );
+}
+
 const DIRECT_STATS_MAGIC = 0x44534749;
 const DIRECT_STATS_BINS = 1024;
 const DIRECT_STATS_INSTANCE_BINS = 704;
@@ -1751,6 +1798,9 @@ export class CasimirD3D12Renderer {
       mergedTlasHandle: 0,
       staticTlasHandle: 0,
     };
+    this._lastReportedErrorSeq = 0;
+    this._diagnosticErrors = [];
+    publishDiagnosticsSnapshot(0, []);
     this._directDiagnosticsPending = false;
     this._directDiagnosticsRequestId = 0;
     this._directStatsBuffer = null;
@@ -1807,8 +1857,77 @@ export class CasimirD3D12Renderer {
     };
     try {
       this._warmupListener?.(this.getWarmupState());
-    } catch {
+    } catch (error) {
       // Warmup progress is informational and must never block rendering.
+      warnDegraded('warmup progress callback', error);
+    }
+  }
+
+  _reportNativeDiagnostics() {
+    if (!this.isNative || !this._gpu) {
+      publishDiagnosticsSnapshot(0, []);
+      return;
+    }
+    let snapshot = null;
+    try {
+      snapshot =
+        typeof this._gpu.getErrorHistory === 'function'
+          ? this._gpu.getErrorHistory(this._lastReportedErrorSeq)
+          : null;
+    } catch (error) {
+      warnDegraded('native error history read', error);
+      return;
+    }
+    if (!snapshot) {
+      const lastError = this._gpu.getLastError?.();
+      snapshot = {
+        errorSeq: Number(lastError?.seq || 0),
+        recentErrors:
+          lastError?.seq > this._lastReportedErrorSeq ? [lastError] : [],
+      };
+    }
+    const errorSeq = Number(snapshot.errorSeq || 0);
+    if (errorSeq < this._lastReportedErrorSeq) {
+      this._diagnosticErrors = [];
+      this._lastReportedErrorSeq = 0;
+    }
+    const incoming = Array.isArray(snapshot.recentErrors)
+      ? snapshot.recentErrors
+      : [];
+    const bySequence = new Map(
+      this._diagnosticErrors.map((error) => [Number(error.seq), error]),
+    );
+    const newErrors = [];
+    for (const error of incoming) {
+      const seq = Number(error?.seq || 0);
+      if (seq <= this._lastReportedErrorSeq || bySequence.has(seq)) continue;
+      const normalized = Object.freeze({
+        seq,
+        code: String(error.code || 'E_UNKNOWN'),
+        category: String(error.category || 'internal'),
+        phase: String(error.phase || ''),
+        context: String(error.context || ''),
+        message: String(error.message || ''),
+        timestampMs: Number(error.timestampMs || 0),
+      });
+      bySequence.set(seq, normalized);
+      newErrors.push(normalized);
+    }
+    this._lastReportedErrorSeq = Math.max(
+      this._lastReportedErrorSeq,
+      errorSeq,
+    );
+    this._diagnosticErrors = [...bySequence.values()]
+      .sort((left, right) => left.seq - right.seq)
+      .slice(-DIAGNOSTICS_HISTORY_LIMIT);
+    this._stats.errorSeq = errorSeq;
+    publishDiagnosticsSnapshot(errorSeq, this._diagnosticErrors);
+    for (const error of newErrors) {
+      console.error(
+        '[Casimir/' + error.category + '] ' +
+          error.phase + ': ' + error.message,
+        error,
+      );
     }
   }
 
@@ -1871,8 +1990,9 @@ export class CasimirD3D12Renderer {
             }
             device?.destroy?.();
           }
-        } catch {
+        } catch (error) {
           // Fall back cleanly to WebGL2 below when WebGPU context setup fails.
+          warnDegraded('WebGPU presentation setup', error);
         }
       }
       if (
@@ -3439,6 +3559,7 @@ export class CasimirD3D12Renderer {
         message: String(pipelineError.message || ''),
       };
     }
+    this._reportNativeDiagnostics();
   }
 
   _destroyTargets() {
@@ -5165,6 +5286,7 @@ export class CasimirD3D12Renderer {
       return false;
     }
     this._updateDiagnostics();
+    this._reportNativeDiagnostics();
     if (this._resourceWarmup > 0) this._resourceWarmup--;
     return this._gpu.createCommandEncoder().submit(true);
   }
@@ -5187,7 +5309,10 @@ export class CasimirD3D12Renderer {
       return false;
     }
     const refreshDiagnostics = (this._frameIndex & 15) === 0;
-    if (refreshDiagnostics) this._updateDiagnostics();
+    if (refreshDiagnostics) {
+      this._updateDiagnostics();
+      this._reportNativeDiagnostics();
+    }
     if (this._resourceWarmup > 0) {
       this._resourceWarmup--;
       this._gpu.createCommandEncoder().submit(true);
@@ -5201,6 +5326,7 @@ export class CasimirD3D12Renderer {
           message: String(warmupError.message || ''),
         };
       }
+      this._reportNativeDiagnostics();
       return false;
     }
     if (this._targetWidth <= 0 || this._targetHeight <= 0) return false;
@@ -5578,13 +5704,15 @@ export class CasimirD3D12Renderer {
       this._bridge?.dispose();
       try {
         this._wgpuContext?.unconfigure?.();
-      } catch {
+      } catch (error) {
         // Ignore unconfigure errors during teardown.
+        warnDegraded('WebGPU canvas teardown', error);
       }
       try {
         this._wgpuDevice?.destroy?.();
-      } catch {
+      } catch (error) {
         // Ignore device destroy errors during teardown.
+        warnDegraded('WebGPU device teardown', error);
       }
       this._wgpuAdapter = null;
       this._wgpuDevice = null;
