@@ -12,3 +12,9 @@ export {
 export { DirectStorageLoader } from './direct_storage_loader.mjs';
 export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
 export { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
+export {
+  GBUFFER_FEATURE,
+  INSTANCE_FLAG,
+  MATERIAL_FLAG,
+  encodeGBufferFeatureFlags,
+} from './material_flags.mjs';

@@ -233,9 +233,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
   float3 f0 = lerp(0.04.xxx, albedo, metallic);
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);
-  const bool isCharacter = normalRough.w > 0.5;
-  const float3 cameraPosition = asfloat(frame.Load3(192u));
-  const float camDist = length(cameraPosition - worldValue.xyz);
   const float ambientFill =
       clamp(asfloat(frame.Load(268u)), 0.0, 0.5);
   float3 fresnel = f0 + (max(
@@ -248,11 +245,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 restirDirect =
       directDenoised.Load(pixel).rgb * albedo / CasimirCompositePi;
   float contactAo = saturate(ao * gi.a);
-  float charContactAo = lerp(0.38, 1.0, contactAo);
-  float indirectAo = isCharacter ? charContactAo : contactAo;
-  float directContact = isCharacter
-      ? lerp(0.42, 1.0, contactAo)
-      : lerp(0.24, 1.0, contactAo);
+  float indirectAo = contactAo;
+  float directContact = lerp(0.24, 1.0, contactAo);
   float specOcclusion = lerp(0.12, 1.0, gi.a);
   float3 directTotal = (directValue.rgb + restirDirect) * directContact;
   float hemiT = saturate(normal.y * 0.5 + 0.5);
@@ -261,59 +255,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       float3(0.16, 0.18, 0.21),
       hemiT);
   float3 hemisphereAmbient =
-      isCharacter
-      ? 0.0
-      : hemiEnv * ambientFill * 0.15 *
-            (1.0 - metallic) * albedo * indirectAo;
+      hemiEnv * ambientFill * 0.15 *
+      (1.0 - metallic) * albedo * indirectAo;
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
-  if (isCharacter) {
-    float effectiveAmbient = max(ambientFill, 0.06);
-    float3 charAmbient =
-        hemiEnv * effectiveAmbient * 1.15 *
-        (1.0 - metallic) * albedo * charContactAo;
-    float closeFactor = 1.0 - smoothstep(1.4, 8.5, camDist);
-    float3 camFillDir =
-        normalize(viewDirection + float3(0.0, 0.35, 0.0));
-    float camWrap =
-        saturate((dot(normal, camFillDir) + 0.45) / 1.45);
-    float skinWarmth =
-        saturate((albedo.r - albedo.b) * 2.5) *
-        saturate(albedo.r * 2.2) * (1.0 - metallic);
-    float3 camFillColor = lerp(
-        float3(0.95, 0.94, 0.92),
-        float3(1.0, 0.91, 0.84),
-        skinWarmth);
-    float envLuma =
-        dot(gi.rgb, float3(0.2126, 0.7152, 0.0722));
-    float darkBoost =
-        lerp(1.0, 0.65, saturate(envLuma * 2.5));
-    float3 charCameraFill =
-        albedo * (1.0 - metallic) * camFillColor * camWrap *
-        (0.14 * closeFactor * darkBoost) * charContactAo;
-    float3 cameraHalf =
-        normalize(viewDirection + camFillDir);
-    float cameraGlint = pow(
-        saturate(dot(normal, cameraHalf)),
-        lerp(96.0, 18.0, roughness));
-    float glintResponse =
-        saturate(1.0 - roughness * 0.5) *
-        (1.0 - metallic) * charContactAo;
-    float3 cameraEyeGlint =
-        camFillColor * cameraGlint *
-        (0.018 * closeFactor * darkBoost) * glintResponse;
-    float rimTerm =
-        pow(1.0 - nDotV, 3.2) *
-        saturate(normal.y * 0.45 + 0.55);
-    float3 rimTint =
-        max(gi.rgb * 0.8, float3(0.045, 0.052, 0.062));
-    float3 charRim =
-        rimTint * rimTerm * (0.35 + 0.45 * closeFactor) *
-        charContactAo * lerp(0.35, 1.0, 1.0 - roughness * 0.5);
-    indirect += max(charAmbient, 0.0) +
-        max(charCameraFill + cameraEyeGlint, 0.0) +
-        max(charRim, 0.0);
-  }
   float3 reflectionRadiance = reflection;
   if (metallic >= 0.2) {
     float3 physicalEnvironment = gi.rgb * 0.75 * gi.a;

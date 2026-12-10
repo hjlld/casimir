@@ -127,6 +127,16 @@ const isMetalAlphaSss = flagTest(
   0x4000,
   0x4000,
 );
+const isDiffuseWrap = flagTest(
+  'CasimirDiffuseWrap',
+  0x8000,
+  0x8000,
+);
+const isSubsurfaceTint = flagTest(
+  'CasimirSubsurfaceTint',
+  0x10000,
+  0x10000,
+);
 const isDoubleSided = flagTest('CasimirDoubleSided', 0x10, 0x10);
 const isGreenFlip = (flags) => hlslFn(
   `bool CasimirNormalGreenFlip(uint flags) { return (flags & 0x20u) != 0u; }`,
@@ -213,11 +223,65 @@ function isMeshletDebugView() {
 function frontFaceMaterialValue(index, frontFace) {
   return hlslFn(
     `float CasimirFrontFaceMaterialValue(uint index, bool frontFace) {
-  return (float)(index + (frontFace ? 0u : 256u));
+  uint materialClass = index == 0u ? 0u : min(index - 1u, 5u);
+  uint code = 1u + materialClass * 16u;
+  if (!frontFace) code |= 128u;
+  return (float)code;
 }`,
     [index, frontFace],
     'float',
     { name: 'CasimirFrontFaceMaterialValue', wgslFallback: float(0) },
+  );
+}
+
+function diagnosticGbufferValue(materialValue, instanceFlags, featureValue) {
+  return hlslFn(
+    `float CasimirDiagnosticGBufferValue(
+    float materialValue,
+    uint instanceFlags,
+    float featureValue) {
+  uint code = (uint)round(materialValue);
+  if ((instanceFlags & 2u) != 0u) code |= 256u;
+  code |= (uint)round(featureValue) & 14u;
+  return (float)code;
+}`,
+    [materialValue, instanceFlags, featureValue],
+    'float',
+    { name: 'CasimirDiagnosticGBufferValue', wgslFallback: float(0) },
+  );
+}
+
+function gbufferFeatureValue(
+  instanceFlags,
+  diffuseWrap,
+  subsurfaceTint,
+) {
+  return hlslFn(
+    `float CasimirGBufferFeatureValue(
+    uint instanceFlags,
+    bool diffuseWrap,
+    bool subsurfaceTint) {
+  uint value = 0u;
+  if ((instanceFlags & 2u) != 0u) value |= 1u;
+  if (diffuseWrap) value |= 2u;
+  if (subsurfaceTint) value |= 4u;
+  if ((instanceFlags & 4u) != 0u) value |= 8u;
+  return (float)value;
+}`,
+    [instanceFlags, diffuseWrap, subsurfaceTint],
+    'float',
+    { name: 'CasimirGBufferFeatureValue', wgslFallback: float(0) },
+  );
+}
+
+function directDiagnosticMode() {
+  return hlslFn(
+    `bool CasimirDirectDiagnosticMode() {
+  return gParams[0].w != 0u;
+}`,
+    [],
+    'bool',
+    { name: 'CasimirDirectDiagnosticMode', wgslFallback: false },
   );
 }
 
@@ -343,6 +407,8 @@ function materialCommon() {
   const metallicAoSrv = loadMaterialSrv2(frameMaterialSrv, materialIndex);
   const emissiveSrv = loadMaterialSrv3(frameMaterialSrv, materialIndex);
   const flags = loadMaterialFlags(frameMaterialSrv, materialIndex);
+  const diffuseWrap = isDiffuseWrap(flags);
+  const subsurfaceTint = isSubsurfaceTint(flags);
   const doubleSided = isDoubleSided(flags);
   const albedoTex = bindlessTexture(
     baseColorSrv,
@@ -442,6 +508,8 @@ function materialCommon() {
     metallicAoSrv,
     emissiveSrv,
     flags,
+    diffuseWrap,
+    subsurfaceTint,
     albedoTex,
     normalTex,
     metallicTex,
@@ -466,9 +534,21 @@ export function buildStandardPbrGBufferShader() {
       const oct = encodeOctahedral(m.worldNormalDecoded);
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
-      const materialReceiver = m.dynamicReceiver.mul(
-        frontFaceMaterialValue(m.materialIndex, m.frontFace),
+      const featureValue = gbufferFeatureValue(
+        m.instanceFlags,
+        m.diffuseWrap,
+        m.subsurfaceTint,
       );
+      const diagnosticMaterial = frontFaceMaterialValue(
+        m.materialIndex,
+        m.frontFace,
+      );
+      const diagnosticValue = diagnosticGbufferValue(
+        diagnosticMaterial,
+        m.instanceFlags,
+        featureValue,
+      );
+      const diagnosticMode = directDiagnosticMode();
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -491,7 +571,8 @@ export function buildStandardPbrGBufferShader() {
           local('emissive', 'vec3', m.emissive),
           local('octNormal', 'vec2', oct),
           local('clusterColor', 'vec3', clusterColor),
-          local('materialReceiver', 'float', materialReceiver),
+          local('featureValue', 'float', featureValue),
+          local('diagnosticValue', 'float', diagnosticValue),
           discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.rt0', select(
             meshletDebug,
@@ -499,7 +580,11 @@ export function buildStandardPbrGBufferShader() {
             vec4(m.albedo.x, m.albedo.y, m.albedo.z, m.metallic),
           )),
           output('output.rt1', vec4(
-            oct.x, oct.y, m.roughness, materialReceiver)),
+            oct.x,
+            oct.y,
+            m.roughness,
+            select(diagnosticMode, diagnosticValue, featureValue),
+          )),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
@@ -510,6 +595,11 @@ export function buildStandardPbrGBufferShader() {
       const oct = encodeOctahedral(m.worldNormalDecoded);
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
+      const featureValue = gbufferFeatureValue(
+        m.instanceFlags,
+        m.diffuseWrap,
+        m.subsurfaceTint,
+      );
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -530,7 +620,7 @@ export function buildStandardPbrGBufferShader() {
             vec4(m.albedo.x, m.albedo.y, m.albedo.z, m.metallic),
           )),
           output('output.rt1', vec4(
-            oct.x, oct.y, m.roughness, m.dynamicReceiver)),
+            oct.x, oct.y, m.roughness, featureValue)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
@@ -544,6 +634,11 @@ export function buildEmissiveGBufferShader() {
     name: 'casimir-emissive-gbuffer',
     buildHLSL(builder) {
       const m = materialCommon();
+      const featureValue = gbufferFeatureValue(
+        m.instanceFlags,
+        m.diffuseWrap,
+        m.subsurfaceTint,
+      );
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -553,7 +648,7 @@ export function buildEmissiveGBufferShader() {
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(encodeOctahedral(normalize(m.worldNormal)).x,
             encodeOctahedral(normalize(m.worldNormal)).y, 1,
-            m.dynamicReceiver)),
+            featureValue)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, 1)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
@@ -562,6 +657,11 @@ export function buildEmissiveGBufferShader() {
     buildWGSL(builder) {
       const m = materialCommon();
       const emissive = m.emissive.mul(float(1.8));
+      const featureValue = gbufferFeatureValue(
+        m.instanceFlags,
+        m.diffuseWrap,
+        m.subsurfaceTint,
+      );
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -569,7 +669,7 @@ export function buildEmissiveGBufferShader() {
         statements: [
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(normalize(m.worldNormal).x,
-            normalize(m.worldNormal).y, 1, m.dynamicReceiver)),
+            normalize(m.worldNormal).y, 1, featureValue)),
           output('output.rt2', vec4(emissive.x, emissive.y, emissive.z, 1)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
@@ -674,6 +774,11 @@ export function buildSurfaceDecalShader() {
     buildHLSL(builder) {
       const m = materialCommon();
       const opacity = saturate(m.albedo.a.mul(m.group0.a));
+      const featureValue = gbufferFeatureValue(
+        m.instanceFlags,
+        m.diffuseWrap,
+        m.subsurfaceTint,
+      );
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -691,7 +796,7 @@ export function buildSurfaceDecalShader() {
             encodeOctahedral(m.worldNormalDecoded).x,
             encodeOctahedral(m.worldNormalDecoded).y,
             m.roughness,
-            m.dynamicReceiver,
+            featureValue,
           )),
           output('output.rt2', vec4(
             m.emissive.x,
@@ -706,6 +811,11 @@ export function buildSurfaceDecalShader() {
     buildWGSL(builder) {
       const m = materialCommon();
       const opacity = saturate(m.albedo.a.mul(m.group0.a));
+      const featureValue = gbufferFeatureValue(
+        m.instanceFlags,
+        m.diffuseWrap,
+        m.subsurfaceTint,
+      );
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -722,7 +832,7 @@ export function buildSurfaceDecalShader() {
             encodeOctahedral(m.worldNormalDecoded).x,
             encodeOctahedral(m.worldNormalDecoded).y,
             m.roughness,
-            m.dynamicReceiver,
+            featureValue,
           )),
           output('output.rt2', vec4(
             m.emissive.x,

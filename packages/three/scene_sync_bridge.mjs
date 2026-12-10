@@ -2,16 +2,35 @@ import {
   CASIMIR_GPU_USAGE,
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
+import {
+  GBUFFER_FEATURE,
+  INSTANCE_FLAG,
+  MATERIAL_FLAG,
+  encodeGBufferFeatureFlags,
+} from './material_flags.mjs';
 
 const INSTANCE_STRIDE = 240;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
 const RT_INSTANCE_META_STRIDE = 32;
 const DYNAMIC_MATERIAL_FLAG = Object.freeze({
-  DOUBLE_SIDED: 1 << 4,
-  HAS_BASE_COLOR: 1 << 10,
-  HAS_EMISSIVE: 1 << 11,
+  DOUBLE_SIDED: MATERIAL_FLAG.DOUBLE_SIDED,
+  HAS_BASE_COLOR: MATERIAL_FLAG.HAS_BASE_COLOR,
+  HAS_EMISSIVE: MATERIAL_FLAG.HAS_EMISSIVE,
 });
+
+function explicitInstanceFlags(object, material) {
+  const sources = [
+    object?.casimirInstanceFlags,
+    object?.userData?.casimirInstanceFlags,
+    material?.casimirInstanceFlags,
+    material?.userData?.casimirInstanceFlags,
+  ];
+  const value = sources.find((candidate) =>
+    Number.isFinite(Number(candidate))
+  );
+  return Number(value) >>> 0;
+}
 
 function finite(value, fallback = 0) {
   return Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -955,10 +974,11 @@ export class SceneSyncBridge {
       const materialFlags = Number(flagConfig?.flags) >>> 0;
       const alphaMode = (materialFlags >> 2) & 3;
       if (material?.transparent === true || alphaMode !== 0) continue;
+      const dynamic = (entry.instanceFlags & INSTANCE_FLAG.DYNAMIC_RECEIVER) !== 0;
       tlasInstances.push({
         blas,
         instanceId: index,
-        mask: entry.isSkinnedMesh ? 0x02 : 0xFF,
+        mask: dynamic ? 0x02 : 0xFF,
         flags: 0,
         transform: [
           entry.world[0], entry.world[4], entry.world[8], entry.world[12],
@@ -984,14 +1004,17 @@ export class SceneSyncBridge {
     const signature = tlasInstances.map((instance) =>
       `${instance.instanceId}:${instance.transform.join(',')}`
     ).join('|');
-    const hasSkinning = entries.some((entry) => entry.isSkinnedMesh);
+    const hasDynamicInstances = entries.some(
+      (entry) =>
+        (entry.instanceFlags & INSTANCE_FLAG.DYNAMIC_RECEIVER) !== 0,
+    );
     let pendingTlasUpdate = null;
     if (tlasInstances.length) {
       if (!this._rtTlas) {
         this._rtTlas = this.gpu.createTLAS({ instances: tlasInstances });
         if (this._rtTlas) this._resources.push(this._rtTlas);
       }
-      if (hasSkinning) {
+      if (hasDynamicInstances) {
         pendingTlasUpdate = {
           tlas: this._rtTlas,
           instances: tlasInstances,
@@ -1148,11 +1171,7 @@ export class SceneSyncBridge {
       instanceView.setUint32(offset + 160, 0, true);
       instanceView.setUint32(offset + 164, entry.geometry.cpu.meshletCount, true);
       instanceView.setUint32(offset + 168, entry.materialIndex, true);
-      instanceView.setUint32(
-        offset + 172,
-        entry.isSkinnedMesh ? 0x02 : 0,
-        true,
-      );
+      instanceView.setUint32(offset + 172, entry.instanceFlags, true);
     }
     const instanceTable = ensureTableCapacity(
       this._instanceBuffer,
@@ -1305,8 +1324,30 @@ export class SceneSyncBridge {
       geometryTables.newBlasGeometries?.clear();
     }
     let dynamicReceiverFlagCount = 0;
+    const gbufferFeatureFlags = [];
     for (let index = 0; index < entries.length; index++) {
-      if ((instanceView.getUint32(index * INSTANCE_STRIDE + 172, true) & 0x02) !== 0) {
+      const instanceFlags = instanceView.getUint32(
+        index * INSTANCE_STRIDE + 172,
+        true,
+      );
+      const materialIndex = instanceView.getUint32(
+        index * INSTANCE_STRIDE + 168,
+        true,
+      );
+      const materialFlags = materialBindings.find(
+        (binding) => binding.materialIndex === materialIndex,
+      )?.flags ?? 0;
+      const featureFlags = encodeGBufferFeatureFlags(
+        instanceFlags,
+        materialFlags,
+      );
+      gbufferFeatureFlags.push({
+        materialIndex,
+        instanceFlags,
+        materialFlags,
+        featureFlags,
+      });
+      if ((featureFlags & GBUFFER_FEATURE.DYNAMIC_RECEIVER) !== 0) {
         dynamicReceiverFlagCount++;
       }
     }
@@ -1319,6 +1360,7 @@ export class SceneSyncBridge {
       skinningDispatches,
       skinnedMeshCount: entries.filter((entry) => entry.isSkinnedMesh).length,
       dynamicReceiverFlagCount,
+      gbufferFeatureFlags,
       skinDispatchCount: skinningDispatches.length,
       combinedHasSkinning: geometryTables.skinnedVertexBuffers !== null,
       materialBuffer: this._materialBuffer,
@@ -1429,6 +1471,9 @@ export class SceneSyncBridge {
         aabbMax,
         changed,
         isSkinnedMesh: skinned,
+        instanceFlags:
+          explicitInstanceFlags(object, materialObject) |
+          (skinned ? INSTANCE_FLAG.DYNAMIC_RECEIVER : 0),
         skin,
       });
       dynamicObjects.push(object);

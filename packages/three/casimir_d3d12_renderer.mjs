@@ -574,9 +574,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 viewDirection = normalize(asfloat(frame.Load3(192u)) - worldPosition);
   float3 normalRaw = CasimirDecodeOctahedral(normalRough.xy);
   float ndvRaw = dot(normalRaw, viewDirection);
-  bool isDynamicReceiver = normalRough.w > 0.5;
-  float characterMask = isDynamicReceiver ? 1.0 : 0.0;
-  uint rayMask = isDynamicReceiver ? 0x01u : 0xFFu;
+  uint diagStatsUav = gParams[0].z;
+  uint encodedMaterialOrFeature = (uint)round(normalRough.w);
+  uint featureFlags = diagStatsUav != 0u
+      ? ((encodedMaterialOrFeature & 256u) != 0u ? 1u : 0u) |
+            (encodedMaterialOrFeature & 14u)
+      : encodedMaterialOrFeature;
+  bool isDynamicReceiver = (featureFlags & 1u) != 0u;
+  bool diffuseWrap = (featureFlags & 2u) != 0u;
+  bool disableDynamicSelfShadow = (featureFlags & 8u) != 0u;
+  uint rayMask = disableDynamicSelfShadow ? 0x01u : 0xFFu;
   uint staticTlasSrv = frame.Load(976u);
   if (isDynamicReceiver && gParams[0].z != 0u) {
     RWByteAddressBuffer ndvStats = ResourceDescriptorHeap[
@@ -640,10 +647,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float intensityScale = asfloat(frame.Load(264u));
   uint tlasSrv = frame.Load(272u);
   uint directTlasSrv =
-      isDynamicReceiver && staticTlasSrv != 0u
+      disableDynamicSelfShadow && staticTlasSrv != 0u
       ? staticTlasSrv
       : tlasSrv;
-  uint diagStatsUav = gParams[0].z;
   uint detailCoordsSrv = gParams[0].w;
   int detailSlot = -1;
   if (isDynamicReceiver && diagStatsUav != 0u &&
@@ -681,7 +687,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         directTlasSrv, mainLight, worldPosition, normal, randomShadow, rayMask);
     mainDirect = CasimirEvaluateDirectLightEx(
         mainLight, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale, characterMask) *
+        metallic, roughness, f0, intensityScale, featureFlags) *
         mainVisibility;
   }
 
@@ -707,12 +713,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float candidateAttenuation = CasimirLightAttenuation(
         candidate, worldPosition, toCandidate, candidateDistance);
     const float candidateNdotLRaw = dot(normal, toCandidate);
-    // Character diffuse uses the same wrap term as the lighting evaluator.
-    // Scoring with a clamped NdotL here would discard a light exactly when
-    // adjacent character normals cross the zero-lighting hemisphere boundary.
     const float candidateNdotL =
-        isDynamicReceiver && metallic < 0.2
-        ? CasimirCharacterWrapNdl(candidateNdotLRaw)
+        diffuseWrap
+        ? CasimirExplicitWrapNdl(candidateNdotLRaw)
         : saturate(candidateNdotLRaw);
     float score = candidateNdotL * candidateAttenuation *
         CasimirLuminance(candidate.color) * candidate.intensity;
@@ -759,7 +762,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     }
     float3 localContribution = CasimirEvaluateDirectLightEx(
         light, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale, characterMask);
+        metallic, roughness, f0, intensityScale, featureFlags);
     deterministicLocalUnshadowed += localContribution;
     deterministicLocalDirect += localContribution * visibility;
   }
@@ -782,8 +785,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         frac(randomShadow + 0.413), rayMask);
     const float selectedNdotLRaw = dot(normal, selectedDirection);
     float selectedNdotL =
-        isDynamicReceiver && metallic < 0.2
-        ? CasimirCharacterWrapNdl(selectedNdotLRaw)
+        diffuseWrap
+        ? CasimirExplicitWrapNdl(selectedNdotLRaw)
         : saturate(selectedNdotLRaw);
     selectedIrradiance = selectedCandidate.color *
         selectedCandidate.intensity * intensityScale *
@@ -871,7 +874,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             CasimirLoadLight(lights, recoveryIndex);
         float3 recoveryContribution = CasimirEvaluateDirectLightEx(
             recoveryLight, worldPosition, normal, viewDirection, albedo,
-            metallic, roughness, f0, intensityScale, characterMask);
+            metallic, roughness, f0, intensityScale, featureFlags);
         if (dot(recoveryContribution, float3(0.2126, 0.7152, 0.0722)) <
             0.002) {
           continue;
@@ -4543,7 +4546,12 @@ export class CasimirD3D12Renderer {
         argsBuffer: this._visibleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
-        constants: [this._frameSrv, this._visibleArgsSrv, drawCount, 0],
+        constants: [
+          this._frameSrv,
+          this._visibleArgsSrv,
+          drawCount,
+          this._directDiagnosticsPending ? 1 : 0,
+        ],
       });
       this._writer.executeIndirect({
         kind: 'mesh',
@@ -4551,7 +4559,12 @@ export class CasimirD3D12Renderer {
         argsBuffer: this._visibleDoubleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
-        constants: [this._frameSrv, this._visibleDoubleArgsSrv, drawCount, 0],
+        constants: [
+          this._frameSrv,
+          this._visibleDoubleArgsSrv,
+          drawCount,
+          this._directDiagnosticsPending ? 1 : 0,
+        ],
       });
       if (dynamic) {
         this._writer.executeIndirect({
@@ -4564,7 +4577,7 @@ export class CasimirD3D12Renderer {
             dynamic.frameSrv,
             this._dynamicVisibleArgsSrv,
             dynamic.drawCount,
-            0,
+            this._directDiagnosticsPending ? 1 : 0,
           ],
         });
         this._writer.executeIndirect({
@@ -4577,7 +4590,7 @@ export class CasimirD3D12Renderer {
             dynamic.frameSrv,
             this._dynamicVisibleDoubleArgsSrv,
             dynamic.drawCount,
-            0,
+            this._directDiagnosticsPending ? 1 : 0,
           ],
         });
       }
@@ -4601,7 +4614,7 @@ export class CasimirD3D12Renderer {
           this._frameSrv,
           this._visibleDecalArgsSrv,
           drawCount,
-          0,
+          this._directDiagnosticsPending ? 1 : 0,
         ],
       });
       if (dynamic) {
@@ -4615,7 +4628,7 @@ export class CasimirD3D12Renderer {
             dynamic.frameSrv,
             this._dynamicVisibleDecalArgsSrv,
             dynamic.drawCount,
-            0,
+            this._directDiagnosticsPending ? 1 : 0,
           ],
         });
       }
@@ -4840,7 +4853,12 @@ export class CasimirD3D12Renderer {
       argsBuffer: this._visibleArgsBuffer,
       maxCommandCount: 1,
       countBuffer: this._indirectCountBuffer,
-      constants: [this._frameSrv, this._visibleArgsSrv, drawCount, 0],
+      constants: [
+        this._frameSrv,
+        this._visibleArgsSrv,
+        drawCount,
+        this._directDiagnosticsPending ? 1 : 0,
+      ],
     });
     encoder.executeIndirect({
       kind: 'mesh',
@@ -4848,7 +4866,12 @@ export class CasimirD3D12Renderer {
       argsBuffer: this._visibleDoubleArgsBuffer,
       maxCommandCount: 1,
       countBuffer: this._indirectCountBuffer,
-      constants: [this._frameSrv, this._visibleDoubleArgsSrv, drawCount, 0],
+      constants: [
+        this._frameSrv,
+        this._visibleDoubleArgsSrv,
+        drawCount,
+        this._directDiagnosticsPending ? 1 : 0,
+      ],
     });
     if (dynamic) {
       encoder.executeIndirect({
@@ -4861,7 +4884,7 @@ export class CasimirD3D12Renderer {
           dynamic.frameSrv,
           this._dynamicVisibleArgsSrv,
           dynamic.drawCount,
-          0,
+          this._directDiagnosticsPending ? 1 : 0,
         ],
       });
       encoder.executeIndirect({
@@ -4874,7 +4897,7 @@ export class CasimirD3D12Renderer {
           dynamic.frameSrv,
           this._dynamicVisibleDoubleArgsSrv,
           dynamic.drawCount,
-          0,
+          this._directDiagnosticsPending ? 1 : 0,
         ],
       });
     }
@@ -4898,7 +4921,7 @@ export class CasimirD3D12Renderer {
         this._frameSrv,
         this._visibleDecalArgsSrv,
         drawCount,
-        0,
+        this._directDiagnosticsPending ? 1 : 0,
       ],
     });
     if (dynamic) {
@@ -4912,7 +4935,7 @@ export class CasimirD3D12Renderer {
           dynamic.frameSrv,
           this._dynamicVisibleDecalArgsSrv,
           dynamic.drawCount,
-          0,
+          this._directDiagnosticsPending ? 1 : 0,
         ],
       });
     }
@@ -5334,6 +5357,8 @@ export class CasimirD3D12Renderer {
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
     this._stats.materialBindings =
       frame.tableState?.materialBindings ?? [];
+    this._stats.gbufferFeatureFlags =
+      frame.tableState?.gbufferFeatureFlags ?? [];
     this._stats.blasUpdateEnabledGeometryCount =
       frame.blasUpdateEnabledGeometryCount || 0;
     if (submitted) {
@@ -5416,6 +5441,7 @@ export class CasimirD3D12Renderer {
       visibleMeshlets: this._stats.visibleMeshlets,
       skinnedMeshCount: this._stats.skinnedMeshCount,
       materialBindings: this._stats.materialBindings || [],
+      gbufferFeatureFlags: this._stats.gbufferFeatureFlags || [],
       skinningDispatches: this._stats.skinningDispatches,
       blasRefits: this._stats.blasRefits,
       blasUpdateEnabledGeometryCount:

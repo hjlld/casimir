@@ -73,6 +73,16 @@ export interface ThreeMaterialLike {
   transmission?: number;
   clearcoat?: number;
   transparent?: boolean;
+  casimirMaterial?: {
+    flags?: number;
+  };
+  casimirTextures?: {
+    flags?: number;
+  };
+  casimirInstanceFlags?: number;
+  userData?: {
+    casimirInstanceFlags?: number;
+  };
 }
 
 export interface ThreeBufferAttributeLike {
@@ -110,7 +120,44 @@ export interface ThreeMeshLike {
   isInstancedMesh?: boolean;
   instanceMatrix?: { array: ArrayLike<number> };
   count?: number;
+  casimirInstanceFlags?: number;
+  userData?: {
+    casimirInstanceFlags?: number;
+  };
 }
+
+export const MATERIAL_FLAG: Readonly<{
+  SHADER_SHIFT: number;
+  ALPHA_SHIFT: number;
+  DOUBLE_SIDED: number;
+  NORMAL_GREEN_FLIP: number;
+  NORMAL_MAP_SHIFT: number;
+  METALLIC_AO_SHIFT: number;
+  HAS_BASE_COLOR: number;
+  HAS_EMISSIVE: number;
+  INVERT_METALLIC_ALPHA: number;
+  NORMAL_X_FLIP: number;
+  METALLIC_ALPHA_SSS: number;
+  DIFFUSE_WRAP: number;
+  SUBSURFACE_TINT: number;
+}>;
+
+export const INSTANCE_FLAG: Readonly<{
+  DYNAMIC_RECEIVER: number;
+  DISABLE_DYNAMIC_SELF_SHADOW: number;
+}>;
+
+export const GBUFFER_FEATURE: Readonly<{
+  DYNAMIC_RECEIVER: number;
+  DIFFUSE_WRAP: number;
+  SUBSURFACE_TINT: number;
+  DISABLE_DYNAMIC_SELF_SHADOW: number;
+}>;
+
+export function encodeGBufferFeatureFlags(
+  instanceFlags?: number,
+  materialFlags?: number,
+): number;
 
 export interface ThreeSceneLike {
   children?: readonly ThreeObjectLike[];

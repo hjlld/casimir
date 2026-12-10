@@ -138,7 +138,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
     float4 normalSample = normalRough.Load(int3(pixel, 0));
     float depth = depthTexture.Load(int3(pixel, 0));
     bool staticDiagnosticScope = gParams[1].w != 0u;
-    if (normalSample.w > 0.5 ||
+    uint encodedChannel = (uint)round(normalSample.w);
+    bool dynamicReceiver = (encodedChannel & 256u) != 0u;
+    if (dynamicReceiver ||
         (staticDiagnosticScope && depth > 0.0)) {
       float2 uv = (float2(pixel) + 0.5) /
           max(float2(screenSize), 1.0);
@@ -177,11 +179,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       float encodedMaterial = round(normalSample.w);
       bool hasMaterialCode = encodedMaterial > 0.5;
       bool frontFaceCode =
-          hasMaterialCode && encodedMaterial < 256.0;
+          hasMaterialCode &&
+          ((uint)encodedMaterial & 128u) == 0u;
       uint materialClass = hasMaterialCode
           ? min(
                 kMaterialCount - 1u,
-                ((uint)encodedMaterial - 1u) & 15u)
+                (((uint)encodedMaterial - 1u) / 16u) & 15u)
           : 0u;
       uint roughnessBin = min(
           kMaterialRoughnessBins - 1u,
@@ -273,7 +276,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
                 normalRough.Load(int3(candidate, 0));
             float candidateNormalDot = dot(
                 normal, DecodeOctahedral(candidateNormalRough.xy));
-            if (candidateNormalRough.w <= 0.5 ||
+            uint candidateChannel =
+                (uint)round(candidateNormalRough.w);
+            float candidateMaterialCode = candidateChannel;
+            if ((!staticDiagnosticScope &&
+                 (candidateChannel & 256u) == 0u) ||
+                candidateMaterialCode <= 0.5 ||
                 candidateNormalDot <= 0.90) {
               continue;
             }

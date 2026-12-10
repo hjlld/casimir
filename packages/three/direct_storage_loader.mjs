@@ -3,6 +3,12 @@ import {
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
 import { CasimirMeshletAsset, validateCasimirAssetUri } from './scene_sync_bridge.mjs';
+import {
+  INSTANCE_FLAG,
+  MATERIAL_FLAG,
+} from './material_flags.mjs';
+
+export { INSTANCE_FLAG, MATERIAL_FLAG } from './material_flags.mjs';
 
 const CMESHPACK_MAGIC = 0x4B504D43;
 const CTEXPACK_MAGIC = 0x4B505443;
@@ -31,20 +37,6 @@ const TEXTURE_FORMATS = Object.freeze({
   15: 'bc4-unorm',
   16: 'bc5-unorm',
   17: 'bc7-unorm-srgb',
-});
-
-export const MATERIAL_FLAG = Object.freeze({
-  SHADER_SHIFT: 0,
-  ALPHA_SHIFT: 2,
-  DOUBLE_SIDED: 1 << 4,
-  NORMAL_GREEN_FLIP: 1 << 5,
-  NORMAL_MAP_SHIFT: 6,
-  METALLIC_AO_SHIFT: 8,
-  HAS_BASE_COLOR: 1 << 10,
-  HAS_EMISSIVE: 1 << 11,
-  INVERT_METALLIC_ALPHA: 1 << 12,
-  NORMAL_X_FLIP: 1 << 13,
-  METALLIC_ALPHA_SSS: 1 << 14,
 });
 
 const SHADER_CLASS = Object.freeze({ pbr: 0, glass: 1, emissive: 2, decal: 3 });
@@ -1084,6 +1076,18 @@ export class DirectStorageLoader {
       if (metallicMapping.includes('ATOS')) {
         flags |= MATERIAL_FLAG.METALLIC_ALPHA_SSS;
       }
+      const capabilities =
+        material.capabilities ?? material.casimirCapabilities ?? {};
+      if (capabilities.diffuseWrap === true ||
+          ((Number(material.casimirMaterial?.flags) >>> 0) &
+            MATERIAL_FLAG.DIFFUSE_WRAP) !== 0) {
+        flags |= MATERIAL_FLAG.DIFFUSE_WRAP;
+      }
+      if (capabilities.subsurfaceTint === true ||
+          ((Number(material.casimirMaterial?.flags) >>> 0) &
+            MATERIAL_FLAG.SUBSURFACE_TINT) !== 0) {
+        flags |= MATERIAL_FLAG.SUBSURFACE_TINT;
+      }
       if (coordinateGreen === 'DX:-Y') flags |= MATERIAL_FLAG.NORMAL_GREEN_FLIP;
       if (base.present) flags |= MATERIAL_FLAG.HAS_BASE_COLOR;
       if (emissiveTexture.present) flags |= MATERIAL_FLAG.HAS_EMISSIVE;
@@ -1105,6 +1109,7 @@ export class DirectStorageLoader {
   _buildInstancesAndLights(scene, meshPack) {
     const nodes = Array.isArray(scene.nodes) ? scene.nodes : [];
     const meshes = Array.isArray(scene.meshes) ? scene.meshes : [];
+    const materials = Array.isArray(scene.materials) ? scene.materials : [];
     const parents = buildNodeParents(scene);
     const worldMatrices = new Array(nodes.length);
     const minimum = [Infinity, Infinity, Infinity];
@@ -1149,6 +1154,15 @@ export class DirectStorageLoader {
         const submeshIndex = firstSubmesh + localIndex;
         const submesh = meshPack.submeshes[submeshIndex];
         if (!submesh) continue;
+        const material = materials[submesh.materialIndex] ?? {};
+        const capabilities =
+          material.capabilities ?? material.casimirCapabilities ?? {};
+        const explicitInstanceFlags =
+          Number(
+            material.casimirInstanceFlags ??
+            material.instanceFlags ??
+            0,
+          ) >>> 0;
         const instanceIndex = instances.length;
         instances.push({
           nodeIndex,
@@ -1161,7 +1175,12 @@ export class DirectStorageLoader {
           firstMeshlet: submesh.firstMeshlet,
           meshletCount: submesh.meshletCount,
           materialIndex: submesh.materialIndex,
-          flags: submesh.flags,
+          flags:
+            (Number(submesh.flags) >>> 0) |
+            explicitInstanceFlags |
+            (capabilities.disableDynamicSelfShadow === true
+              ? INSTANCE_FLAG.DISABLE_DYNAMIC_SELF_SHADOW
+              : 0),
         });
         for (let meshlet = 0; meshlet < submesh.meshletCount; meshlet++) {
           drawTable.push(instanceIndex, submesh.firstMeshlet + meshlet);
