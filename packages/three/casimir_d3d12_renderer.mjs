@@ -4757,9 +4757,12 @@ export class CasimirD3D12Renderer {
           : [skinning.outputBuffer],
       );
       this._lastRecordedPassStats.skinningDispatches++;
-      if (binary && skinning.blasUpdate) {
+    }
+    for (const skinning of skinningDispatches) {
+      if (!skinning.blasUpdate) continue;
+      if (binary) {
         this._writer.updateBlas(skinning.blasUpdate);
-      } else if (skinning.blasUpdate) {
+      } else {
         const update = skinning.blasUpdate;
         encoder.updateBLAS(update.handle, {
           vertexBuffer: update.vertexBuffer,
@@ -4772,9 +4775,7 @@ export class CasimirD3D12Renderer {
           geometryFlags: update.geometryFlags,
         });
       }
-      if (skinning.blasUpdate) {
-        this._lastRecordedPassStats.blasRefits++;
-      }
+      this._lastRecordedPassStats.blasRefits++;
     }
     if (captureMotionDiagnostics) {
       const descriptor = {

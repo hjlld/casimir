@@ -80,6 +80,19 @@ function multiplyColumnMajor(a, b) {
   return out;
 }
 
+function multiplyColumnMajorInto(out, outOffset, a, aOffset, b, bOffset) {
+  for (let column = 0; column < 4; column++) {
+    for (let row = 0; row < 4; row++) {
+      let value = 0;
+      for (let k = 0; k < 4; k++) {
+        value += a[aOffset + k * 4 + row] *
+          b[bOffset + column * 4 + k];
+      }
+      out[outOffset + column * 4 + row] = value;
+    }
+  }
+}
+
 function invertColumnMajor(matrix) {
   const [a00, a01, a02, a03,
     a10, a11, a12, a13,
@@ -136,6 +149,19 @@ function matrixEqual(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
     if (Math.abs(a[index] - b[index]) > 1e-7) return false;
+  }
+  return true;
+}
+
+function matrixRangeEqual(a, aOffset, b, bOffset, length) {
+  if (!a || !b || aOffset + length > a.length ||
+      bOffset + length > b.length) {
+    return false;
+  }
+  for (let index = 0; index < length; index++) {
+    if (Math.abs(a[aOffset + index] - b[bOffset + index]) > 1e-7) {
+      return false;
+    }
   }
   return true;
 }
@@ -732,51 +758,98 @@ export class SceneSyncBridge {
     const source = skeleton.boneMatrices;
     if (!source || source.length < 16 || source.length % 16 !== 0) return null;
     const boneCount = source.length / 16;
-    const boneMatrices = new Float32Array(source.length);
-    for (let index = 0; index < source.length; index++) {
-      const value = Number(source[index]);
-      if (!Number.isFinite(value)) {
-        throw new Error('SkinnedMesh skeleton produced a non-finite bone matrix');
-      }
-      boneMatrices[index] = value;
-    }
-
     const bind = object.bindMatrix?.elements;
     const bindInverse = object.bindMatrixInverse?.elements;
+    let runtime = this._skinObjectCache.get(object);
+    if (!runtime) {
+      runtime = { boneBaseOffset: 0 };
+      this._skinObjectCache.set(object, runtime);
+    }
+    let bindKey = 'identity';
     if (bind?.length === 16 && bindInverse?.length === 16) {
-      const effective = new Float32Array(boneMatrices.length);
-      for (let bone = 0; bone < boneCount; bone++) {
-        const start = bone * 16;
-        const boneMatrix = boneMatrices.subarray(start, start + 16);
-        const bound = multiplyColumnMajor(boneMatrix, bind);
-        effective.set(multiplyColumnMajor(bindInverse, bound), start);
+      const bindChanged =
+        runtime.bindMatrix !== bind ||
+        runtime.bindMatrixInverse !== bindInverse ||
+        !matrixRangeEqual(runtime.bindSnapshot, 0, bind, 0, 16) ||
+        !matrixRangeEqual(runtime.bindInverseSnapshot, 0, bindInverse, 0, 16);
+      if (bindChanged || !runtime.bindKey) {
+        if (!runtime.bindSnapshot) {
+          runtime.bindSnapshot = new Float32Array(16);
+          runtime.bindInverseSnapshot = new Float32Array(16);
+        }
+        runtime.bindSnapshot.set(bind);
+        runtime.bindInverseSnapshot.set(bindInverse);
+        runtime.bindMatrix = bind;
+        runtime.bindMatrixInverse = bindInverse;
+        runtime.bindKey =
+          `${Array.from(bind).join(',')}|${Array.from(bindInverse).join(',')}`;
       }
-      boneMatrices.set(effective);
+      bindKey = runtime.bindKey;
     }
 
-    const bindKey = bind?.length === 16 && bindInverse?.length === 16
-      ? `${Array.from(bind).join(',')}|${Array.from(bindInverse).join(',')}`
-      : 'identity';
     let skeletonCache = this._skeletonBufferCache.get(skeleton);
     if (!skeletonCache) {
       skeletonCache = new Map();
       this._skeletonBufferCache.set(skeleton, skeletonCache);
     }
     let shared = skeletonCache.get(bindKey);
-    const requiredBytes = Math.max(64, boneMatrices.byteLength);
-    const changed = !shared?.boneMatrices ||
-      shared.boneMatrices.length !== boneMatrices.length ||
-      !matrixEqual(shared.boneMatrices, boneMatrices);
     if (!shared) {
       shared = {
         boneBuffer: null,
         boneSrv: 0,
         boneCapacityBytes: 0,
         boneMatrices: null,
+        scratchMatrices: null,
+        effectiveMatrices: null,
         boneCount,
+        matricesReady: false,
       };
       skeletonCache.set(bindKey, shared);
     }
+    if (shared.scratchMatrices?.length !== source.length) {
+      shared.scratchMatrices = new Float32Array(source.length);
+      shared.boneMatrices = new Float32Array(source.length);
+      shared.effectiveMatrices = bind?.length === 16 && bindInverse?.length === 16
+        ? new Float32Array(source.length)
+        : null;
+      shared.matricesReady = false;
+    }
+    const scratchMatrices = shared.scratchMatrices;
+    const boneMatrices = shared.boneMatrices;
+    for (let index = 0; index < source.length; index++) {
+      const value = Number(source[index]);
+      if (!Number.isFinite(value)) {
+        throw new Error('SkinnedMesh skeleton produced a non-finite bone matrix');
+      }
+      scratchMatrices[index] = value;
+    }
+
+    if (bind?.length === 16 && bindInverse?.length === 16) {
+      const effective = shared.effectiveMatrices;
+      for (let bone = 0; bone < boneCount; bone++) {
+        const start = bone * 16;
+        multiplyColumnMajorInto(
+          effective,
+          start,
+          scratchMatrices,
+          start,
+          bind,
+          0,
+        );
+        multiplyColumnMajorInto(
+          scratchMatrices,
+          start,
+          bindInverse,
+          0,
+          effective,
+          start,
+        );
+      }
+    }
+
+    const requiredBytes = Math.max(64, boneMatrices.byteLength);
+    const changed =
+      !shared.matricesReady || !matrixEqual(boneMatrices, scratchMatrices);
     if (!shared.boneBuffer || shared.boneCapacityBytes < requiredBytes) {
       if (shared.boneBuffer) this.gpu.destroy(shared.boneBuffer);
       shared.boneCapacityBytes = Math.max(
@@ -786,7 +859,7 @@ export class SceneSyncBridge {
       shared.boneBuffer = this.gpu.createBuffer({
         size: shared.boneCapacityBytes,
         usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: boneMatrices,
+        data: scratchMatrices,
       });
       if (!shared.boneBuffer?.handle) {
         throw new Error('SceneSyncBridge bone buffer allocation rejected');
@@ -794,15 +867,13 @@ export class SceneSyncBridge {
       shared.boneSrv = this.gpu.getDescriptorIndex(shared.boneBuffer, 'srv');
       this._resources.push(shared.boneBuffer);
     } else if (changed) {
-      this.gpu.writeBuffer(shared.boneBuffer, 0, boneMatrices);
+      this.gpu.writeBuffer(shared.boneBuffer, 0, scratchMatrices);
     }
-    shared.boneMatrices = boneMatrices;
+    if (changed || !shared.matricesReady) {
+      boneMatrices.set(scratchMatrices);
+    }
+    shared.matricesReady = true;
     shared.boneCount = boneCount;
-    let runtime = this._skinObjectCache.get(object);
-    if (!runtime) {
-      runtime = { boneBaseOffset: 0 };
-      this._skinObjectCache.set(object, runtime);
-    }
     runtime.boneBuffer = shared.boneBuffer;
     runtime.boneSrv = shared.boneSrv;
     runtime.boneCapacityBytes = shared.boneCapacityBytes;
