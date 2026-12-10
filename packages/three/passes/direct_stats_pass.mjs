@@ -116,8 +116,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
         NonUniformResourceIndex(frame.Load(308u))];
     Texture2D<float4> rt2 = ResourceDescriptorHeap[
         NonUniformResourceIndex(frame.Load(316u))];
-    Texture2D<float4> rt3 = ResourceDescriptorHeap[
-        NonUniformResourceIndex(frame.Load(320u))];
     Texture2D<float4> directColor = ResourceDescriptorHeap[
         NonUniformResourceIndex(colorSrv)];
     Texture2D<float4> lightingColor = ResourceDescriptorHeap[
@@ -165,7 +163,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       uint ignored;
       uint materialClass = min(
           kMaterialCount - 1u,
-          (uint)round(clamp(rt3.Load(int3(pixel, 0)).z, 0.0, 5.0)));
+          (uint)max(0.0, round(normalSample.w) - 1.0));
       uint roughnessBin = min(
           kMaterialRoughnessBins - 1u,
           (uint)(saturate(normalSample.z) *
