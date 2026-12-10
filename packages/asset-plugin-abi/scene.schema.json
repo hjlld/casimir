@@ -195,6 +195,12 @@
           "minItems": 2,
           "maxItems": 2
         },
+        "roughnessScalarAuthored": {
+          "type": "boolean"
+        },
+        "roughnessRangeAuthored": {
+          "type": "boolean"
+        },
         "metallicFactor": {
           "type": "number",
           "minimum": 0,
@@ -229,7 +235,7 @@
             "normalRoughness": {
               "enum": [
                 "RGBA=NormalXY,RoughnessZ,UnusedW",
-                "RE2_NRMR_R=Roughness,G=NormalY,A=NormalX",
+                "RE2_NRMR_R=NormalX,G=NormalY,B=NormalZ,A=Roughness",
                 "RE2_BC5_RG=NormalXY"
               ]
             },
@@ -237,7 +243,8 @@
               "enum": [
                 "RGBA=UnusedR,MetallicG,AoB,UnusedA",
                 "RE2_ALBM_A=Metallic",
-                "RE2_ATOS_R=Alpha,G=Translucency,B=AO,A=Cavity",
+                "RE2_ATOS_R=Alpha,G=Translucency,B=AO,A=SSS",
+                "RE2_ATOC_R=Alpha,G=Translucency,B=AO,A=Cavity",
                 "SCALAR_ONLY"
               ]
             }

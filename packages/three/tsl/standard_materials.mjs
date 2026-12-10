@@ -109,18 +109,23 @@ function flagTest(name, mask, expected) {
 }
 
 const isNormalNone = flagTest('CasimirNormalModeNone', 0xC0, 0x00);
-const isNormalRgbaNormalRoughness = flagTest(
-  'CasimirNormalModeRgbaNormalRoughness',
+const isNormalRgbNormalRoughness = flagTest(
+  'CasimirNormalModeRgbNormalRoughness',
   0xC0,
   0x80,
 );
 const isNormalBc5Rg = flagTest('CasimirNormalModeBc5Rg', 0xC0, 0xC0);
 const isMetalScalar = flagTest('CasimirMetalModeScalar', 0x300, 0x000);
 const isMetalAlbedoAlpha = flagTest('CasimirMetalModeAlbedoAlpha', 0x300, 0x200);
-const isMetalPackedAlphaTransAoCavity = flagTest(
-  'CasimirMetalModePackedAlphaTransAoCavity',
+const isMetalPackedAlphaTransAo = flagTest(
+  'CasimirMetalModePackedAlphaTransAo',
   0x300,
   0x300,
+);
+const isMetalAlphaSss = flagTest(
+  'CasimirMetalAlphaSss',
+  0x4000,
+  0x4000,
 );
 const isDoubleSided = flagTest('CasimirDoubleSided', 0x10, 0x10);
 const isGreenFlip = (flags) => hlslFn(
@@ -229,10 +234,10 @@ function meshletColor(meshletId) {
 }
 
 function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
-  const nxRaw = normalRough.a.mul(2).sub(1);
+  const nxRaw = normalRough.r.mul(2).sub(1);
   const nx = select(
     isNormalXFlip(flags),
-    float(1).sub(normalRough.a.mul(2)),
+    nxRaw.mul(-1),
     nxRaw,
   );
   const nyRaw = normalRough.g.mul(2).sub(1);
@@ -259,7 +264,7 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
     isNormalNone(flags),
     vec3(0, 0, 1),
     select(
-      isNormalRgbaNormalRoughness(flags),
+      isNormalRgbNormalRoughness(flags),
       nrmr,
       select(isNormalBc5Rg(flags), bc5, standard),
     ),
@@ -378,7 +383,7 @@ function materialCommon() {
       isMetalAlbedoAlpha(flags),
       albedoAlphaMetallic,
       select(
-        isMetalPackedAlphaTransAoCavity(flags),
+        isMetalPackedAlphaTransAo(flags),
         albedoAlphaMetallic,
         metallicTex.g.mul(group2.y),
       ),
@@ -391,24 +396,28 @@ function materialCommon() {
       isMetalAlbedoAlpha(flags),
       float(1),
       select(
-        isMetalPackedAlphaTransAoCavity(flags),
-        metallicTex.b.mul(mix(float(0.65), float(1), metallicTex.a)),
+        isMetalPackedAlphaTransAo(flags),
+        select(
+          isMetalAlphaSss(flags),
+          metallicTex.b,
+          metallicTex.b.mul(mix(float(0.65), float(1), metallicTex.a)),
+        ),
         metallicTex.b,
       ),
     ),
   );
   const roughness = select(
-    isNormalRgbaNormalRoughness(flags),
-    normalTex.r.mul(group2.x),
+    isNormalRgbNormalRoughness(flags),
+    normalTex.a.mul(group2.x),
     select(
       isNormalBc5Rg(flags),
-      normalTex.b.mul(group2.x),
+      group2.x,
       normalTex.b.mul(group2.x),
     ),
   );
   const emissive = group1.xyz.mul(emissiveTex.rgb).mul(group1.w);
   const maskAlpha = select(
-    isMetalPackedAlphaTransAoCavity(flags),
+    isMetalPackedAlphaTransAo(flags),
     metallicTex.r,
     albedoTex.a,
   );

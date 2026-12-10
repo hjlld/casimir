@@ -44,6 +44,7 @@ export const MATERIAL_FLAG = Object.freeze({
   HAS_EMISSIVE: 1 << 11,
   INVERT_METALLIC_ALPHA: 1 << 12,
   NORMAL_X_FLIP: 1 << 13,
+  METALLIC_ALPHA_SSS: 1 << 14,
 });
 
 const SHADER_CLASS = Object.freeze({ pbr: 0, glass: 1, emissive: 2, decal: 3 });
@@ -51,14 +52,14 @@ const ALPHA_MODE = Object.freeze({ opaque: 0, mask: 1, blend: 2 });
 const NORMAL_MAP_MODE = Object.freeze({
   none: 0,
   rgbaNormalRoughness: 1,
-  packedRoughnessGA: 2,
+  normalRgbRoughnessA: 2,
   bc5RG: 3,
 });
 const METALLIC_AO_MODE = Object.freeze({
   scalarOnly: 0,
   rgbaMetallicAo: 1,
   albedoAlphaMetallic: 2,
-  packedAlphaTransAoCavity: 3,
+  packedAlphaTransAo: 3,
 });
 const LIGHT_TYPE = Object.freeze({
   point: 0,
@@ -1041,14 +1042,16 @@ export class DirectStorageLoader {
       const normalMapping = material.channelMapping?.normalRoughness ?? '';
       const metallicMapping = material.channelMapping?.metallicAo ?? '';
       const normalMode = normalMapping.includes('NRMR')
-        ? NORMAL_MAP_MODE.packedRoughnessGA
+        ? NORMAL_MAP_MODE.normalRgbRoughnessA
         : normalMapping.includes('BC5')
           ? NORMAL_MAP_MODE.bc5RG
           : normalMapping
             ? NORMAL_MAP_MODE.rgbaNormalRoughness
             : NORMAL_MAP_MODE.none;
-      const metallicMode = metallicMapping.includes('ATOS')
-        ? METALLIC_AO_MODE.packedAlphaTransAoCavity
+      const metallicMode =
+        metallicMapping.includes('ATOS') ||
+        metallicMapping.includes('ATOC')
+        ? METALLIC_AO_MODE.packedAlphaTransAo
         : metallicMapping.includes('ALBM_A')
           ? METALLIC_AO_MODE.albedoAlphaMetallic
           : (metallicMapping === 'SCALAR_ONLY' ||
@@ -1077,6 +1080,9 @@ export class DirectStorageLoader {
       if (material.doubleSided === true) flags |= MATERIAL_FLAG.DOUBLE_SIDED;
       if (/dielectric|invertedmetallic/i.test(metallicMapping)) {
         flags |= MATERIAL_FLAG.INVERT_METALLIC_ALPHA;
+      }
+      if (metallicMapping.includes('ATOS')) {
+        flags |= MATERIAL_FLAG.METALLIC_ALPHA_SSS;
       }
       if (coordinateGreen === 'DX:-Y') flags |= MATERIAL_FLAG.NORMAL_GREEN_FLIP;
       if (base.present) flags |= MATERIAL_FLAG.HAS_BASE_COLOR;
