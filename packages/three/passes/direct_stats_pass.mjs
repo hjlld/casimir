@@ -8,14 +8,16 @@ static const uint kMaterialCount = 6u;
 static const uint kMaterialRoughnessBins = 256u;
 static const uint kMaterialNdvBins = 256u;
 static const uint kMaterialAlbedoBins = 64u;
+static const uint kMaterialColorBins = 64u;
 static const uint kMaterialStatsStride = 17u;
 static const uint kMaterialStatsOffset = 7108u;
 static const uint kMaterialRoughnessOffset = 7516u;
 static const uint kMaterialNdvOffset = 13660u;
 static const uint kMaterialAlbedoOffset = 19804u;
-static const uint kPairOffset = 21340u;
-static const uint kPairNormalDotOffset = 34784u;
-static const uint kEdgeStatsOffset = 34864u;
+static const uint kMaterialColorOffset = 21340u;
+static const uint kPairOffset = 22876u;
+static const uint kPairNormalDotOffset = 36320u;
+static const uint kEdgeStatsOffset = 36400u;
 
 groupshared uint groupCount[64];
 groupshared uint groupNearBlack[64];
@@ -228,6 +230,14 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       stats.InterlockedAdd(
           kMaterialAlbedoOffset +
               (materialClass * kMaterialAlbedoBins + albedoBin) * 4u,
+          1u, ignored);
+      uint colorBin = min(
+          kMaterialColorBins - 1u,
+          (uint)(saturate(luminance) *
+                 (float)(kMaterialColorBins - 1u)));
+      stats.InterlockedAdd(
+          kMaterialColorOffset +
+              (materialClass * kMaterialColorBins + colorBin) * 4u,
           1u, ignored);
       uint fixedLuminance = (uint)round(luminance * 1000000.0);
       static const int2 pairDirections[8] = {

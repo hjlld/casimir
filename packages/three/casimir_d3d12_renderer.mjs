@@ -51,6 +51,7 @@ const DIRECT_MATERIAL_STATS_STRIDE_WORDS = 17;
 const DIRECT_MATERIAL_ROUGHNESS_BINS = 256;
 const DIRECT_MATERIAL_NDV_BINS = 256;
 const DIRECT_MATERIAL_ALBEDO_BINS = 64;
+const DIRECT_MATERIAL_COLOR_BINS = 64;
 const DIRECT_MATERIAL_STATS_OFFSET =
   196 + (DIRECT_STATS_BINS + DIRECT_STATS_INSTANCE_BINS) * 4;
 const DIRECT_MATERIAL_ROUGHNESS_OFFSET =
@@ -62,11 +63,15 @@ const DIRECT_MATERIAL_NDV_OFFSET =
 const DIRECT_MATERIAL_ALBEDO_OFFSET =
   DIRECT_MATERIAL_NDV_OFFSET +
   DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_NDV_BINS * 4;
+const DIRECT_MATERIAL_COLOR_OFFSET =
+  DIRECT_MATERIAL_ALBEDO_OFFSET +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ALBEDO_BINS * 4;
 const DIRECT_MATERIAL_STATS_BYTES =
   DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_STATS_STRIDE_WORDS * 4 +
   DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ROUGHNESS_BINS * 4 +
   DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_NDV_BINS * 4 +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ALBEDO_BINS * 4;
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ALBEDO_BINS * 4 +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_COLOR_BINS * 4;
 const DIRECT_PAIR_OFFSET =
   DIRECT_MATERIAL_STATS_OFFSET + DIRECT_MATERIAL_STATS_BYTES;
 const DIRECT_PAIR_COUNT = 20;
@@ -2034,7 +2039,10 @@ export class CasimirD3D12Renderer {
   }
 
   requestDirectDiagnostics(includeStatic = false) {
-    if (!this.isNative || this._debugView !== 'direct') return 0;
+    if (!this.isNative ||
+        (this._debugView !== 'direct' && this._debugView !== 'final')) {
+      return 0;
+    }
     this._directStaticScope = includeStatic === true;
     const requestId = (this._directDiagnosticsRequestId + 1) >>> 0;
     this._directDiagnosticsRequestId = requestId;
@@ -2087,7 +2095,8 @@ export class CasimirD3D12Renderer {
   }
 
   requestDirectPairDetails(pairs = []) {
-    if (!this.isNative || this._debugView !== 'direct' ||
+    if (!this.isNative ||
+        (this._debugView !== 'direct' && this._debugView !== 'final') ||
         !Array.isArray(pairs) || pairs.length === 0) {
       return 0;
     }
@@ -2312,6 +2321,25 @@ export class CasimirD3D12Renderer {
         }
         return 1;
       };
+      const colorHistogramOffset =
+        DIRECT_MATERIAL_COLOR_OFFSET / 4 +
+        material * DIRECT_MATERIAL_COLOR_BINS;
+      const colorHistogram = words.subarray(
+        colorHistogramOffset,
+        colorHistogramOffset + DIRECT_MATERIAL_COLOR_BINS,
+      );
+      const colorPercentile = (ratio) => {
+        if (samples === 0) return null;
+        const target = Math.max(1, Math.ceil(samples * ratio));
+        let cumulative = 0;
+        for (let index = 0; index < colorHistogram.length; index++) {
+          cumulative += colorHistogram[index];
+          if (cumulative >= target) {
+            return (index + 0.5) / DIRECT_MATERIAL_COLOR_BINS;
+          }
+        }
+        return 1;
+      };
       materialDiagnostics.push({
         materialIndex: material,
         samples,
@@ -2341,6 +2369,11 @@ export class CasimirD3D12Renderer {
           p10: albedoPercentile(0.10),
           median: albedoPercentile(0.50),
           p90: albedoPercentile(0.90),
+        },
+        colorLuminance: {
+          p10: colorPercentile(0.10),
+          median: colorPercentile(0.50),
+          p90: colorPercentile(0.90),
         },
         roughness,
       });
@@ -4772,7 +4805,7 @@ export class CasimirD3D12Renderer {
       }
       this._writer.endRenderPass();
       if (this._directDiagnosticsPending &&
-          this._debugView === 'direct') {
+          (this._debugView === 'direct' || this._debugView === 'final')) {
         dispatchDirectStats();
       }
       this._writer.timestampMarker(5, 1, 'Composite_Transparent');
@@ -5063,7 +5096,7 @@ export class CasimirD3D12Renderer {
     }
     encoder.endRenderPass();
     if (this._directDiagnosticsPending &&
-        this._debugView === 'direct') {
+        (this._debugView === 'direct' || this._debugView === 'final')) {
       dispatchDirectStats();
     }
     if (this._useDlssRrThisFrame) dispatchDlssRr();
