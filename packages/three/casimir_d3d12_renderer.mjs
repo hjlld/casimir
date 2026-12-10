@@ -46,8 +46,17 @@ const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
 const DIRECT_STATS_MAGIC = 0x44534749;
 const DIRECT_STATS_BINS = 1024;
 const DIRECT_STATS_INSTANCE_BINS = 704;
-const DIRECT_PAIR_OFFSET =
+const DIRECT_MATERIAL_STATS_COUNT = 6;
+const DIRECT_MATERIAL_ROUGHNESS_BINS = 256;
+const DIRECT_MATERIAL_STATS_OFFSET =
   196 + (DIRECT_STATS_BINS + DIRECT_STATS_INSTANCE_BINS) * 4;
+const DIRECT_MATERIAL_ROUGHNESS_OFFSET =
+  DIRECT_MATERIAL_STATS_OFFSET + DIRECT_MATERIAL_STATS_COUNT * 4;
+const DIRECT_MATERIAL_STATS_BYTES =
+  DIRECT_MATERIAL_STATS_COUNT * 4 +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ROUGHNESS_BINS * 4;
+const DIRECT_PAIR_OFFSET =
+  DIRECT_MATERIAL_STATS_OFFSET + DIRECT_MATERIAL_STATS_BYTES;
 const DIRECT_PAIR_COUNT = 20;
 const DIRECT_PAIR_HALF_WORDS = 84;
 const DIRECT_PAIR_WORDS = DIRECT_PAIR_HALF_WORDS * 2;
@@ -394,9 +403,9 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
 
 const LIGHTING_3A_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
-static const uint kDirectNdvStatsOffset = 20656u;
-static const uint kDirectNdvHistogramOffset = 20680u;
-static const uint kDirectPairNormalDiagOffset = 21704u;
+static const uint kDirectNdvStatsOffset = ${DIRECT_NDV_STATS_OFFSET}u;
+static const uint kDirectNdvHistogramOffset = ${DIRECT_NDV_HISTOGRAM_OFFSET}u;
+static const uint kDirectPairNormalDiagOffset = ${DIRECT_PAIR_NORMAL_DIAG_OFFSET}u;
 float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
   return float4x4(
     asfloat(data.Load4(offset + 0u)),
@@ -917,7 +926,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       uint detailPairIndex = (uint)detailSlot % 20u;
       bool isDarkDetail = detailSlot >= 20;
       uint detailBase =
-          7112u + detailPairIndex * 672u +
+          ${DIRECT_PAIR_OFFSET + 4}u + detailPairIndex * 672u +
           (isDarkDetail ? 336u : 0u);
       uint normalDiagBase =
           kDirectPairNormalDiagOffset + detailPairIndex * 160u +
@@ -2182,6 +2191,49 @@ export class CasimirD3D12Renderer {
       median: ndvPercentile(0.50),
       p90: ndvPercentile(0.90),
     };
+    const materialRoughness = [];
+    for (let material = 0;
+         material < DIRECT_MATERIAL_STATS_COUNT;
+         material++) {
+      const samples = words[
+        DIRECT_MATERIAL_STATS_OFFSET / 4 + material
+      ];
+      const histogramOffset =
+        DIRECT_MATERIAL_ROUGHNESS_OFFSET / 4 +
+        material * DIRECT_MATERIAL_ROUGHNESS_BINS;
+      const materialHistogram = words.subarray(
+        histogramOffset,
+        histogramOffset + DIRECT_MATERIAL_ROUGHNESS_BINS,
+      );
+      const percentile = (ratio) => {
+        if (samples === 0) return null;
+        const target = Math.max(1, Math.ceil(samples * ratio));
+        let cumulative = 0;
+        for (let index = 0; index < materialHistogram.length; index++) {
+          cumulative += materialHistogram[index];
+          if (cumulative >= target) {
+            return (index + 0.5) / DIRECT_MATERIAL_ROUGHNESS_BINS;
+          }
+        }
+        return 1;
+      };
+      let minimum = null;
+      let maximum = null;
+      for (let index = 0; index < materialHistogram.length; index++) {
+        if (materialHistogram[index] === 0) continue;
+        if (minimum === null) minimum = index / DIRECT_MATERIAL_ROUGHNESS_BINS;
+        maximum = (index + 1) / DIRECT_MATERIAL_ROUGHNESS_BINS;
+      }
+      materialRoughness.push({
+        materialIndex: material,
+        samples,
+        min: minimum,
+        p10: percentile(0.10),
+        median: percentile(0.50),
+        p90: percentile(0.90),
+        max: maximum,
+      });
+    }
     if (!isDetailCapture) {
       this._directLastHardEdgePairCount = measuredHardEdgePairCount;
     }
@@ -2358,6 +2410,7 @@ export class CasimirD3D12Renderer {
       hardEdgePixelCount: measuredHardEdgePairCount,
       edgeStats,
       ndvStats,
+      materialRoughness,
       pairs,
     };
   }

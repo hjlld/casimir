@@ -4,8 +4,13 @@ cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 static const uint kHistogramBins = 1024u;
 static const uint kPairSideBytes = 336u;
 static const uint kPairBytes = kPairSideBytes * 2u;
-static const uint kPairNormalDotOffset = 20552u;
-static const uint kEdgeStatsOffset = 20632u;
+static const uint kMaterialCount = 6u;
+static const uint kMaterialRoughnessBins = 256u;
+static const uint kMaterialStatsOffset = 7108u;
+static const uint kMaterialRoughnessOffset = 7132u;
+static const uint kPairOffset = 13276u;
+static const uint kPairNormalDotOffset = 26720u;
+static const uint kEdgeStatsOffset = 26800u;
 
 groupshared uint groupCount[64];
 groupshared uint groupNearBlack[64];
@@ -111,6 +116,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
         NonUniformResourceIndex(frame.Load(308u))];
     Texture2D<float4> rt2 = ResourceDescriptorHeap[
         NonUniformResourceIndex(frame.Load(316u))];
+    Texture2D<float4> rt3 = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(320u))];
     Texture2D<float4> directColor = ResourceDescriptorHeap[
         NonUniformResourceIndex(colorSrv)];
     Texture2D<float4> lightingColor = ResourceDescriptorHeap[
@@ -156,6 +163,19 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       RWByteAddressBuffer stats = ResourceDescriptorHeap[
           NonUniformResourceIndex(statsSrv)];
       uint ignored;
+      uint materialClass = min(
+          kMaterialCount - 1u,
+          (uint)round(clamp(rt3.Load(int3(pixel, 0)).z, 0.0, 5.0)));
+      uint roughnessBin = min(
+          kMaterialRoughnessBins - 1u,
+          (uint)(saturate(normalSample.z) *
+                 (float)(kMaterialRoughnessBins - 1u)));
+      stats.InterlockedAdd(
+          kMaterialStatsOffset + materialClass * 4u, 1u, ignored);
+      stats.InterlockedAdd(
+          kMaterialRoughnessOffset +
+              (materialClass * kMaterialRoughnessBins + roughnessBin) * 4u,
+          1u, ignored);
       uint fixedLuminance = (uint)round(luminance * 1000000.0);
       static const int2 pairDirections[8] = {
         int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1),
@@ -262,9 +282,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       uint bin = min(kHistogramBins - 1u, (uint)(luminance * 128.0));
       if (foundDarkPair && detailCoordsSrv == 0u) {
         uint pairIndex;
-        stats.InterlockedAdd(7108u, 1u, pairIndex);
+        stats.InterlockedAdd(kPairOffset, 1u, pairIndex);
         if (pairIndex < 20u) {
-          uint pairBase = 7112u + pairIndex * kPairBytes;
+          uint pairBase = kPairOffset + 4u + pairIndex * kPairBytes;
           stats.Store(pairBase + 0u, pixel.x);
           stats.Store(pairBase + 4u, pixel.y);
           stats.Store(
@@ -307,7 +327,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
         uint detailPairIndex = (uint)detailSlot % 20u;
         bool isDarkDetail = detailSlot >= 20;
         uint detailBase =
-            7112u + detailPairIndex * kPairBytes +
+            kPairOffset + 4u + detailPairIndex * kPairBytes +
             (isDarkDetail ? kPairSideBytes : 0u);
         StoreFloat(
             stats, detailBase + 120u, giAlpha);
