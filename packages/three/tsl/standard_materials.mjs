@@ -129,6 +129,12 @@ const isGreenFlip = (flags) => hlslFn(
   'bool',
   { name: 'CasimirNormalGreenFlip', wgslFallback: false },
 );
+const isNormalXFlip = (flags) => hlslFn(
+  `bool CasimirNormalXFlip(uint flags) { return (flags & 0x2000u) != 0u; }`,
+  [flags],
+  'bool',
+  { name: 'CasimirNormalXFlip', wgslFallback: false },
+);
 const isMetalAlphaInverted = flagTest(
   'CasimirMetalAlphaInverted',
   0x1000,
@@ -214,7 +220,12 @@ function meshletColor(meshletId) {
 }
 
 function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
-  const nx = normalRough.a.mul(2).sub(1);
+  const nxRaw = normalRough.a.mul(2).sub(1);
+  const nx = select(
+    isNormalXFlip(flags),
+    float(1).sub(normalRough.a.mul(2)),
+    nxRaw,
+  );
   const nyRaw = normalRough.g.mul(2).sub(1);
   const ny = select(
     isGreenFlip(flags),

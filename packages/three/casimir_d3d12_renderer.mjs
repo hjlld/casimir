@@ -55,8 +55,16 @@ const DIRECT_PAIR_NORMAL_DOT_OFFSET =
   DIRECT_PAIR_OFFSET + 4 + DIRECT_PAIR_COUNT * DIRECT_PAIR_WORDS * 4;
 const DIRECT_EDGE_STATS_OFFSET =
   DIRECT_PAIR_NORMAL_DOT_OFFSET + DIRECT_PAIR_COUNT * 4;
+const DIRECT_NDV_STATS_OFFSET = DIRECT_EDGE_STATS_OFFSET + 6 * 4;
+const DIRECT_NDV_HISTOGRAM_BINS = 256;
+const DIRECT_NDV_HISTOGRAM_OFFSET = DIRECT_NDV_STATS_OFFSET + 6 * 4;
+const DIRECT_PAIR_NORMAL_DIAG_OFFSET =
+  DIRECT_NDV_HISTOGRAM_OFFSET + DIRECT_NDV_HISTOGRAM_BINS * 4;
+const DIRECT_PAIR_NORMAL_DIAG_WORDS = 20;
+const DIRECT_PAIR_NORMAL_DIAG_STRIDE = DIRECT_PAIR_NORMAL_DIAG_WORDS * 2 * 4;
 const DIRECT_STATS_BYTE_LENGTH =
-  DIRECT_EDGE_STATS_OFFSET + 6 * 4;
+  DIRECT_PAIR_NORMAL_DIAG_OFFSET +
+  DIRECT_PAIR_COUNT * DIRECT_PAIR_NORMAL_DIAG_STRIDE;
 
 const FRAME_OFFSET = Object.freeze({
   viewProj: 0,
@@ -386,6 +394,9 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
 
 const LIGHTING_3A_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+static const uint kDirectNdvStatsOffset = 20656u;
+static const uint kDirectNdvHistogramOffset = 20680u;
+static const uint kDirectPairNormalDiagOffset = 21704u;
 float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
   return float4x4(
     asfloat(data.Load4(offset + 0u)),
@@ -458,6 +469,23 @@ float3 CasimirDecodeOctahedral(float2 encoded) {
   return normalize(n);
 }
 
+float3 CasimirBendNormalTowardView(
+    float3 normalRaw,
+    float3 viewDirection,
+    out float ndvRaw) {
+  ndvRaw = dot(normalRaw, viewDirection);
+  float3 corrected = normalRaw;
+  if (ndvRaw < 0.02) {
+    // Preserve the normal's tangential direction and rotate it only to the
+    // nearest safe grazing orientation. normalRaw * 1e-4 keeps the vector
+    // finite even when normalRaw is exactly opposite to viewDirection.
+    float3 tangentPart = normalRaw - viewDirection * ndvRaw;
+    corrected = normalize(
+        tangentPart + viewDirection * 0.02 + normalRaw * 1.0e-4);
+  }
+  return normalize(corrected);
+}
+
 float3 CasimirAgX(float3 color) {
   const float3x3 inputMatrix = float3x3(
       0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -518,15 +546,40 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   worldPositionValue.xyz /= max(abs(worldPositionValue.w), 1.0e-6);
   float3 worldPosition = worldPositionValue.xyz;
   float3 viewDirection = normalize(asfloat(frame.Load3(192u)) - worldPosition);
-  float3 normal = CasimirDecodeOctahedral(normalRough.xy);
+  float3 normalRaw = CasimirDecodeOctahedral(normalRough.xy);
+  float ndvRaw = dot(normalRaw, viewDirection);
   bool isDynamicReceiver = normalRough.w > 0.5;
   float characterMask = isDynamicReceiver ? 1.0 : 0.0;
   uint rayMask = isDynamicReceiver ? 0x01u : 0xFFu;
   uint staticTlasSrv = frame.Load(976u);
-  float ndvRaw = dot(normal, viewDirection);
-  if (ndvRaw < 0.02) {
-    normal = normalize(normal + viewDirection * (0.02 - ndvRaw));
+  if (isDynamicReceiver && gParams[0].z != 0u) {
+    RWByteAddressBuffer ndvStats = ResourceDescriptorHeap[
+        NonUniformResourceIndex(gParams[0].z)];
+    uint ndvBin = (uint)clamp(
+        (int)floor((ndvRaw + 1.0) * 128.0), 0, 255);
+    uint ignoredNdv;
+    ndvStats.InterlockedAdd(
+        kDirectNdvHistogramOffset + ndvBin * 4u, 1u, ignoredNdv);
+    if (ndvRaw < 0.02) {
+      ndvStats.InterlockedAdd(kDirectNdvStatsOffset + 0u, 1u, ignoredNdv);
+    }
+    if (ndvRaw < 0.0) {
+      ndvStats.InterlockedAdd(kDirectNdvStatsOffset + 4u, 1u, ignoredNdv);
+    }
+    if (ndvRaw < -0.5) {
+      ndvStats.InterlockedAdd(kDirectNdvStatsOffset + 8u, 1u, ignoredNdv);
+    }
+    uint ndvQuantized = (uint)clamp(
+        (int)round((ndvRaw + 1.0) * 1000000.0), 0, 2000000);
+    ndvStats.InterlockedMin(
+        kDirectNdvStatsOffset + 12u, ndvQuantized, ignoredNdv);
+    ndvStats.InterlockedMax(
+        kDirectNdvStatsOffset + 16u, ndvQuantized, ignoredNdv);
+    ndvStats.InterlockedAdd(kDirectNdvStatsOffset + 20u, 1u, ignoredNdv);
   }
+  float3 normalBent = CasimirBendNormalTowardView(
+      normalRaw, viewDirection, ndvRaw);
+  float3 normal = normalBent;
   float roughness = clamp(normalRough.z, 0.12, 1.0);
   float metallic = saturate(material0.a);
   float ao = saturate(emissiveAo.a);
@@ -537,7 +590,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     return;
   }
   if (debugView == 2u) {
-    output[threadId.xy] = float4(normal * 0.5 + 0.5, 1.0);
+    output[threadId.xy] = float4(normalRaw * 0.5 + 0.5, 1.0);
     return;
   }
   if (debugView == 3u) {
@@ -866,6 +919,135 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       uint detailBase =
           7112u + detailPairIndex * 672u +
           (isDarkDetail ? 336u : 0u);
+      uint normalDiagBase =
+          kDirectPairNormalDiagOffset + detailPairIndex * 160u +
+          (isDarkDetail ? 80u : 0u);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 0u, normalRaw.x);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 4u, normalRaw.y);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 8u, normalRaw.z);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 12u, ndvRaw);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 16u, normalBent.x);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 20u, normalBent.y);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 24u, normalBent.z);
+      float3 geometricNormal = float3(0.0, 0.0, 0.0);
+      float3 geometricTangent = float3(0.0, 0.0, 0.0);
+      float geometricTangentSign = 1.0;
+      float4 normalTextureSample = float4(0.0, 0.0, 0.0, 0.0);
+      float geometricNdv = 0.0;
+      uint geometricHit = 0u;
+      if (tlasSrv != 0u) {
+        float3 cameraPosition = asfloat(frame.Load3(192u));
+        float3 toSurface = worldPosition - cameraPosition;
+        float surfaceDistance = length(toSurface);
+        RayDesc surfaceRay = {
+          cameraPosition,
+          0.001,
+          toSurface / max(surfaceDistance, 1.0e-5),
+          max(surfaceDistance + 0.05, 0.052),
+        };
+        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH |
+                 RAY_FLAG_FORCE_OPAQUE |
+                 RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> surfaceQuery;
+        RaytracingAccelerationStructure surfaceAccel =
+            ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
+        surfaceQuery.TraceRayInline(
+            surfaceAccel, RAY_FLAG_NONE, 0x02u, surfaceRay);
+        while (surfaceQuery.Proceed()) {}
+        if (surfaceQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+          CasimirRtInstanceMeta geometricMeta =
+              CasimirLoadRtMeta(frame, surfaceQuery.CommittedInstanceID());
+          uint geometricPrimitive =
+              surfaceQuery.CommittedPrimitiveIndex();
+          float2 geometricBarycentrics =
+              surfaceQuery.CommittedTriangleBarycentrics();
+          geometricNormal = CasimirEvalHitNormal(
+              frame, geometricMeta, geometricPrimitive,
+              geometricBarycentrics);
+          float2 geometricUv = CasimirHitUv(
+              frame, geometricMeta, geometricPrimitive,
+              geometricBarycentrics);
+          normalTextureSample = CasimirHitTextureLoad(
+              CasimirHitMaterialSrv(frame, geometricMeta, 1u),
+              geometricUv);
+          bool geometricDynamic =
+              (geometricMeta.flags & 0x80000000u) != 0u;
+          ByteAddressBuffer geometricIndices = ResourceDescriptorHeap[
+              NonUniformResourceIndex(
+                  frame.Load(geometricDynamic ? 972u : 340u))];
+          ByteAddressBuffer geometricVertices = ResourceDescriptorHeap[
+              NonUniformResourceIndex(
+                  frame.Load(geometricDynamic ? 960u : 276u))];
+          uint geometricIndexOffset =
+              geometricMeta.indexByteOffset +
+              geometricPrimitive * 12u;
+          uint gi0 = geometricIndices.Load(geometricIndexOffset);
+          uint gi1 = geometricIndices.Load(geometricIndexOffset + 4u);
+          uint gi2 = geometricIndices.Load(geometricIndexOffset + 8u);
+          float4 gt0 = asfloat(geometricVertices.Load4(
+              geometricMeta.vertexBase + gi0 * 48u + 24u));
+          float4 gt1 = asfloat(geometricVertices.Load4(
+              geometricMeta.vertexBase + gi1 * 48u + 24u));
+          float4 gt2 = asfloat(geometricVertices.Load4(
+              geometricMeta.vertexBase + gi2 * 48u + 24u));
+          float geometricWeight0 = max(
+              1.0 - geometricBarycentrics.x -
+                  geometricBarycentrics.y, 0.0);
+          float4 localTangent =
+              gt0 * geometricWeight0 +
+              gt1 * geometricBarycentrics.x +
+              gt2 * geometricBarycentrics.y;
+          ByteAddressBuffer geometricInstances = ResourceDescriptorHeap[
+              NonUniformResourceIndex(
+                  frame.Load(geometricDynamic ? 968u : 296u))];
+          uint geometricInstanceOffset =
+              geometricMeta.instanceIndex * 240u;
+          float3 gw0 = asfloat(
+              geometricInstances.Load3(geometricInstanceOffset));
+          float3 gw1 = asfloat(
+              geometricInstances.Load3(geometricInstanceOffset + 16u));
+          float3 gw2 = asfloat(
+              geometricInstances.Load3(geometricInstanceOffset + 32u));
+          geometricTangent = normalize(
+              gw0 * localTangent.x +
+              gw1 * localTangent.y +
+              gw2 * localTangent.z);
+          geometricTangentSign = localTangent.w;
+          geometricNdv = dot(geometricNormal, viewDirection);
+          geometricHit = 1u;
+        }
+      }
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 28u, geometricNdv);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 32u, geometricNormal.x);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 36u, geometricNormal.y);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 40u, geometricNormal.z);
+      diagnostics.Store(normalDiagBase + 44u, geometricHit);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 48u, normalTextureSample.x);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 52u, normalTextureSample.y);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 56u, normalTextureSample.z);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 60u, normalTextureSample.w);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 64u, geometricTangent.x);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 68u, geometricTangent.y);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 72u, geometricTangent.z);
+      CasimirDiagnosticStoreFloat(
+          diagnostics, normalDiagBase + 76u, geometricTangentSign);
       diagnostics.Store(detailBase + 0u, threadId.x);
       diagnostics.Store(detailBase + 4u, threadId.y);
       CasimirDiagnosticStoreFloat(
@@ -1135,6 +1317,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       recordTarget[threadId.xy] = albedoOnly;
     }
     canvasTarget[uint2(threadId.x, canvasY)] = albedoOnly;
+    return;
+  }
+  if (debugView >= 2u && debugView <= 4u) {
+    float4 debugValue = float4(saturate(color), 1.0);
+    if (recordUav != 0u) {
+      RWTexture2D<float4> recordTarget =
+          ResourceDescriptorHeap[NonUniformResourceIndex(recordUav)];
+      recordTarget[threadId.xy] = debugValue;
+    }
+    canvasTarget[uint2(threadId.x, canvasY)] = debugValue;
     return;
   }
   if (debugView >= 7u && debugView <= 9u) {
@@ -1831,6 +2023,7 @@ export class CasimirD3D12Renderer {
       initial[15] = 0xffffffff;
       initial[17] = 0xffffffff;
       initial[19] = 0xffffffff;
+      initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
       this._directStatsBuffer = this._gpu.createBuffer({
         size: byteLength,
         usage: CASIMIR_GPU_USAGE.STORAGE |
@@ -1848,6 +2041,7 @@ export class CasimirD3D12Renderer {
       initial[15] = 0xffffffff;
       initial[17] = 0xffffffff;
       initial[19] = 0xffffffff;
+      initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
       this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
     }
     this._directDiagnosticsPending = true;
@@ -1891,6 +2085,7 @@ export class CasimirD3D12Renderer {
     initial[15] = 0xffffffff;
     initial[17] = 0xffffffff;
     initial[19] = 0xffffffff;
+    initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
     this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
     this._directDiagnosticsPending = true;
     return this._directDiagnosticsRequestId;
@@ -1957,6 +2152,35 @@ export class CasimirD3D12Renderer {
       restir: words[edgeStatsWord + 3],
       contact: words[edgeStatsWord + 4],
       other: words[edgeStatsWord + 5],
+    };
+    const ndvStatsWord = DIRECT_NDV_STATS_OFFSET / 4;
+    const ndvHistogram = words.subarray(
+      DIRECT_NDV_HISTOGRAM_OFFSET / 4,
+      DIRECT_NDV_HISTOGRAM_OFFSET / 4 + DIRECT_NDV_HISTOGRAM_BINS,
+    );
+    const ndvSamples = words[ndvStatsWord + 5];
+    const ndvPercentile = (ratio) => {
+      if (ndvSamples === 0) return null;
+      const target = Math.max(1, Math.ceil(ndvSamples * ratio));
+      let cumulative = 0;
+      for (let index = 0; index < ndvHistogram.length; index++) {
+        cumulative += ndvHistogram[index];
+        if (cumulative >= target) {
+          return (index + 0.5) / 128 - 1;
+        }
+      }
+      return 1;
+    };
+    const ndvStats = {
+      samples: ndvSamples,
+      lessThan002: words[ndvStatsWord],
+      lessThan0: words[ndvStatsWord + 1],
+      lessThanNeg05: words[ndvStatsWord + 2],
+      min: ndvSamples > 0 ? words[ndvStatsWord + 3] / 1e6 - 1 : null,
+      max: ndvSamples > 0 ? words[ndvStatsWord + 4] / 1e6 - 1 : null,
+      p10: ndvPercentile(0.10),
+      median: ndvPercentile(0.50),
+      p90: ndvPercentile(0.90),
     };
     if (!isDetailCapture) {
       this._directLastHardEdgePairCount = measuredHardEdgePairCount;
@@ -2027,6 +2251,46 @@ export class CasimirD3D12Renderer {
          index < Math.min(DIRECT_PAIR_COUNT, hardEdgePairCount);
          index++) {
       const offset = pairBaseWord + index * DIRECT_PAIR_WORDS;
+      const brightDetails = decodePairSide(offset);
+      const darkDetails = decodePairSide(offset + DIRECT_PAIR_HALF_WORDS);
+      const attachNormalDiag = (details, sideOffset) => {
+        if (!details) return;
+        const normalOffset =
+          DIRECT_PAIR_NORMAL_DIAG_OFFSET / 4 + index * 40 + sideOffset;
+        details.normalRaw = [
+          floats[normalOffset],
+          floats[normalOffset + 1],
+          floats[normalOffset + 2],
+        ];
+        details.ndvRaw = floats[normalOffset + 3];
+        details.normalBent = [
+          floats[normalOffset + 4],
+          floats[normalOffset + 5],
+          floats[normalOffset + 6],
+        ];
+        details.geometricNdv = floats[normalOffset + 7];
+        details.geometricNormal = [
+          floats[normalOffset + 8],
+          floats[normalOffset + 9],
+          floats[normalOffset + 10],
+        ];
+        details.geometricHit =
+          words[normalOffset + 11] !== 0;
+        details.normalTextureSample = [
+          floats[normalOffset + 12],
+          floats[normalOffset + 13],
+          floats[normalOffset + 14],
+          floats[normalOffset + 15],
+        ];
+        details.geometricTangent = [
+          floats[normalOffset + 16],
+          floats[normalOffset + 17],
+          floats[normalOffset + 18],
+        ];
+        details.geometricTangentSign = floats[normalOffset + 19];
+      };
+      attachNormalDiag(brightDetails, 0);
+      attachNormalDiag(darkDetails, 20);
       pairs.push({
         bright: { x: words[offset], y: words[offset + 1] },
         dark: {
@@ -2034,8 +2298,8 @@ export class CasimirD3D12Renderer {
           y: words[offset + DIRECT_PAIR_HALF_WORDS + 1],
         },
         normalDot: floats[DIRECT_PAIR_NORMAL_DOT_OFFSET / 4 + index],
-        brightDetails: decodePairSide(offset),
-        darkDetails: decodePairSide(offset + DIRECT_PAIR_HALF_WORDS),
+        brightDetails,
+        darkDetails,
       });
     }
     return {
@@ -2093,6 +2357,7 @@ export class CasimirD3D12Renderer {
         : hardEdgePairCount,
       hardEdgePixelCount: measuredHardEdgePairCount,
       edgeStats,
+      ndvStats,
       pairs,
     };
   }
@@ -3731,6 +3996,11 @@ export class CasimirD3D12Renderer {
 
   _recordCommands(cullingConstants, drawCount, frame, batches = null) {
     const binary = this._useBinaryFastPath;
+    const rawDebugOutput =
+      this._debugView === 'albedo' ||
+      this._debugView === 'normal' ||
+      this._debugView === 'roughness' ||
+      this._debugView === 'depth';
     const encoder = binary ? null : this._gpu.createCommandEncoder();
     const dynamic = batches?.dynamic ?? null;
     const mergedRayTracing = batches?.mergedRayTracing ?? null;
@@ -4343,7 +4613,7 @@ export class CasimirD3D12Renderer {
       else if (this._useFsr3ThisFrame) dispatchFsr3();
       this._writer.timestampMarker(6, 1, 'Upscaler_DLSS_FSR');
       this._writer.timestampMarker(7, 0, 'Volumetric_Fog');
-      if (this._enableVolumetric) {
+      if (this._enableVolumetric && !rawDebugOutput) {
         acquireTransient(this._volumetricTexture);
         acquireTransient(this._volumetricSmoothTexture);
         this._writer.dispatchCompute({
@@ -4365,7 +4635,7 @@ export class CasimirD3D12Renderer {
       this._writer.timestampMarker(7, 1, 'Volumetric_Fog');
       this._writer.timestampMarker(8, 0, 'Bloom_PostAgX');
       if (this._enablePostProcessing) {
-        dispatchBloom();
+        if (!rawDebugOutput) dispatchBloom();
         this._writer.dispatchCompute({
           pipeline: this._postOutputPipeline,
           workgroups: [
@@ -4378,7 +4648,7 @@ export class CasimirD3D12Renderer {
             ? [this._recordTarget, this._canvasTarget]
             : [this._canvasTarget],
         });
-        releaseTransient(this._bloomUpsample0);
+        if (!rawDebugOutput) releaseTransient(this._bloomUpsample0);
         releaseTransient(this._volumetricSmoothTexture);
       }
       this._writer.timestampMarker(8, 1, 'Bloom_PostAgX');
@@ -4630,7 +4900,7 @@ export class CasimirD3D12Renderer {
     }
     if (this._useDlssRrThisFrame) dispatchDlssRr();
     else if (this._useFsr3ThisFrame) dispatchFsr3();
-    if (this._enableVolumetric) {
+    if (this._enableVolumetric && !rawDebugOutput) {
       acquireTransient(this._volumetricTexture);
       acquireTransient(this._volumetricSmoothTexture);
       encoder.dispatchCompute({
@@ -4650,7 +4920,7 @@ export class CasimirD3D12Renderer {
       }
     }
     if (this._enablePostProcessing) {
-      dispatchBloom();
+      if (!rawDebugOutput) dispatchBloom();
       encoder.dispatchCompute({
         pipeline: this._postOutputPipeline,
         workgroups: [
@@ -4663,7 +4933,7 @@ export class CasimirD3D12Renderer {
           ? [this._recordTarget, this._canvasTarget]
           : [this._canvasTarget],
       });
-      releaseTransient(this._bloomUpsample0);
+      if (!rawDebugOutput) releaseTransient(this._bloomUpsample0);
       releaseTransient(this._volumetricSmoothTexture);
     }
     encoder.compositeToCanvas({

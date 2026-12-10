@@ -143,6 +143,20 @@ float3 CasimirCompositeDecodeNormal(float2 encoded) {
   return normalize(normal);
 }
 
+float3 CasimirCompositeBendNormalTowardView(
+    float3 normalRaw,
+    float3 viewDirection,
+    out float ndvRaw) {
+  ndvRaw = dot(normalRaw, viewDirection);
+  float3 corrected = normalRaw;
+  if (ndvRaw < 0.02) {
+    float3 tangentPart = normalRaw - viewDirection * ndvRaw;
+    corrected = normalize(
+        tangentPart + viewDirection * 0.02 + normalRaw * 1.0e-4);
+  }
+  return normalize(corrected);
+}
+
 float CasimirCompositeHorizon(
     float3 normal,
     float3 viewDirection,
@@ -213,10 +227,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   worldValue.xyz /= max(abs(worldValue.w), 1.0e-6);
   float3 viewDirection =
       normalize(asfloat(frame.Load3(192u)) - worldValue.xyz);
-  float ndvRaw = dot(normal, viewDirection);
-  if (ndvRaw < 0.02) {
-    normal = normalize(normal + viewDirection * (0.02 - ndvRaw));
-  }
+  float ndvRaw;
+  normal = CasimirCompositeBendNormalTowardView(
+      normal, viewDirection, ndvRaw);
 
   float3 f0 = lerp(0.04.xxx, albedo, metallic);
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);

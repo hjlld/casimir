@@ -43,6 +43,7 @@ export const MATERIAL_FLAG = Object.freeze({
   HAS_BASE_COLOR: 1 << 10,
   HAS_EMISSIVE: 1 << 11,
   INVERT_METALLIC_ALPHA: 1 << 12,
+  NORMAL_X_FLIP: 1 << 13,
 });
 
 const SHADER_CLASS = Object.freeze({ pbr: 0, glass: 1, emissive: 2, decal: 3 });
