@@ -1051,6 +1051,7 @@ export class SceneSyncBridge {
     const materialBytes = new Uint8Array(Math.max(1, materialCount) * MATERIAL_STRIDE);
     const materialView = new DataView(materialBytes.buffer);
     const materialObjects = [];
+    const materialBindings = [];
     for (const entry of entries) {
       const key = entry.material;
       if (!key) continue;
@@ -1104,6 +1105,13 @@ export class SceneSyncBridge {
       materialView.setUint32(offset + 52, normalMapSrv >>> 0, true);
       materialView.setUint32(offset + 56, metallicAoSrv >>> 0, true);
       materialView.setUint32(offset + 60, emissiveSrv >>> 0, true);
+      materialBindings.push({
+        materialIndex: index,
+        name: String(material.name || ''),
+        doubleSided,
+        flags: flags >>> 0,
+        alphaMode: (flags >>> 2) & 3,
+      });
     }
     const materialTable = ensureTableCapacity(
       this._materialBuffer,
@@ -1320,6 +1328,7 @@ export class SceneSyncBridge {
       lightBuffer: this._lightBuffer,
       lightSrv: this._lightSrv,
       lightCount: lights.length,
+      materialBindings,
       activeLightCount: Math.min(18, lights.length),
       volumetricLightCount: Math.min(6, lights.length),
       instanceCount: entries.length,

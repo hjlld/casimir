@@ -210,12 +210,14 @@ function isMeshletDebugView() {
   );
 }
 
-function materialIndexValue(index) {
+function frontFaceMaterialValue(index, frontFace) {
   return hlslFn(
-    `float CasimirMaterialIndexValue(uint index) { return (float)(index + 1u); }`,
-    [index],
+    `float CasimirFrontFaceMaterialValue(uint index, bool frontFace) {
+  return (float)(index + (frontFace ? 0u : 256u));
+}`,
+    [index, frontFace],
     'float',
-    { name: 'CasimirMaterialIndexValue', wgslFallback: float(0) },
+    { name: 'CasimirFrontFaceMaterialValue', wgslFallback: float(0) },
   );
 }
 
@@ -426,6 +428,7 @@ function materialCommon() {
     worldPosition,
     worldNormal,
     worldTangent,
+    frontFace,
     motion,
     meshletId,
     instanceFlags,
@@ -463,8 +466,9 @@ export function buildStandardPbrGBufferShader() {
       const oct = encodeOctahedral(m.worldNormalDecoded);
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
-      const materialId = materialIndexValue(m.materialIndex);
-      const materialReceiver = m.dynamicReceiver.mul(materialId);
+      const materialReceiver = m.dynamicReceiver.mul(
+        frontFaceMaterialValue(m.materialIndex, m.frontFace),
+      );
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -487,7 +491,6 @@ export function buildStandardPbrGBufferShader() {
           local('emissive', 'vec3', m.emissive),
           local('octNormal', 'vec2', oct),
           local('clusterColor', 'vec3', clusterColor),
-          local('materialId', 'float', materialId),
           local('materialReceiver', 'float', materialReceiver),
           discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.rt0', select(

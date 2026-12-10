@@ -47,14 +47,26 @@ const DIRECT_STATS_MAGIC = 0x44534749;
 const DIRECT_STATS_BINS = 1024;
 const DIRECT_STATS_INSTANCE_BINS = 704;
 const DIRECT_MATERIAL_STATS_COUNT = 6;
+const DIRECT_MATERIAL_STATS_STRIDE_WORDS = 17;
 const DIRECT_MATERIAL_ROUGHNESS_BINS = 256;
+const DIRECT_MATERIAL_NDV_BINS = 256;
+const DIRECT_MATERIAL_ALBEDO_BINS = 64;
 const DIRECT_MATERIAL_STATS_OFFSET =
   196 + (DIRECT_STATS_BINS + DIRECT_STATS_INSTANCE_BINS) * 4;
 const DIRECT_MATERIAL_ROUGHNESS_OFFSET =
-  DIRECT_MATERIAL_STATS_OFFSET + DIRECT_MATERIAL_STATS_COUNT * 4;
-const DIRECT_MATERIAL_STATS_BYTES =
-  DIRECT_MATERIAL_STATS_COUNT * 4 +
+  DIRECT_MATERIAL_STATS_OFFSET +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_STATS_STRIDE_WORDS * 4;
+const DIRECT_MATERIAL_NDV_OFFSET =
+  DIRECT_MATERIAL_ROUGHNESS_OFFSET +
   DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ROUGHNESS_BINS * 4;
+const DIRECT_MATERIAL_ALBEDO_OFFSET =
+  DIRECT_MATERIAL_NDV_OFFSET +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_NDV_BINS * 4;
+const DIRECT_MATERIAL_STATS_BYTES =
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_STATS_STRIDE_WORDS * 4 +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ROUGHNESS_BINS * 4 +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_NDV_BINS * 4 +
+  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ALBEDO_BINS * 4;
 const DIRECT_PAIR_OFFSET =
   DIRECT_MATERIAL_STATS_OFFSET + DIRECT_MATERIAL_STATS_BYTES;
 const DIRECT_PAIR_COUNT = 20;
@@ -2034,6 +2046,14 @@ export class CasimirD3D12Renderer {
       initial[17] = 0xffffffff;
       initial[19] = 0xffffffff;
       initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
+      for (let material = 0;
+           material < DIRECT_MATERIAL_STATS_COUNT;
+           material++) {
+        initial[
+          DIRECT_MATERIAL_STATS_OFFSET / 4 +
+          material * DIRECT_MATERIAL_STATS_STRIDE_WORDS + 7
+        ] = 0xffffffff;
+      }
       this._directStatsBuffer = this._gpu.createBuffer({
         size: byteLength,
         usage: CASIMIR_GPU_USAGE.STORAGE |
@@ -2052,6 +2072,14 @@ export class CasimirD3D12Renderer {
       initial[17] = 0xffffffff;
       initial[19] = 0xffffffff;
       initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
+      for (let material = 0;
+           material < DIRECT_MATERIAL_STATS_COUNT;
+           material++) {
+        initial[
+          DIRECT_MATERIAL_STATS_OFFSET / 4 +
+          material * DIRECT_MATERIAL_STATS_STRIDE_WORDS + 7
+        ] = 0xffffffff;
+      }
       this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
     }
     this._directDiagnosticsPending = true;
@@ -2096,6 +2124,14 @@ export class CasimirD3D12Renderer {
     initial[17] = 0xffffffff;
     initial[19] = 0xffffffff;
     initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
+    for (let material = 0;
+         material < DIRECT_MATERIAL_STATS_COUNT;
+         material++) {
+      initial[
+        DIRECT_MATERIAL_STATS_OFFSET / 4 +
+        material * DIRECT_MATERIAL_STATS_STRIDE_WORDS + 7
+      ] = 0xffffffff;
+    }
     this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
     this._directDiagnosticsPending = true;
     return this._directDiagnosticsRequestId;
@@ -2192,13 +2228,15 @@ export class CasimirD3D12Renderer {
       median: ndvPercentile(0.50),
       p90: ndvPercentile(0.90),
     };
+    const materialDiagnostics = [];
     const materialRoughness = [];
     for (let material = 0;
          material < DIRECT_MATERIAL_STATS_COUNT;
          material++) {
-      const samples = words[
-        DIRECT_MATERIAL_STATS_OFFSET / 4 + material
-      ];
+      const statsWord =
+        DIRECT_MATERIAL_STATS_OFFSET / 4 +
+        material * DIRECT_MATERIAL_STATS_STRIDE_WORDS;
+      const samples = words[statsWord];
       const histogramOffset =
         DIRECT_MATERIAL_ROUGHNESS_OFFSET / 4 +
         material * DIRECT_MATERIAL_ROUGHNESS_BINS;
@@ -2206,7 +2244,7 @@ export class CasimirD3D12Renderer {
         histogramOffset,
         histogramOffset + DIRECT_MATERIAL_ROUGHNESS_BINS,
       );
-      const percentile = (ratio) => {
+      const roughnessPercentile = (ratio) => {
         if (samples === 0) return null;
         const target = Math.max(1, Math.ceil(samples * ratio));
         let cumulative = 0;
@@ -2225,15 +2263,88 @@ export class CasimirD3D12Renderer {
         if (minimum === null) minimum = index / DIRECT_MATERIAL_ROUGHNESS_BINS;
         maximum = (index + 1) / DIRECT_MATERIAL_ROUGHNESS_BINS;
       }
-      materialRoughness.push({
+      const roughness = {
         materialIndex: material,
         samples,
         min: minimum,
-        p10: percentile(0.10),
-        median: percentile(0.50),
-        p90: percentile(0.90),
+        p10: roughnessPercentile(0.10),
+        median: roughnessPercentile(0.50),
+        p90: roughnessPercentile(0.90),
         max: maximum,
+      };
+      const ndvHistogramOffset =
+        DIRECT_MATERIAL_NDV_OFFSET / 4 +
+        material * DIRECT_MATERIAL_NDV_BINS;
+      const ndvHistogram = words.subarray(
+        ndvHistogramOffset,
+        ndvHistogramOffset + DIRECT_MATERIAL_NDV_BINS,
+      );
+      const ndvPercentile = (ratio) => {
+        if (samples === 0) return null;
+        const target = Math.max(1, Math.ceil(samples * ratio));
+        let cumulative = 0;
+        for (let index = 0; index < ndvHistogram.length; index++) {
+          cumulative += ndvHistogram[index];
+          if (cumulative >= target) {
+            return (index + 0.5) / DIRECT_MATERIAL_NDV_BINS * 2 - 1;
+          }
+        }
+        return 1;
+      };
+      const ndvMinimumWord = words[statsWord + 7];
+      const ndvMaximumWord = words[statsWord + 8];
+      const albedoHistogramOffset =
+        DIRECT_MATERIAL_ALBEDO_OFFSET / 4 +
+        material * DIRECT_MATERIAL_ALBEDO_BINS;
+      const albedoHistogram = words.subarray(
+        albedoHistogramOffset,
+        albedoHistogramOffset + DIRECT_MATERIAL_ALBEDO_BINS,
+      );
+      const albedoPercentile = (ratio) => {
+        if (samples === 0) return null;
+        const target = Math.max(1, Math.ceil(samples * ratio));
+        let cumulative = 0;
+        for (let index = 0; index < albedoHistogram.length; index++) {
+          cumulative += albedoHistogram[index];
+          if (cumulative >= target) {
+            return (index + 0.5) / DIRECT_MATERIAL_ALBEDO_BINS;
+          }
+        }
+        return 1;
+      };
+      materialDiagnostics.push({
+        materialIndex: material,
+        samples,
+        lessThan002: words[statsWord + 1],
+        lessThan0: words[statsWord + 2],
+        lessThanNeg05: words[statsWord + 3],
+        frontFacePixels: words[statsWord + 4],
+        backFacePixels: words[statsWord + 5],
+        nearBlackPixels: words[statsWord + 6],
+        hardEdgePixels: words[statsWord + 10],
+        directBin0Pixels: words[statsWord + 9],
+        hardEdgeFactors: {
+          albedo: words[statsWord + 11],
+          localLighting: words[statsWord + 12],
+          restir: words[statsWord + 13],
+          contact: words[statsWord + 14],
+          other: words[statsWord + 15],
+        },
+        ndv: {
+          min: samples > 0 ? ndvMinimumWord / 1e6 - 1 : null,
+          p10: ndvPercentile(0.10),
+          median: ndvPercentile(0.50),
+          p90: ndvPercentile(0.90),
+          max: samples > 0 ? ndvMaximumWord / 1e6 - 1 : null,
+        },
+        albedoLuminance: {
+          p10: albedoPercentile(0.10),
+          median: albedoPercentile(0.50),
+          p90: albedoPercentile(0.90),
+        },
+        roughness,
       });
+      materialRoughness.push(roughness);
     }
     if (!isDetailCapture) {
       this._directLastHardEdgePairCount = measuredHardEdgePairCount;
@@ -2412,6 +2523,7 @@ export class CasimirD3D12Renderer {
       hardEdgePixelCount: measuredHardEdgePairCount,
       edgeStats,
       ndvStats,
+      materialDiagnostics,
       materialRoughness,
       pairs,
     };
@@ -3200,7 +3312,7 @@ export class CasimirD3D12Renderer {
         colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rg16float'],
       depthFormat: 'depth32float',
       blendMode: 'replace',
-      cullMode: 'front',
+      cullMode: 'back',
       depthWrite: true,
       depthCompare: 'greater',
     });
@@ -5222,6 +5334,8 @@ export class CasimirD3D12Renderer {
     this._stats.staticTlasHandle =
       mergedRayTracing.staticTlasHandle || 0;
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
+    this._stats.materialBindings =
+      frame.tableState?.materialBindings ?? [];
     this._stats.blasUpdateEnabledGeometryCount =
       frame.blasUpdateEnabledGeometryCount || 0;
     if (submitted) {
@@ -5303,6 +5417,7 @@ export class CasimirD3D12Renderer {
       submitResult: this._stats.submitResult,
       visibleMeshlets: this._stats.visibleMeshlets,
       skinnedMeshCount: this._stats.skinnedMeshCount,
+      materialBindings: this._stats.materialBindings || [],
       skinningDispatches: this._stats.skinningDispatches,
       blasRefits: this._stats.blasRefits,
       blasUpdateEnabledGeometryCount:

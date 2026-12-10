@@ -6,11 +6,16 @@ static const uint kPairSideBytes = 336u;
 static const uint kPairBytes = kPairSideBytes * 2u;
 static const uint kMaterialCount = 6u;
 static const uint kMaterialRoughnessBins = 256u;
+static const uint kMaterialNdvBins = 256u;
+static const uint kMaterialAlbedoBins = 64u;
+static const uint kMaterialStatsStride = 17u;
 static const uint kMaterialStatsOffset = 7108u;
-static const uint kMaterialRoughnessOffset = 7132u;
-static const uint kPairOffset = 13276u;
-static const uint kPairNormalDotOffset = 26720u;
-static const uint kEdgeStatsOffset = 26800u;
+static const uint kMaterialRoughnessOffset = 7516u;
+static const uint kMaterialNdvOffset = 13660u;
+static const uint kMaterialAlbedoOffset = 19804u;
+static const uint kPairOffset = 21340u;
+static const uint kPairNormalDotOffset = 34784u;
+static const uint kEdgeStatsOffset = 34864u;
 
 groupshared uint groupCount[64];
 groupshared uint groupNearBlack[64];
@@ -142,6 +147,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       float3 worldPosition =
           worldValue.xyz / max(abs(worldValue.w), 1.0e-6);
       float3 normal = DecodeOctahedral(normalSample.xy);
+      float3 cameraPosition = asfloat(frame.Load4(192u)).xyz;
+      float3 viewDirection =
+          normalize(cameraPosition - worldPosition);
+      float ndvRaw = dot(normal, viewDirection);
       float3 color = max(directColor.Load(int3(pixel, 0)).rgb, 0.0);
       float3 lighting = max(lightingColor.Load(int3(pixel, 0)).rgb, 0.0);
       float luminance = clamp(dot(color, float3(0.2126, 0.7152, 0.0722)),
@@ -163,18 +172,62 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       RWByteAddressBuffer stats = ResourceDescriptorHeap[
           NonUniformResourceIndex(statsSrv)];
       uint ignored;
-      uint materialClass = min(
-          kMaterialCount - 1u,
-          (uint)max(0.0, round(normalSample.w) - 1.0));
+      float encodedMaterial = round(normalSample.w);
+      bool hasMaterialCode = encodedMaterial > 0.5;
+      bool frontFaceCode =
+          hasMaterialCode && encodedMaterial < 256.0;
+      uint materialClass = hasMaterialCode
+          ? min(
+                kMaterialCount - 1u,
+                ((uint)encodedMaterial - 1u) & 15u)
+          : 0u;
       uint roughnessBin = min(
           kMaterialRoughnessBins - 1u,
           (uint)(saturate(normalSample.z) *
                  (float)(kMaterialRoughnessBins - 1u)));
+      uint materialStatsBase =
+          kMaterialStatsOffset +
+          materialClass * kMaterialStatsStride * 4u;
       stats.InterlockedAdd(
-          kMaterialStatsOffset + materialClass * 4u, 1u, ignored);
+          materialStatsBase + 0u, 1u, ignored);
+      if (ndvRaw < 0.02) {
+        stats.InterlockedAdd(materialStatsBase + 4u, 1u, ignored);
+      }
+      if (ndvRaw < 0.0) {
+        stats.InterlockedAdd(materialStatsBase + 8u, 1u, ignored);
+      }
+      if (ndvRaw < -0.5) {
+        stats.InterlockedAdd(materialStatsBase + 12u, 1u, ignored);
+      }
+      if (hasMaterialCode) {
+        stats.InterlockedAdd(
+            materialStatsBase + (frontFaceCode ? 16u : 20u),
+            1u, ignored);
+      }
+      uint fixedNdv = (uint)clamp(
+          (int)round((clamp(ndvRaw, -1.0, 1.0) + 1.0) * 1000000.0),
+          0, 2000000);
+      stats.InterlockedMin(materialStatsBase + 28u, fixedNdv, ignored);
+      stats.InterlockedMax(materialStatsBase + 32u, fixedNdv, ignored);
       stats.InterlockedAdd(
           kMaterialRoughnessOffset +
               (materialClass * kMaterialRoughnessBins + roughnessBin) * 4u,
+          1u, ignored);
+      uint ndvBin = min(
+          kMaterialNdvBins - 1u,
+          (uint)((saturate(ndvRaw * 0.5 + 0.5)) *
+                 (float)(kMaterialNdvBins - 1u)));
+      stats.InterlockedAdd(
+          kMaterialNdvOffset +
+              (materialClass * kMaterialNdvBins + ndvBin) * 4u,
+          1u, ignored);
+      uint albedoBin = min(
+          kMaterialAlbedoBins - 1u,
+          (uint)(saturate(albedoLuminance) *
+                 (float)(kMaterialAlbedoBins - 1u)));
+      stats.InterlockedAdd(
+          kMaterialAlbedoOffset +
+              (materialClass * kMaterialAlbedoBins + albedoBin) * 4u,
           1u, ignored);
       uint fixedLuminance = (uint)round(luminance * 1000000.0);
       static const int2 pairDirections[8] = {
@@ -268,6 +321,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
               stats.InterlockedAdd(kEdgeStatsOffset, 1u, ignored);
               stats.InterlockedAdd(
                   kEdgeStatsOffset + factor * 4u, 1u, ignored);
+              stats.InterlockedAdd(
+                  materialStatsBase + 40u, 1u, ignored);
+              stats.InterlockedAdd(
+                  materialStatsBase + (40u + factor * 4u), 1u, ignored);
               if (!foundDarkPair) {
                 foundDarkPair = true;
                 darkPairPixel = candidate;
@@ -280,6 +337,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
       uint count = 1u;
       uint nearBlack = luminance < 0.002 ? 1u : 0u;
       uint bin = min(kHistogramBins - 1u, (uint)(luminance * 128.0));
+      if (nearBlack != 0u) {
+        stats.InterlockedAdd(materialStatsBase + 24u, 1u, ignored);
+      }
+      if (bin == 0u) {
+        stats.InterlockedAdd(materialStatsBase + 36u, 1u, ignored);
+      }
       if (foundDarkPair && detailCoordsSrv == 0u) {
         uint pairIndex;
         stats.InterlockedAdd(kPairOffset, 1u, pairIndex);
