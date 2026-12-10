@@ -2021,8 +2021,9 @@ export class CasimirD3D12Renderer {
     if (Object.hasOwn(DEBUG_VIEWS, view)) this._debugView = view;
   }
 
-  requestDirectDiagnostics() {
+  requestDirectDiagnostics(includeStatic = false) {
     if (!this.isNative || this._debugView !== 'direct') return 0;
+    this._directStaticScope = includeStatic === true;
     const requestId = (this._directDiagnosticsRequestId + 1) >>> 0;
     this._directDiagnosticsRequestId = requestId;
     if (!this._directStatsBuffer) {
@@ -2357,6 +2358,7 @@ export class CasimirD3D12Renderer {
     return {
       status: readback.status,
       requestId: readback.requestId,
+      scope: this._directStaticScope ? 'static' : 'dynamic',
       dynamicPixels,
       min: words[3] / 1000000,
       max: words[4] / 1000000,
@@ -4311,6 +4313,7 @@ export class CasimirD3D12Renderer {
               : this._directDenoiseA,
             'srv',
           ),
+          this._directStaticScope ? 1 : 0,
         ],
         [
           Math.ceil(this._targetWidth / 8),

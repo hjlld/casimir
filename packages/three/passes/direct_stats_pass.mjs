@@ -129,8 +129,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
     ByteAddressBuffer lights =
         ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(304u))];
     float4 normalSample = normalRough.Load(int3(pixel, 0));
-    if (normalSample.w > 0.5) {
-      float depth = depthTexture.Load(int3(pixel, 0));
+    float depth = depthTexture.Load(int3(pixel, 0));
+    bool staticDiagnosticScope = gParams[1].w != 0u;
+    if (normalSample.w > 0.5 ||
+        (staticDiagnosticScope && depth > 0.0)) {
       float2 uv = (float2(pixel) + 0.5) /
           max(float2(screenSize), 1.0);
       float2 ndc = uv * 2.0 - 1.0;
