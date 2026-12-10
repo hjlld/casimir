@@ -30,3 +30,8 @@ share one code path without errors.
 
 Batch ray casts and contact-event drains write into caller-provided or reusable
 TypedArrays. No per-object native getter is needed in a frame loop.
+
+Worlds created with `maxBodies: 1024` preallocate their public body-id and
+transform snapshot buffers at that capacity. The Three.js adapter does the same
+and performs a single `readActiveTransforms()` copy per frame for 1,000+ body
+stress scenes.

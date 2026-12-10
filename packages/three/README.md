@@ -109,6 +109,10 @@ The renderer composes focused native passes under `passes/`:
   and triangle normals.
 - `restir_di_pass.mjs`: temporal light reservoirs and DXR soft-shadow rays.
 - `restir_gi_pass.mjs`: two-bounce indirect lighting and short-range contact AO.
+- `physics_bridge.mjs`: Tier 2 native Jolt world, batched transforms, rays,
+  contact events, constraints, and CharacterVirtual. `maxBodies: 1024`
+  preallocates the reusable TypedArray snapshot buffers used by Phys-3 stress
+  scenes.
 - `rt_reflection_pass.mjs`: roughness-adaptive DXR reflections and temporal
   filtering.
 - `volumetric_fog_pass.mjs`: half-resolution height/distance haze, god rays,

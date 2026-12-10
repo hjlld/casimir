@@ -12,9 +12,9 @@ import {
 const physics = requestCasimirPhysics();
 const native: boolean = isNativePhysicsAvailable();
 const world = physics.createWorld({
-  maxBodies: 256,
-  maxRays: 64,
-  maxContactEvents: 128,
+  maxBodies: 1024,
+  maxRays: 256,
+  maxContactEvents: 1024,
 });
 const worldId: CasimirPhysicsWorldId | 0 = world.id;
 void worldId;

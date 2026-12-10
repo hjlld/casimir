@@ -118,9 +118,15 @@ const adapter = new ChromeUnlimitedThreeAdapter();
 void adapter.isNative;
 
 const physics = new CasimirPhysicsWorld({
-  maxBodies: 128,
+  maxBodies: 1024,
+  maxRays: 256,
+  maxContactEvents: 1024,
   gravity: [0, -9.81, 0],
 });
+const physicsCapacity: number = physics.maxBodies;
+const rayScratchCapacity: number = physics.raycastScratch.origins.length;
+void physicsCapacity;
+void rayScratchCapacity;
 const physicsMesh = {
   position: { x: 0, y: 0, z: 0 },
   quaternion: { x: 0, y: 0, z: 0, w: 1 },
