@@ -99,6 +99,11 @@ export interface ThreeGeometryLike {
     skinIndex?: ThreeBufferAttributeLike;
     skinWeight?: ThreeBufferAttributeLike;
   };
+  morphAttributes?: {
+    position?: readonly ThreeBufferAttributeLike[];
+    normal?: readonly ThreeBufferAttributeLike[];
+  };
+  morphTargetsRelative?: boolean;
   index?: { array: ArrayLike<number> } | null;
 }
 
@@ -115,6 +120,7 @@ export interface ThreeMeshLike {
   material?: ThreeMaterialLike | readonly ThreeMaterialLike[];
   matrixWorld?: MatrixElementsLike;
   skeleton?: ThreeSkeletonLike;
+  morphTargetInfluences?: ArrayLike<number>;
   bindMatrix?: MatrixElementsLike;
   bindMatrixInverse?: MatrixElementsLike;
   isInstancedMesh?: boolean;
@@ -547,11 +553,21 @@ export interface CasimirRendererStats {
   skinnedMeshCount: number;
   morphMeshCount: number;
   deformedMeshCount: number;
+  deformedVertexSlotCount: number;
+  deformedBlasCount: number;
   morphActiveMeshCount: number;
   morphInfluenceUploads: number;
   morphIdleSkips: number;
   skinningDispatches: number;
   blasRefits: number;
+  blasUpdateEnabledGeometryCount: number;
+  dynamicDrawCount: number;
+  tlasInstanceCount: number;
+  staticTlasInstanceCount: number;
+  dynamicTlasMask02Count: number;
+  dynamicTlasMaskInvalidCount: number;
+  staticTlasMaskFFCount: number;
+  dynamicReceiverFlagCount: number;
   width: number;
   height: number;
   warmupState?: CasimirWarmupState;

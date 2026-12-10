@@ -7,6 +7,7 @@ import {
   DirectStorageLoader,
   SceneSyncBridge,
   validateCasimirAssetUri,
+  type CasimirDeformationMotionDiagnostics,
   type CasimirPresentationBackend,
   type CasimirRendererStats,
   type ThreeCameraLike,
@@ -39,6 +40,29 @@ renderer.setGiMode('custom');
 renderer.registerCustomGiPass((frame) => frame.lightCount > 0);
 renderer.render(scene, camera);
 const stats: CasimirRendererStats = renderer.getStats();
+const motionRequestId: number =
+  renderer.requestDeformationMotionDiagnostics();
+const motionDiagnostics =
+  renderer.getDeformationMotionDiagnostics();
+if (motionDiagnostics && 'checkedVertexCount' in motionDiagnostics) {
+  const completed: CasimirDeformationMotionDiagnostics =
+    motionDiagnostics;
+  const checkedVertices: number = completed.checkedVertexCount;
+  void checkedVertices;
+}
+const morphMeshCount: number = stats.morphMeshCount;
+const deformedMeshCount: number = stats.deformedMeshCount;
+const deformedVertexSlotCount: number =
+  stats.deformedVertexSlotCount;
+const deformedBlasCount: number = stats.deformedBlasCount;
+const blasUpdateCount: number =
+  stats.blasUpdateEnabledGeometryCount;
+void motionRequestId;
+void morphMeshCount;
+void deformedMeshCount;
+void deformedVertexSlotCount;
+void deformedBlasCount;
+void blasUpdateCount;
 const statsBackend: CasimirPresentationBackend = stats.presentationBackend;
 void stats;
 void statsBackend;

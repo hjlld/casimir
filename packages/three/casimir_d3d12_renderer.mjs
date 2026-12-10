@@ -306,6 +306,7 @@ void MSMain(in uint3 groupId : SV_GroupID,
   float4 inverse1 = asfloat(instances.Load4(instanceOffset + 80u));
   float4 inverse2 = asfloat(instances.Load4(instanceOffset + 96u));
   float4 inverse3 = asfloat(instances.Load4(instanceOffset + 112u));
+  uint deformedVertexOffset = instances.Load(instanceOffset + 160u);
   uint materialIndex = instances.Load(instanceOffset + 168u);
   uint flags = instances.Load(instanceOffset + 172u);
 
@@ -338,6 +339,7 @@ void MSMain(in uint3 groupId : SV_GroupID,
 
   for (uint vertexIndex = groupThread.x; vertexIndex < vertexCount; vertexIndex += 32u) {
     uint globalVertex = meshletVertices.Load((vertexOffset + vertexIndex) * 4u);
+    globalVertex += deformedVertexOffset;
     uint byteOffset = globalVertex * 48u;
     float3 position = asfloat(packedVertices.Load3(byteOffset + 0u));
     float3 previousPosition =
@@ -1800,6 +1802,8 @@ export class CasimirD3D12Renderer {
       skinnedMeshCount: 0,
       morphMeshCount: 0,
       deformedMeshCount: 0,
+      deformedVertexSlotCount: 0,
+      deformedBlasCount: 0,
       morphActiveMeshCount: 0,
       morphInfluenceUploads: 0,
       morphIdleSkips: 0,
@@ -5612,6 +5616,9 @@ export class CasimirD3D12Renderer {
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
     this._stats.morphMeshCount = frame.morphMeshCount || 0;
     this._stats.deformedMeshCount = frame.deformedMeshCount || 0;
+    this._stats.deformedVertexSlotCount =
+      frame.deformedVertexSlotCount || 0;
+    this._stats.deformedBlasCount = frame.deformedBlasCount || 0;
     this._stats.morphActiveMeshCount = frame.morphActiveMeshCount || 0;
     this._stats.morphInfluenceUploads =
       frame.morphInfluenceUploads || 0;
@@ -5652,6 +5659,8 @@ export class CasimirD3D12Renderer {
         skinnedMeshCount: 0,
         morphMeshCount: 0,
         deformedMeshCount: 0,
+        deformedVertexSlotCount: 0,
+        deformedBlasCount: 0,
         morphActiveMeshCount: 0,
         morphInfluenceUploads: 0,
         morphIdleSkips: 0,
@@ -5708,6 +5717,8 @@ export class CasimirD3D12Renderer {
       skinnedMeshCount: this._stats.skinnedMeshCount,
       morphMeshCount: this._stats.morphMeshCount,
       deformedMeshCount: this._stats.deformedMeshCount,
+      deformedVertexSlotCount: this._stats.deformedVertexSlotCount,
+      deformedBlasCount: this._stats.deformedBlasCount,
       morphActiveMeshCount: this._stats.morphActiveMeshCount,
       morphInfluenceUploads: this._stats.morphInfluenceUploads,
       morphIdleSkips: this._stats.morphIdleSkips,
