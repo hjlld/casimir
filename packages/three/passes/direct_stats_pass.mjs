@@ -2,6 +2,10 @@ export const DIRECT_STATS_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
 static const uint kHistogramBins = 1024u;
+static const uint kPairSideBytes = 336u;
+static const uint kPairBytes = kPairSideBytes * 2u;
+static const uint kPairNormalDotOffset = 20552u;
+static const uint kEdgeStatsOffset = 20632u;
 
 groupshared uint groupCount[64];
 groupshared uint groupNearBlack[64];
@@ -59,6 +63,14 @@ bool TraceAny(
   return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 
+void StoreFloat(RWByteAddressBuffer destination, uint offset, float value) {
+  destination.Store(offset, asuint(value));
+}
+
+float DiagnosticRatio(float value, float reference) {
+  return max(value, 1.0e-7) / max(reference, 1.0e-7);
+}
+
 [numthreads(8, 8, 1)]
 void CSMain(uint3 threadId : SV_DispatchThreadID,
             uint3 groupThread : SV_GroupThreadID) {
@@ -66,6 +78,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
   uint colorSrv = gParams[0].y;
   uint statsSrv = gParams[0].z;
   uint lightingSrv = gParams[0].w;
+  uint detailCoordsSrv = gParams[1].x;
+  uint giSrv = gParams[1].y;
+  uint directDenoisedSrv = gParams[1].z;
   ByteAddressBuffer frame =
       ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
   uint mergedTlasSrv = frame.Load(272u);
@@ -92,10 +107,18 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
   if (validPixel) {
     Texture2D<float4> normalRough = ResourceDescriptorHeap[
         NonUniformResourceIndex(frame.Load(312u))];
+    Texture2D<float4> rt0 = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(308u))];
+    Texture2D<float4> rt2 = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(316u))];
     Texture2D<float4> directColor = ResourceDescriptorHeap[
         NonUniformResourceIndex(colorSrv)];
     Texture2D<float4> lightingColor = ResourceDescriptorHeap[
         NonUniformResourceIndex(lightingSrv)];
+    Texture2D<float4> giTexture = ResourceDescriptorHeap[
+        NonUniformResourceIndex(giSrv)];
+    Texture2D<float4> directDenoised = ResourceDescriptorHeap[
+        NonUniformResourceIndex(directDenoisedSrv)];
     Texture2D<float> depthTexture = ResourceDescriptorHeap[
         NonUniformResourceIndex(frame.Load(324u))];
     ByteAddressBuffer lights =
@@ -118,13 +141,187 @@ void CSMain(uint3 threadId : SV_DispatchThreadID,
                               0.0, 8.0);
       float lightingLuminance = clamp(
           dot(lighting, float3(0.2126, 0.7152, 0.0722)), 0.0, 8.0);
+      float albedoLuminance = dot(
+          max(rt0.Load(int3(pixel, 0)).rgb, 0.0),
+          float3(0.2126, 0.7152, 0.0722));
+      float giAlpha = saturate(
+          giTexture.Load(int3(pixel, 0)).a);
+      float directContact = lerp(
+          0.42, 1.0, saturate(rt2.Load(int3(pixel, 0)).a * giAlpha));
+      float restirDirectLuminance = dot(
+          max(directDenoised.Load(int3(pixel, 0)).rgb *
+              max(rt0.Load(int3(pixel, 0)).rgb, 0.0) / 3.14159265,
+              0.0),
+          float3(0.2126, 0.7152, 0.0722));
+      RWByteAddressBuffer stats = ResourceDescriptorHeap[
+          NonUniformResourceIndex(statsSrv)];
+      uint ignored;
       uint fixedLuminance = (uint)round(luminance * 1000000.0);
+      static const int2 pairDirections[8] = {
+        int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1),
+        int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1)
+      };
+      bool foundDarkPair = false;
+      int2 darkPairPixel = int2(-1, -1);
+      float darkPairNormalDot = 0.0;
+      if (luminance >= 0.025) {
+        for (uint directionIndex = 0u;
+             directionIndex < 8u;
+             ++directionIndex) {
+          for (uint distancePx = 1u;
+               distancePx <= 8u;
+               ++distancePx) {
+            int2 candidate =
+                int2(pixel) + pairDirections[directionIndex] *
+                    (int)distancePx;
+            if (candidate.x < 0 || candidate.y < 0 ||
+                candidate.x >= (int)screenSize.x ||
+                candidate.y >= (int)screenSize.y) {
+              continue;
+            }
+            float candidateDepth =
+                depthTexture.Load(int3(candidate, 0));
+            if (candidateDepth <= 0.0 ||
+                abs(candidateDepth - depth) /
+                    max(abs(depth), 1.0e-5) >= 0.02) {
+              continue;
+            }
+            float4 candidateNormalRough =
+                normalRough.Load(int3(candidate, 0));
+            float candidateNormalDot = dot(
+                normal, DecodeOctahedral(candidateNormalRough.xy));
+            if (candidateNormalRough.w <= 0.5 ||
+                candidateNormalDot <= 0.90) {
+              continue;
+            }
+            float candidateLuminance = dot(
+                max(directColor.Load(int3(candidate, 0)).rgb, 0.0),
+                float3(0.2126, 0.7152, 0.0722));
+            if (candidateLuminance <= 0.008 &&
+                luminance / max(candidateLuminance, 1.0e-6) >= 4.0) {
+              float3 candidateAlbedo = max(
+                  rt0.Load(int3(candidate, 0)).rgb, 0.0);
+              float candidateAlbedoLuminance = dot(
+                  candidateAlbedo,
+                  float3(0.2126, 0.7152, 0.0722));
+              float candidateLightingLuminance = dot(
+                  max(lightingColor.Load(int3(candidate, 0)).rgb, 0.0),
+                  float3(0.2126, 0.7152, 0.0722));
+              float candidateGiAlpha = saturate(
+                  giTexture.Load(int3(candidate, 0)).a);
+              float candidateContact = lerp(
+                  0.42, 1.0,
+                  saturate(
+                      rt2.Load(int3(candidate, 0)).a *
+                      candidateGiAlpha));
+              float candidateRestirLuminance = dot(
+                  max(
+                      directDenoised.Load(int3(candidate, 0)).rgb *
+                      candidateAlbedo / 3.14159265,
+                      0.0),
+                  float3(0.2126, 0.7152, 0.0722));
+              float albedoRatio = DiagnosticRatio(
+                  albedoLuminance, candidateAlbedoLuminance);
+              float lightingRatio = DiagnosticRatio(
+                  lightingLuminance / max(albedoLuminance, 1.0e-7),
+                  candidateLightingLuminance /
+                      max(candidateAlbedoLuminance, 1.0e-7));
+              float restirRatio = DiagnosticRatio(
+                  restirDirectLuminance / max(albedoLuminance, 1.0e-7),
+                  candidateRestirLuminance /
+                      max(candidateAlbedoLuminance, 1.0e-7));
+              float contactRatio = DiagnosticRatio(
+                  directContact, candidateContact);
+              float dominantRatio = max(
+                  max(albedoRatio, lightingRatio),
+                  max(restirRatio, contactRatio));
+              uint factor = 5u;
+              if (dominantRatio > 1.5) {
+                factor = lightingRatio >= dominantRatio
+                    ? 2u
+                    : albedoRatio >= dominantRatio
+                      ? 1u
+                      : restirRatio >= dominantRatio
+                        ? 3u
+                        : 4u;
+              }
+              stats.InterlockedAdd(kEdgeStatsOffset, 1u, ignored);
+              stats.InterlockedAdd(
+                  kEdgeStatsOffset + factor * 4u, 1u, ignored);
+              if (!foundDarkPair) {
+                foundDarkPair = true;
+                darkPairPixel = candidate;
+                darkPairNormalDot = candidateNormalDot;
+              }
+            }
+          }
+        }
+      }
       uint count = 1u;
       uint nearBlack = luminance < 0.002 ? 1u : 0u;
       uint bin = min(kHistogramBins - 1u, (uint)(luminance * 128.0));
-      uint ignored;
-      RWByteAddressBuffer stats = ResourceDescriptorHeap[
-          NonUniformResourceIndex(statsSrv)];
+      if (foundDarkPair && detailCoordsSrv == 0u) {
+        uint pairIndex;
+        stats.InterlockedAdd(7108u, 1u, pairIndex);
+        if (pairIndex < 20u) {
+          uint pairBase = 7112u + pairIndex * kPairBytes;
+          stats.Store(pairBase + 0u, pixel.x);
+          stats.Store(pairBase + 4u, pixel.y);
+          stats.Store(
+              pairBase + kPairSideBytes + 0u,
+              (uint)darkPairPixel.x);
+          stats.Store(
+              pairBase + kPairSideBytes + 4u,
+              (uint)darkPairPixel.y);
+          StoreFloat(
+              stats, kPairNormalDotOffset + pairIndex * 4u,
+              darkPairNormalDot);
+        }
+      }
+      int detailSlot = -1;
+      if (detailCoordsSrv != 0u) {
+        ByteAddressBuffer detailCoordinates = ResourceDescriptorHeap[
+            NonUniformResourceIndex(detailCoordsSrv)];
+        uint detailPairCount = min(detailCoordinates.Load(0u), 20u);
+        for (uint detailIndex = 0u;
+             detailIndex < detailPairCount && detailSlot < 0;
+             ++detailIndex) {
+          uint brightOffset = 4u + detailIndex * 8u;
+          uint darkOffset = 4u + (20u + detailIndex) * 8u;
+          uint2 brightCoordinate = detailCoordinates.Load2(brightOffset);
+          uint2 darkCoordinate = detailCoordinates.Load2(darkOffset);
+          if (threadId.x == brightCoordinate.x &&
+              threadId.y == brightCoordinate.y) {
+            detailSlot = (int)detailIndex;
+          } else if (threadId.x == darkCoordinate.x &&
+                     threadId.y == darkCoordinate.y) {
+            detailSlot = (int)(20u + detailIndex);
+          }
+        }
+      }
+      if (detailSlot >= 0) {
+        float3 albedo = max(rt0.Load(int3(pixel, 0)).rgb, 0.0);
+        float ao = saturate(rt2.Load(int3(pixel, 0)).a);
+        float giAlpha = saturate(giTexture.Load(int3(pixel, 0)).a);
+        float contactAo = saturate(ao * giAlpha);
+        uint detailPairIndex = (uint)detailSlot % 20u;
+        bool isDarkDetail = detailSlot >= 20;
+        uint detailBase =
+            7112u + detailPairIndex * kPairBytes +
+            (isDarkDetail ? kPairSideBytes : 0u);
+        StoreFloat(
+            stats, detailBase + 120u, giAlpha);
+        float directContact = lerp(0.42, 1.0, contactAo);
+        StoreFloat(
+            stats, detailBase + 124u, directContact);
+        float restirLuminance = dot(
+            directDenoised.Load(int3(pixel, 0)).rgb * albedo / 3.14159265,
+            float3(0.2126, 0.7152, 0.0722));
+        StoreFloat(
+            stats, detailBase + 128u, restirLuminance);
+        StoreFloat(
+            stats, detailBase + 132u, luminance);
+      }
       uint quantizedX = (uint)clamp(
           (int)round((worldPosition.x + 64.0) * 4096.0),
           0, 524287);
