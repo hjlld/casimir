@@ -1013,6 +1013,12 @@ export class SceneSyncBridge {
         : 0,
       rtInstanceMetaBytes: metaBytes,
       tlasUpdate: pendingTlasUpdate,
+      dynamicTlasMask02Count: tlasInstances.filter(
+        (instance) => (instance.mask & 0xFF) === 0x02,
+      ).length,
+      dynamicTlasMaskInvalidCount: tlasInstances.filter(
+        (instance) => (instance.mask & 0xFF) !== 0x02,
+      ).length,
       blasUpdateEnabledGeometryCount: Array.from(unique.keys()).filter(
         (geometry) => geometry.rtBlasAllowUpdate === true,
       ).length,
@@ -1290,6 +1296,12 @@ export class SceneSyncBridge {
       }
       geometryTables.newBlasGeometries?.clear();
     }
+    let dynamicReceiverFlagCount = 0;
+    for (let index = 0; index < entries.length; index++) {
+      if ((instanceView.getUint32(index * INSTANCE_STRIDE + 172, true) & 1) !== 0) {
+        dynamicReceiverFlagCount++;
+      }
+    }
     return {
       ...geometryTables,
       ...rayTracingTables,
@@ -1298,6 +1310,7 @@ export class SceneSyncBridge {
       previousSkinnedVertexBuffer: geometryTables.previousSkinnedVertexBuffer,
       skinningDispatches,
       skinnedMeshCount: entries.filter((entry) => entry.isSkinnedMesh).length,
+      dynamicReceiverFlagCount,
       skinDispatchCount: skinningDispatches.length,
       combinedHasSkinning: geometryTables.skinnedVertexBuffers !== null,
       materialBuffer: this._materialBuffer,

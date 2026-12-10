@@ -1221,6 +1221,10 @@ export class CasimirD3D12Renderer {
       dynamicDrawCount: 0,
       tlasInstanceCount: 0,
       staticTlasInstanceCount: 0,
+      dynamicTlasMask02Count: 0,
+      dynamicTlasMaskInvalidCount: 0,
+      staticTlasMaskFFCount: 0,
+      dynamicReceiverFlagCount: 0,
     };
     this._warmupError = null;
     this._pipelineError = null;
@@ -2465,6 +2469,13 @@ export class CasimirD3D12Renderer {
           asset?.tlasInstances?.length ?? 0,
         staticTlasInstanceCount:
           asset?.tlasInstances?.length ?? 0,
+        dynamicTlasMask02Count: 0,
+        dynamicTlasMaskInvalidCount: 0,
+        staticTlasMaskFFCount:
+          asset?.tlasInstances?.filter(
+            (instance) => (instance.mask & 0xFF) === 0xFF,
+          ).length ?? 0,
+        dynamicReceiverFlagCount: 0,
         tlasUpdate: null,
       };
     }
@@ -2552,6 +2563,13 @@ export class CasimirD3D12Renderer {
         secondaryGlobalIndexSrv: 0,
         tlasInstanceCount: staticInstances.length,
         staticTlasInstanceCount: staticInstances.length,
+        dynamicTlasMask02Count: 0,
+        dynamicTlasMaskInvalidCount: 0,
+        staticTlasMaskFFCount: staticInstances.filter(
+          (instance) => (instance.mask & 0xFF) === 0xFF,
+        ).length,
+        dynamicReceiverFlagCount:
+          frame?.tableState?.dynamicReceiverFlagCount ?? 0,
         tlasUpdate: null,
       };
     }
@@ -2579,6 +2597,15 @@ export class CasimirD3D12Renderer {
       secondaryGlobalIndexSrv: dynamicTables.globalIndexSrv,
       tlasInstanceCount: combinedInstances.length,
       staticTlasInstanceCount: staticInstances.length,
+      dynamicTlasMask02Count:
+        frame?.tableState?.dynamicTlasMask02Count ?? 0,
+      dynamicTlasMaskInvalidCount:
+        frame?.tableState?.dynamicTlasMaskInvalidCount ?? 0,
+      staticTlasMaskFFCount: staticInstances.filter(
+        (instance) => (instance.mask & 0xFF) === 0xFF,
+      ).length,
+      dynamicReceiverFlagCount:
+        frame?.tableState?.dynamicReceiverFlagCount ?? 0,
       tlasUpdate,
     };
   }
@@ -3050,6 +3077,14 @@ export class CasimirD3D12Renderer {
       blasRefits: 0,
       dynamicDrawCount: Number(dynamic?.drawCount || 0),
       tlasInstanceCount: Number(mergedRayTracing?.tlasInstanceCount || 0),
+      dynamicTlasMask02Count:
+        Number(mergedRayTracing?.dynamicTlasMask02Count || 0),
+      dynamicTlasMaskInvalidCount:
+        Number(mergedRayTracing?.dynamicTlasMaskInvalidCount || 0),
+      staticTlasMaskFFCount:
+        Number(mergedRayTracing?.staticTlasMaskFFCount || 0),
+      dynamicReceiverFlagCount:
+        Number(mergedRayTracing?.dynamicReceiverFlagCount || 0),
     };
     if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
@@ -4108,6 +4143,14 @@ export class CasimirD3D12Renderer {
     this._stats.tlasInstanceCount = mergedRayTracing.tlasInstanceCount || 0;
     this._stats.staticTlasInstanceCount =
       mergedRayTracing.staticTlasInstanceCount || 0;
+    this._stats.dynamicTlasMask02Count =
+      mergedRayTracing.dynamicTlasMask02Count || 0;
+    this._stats.dynamicTlasMaskInvalidCount =
+      mergedRayTracing.dynamicTlasMaskInvalidCount || 0;
+    this._stats.staticTlasMaskFFCount =
+      mergedRayTracing.staticTlasMaskFFCount || 0;
+    this._stats.dynamicReceiverFlagCount =
+      mergedRayTracing.dynamicReceiverFlagCount || 0;
     this._stats.skinnedMeshCount = frame.skinnedMeshCount || 0;
     this._stats.blasUpdateEnabledGeometryCount =
       frame.blasUpdateEnabledGeometryCount || 0;
@@ -4144,6 +4187,10 @@ export class CasimirD3D12Renderer {
         dynamicDrawCount: 0,
         tlasInstanceCount: 0,
         staticTlasInstanceCount: 0,
+        dynamicTlasMask02Count: 0,
+        dynamicTlasMaskInvalidCount: 0,
+        staticTlasMaskFFCount: 0,
+        dynamicReceiverFlagCount: 0,
         width: this._width,
         height: this._height,
       };
@@ -4191,6 +4238,11 @@ export class CasimirD3D12Renderer {
       dynamicDrawCount: this._stats.dynamicDrawCount || 0,
       tlasInstanceCount: this._stats.tlasInstanceCount || 0,
       staticTlasInstanceCount: this._stats.staticTlasInstanceCount || 0,
+      dynamicTlasMask02Count: this._stats.dynamicTlasMask02Count || 0,
+      dynamicTlasMaskInvalidCount:
+        this._stats.dynamicTlasMaskInvalidCount || 0,
+      staticTlasMaskFFCount: this._stats.staticTlasMaskFFCount || 0,
+      dynamicReceiverFlagCount: this._stats.dynamicReceiverFlagCount || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
