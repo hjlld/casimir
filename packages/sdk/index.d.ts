@@ -186,9 +186,20 @@ export interface CasimirMountsAPI {
   fetchAsset(virtualUri: string): Promise<ArrayBuffer>;
 }
 
+export interface CasimirRuntimeHealth {
+  readonly isNative: boolean;
+  readonly presentationBackend: string;
+  readonly dxrActive: boolean;
+  readonly activeDxrPasses: readonly string[];
+  readonly rendererErrorSeq: number;
+  readonly physicsErrorSeq: number;
+  readonly consoleErrors: number;
+}
+
 export interface CasimirClient {
   readonly isNative: boolean;
   readonly version: string;
+  getRuntimeHealth(): CasimirRuntimeHealth;
   getCapabilities(): CasimirCapabilities;
   getConfig(): CasimirGraphicsConfig | null;
   setGraphicsSettings(opts: CasimirGraphicsSettingsPatch): boolean;
@@ -203,6 +214,10 @@ export interface CasimirClient {
   readonly mounts: CasimirMountsAPI;
 }
 
+export declare function publishRuntimeHealth(
+  patch?: Partial<CasimirRuntimeHealth>,
+): CasimirRuntimeHealth;
+export declare function getRuntimeHealth(): CasimirRuntimeHealth;
 export declare function createCasimirClient(): CasimirClient;
 export declare const casimir: CasimirClient;
 export default casimir;

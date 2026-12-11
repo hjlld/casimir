@@ -12,6 +12,8 @@ Dual-licensed under MIT OR Apache-2.0.
 ## Features
 
 - Native capability and rendering statistics APIs.
+- Unified `getRuntimeHealth()` snapshots for native state, DXR passes, renderer
+  errors, physics errors, and console errors.
 - Enhancement levels from passthrough rendering to hybrid ray tracing and path
   tracing.
 - Combined feature masks for ambient occlusion, global illumination,
@@ -37,6 +39,7 @@ import {
 } from '@casimir-gpu/sdk';
 
 const capabilities = casimir.getCapabilities();
+const health = casimir.getRuntimeHealth();
 
 if (casimir.isNative) {
   casimir.setEnhanceLevel(
@@ -49,6 +52,7 @@ if (casimir.isNative) {
 }
 
 console.log(capabilities);
+console.log(health);
 ```
 
 ## Enhancement Levels

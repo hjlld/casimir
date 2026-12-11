@@ -668,8 +668,9 @@ export class SceneSyncBridge {
     this._materialCacheSize = 0;
     this._morphInfluenceUploads = 0;
     this._morphIdleSkips = 0;
-    this._deformedBlasCache = new WeakMap();
+    this._deformedBlasCache = new Map();
     this._deformedBlasResources = new Set();
+    this._staticBlasGeometries = new Set();
     this._lastFrame = null;
   }
 
@@ -757,6 +758,20 @@ export class SceneSyncBridge {
       'srv',
     );
     this._resources.push(record.gpu.skinBuffer);
+  }
+
+  _destroyTrackedResource(resource) {
+    if (!resource) return;
+    this.gpu?.destroy?.(resource);
+    const index = this._resources.indexOf(resource);
+    if (index >= 0) this._resources.splice(index, 1);
+  }
+
+  _destroyDeformedBlas(object, cached) {
+    if (!object || !cached) return;
+    this._destroyTrackedResource(cached.blas);
+    this._deformedBlasResources.delete(cached.blas);
+    this._deformedBlasCache.delete(object);
   }
 
   _ensureMorphGeometryBuffer(record) {
@@ -996,7 +1011,14 @@ export class SceneSyncBridge {
   _ensureCombinedGeometry(entries) {
     if (!this.gpu?.isNative) return null;
     const hasDeformation = entries.some((entry) => entry.isDeformedMesh);
-    const key = entries.map((entry) => entry.geometry);
+    const uniqueGeometryKey = [];
+    const seenGeometry = new Set();
+    for (const entry of entries) {
+      if (seenGeometry.has(entry.geometry)) continue;
+      seenGeometry.add(entry.geometry);
+      uniqueGeometryKey.push(entry.geometry);
+    }
+    const key = uniqueGeometryKey;
     const dynamicKey = entries
       .filter((entry) => entry.isDeformedMesh)
       .map((entry) => entry.object);
@@ -1010,24 +1032,13 @@ export class SceneSyncBridge {
         dynamicKey.every(
           (object, index) => object === previousDynamicKey[index],
         )) {
+      this._updateDynamicDrawTable(this._combinedGeometry, entries);
       this._ensureSecondaryDeformedBuffer(this._combinedGeometry);
       this._bindDeformedSlots(this._combinedGeometry, entries);
       this._selectDeformedBuffers(this._combinedGeometry);
       return this._combinedGeometry;
     }
 
-    for (const blas of this._deformedBlasResources) {
-      try {
-        this.gpu.destroy(blas);
-      } catch (error) {
-        console.warn(
-          '[Casimir/fallback] deformed BLAS teardown failed',
-          { blas, error },
-        );
-      }
-    }
-    this._deformedBlasResources.clear();
-    this._deformedBlasCache = new WeakMap();
     for (const resource of this._combinedGeometryResources ?? []) {
       try {
         this.gpu.destroy(resource);
@@ -1142,7 +1153,15 @@ export class SceneSyncBridge {
         drawEntries.push(instanceIndex, base.meshletBase + meshlet);
       }
     }
-    const drawTable = new Uint32Array(Math.max(2, drawEntries.length));
+    const drawTableCapacity = Math.max(
+      4096,
+      1 << Math.ceil(Math.log2(
+        Math.max(2, drawEntries.length * Uint32Array.BYTES_PER_ELEMENT),
+      )),
+    );
+    const drawTable = new Uint32Array(
+      drawTableCapacity / Uint32Array.BYTES_PER_ELEMENT,
+    );
     drawTable.set(drawEntries);
     const allocate = (size, usage, data) => {
       const descriptor = { size: Math.max(4, align4(size)), usage };
@@ -1209,6 +1228,9 @@ export class SceneSyncBridge {
       meshletTriSrv: this.gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
       drawCount: drawEntries.length / 2,
+      drawTableBuffer,
+      drawTableCapacity,
+      drawTableSnapshot: new Uint8Array(drawTable.buffer),
       unique,
       deformedSlots,
       deformedSlotCount,
@@ -1221,6 +1243,57 @@ export class SceneSyncBridge {
     this._selectDeformedBuffers(combined);
     this._combinedGeometry = combined;
     return combined;
+  }
+
+  _updateDynamicDrawTable(combined, entries) {
+    if (!combined || !this.gpu?.isNative) return;
+    const drawEntries = [];
+    for (let instanceIndex = 0; instanceIndex < entries.length; instanceIndex++) {
+      const base = combined.unique.get(entries[instanceIndex].geometry);
+      if (!base) continue;
+      for (let meshlet = 0; meshlet < base.meshletCount; meshlet++) {
+        drawEntries.push(instanceIndex, base.meshletBase + meshlet);
+      }
+    }
+    const requiredBytes = Math.max(
+      8,
+      drawEntries.length * Uint32Array.BYTES_PER_ELEMENT,
+    );
+    let buffer = combined.drawTableBuffer;
+    if (!buffer || combined.drawTableCapacity < requiredBytes) {
+      if (buffer) this.gpu.destroy(buffer);
+      combined.drawTableCapacity = Math.max(
+        4096,
+        1 << Math.ceil(Math.log2(requiredBytes)),
+      );
+      buffer = this.gpu.createBuffer({
+        size: combined.drawTableCapacity,
+        usage: CASIMIR_GPU_USAGE.STORAGE |
+          CASIMIR_GPU_USAGE.COPY_DST |
+          CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT,
+        data: new Uint32Array(
+          combined.drawTableCapacity / Uint32Array.BYTES_PER_ELEMENT,
+        ),
+      });
+      if (!buffer?.handle) {
+        throw new Error(
+          'SceneSyncBridge dynamic draw table allocation rejected',
+        );
+      }
+      combined.drawTableBuffer = buffer;
+      combined.drawTableSrv = this.gpu.getDescriptorIndex(buffer, 'srv');
+      combined.drawTableSnapshot = null;
+      this._resources.push(buffer);
+    }
+    const bytes = new Uint8Array(combined.drawTableCapacity);
+    bytes.set(new Uint8Array(
+      new Uint32Array(drawEntries).buffer,
+    ), 0);
+    if (!bytesEqual(combined.drawTableSnapshot, bytes)) {
+      this.gpu.writeBuffer(buffer, 0, bytes);
+      combined.drawTableSnapshot = bytes;
+    }
+    combined.drawCount = drawEntries.length / 2;
   }
 
   _ensureSecondaryDeformedBuffer(combined) {
@@ -1329,7 +1402,7 @@ export class SceneSyncBridge {
       if (geometry.rtBlas &&
           (geometry.rtBlasAllowUpdate !== false ||
            geometry.rtBlasLayout !== layout)) {
-        this.gpu.destroy(geometry.rtBlas);
+        this._destroyTrackedResource(geometry.rtBlas);
         geometry.rtBlas = null;
       }
       if (geometry.rtBlas) continue;
@@ -1349,6 +1422,7 @@ export class SceneSyncBridge {
         geometry.rtBlasAllowUpdate = false;
         geometry.rtBlasLayout = layout;
         this._resources.push(blas);
+        this._staticBlasGeometries.add(geometry);
       }
     }
 
@@ -1368,9 +1442,7 @@ export class SceneSyncBridge {
         `${base.vertexCount}:${base.indexCount}`;
       let cached = this._deformedBlasCache.get(entry.object);
       if (cached && cached.layout !== layout) {
-        this.gpu.destroy(cached.blas);
-        this._deformedBlasResources.delete(cached.blas);
-        this._deformedBlasCache.delete(entry.object);
+        this._destroyDeformedBlas(entry.object, cached);
         cached = null;
       }
       if (!cached) {
@@ -1390,13 +1462,41 @@ export class SceneSyncBridge {
             'SceneSyncBridge per-instance deformed BLAS allocation rejected',
           );
         }
-        cached = { blas, layout };
+        cached = {
+          blas,
+          layout,
+          readyFrame: this._frameIndex + 2,
+        };
         this._deformedBlasCache.set(entry.object, cached);
         this._deformedBlasResources.add(blas);
         this._resources.push(blas);
         geometryTables.newBlasEntries.add(entry.object);
       }
       entry.rtBlas = cached.blas;
+    }
+
+    const liveDeformedObjects = new Set(
+      entries
+        .filter((entry) => entry.isDeformedMesh)
+        .map((entry) => entry.object),
+    );
+    for (const [object, cached] of this._deformedBlasCache) {
+      if (liveDeformedObjects.has(object)) continue;
+      this._destroyDeformedBlas(object, cached);
+    }
+
+    const liveStaticGeometries = new Set(
+      entries
+        .filter((entry) => !entry.isDeformedMesh)
+        .map((entry) => entry.geometry),
+    );
+    for (const geometry of this._staticBlasGeometries) {
+      if (liveStaticGeometries.has(geometry)) continue;
+      if (geometry.rtBlas) this._destroyTrackedResource(geometry.rtBlas);
+      geometry.rtBlas = null;
+      geometry.rtBlasAllowUpdate = false;
+      geometry.rtBlasLayout = '';
+      this._staticBlasGeometries.delete(geometry);
     }
 
     const metaBytes = new Uint8Array(
@@ -1814,8 +1914,11 @@ export class SceneSyncBridge {
       for (const entry of entries) {
         if (!entry.isDeformedMesh) continue;
         const base = geometryTables.unique.get(entry.geometry);
+        const deformedBlas = this._deformedBlasCache.get(entry.object);
         if (!base ||
-            geometryTables.newBlasEntries.has(entry.object)) {
+            geometryTables.newBlasEntries.has(entry.object) ||
+            (deformedBlas &&
+             Number(deformedBlas.readyFrame || 0) > this._frameIndex)) {
           continue;
         }
         const parity = geometryTables.skinningParity & 1;
@@ -2190,6 +2293,9 @@ export class SceneSyncBridge {
       }
     }
     this._resources.length = 0;
+    this._deformedBlasCache.clear();
+    this._deformedBlasResources.clear();
+    this._staticBlasGeometries.clear();
     this._lastFrame = null;
   }
 }

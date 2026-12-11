@@ -1,6 +1,7 @@
 // Tier 2 Three.js bridge built strictly on @casimir-gpu/jolt-physics.
 
 import { requestCasimirPhysics } from '../jolt-physics/index.mjs';
+import { publishRuntimeHealth } from '../sdk/index.mjs';
 
 const FIXED_STEP_SECONDS = 1 / 60;
 const MAX_FRAME_DELTA_SECONDS = 0.25;
@@ -440,6 +441,9 @@ export class CasimirPhysicsWorld {
     this.lastStepStats.errorSeq = Number(
       globalThis.__casimirPhysicsDiagnostics?.errorSeq || 0,
     );
+    publishRuntimeHealth({
+      physicsErrorSeq: Number(this.lastStepStats?.errorSeq || 0),
+    });
     return this.lastStepStats;
   }
 

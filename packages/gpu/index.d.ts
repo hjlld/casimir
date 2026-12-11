@@ -1332,8 +1332,12 @@ export declare function requestCasimirGpuDevice(): CasimirNativeGpuDevice;
 
 /** Minimal global object injected by Casimir. */
 export interface CasimirGlobalNamespace {
+  /** True when the browser host exposes the native D3D12 executor. */
+  readonly isNative?: boolean;
   /** Native Tier 1 GPU device when the host is available. */
   gpu?: CasimirNativeGpuDevice;
+  /** Optional unified runtime-health hook provided by newer hosts. */
+  getRuntimeHealth?: () => unknown;
 }
 
 declare global {

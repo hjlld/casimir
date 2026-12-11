@@ -31,11 +31,13 @@ For a human and agent pair-editing loop on any page:
 1. Keep the user's page visible. The agent reads and edits the page source.
 2. Refresh the active page with `casimir_open_scene({ url: "http://localhost:5173" })`. Local
    Vite, Astro, static HTML, and Casimir showcase URLs all work.
-3. Call `capture_preview({ maxWidth: 1280, maxHeight: 720 })`. On an ordinary page this captures
-   the current active tab and returns `mode: "active-tab"` plus its URL. It does not navigate to
+3. Call `capture_preview({ maxWidth: 1280, maxHeight: 720, includeTelemetry: true })`. On an
+   ordinary page this captures the current active tab and returns `mode: "active-tab"`, its URL,
+   unified runtime health, Jolt diagnostics, and a host status summary. It does not navigate to
    `27_three_director_stage.html`.
-4. Inspect the returned image, revise the source, refresh, and capture again. Use this loop before
-   reporting a visual change as complete.
+4. Inspect the returned image when image inspection is permitted, revise the source, refresh, and
+   capture again. If the project requires `pixelMathOnly`, do not open or visually inspect the PNG;
+   use the returned liveness analysis and procedural checks described below.
 
 The preview bridge only advances and steps frames on a page that already exposes
 `window.__casimirDirector`. On other pages it waits for optional renderer warmup and the requested
@@ -54,6 +56,22 @@ Then use the diagnostic loop:
 
 The MCP server talks to the app over `\\.\pipe\casimir_control_v1`. If a tool call fails, the app is
 not running or the pipe is owned by another instance. Start it and retry.
+
+### Procedural pixel gate (`pixelMathOnly`)
+
+Some projects require automated image acceptance without reading images through a visual model.
+Use this branch when the task specifies `pixelMathOnly`, forbids image inspection, or requires
+binary pixel statistics:
+
+1. Call `capture_preview({ includeTelemetry: true })` and treat the image content as bytes only.
+2. Validate the PNG signature, IHDR dimensions, SHA-256, luminance mean and variance, non-black
+   coverage, and quantized color count in code.
+3. Compare phase or state hashes and mean absolute pixel differences to prove that a render change
+   occurred.
+4. Assert `getRuntimeHealth()` values and native GPU error sequences. A visually non-flat image does
+   not excuse a nonzero renderer or physics health sequence.
+5. Never call an image-viewing tool in this branch. Report the numeric pixel metrics and the
+   explicit reason image inspection was skipped.
 
 ## 2. Pick a graphics level
 
@@ -323,5 +341,5 @@ textures, music, voices, or fonts to a golden example.
 
 - SDK reference: `../../README.md`
 - Atomic examples: `casimir://examples/`
-- Agent index: `../../llms.txt`
+- Agent index: `../../llms.txt` (the SDK repository root, not this skill directory)
 - Golden samples: `casimir://open-sdk/samples/`

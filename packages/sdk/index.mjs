@@ -41,7 +41,124 @@ function getNativeHost() {
   if (typeof globalThis === 'undefined') return null;
   const g = globalThis;
   const host = g.casimir || g.chromeUnlimited || null;
-  return host && host.isNative ? host : null;
+  return host &&
+    (host.isNative === true || host.gpu?.isNative === true)
+    ? host
+    : null;
+}
+
+const RUNTIME_HEALTH_KEY = Symbol.for('@casimir-gpu/runtime-health');
+
+function runtimeHealthState() {
+  const root = globalThis;
+  if (!root[RUNTIME_HEALTH_KEY]) {
+    root[RUNTIME_HEALTH_KEY] = {
+      consoleErrors: 0,
+      consoleTracking: false,
+      presentationBackend: 'none',
+      dxrActive: false,
+      activeDxrPasses: [],
+      rendererErrorSeq: 0,
+      physicsErrorSeq: 0,
+    };
+  }
+  return root[RUNTIME_HEALTH_KEY];
+}
+
+function ensureConsoleErrorTracking() {
+  const state = runtimeHealthState();
+  if (state.consoleTracking || typeof console?.error !== 'function') {
+    return;
+  }
+  const original = console.error.bind(console);
+  console.error = (...args) => {
+    state.consoleErrors += 1;
+    return original(...args);
+  };
+  state.consoleTracking = true;
+}
+
+function passNameList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((entry) =>
+    typeof entry === 'string' ? entry : String(entry?.name || ''),
+  ).filter(Boolean))];
+}
+
+function runtimeHealthSnapshot() {
+  ensureConsoleErrorTracking();
+  const native = getNativeHost();
+  const state = runtimeHealthState();
+  const nativeHealth =
+    native && typeof native.getRuntimeHealth === 'function'
+      ? native.getRuntimeHealth()
+      : null;
+  const hostStats =
+    native && typeof native.getStats === 'function'
+      ? native.getStats()
+      : null;
+  const passTimings = hostStats?.passTimings || hostStats;
+  const activeDxrPasses = passNameList(
+    nativeHealth?.activeDxrPasses ??
+    passTimings?.passes ??
+    state.activeDxrPasses,
+  ).filter((name) =>
+    /RayTracing|DXR|ReSTIR|PathTracing/i.test(name),
+  );
+  const physicsDiagnostics = globalThis.__casimirPhysicsDiagnostics;
+  const isNative = !!native;
+  return Object.freeze({
+    isNative,
+    presentationBackend: String(
+      isNative
+        ? nativeHealth?.presentationBackend ??
+          state.presentationBackend ??
+          'none'
+        : 'fallback',
+    ),
+    dxrActive:
+      isNative &&
+      (nativeHealth?.dxrActive === true ||
+       activeDxrPasses.length > 0),
+    activeDxrPasses: Object.freeze(activeDxrPasses),
+    rendererErrorSeq: Number(
+      nativeHealth?.rendererErrorSeq ??
+      hostStats?.errorSeq ??
+      state.rendererErrorSeq ??
+      0,
+    ),
+    physicsErrorSeq: Number(
+      nativeHealth?.physicsErrorSeq ??
+      physicsDiagnostics?.errorSeq ??
+      state.physicsErrorSeq ??
+      0,
+    ),
+    consoleErrors: Number(state.consoleErrors || 0),
+  });
+}
+
+export function publishRuntimeHealth(patch = {}) {
+  const state = runtimeHealthState();
+  if (typeof patch.presentationBackend === 'string') {
+    state.presentationBackend = patch.presentationBackend;
+  }
+  if (typeof patch.dxrActive === 'boolean') {
+    state.dxrActive = patch.dxrActive;
+  }
+  if (Array.isArray(patch.activeDxrPasses)) {
+    state.activeDxrPasses = passNameList(patch.activeDxrPasses);
+  }
+  if (Number.isFinite(patch.rendererErrorSeq)) {
+    state.rendererErrorSeq = Number(patch.rendererErrorSeq);
+  }
+  if (Number.isFinite(patch.physicsErrorSeq)) {
+    state.physicsErrorSeq = Number(patch.physicsErrorSeq);
+  }
+  return runtimeHealthSnapshot();
+}
+
+export function getRuntimeHealth() {
+  return runtimeHealthSnapshot();
 }
 
 export function createCasimirClient() {
@@ -120,9 +237,10 @@ export function createCasimirClient() {
     },
   };
 
-  return {
+  const client = {
     isNative,
-    version: (isNative && native.version) ? String(native.version) : '0.1.0-alpha.1',
+    version: (isNative && native.version) ? String(native.version) : '0.1.0-alpha.2',
+    getRuntimeHealth: runtimeHealthSnapshot,
     getCapabilities() {
       if (!isNative) {
         return {
@@ -217,6 +335,10 @@ export function createCasimirClient() {
     scene,
     mounts,
   };
+  if (typeof globalThis === 'object') {
+    globalThis.__casimirGpuClient = client;
+  }
+  return client;
 }
 
 export const casimir = createCasimirClient();

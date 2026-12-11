@@ -12,7 +12,12 @@ import {
   buildSurfaceDecalShader,
   buildStandardPbrGBufferShader,
 } from './tsl/index.mjs';
-import { CASIMIR_LEVEL, createCasimirClient } from '../sdk/index.mjs';
+import {
+  CASIMIR_LEVEL,
+  createCasimirClient,
+  getRuntimeHealth as collectRuntimeHealth,
+  publishRuntimeHealth,
+} from '../sdk/index.mjs';
 import { PBR_COMMON_HLSL } from './passes/pbr_common_hlsl.mjs';
 import { RT_HIT_EVAL_HLSL } from './passes/rt_hit_eval_hlsl.mjs';
 import { RESTIR_DI_HLSL, RESTIR_DI_STRIDE } from './passes/restir_di_pass.mjs';
@@ -5507,9 +5512,36 @@ export class CasimirD3D12Renderer {
     return this._gpu.createCommandEncoder().submit(true);
   }
 
+  _publishRuntimeHealth() {
+    const stats = this.getStats();
+    const activeDxrPasses = Array.isArray(stats?.passTimings?.passes)
+      ? stats.passTimings.passes
+        .map((pass) => String(pass?.name || ''))
+        .filter((name) =>
+          /RayTracing|DXR|ReSTIR|PathTracing/i.test(name),
+        )
+      : [];
+    return publishRuntimeHealth({
+      presentationBackend: stats.presentationBackend,
+      dxrActive: this.isNative && activeDxrPasses.length > 0,
+      activeDxrPasses,
+      rendererErrorSeq: Number(stats.errorSeq || 0),
+      physicsErrorSeq: Number(
+        globalThis.__casimirPhysicsDiagnostics?.errorSeq || 0,
+      ),
+    });
+  }
+
+  getRuntimeHealth() {
+    this._publishRuntimeHealth();
+    return collectRuntimeHealth();
+  }
+
   render(scene, camera) {
     if (!this.isNative) {
-      return this._fallback?.render?.(scene, camera);
+      const rendered = this._fallback?.render?.(scene, camera);
+      this._publishRuntimeHealth();
+      return rendered;
     }
     this._presentShellFrame();
     if (!this._initialized) {
@@ -5732,6 +5764,7 @@ export class CasimirD3D12Renderer {
       this._stats.errorSeq = Number(lastError?.seq || 0);
     }
     this._frameIndex++;
+    this._publishRuntimeHealth();
     return submitted;
   }
 

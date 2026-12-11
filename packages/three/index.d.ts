@@ -22,6 +22,13 @@ import type {
   CasimirPhysicsVec3,
   CasimirPhysicsWorldId,
 } from '../jolt-physics/index.js';
+import type { CasimirRuntimeHealth } from '../sdk/index.js';
+
+export type { CasimirRuntimeHealth } from '../sdk/index.js';
+export declare function publishRuntimeHealth(
+  patch?: Partial<CasimirRuntimeHealth>,
+): CasimirRuntimeHealth;
+export declare function getRuntimeHealth(): CasimirRuntimeHealth;
 
 export type {
   CasimirPhysicsBodyId,
@@ -1246,6 +1253,7 @@ export class CasimirD3D12Renderer {
       data: Uint8Array;
     } | null;
   getStats(): CasimirRendererStats;
+  getRuntimeHealth(): CasimirRuntimeHealth;
   dispose(): void;
 }
 

@@ -12,7 +12,7 @@ import {
 
 const SERVER_INFO = {
   name: '@casimir-gpu/mcp',
-  version: '0.1.0-alpha.1',
+  version: '0.1.0-alpha.2',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -453,6 +453,12 @@ const DIRECTOR_TOOLS = [
           default: 200,
         },
         stepTimeSec: { type: 'number', minimum: 0 },
+        includeTelemetry: {
+          type: 'boolean',
+          default: false,
+          description:
+            'Include unified page runtime health, console error count, Jolt diagnostics, and a host status summary in the capture metadata.',
+        },
       },
       additionalProperties: false,
     },
@@ -809,6 +815,42 @@ async function executeDirectorTool(name, args) {
       } else {
         metadata.activeShot = null;
         metadata.entityCount = null;
+      }
+      if (args.includeTelemetry === true) {
+        const [pageTelemetry, hostStatus] = await Promise.all([
+          bridge.getRuntimeTelemetry(30000).catch((error) => ({
+            health: null,
+            page: null,
+            jolt: null,
+            error: String(error?.message || error),
+          })),
+          callCasimirPipe({ method: 'status' }).catch((error) => ({
+            error: String(error?.message || error),
+          })),
+        ]);
+        metadata.telemetry = {
+          page: pageTelemetry,
+          host: hostStatus?.error
+            ? { error: hostStatus.error }
+            : {
+              brand: hostStatus?.brand ?? null,
+              version: hostStatus?.version ?? null,
+              currentUrl: hostStatus?.currentUrl ?? null,
+              nativeGpu: {
+                valid: hostStatus?.nativeGpu?.valid === true,
+                deviceName: hostStatus?.nativeGpu?.deviceName ?? '',
+                dxrTier: Number(hostStatus?.nativeGpu?.dxrTier || 0),
+                errorSeq: Number(hostStatus?.nativeGpu?.errorSeq || 0),
+                lastError: hostStatus?.nativeGpu?.lastError ?? '',
+              },
+              passes: Array.isArray(hostStatus?.gpuPassTimings?.passes)
+                ? hostStatus.gpuPassTimings.passes.map((pass) => ({
+                  name: String(pass?.name || ''),
+                  gpuMs: Number(pass?.gpuMs || 0),
+                }))
+                : [],
+            },
+        };
       }
       return {
         content: [

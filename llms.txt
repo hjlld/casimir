@@ -19,6 +19,12 @@
   Casimir through a Named Pipe and, for director tools, CDP at
   `http://127.0.0.1:19222`.
 
+`@casimir-gpu/sdk` and `@casimir-gpu/three` expose `getRuntimeHealth()`. It
+returns one authoritative snapshot containing `isNative`,
+`presentationBackend`, `dxrActive`, `activeDxrPasses`, `rendererErrorSeq`,
+`physicsErrorSeq`, and `consoleErrors`. DXR activity is derived from active GPU
+passes, including `RayTracing_Lighting`.
+
 ## Safe capability pattern
 
 ```js
@@ -101,6 +107,9 @@ for pipeline warmup, six real renderer frames, and foreground animation frames
 before capturing the actual native window. PNGs are checked for luminance
 variance, non-black coverage, and quantized color diversity.
 
+Pass `includeTelemetry: true` to include page runtime health, console and Jolt
+diagnostics, and a native host summary in the same MCP result.
+
 ## Human and agent pair-editing loop
 
 Use the same loop for local Vite, Astro, static HTML, and showcase pages:
@@ -120,6 +129,10 @@ never navigates back to `27_three_director_stage.html`.
 
 Tool failures return `isError: true` with JSON text containing `error`, `tool`,
 and `hint`; they do not terminate the stdio server.
+
+For automated `pixelMathOnly` gates, never open or visually inspect the PNG.
+Use its bytes with `node:zlib`, validate dimensions and liveness statistics, and
+assert the same result's runtime health before accepting the frame.
 
 ## Deterministic director code
 

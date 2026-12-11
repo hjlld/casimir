@@ -15,14 +15,14 @@ known limitations.
 
 | Package | Version | Entry | Purpose |
 | :--- | :--- | :--- | :--- |
-| `@casimir-gpu/gpu` | 2.0.0 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
-| `@casimir-gpu/sdk` | 1.0.0 | `packages/sdk/index.mjs` | Track 2 scene, mounts and graphics level control |
-| `@casimir-gpu/three` | 1.0.0-alpha.1 | `packages/three/index.mjs` | Native Three.js renderer, packed-asset loader, scene bridge, and TSL subset |
-| `@casimir-gpu/adapters` | 1.0.0 | `packages/adapters/index.mjs` | Compatibility surface for Three.js, Babylon.js and PlayCanvas adapters |
-| `@casimir-gpu/mcp` | 1.0.0 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
+| `@casimir-gpu/gpu` | 0.1.0-alpha.2 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
+| `@casimir-gpu/sdk` | 0.1.0-alpha.2 | `packages/sdk/index.mjs` | Track 2 scene, mounts, health diagnostics and graphics level control |
+| `@casimir-gpu/three` | 0.1.0-alpha.2 | `packages/three/index.mjs` | Native Three.js renderer, packed-asset loader, scene bridge, and TSL subset |
+| `@casimir-gpu/adapters` | 0.1.0-alpha.2 | `packages/adapters/index.mjs` | Compatibility surface for Three.js, Babylon.js and PlayCanvas adapters |
+| `@casimir-gpu/mcp` | 0.1.0-alpha.2 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
 | `packages/asset-plugin-abi` | n/a | `protocol.md`, `asset_plugin_rpc.schema.json` | JSON-RPC v2 stdio subprocess protocol plus `.cmeshpack` / `.ctexpack` format headers for local archive importers |
 
-Nothing is published to npm yet. Import from this repository:
+The alpha packages are published under npm's `alpha` tag. Import from this repository:
 `import { requestCasimirGpuDevice } from './open_sdk/packages/gpu/index.mjs'`.
 Inside Casimir, pages can import over the app protocol:
 `import { CasimirD3D12Renderer } from 'casimir://open-sdk/packages/three/index.mjs'`.
@@ -210,6 +210,7 @@ const desired = casimir.getGraphicsSettings();
 | `getGraphicsSettings()` | yes | returns the normalized requested settings, or `null` without a native host |
 | `setEnhanceLevel(level, mask)` | yes | |
 | `getStats()` | yes | `null` in a standard browser |
+| `getRuntimeHealth()` | yes | unified native, DXR pass, renderer, physics, and console health |
 | `scene.*` | yes | see below |
 | `setDebugView(view)` | yes | calls the native partial-config API |
 | `setSplitCompare(enabled, ratio)` | yes | calls the native partial-config API |
@@ -342,7 +343,7 @@ use CDP at `http://127.0.0.1:19222`; start Casimir with `--remote-debugging-port
 | `set_look_at` | `entityId`, camera/entity/world target, weight |
 | `add_audio_lipsync` | authorized WAV/MP3 URI, timing, volume, loop, target character |
 | `set_camera_shot` | preset, target, framing, orbit, dolly, and duration |
-| `capture_preview` | 720p-or-smaller PNG MCP image plus frame metadata |
+| `capture_preview` | 720p-or-smaller PNG MCP image plus frame metadata; optional `includeTelemetry` |
 | `render_offscreen` | deterministic fixed-step MP4 render and state hash |
 | `get_telemetry` | merged director and host telemetry |
 
@@ -410,4 +411,4 @@ All examples ship as `casimir://examples/<file>` inside Casimir.
 | Gap | Effect |
 | :--- | :--- |
 | Vulkan and Metal backends | interfaces only, no rendering |
-| npm publish | not configured, import from the repository |
+| npm alpha publishing | configured; use the alpha tag and release verification script |

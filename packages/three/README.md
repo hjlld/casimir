@@ -10,6 +10,9 @@ Dual-licensed under MIT OR Apache-2.0.
 ## Features
 
 - `CasimirD3D12Renderer` for native D3D12 rendering and WebGPU presentation.
+- Transparent multi-primitive GLB scene synchronization with per-material
+  draws, shared skeletons, static instances, and BLAS refits.
+- `getRuntimeHealth()` with authoritative DXR pass and error-sequence data.
 - Ray-traced shadows, hybrid global illumination, reflections, volumetrics,
   post-processing, and upscaling controls.
 - `CasimirPhysicsWorld` for deterministic Jolt simulation.
@@ -59,6 +62,9 @@ function animate() {
 
 requestAnimationFrame(animate);
 ```
+
+Run `renderer.getRuntimeHealth()` for a unified renderer and physics health
+snapshot. The result uses active GPU passes as the authority for `dxrActive`.
 
 Call `await renderer.init()` before the first render so the renderer can choose
 the native WebGPU presentation shell when it is available.

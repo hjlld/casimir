@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/adapters",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "index.mjs",
@@ -27,7 +27,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@casimir-gpu/sdk": "0.1.0-alpha.1"
+    "@casimir-gpu/sdk": "0.1.0-alpha.2"
   },
   "description": "Framework adapters and reusable rendering passes for Casimir native graphics."
 }

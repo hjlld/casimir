@@ -423,6 +423,31 @@ export class CdpDirectorBridge {
     return this.connection.evaluate(expression, timeoutMs);
   }
 
+  async getRuntimeTelemetry(timeoutMs = 30000) {
+    await this.ensureConnected();
+    return this.connection.evaluate(`(() => {
+      const client = globalThis.__casimirGpuClient;
+      const health =
+        client && typeof client.getRuntimeHealth === 'function'
+          ? client.getRuntimeHealth()
+          : globalThis.casimir &&
+              typeof globalThis.casimir.getRuntimeHealth === 'function'
+            ? globalThis.casimir.getRuntimeHealth()
+            : null;
+      return {
+        health,
+        page: {
+          url: location.href,
+          visibility: document.visibilityState
+        },
+        jolt: {
+          nativeAvailable: Boolean(globalThis.casimir?.physics),
+          errorSeq: Number(health?.physicsErrorSeq || 0)
+        }
+      };
+    })()`, timeoutMs);
+  }
+
   async renderDirectorOffscreen(args = {}, timeoutMs = 7200000) {
     await this.ensureConnected();
     const argsLiteral = JSON.stringify(JSON.stringify(args));

@@ -17,6 +17,7 @@ Dual-licensed under MIT OR Apache-2.0.
 - Semantic tools for entities, anchors, animation, physics, gaze, audio, and
   cameras.
 - Native-window preview images from the current active tab.
+- Optional same-capture runtime health, console, Jolt, and host diagnostics.
 - PNG pixel-activity checks before preview images are returned.
 - Deterministic director export and merged runtime telemetry.
 - Structured errors that do not terminate the server.
@@ -77,7 +78,8 @@ Capture the active page:
     "arguments": {
       "maxWidth": 1280,
       "maxHeight": 720,
-      "waitMs": 250
+      "waitMs": 250,
+      "includeTelemetry": true
     }
   }
 }
@@ -86,7 +88,8 @@ Capture the active page:
 The result contains an `image/png` content block and JSON metadata. For an
 ordinary page, the metadata includes `mode: "active-tab"` and the captured
 page URL. The server captures the current tab directly and does not navigate it
-to the director stage.
+to the director stage. With `includeTelemetry: true`, the metadata also includes
+`getRuntimeHealth()`, console and Jolt diagnostics, and a native host summary.
 
 ## Director Workflow
 

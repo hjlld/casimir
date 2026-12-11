@@ -10,6 +10,7 @@ import {
   DirectStorageLoader,
   SceneSyncBridge,
   buildVisemeEnvelopeFromWav,
+  getRuntimeHealth,
   sampleVisemeWeights,
   validateCasimirAssetUri,
   type CasimirDeformationMotionDiagnostics,
@@ -24,6 +25,7 @@ import {
   type CasimirVisemeWeights,
   type CasimirPresentationBackend,
   type CasimirRendererStats,
+  type CasimirRuntimeHealth,
   type ThreeCameraLike,
   type ThreeRendererLike,
   type ThreeSceneLike,
@@ -47,6 +49,14 @@ const initPromise: Promise<CasimirD3D12Renderer> = renderer.init();
 const backend: CasimirPresentationBackend = renderer.presentationBackend;
 void initPromise;
 void backend;
+const runtimeHealth: CasimirRuntimeHealth = renderer.getRuntimeHealth();
+const unifiedRuntimeHealth: CasimirRuntimeHealth = getRuntimeHealth();
+const topLevelNative: boolean | undefined = window.casimir?.isNative;
+const gpuLevelNative: boolean | undefined = window.casimir?.gpu?.isNative;
+void runtimeHealth.activeDxrPasses;
+void unifiedRuntimeHealth.rendererErrorSeq;
+void topLevelNative;
+void gpuLevelNative;
 renderer.setSize(640, 360);
 renderer.setRenderMode('whitebox');
 renderer.setDebugView('normal');

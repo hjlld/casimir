@@ -20,7 +20,7 @@ const PACKAGES = Object.freeze([
   { folder: 'three', name: '@casimir-gpu/three' },
   { folder: 'mcp-server', name: '@casimir-gpu/mcp' },
 ]);
-const VERSION = '0.1.0-alpha.1';
+const VERSION = '0.1.0-alpha.2';
 const WEBSITE = 'https://casimir.graphics';
 const STAGE_ROOT = path.join(OPEN_SDK, '.npm-stage');
 const PUBLISH_STATE_PATH = path.join(STAGE_ROOT, '.publish-state.json');

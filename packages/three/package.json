@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/three",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "index.mjs",
@@ -52,10 +52,10 @@
     "three": ">=0.160.0"
   },
   "dependencies": {
-    "@casimir-gpu/adapters": "0.1.0-alpha.1",
-    "@casimir-gpu/gpu": "0.1.0-alpha.1",
-    "@casimir-gpu/jolt-physics": "0.1.0-alpha.1",
-    "@casimir-gpu/sdk": "0.1.0-alpha.1"
+    "@casimir-gpu/adapters": "0.1.0-alpha.2",
+    "@casimir-gpu/gpu": "0.1.0-alpha.2",
+    "@casimir-gpu/jolt-physics": "0.1.0-alpha.2",
+    "@casimir-gpu/sdk": "0.1.0-alpha.2"
   },
   "description": "A native D3D12 renderer, physics bridge, director stage, and offline exporter for Three.js."
 }
