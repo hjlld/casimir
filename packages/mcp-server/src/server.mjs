@@ -12,7 +12,7 @@ import {
 
 const SERVER_INFO = {
   name: '@casimir-gpu/mcp',
-  version: '1.0.0-alpha.2',
+  version: '0.1.0-alpha.1',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -428,8 +428,9 @@ const DIRECTOR_TOOLS = [
   {
     name: 'capture_preview',
     description:
-      'Capture the current live director composition as a PNG MCP image. Use ' +
-      'before and after camera changes for a visual inspect-and-reframe loop.',
+      'Capture the current active tab as a native-window PNG MCP image. On a ' +
+      'director page, step and inspect the composition; on any other page, ' +
+      'capture it directly without navigation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -533,10 +534,10 @@ function textResult(value) {
 
 function errorHint(tool, error) {
   const message = String(error?.message || error);
-  if (/director|CDP|remote-debugging|WebSocket/i.test(message)) {
+  if (/CDP|remote-debugging|WebSocket/i.test(message)) {
     return (
       'Start Casimir.exe with --remote-debugging-port=19222, then open ' +
-      'casimir://examples/27_three_director_stage.html.'
+      'the page to inspect or casimir://examples/27_three_director_stage.html.'
     );
   }
   if (/pipe|Casimir\.exe is running/i.test(message)) {
@@ -781,17 +782,12 @@ async function executeDirectorTool(name, args) {
 
     case 'capture_preview': {
       const preview = await bridge.captureDirectorPreviewPng(args);
-      const telemetry = await bridge.callDirectorMethod(
-        'getTelemetry',
-        [],
-        30000,
-      );
       const metadata = {
         width: preview.width,
         height: preview.height,
         bytes: preview.bytes,
-        activeShot: telemetry?.activeShot || null,
-        entityCount: Number(telemetry?.entityCount || 0),
+        mode: preview.mode,
+        url: preview.url,
         timeSec: preview.timeSec,
         captureMethod: preview.captureMethod,
         captureError: preview.captureError || null,
@@ -802,6 +798,18 @@ async function executeDirectorTool(name, args) {
           .update(preview.pngBuffer)
           .digest('hex'),
       };
+      if (preview.mode === 'director') {
+        const telemetry = await bridge.callDirectorMethod(
+          'getTelemetry',
+          [],
+          30000,
+        );
+        metadata.activeShot = telemetry?.activeShot || null;
+        metadata.entityCount = Number(telemetry?.entityCount || 0);
+      } else {
+        metadata.activeShot = null;
+        metadata.entityCount = null;
+      }
       return {
         content: [
           {

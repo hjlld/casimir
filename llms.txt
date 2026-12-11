@@ -101,6 +101,23 @@ for pipeline warmup, six real renderer frames, and foreground animation frames
 before capturing the actual native window. PNGs are checked for luminance
 variance, non-black coverage, and quantized color diversity.
 
+## Human and agent pair-editing loop
+
+Use the same loop for local Vite, Astro, static HTML, and showcase pages:
+
+1. The human describes or edits the page while the agent reads and changes its
+   source.
+2. Refresh the page with `casimir_open_scene`.
+3. Call `capture_preview` and inspect the returned PNG.
+4. Make the next source change and repeat.
+
+The preview bridge first connects to the current visible tab. If that page
+exposes `window.__casimirDirector`, it keeps the director step-and-render
+workflow. If it does not, it waits for optional renderer warmup and the
+requested stable delay, then captures the active tab directly. The metadata
+contains `mode: "active-tab"` and the current page URL. Ordinary-page capture
+never navigates back to `27_three_director_stage.html`.
+
 Tool failures return `isError: true` with JSON text containing `error`, `tool`,
 and `hint`; they do not terminate the stdio server.
 
@@ -149,6 +166,12 @@ RIFF/WAVE data. It emits deterministic `jawOpen`, `visemeAa`, `visemeEe`,
 `CasimirOfflineExporter` uses an explicit `1 / fps` step and Media Foundation
 AAC/MP4 muxing. It does not require FFmpeg at runtime. Export paths and audio
 inputs must be authorized `casimir-asset://` URIs.
+
+With a DOM available, the exporter shows a modal progress overlay by default.
+It reports progress, frame count, export rate, elapsed time, ETA, and provides a
+Cancel button. `pausePageRaf` defaults to true, queuing page animation-frame
+callbacks for the duration of export and restoring them on finish, failure, or
+cancel. The export loop itself does not use page `requestAnimationFrame`.
 
 ## Asset security
 

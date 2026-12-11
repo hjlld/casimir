@@ -1,44 +1,88 @@
 # @casimir-gpu/gpu
 
-Tier 1 exposes Casimir's low-level native GPU resources without requiring C++ in the web
-application. It is intended for custom compute shaders, ray queries, and render pipelines that
-need more than WebGL or WebGPU exposes.
+`@casimir-gpu/gpu` is the low-level graphics API for Casimir. It gives
+JavaScript applications direct access to high-performance D3D12 resources,
+compute shaders, ray tracing, canvas interop, and hardware recording through an
+API shaped around modern WebGPU concepts.
 
-Dual-licensed under **MIT OR Apache-2.0**.
+Use this package when WebGL or WebGPU does not expose enough control for your
+renderer, GPU-driven simulation, ray-traced effects, or video pipeline.
 
-## Install from this repository
+Dual-licensed under MIT OR Apache-2.0.
 
-```ts
+## Features
+
+- WebGPU-style buffers, textures, shader modules, pipelines, and command
+  encoders.
+- Compute, mesh, indirect, and asynchronous compute workflows.
+- DXR ray queries, acceleration structures, and ray-traced effects.
+- Zero-copy access to the Casimir canvas color and depth targets.
+- WebGPU resource interop, video textures, and hardware recording.
+- Capability discovery and structured error scopes.
+- Safe fallback objects when the application runs outside Casimir.
+
+## Install
+
+```sh
+npm install @casimir-gpu/gpu@alpha
+```
+
+## Quick Start
+
+```js
 import { requestCasimirGpuDevice } from '@casimir-gpu/gpu';
 
 const gpu = requestCasimirGpuDevice();
+const info = gpu.getAdapterInfo();
+
 if (gpu.isNative) {
-  const info = gpu.getAdapterInfo();
-  console.log(info.features, info.apiSupport, info.limits);
+  console.log('GPU:', info.description);
+  console.log('Physical features:', info.features);
+  console.log('Available APIs:', info.apiSupport);
+
+  const output = gpu.createTexture({
+    width: 1920,
+    height: 1080,
+    format: 'rgba16float',
+  });
+
+  // Build and submit command encoders against your resources.
+  // Call output.destroy() when the resource is no longer needed.
 }
 ```
 
-The package is not published to npm yet. Inside Casimir import it through the open SDK route.
-Outside Casimir the same call returns a no-throw fallback device.
+## Capability Checks
 
-## Capability contract
+Use both capability sources before selecting an enhanced rendering path:
 
-`getAdapterInfo().features` reports physical GPU and driver capabilities.
-`getAdapterInfo().apiSupport` reports APIs that the current Casimir build actually implements.
+- `features` describes the physical GPU and driver.
+- `apiSupport` describes the APIs implemented by the current Casimir runtime.
 
-Always check `apiSupport` before selecting an execution path. A hardware feature can be true while
-its JavaScript API is still unavailable in an earlier Phase G slice.
+A feature is available only when both sources report support. Applications
+should also inspect `limits` before choosing texture sizes, workgroup counts, or
+shader resource counts.
+
+## Browser and Runtime Compatibility
+
+In the Casimir desktop runtime, the package can use native D3D12 and DXR
+hardware acceleration. In a standard browser without the Casimir runtime, the
+same imports remain valid and device calls return safe fallback values.
+
+Native-only applications should inspect `gpu.isNative` and design a compatible
+WebGPU or WebGL path for other environments. Diagnostics are available through
+error scopes and the device error API.
 
 ## Documentation
 
-| Guide | Purpose |
-| :--- | :--- |
-| [Quickstart](docs/01-quickstart-from-webgpu.md) | Move a WebGPU/WebGL mental model to Casimir |
-| [API reference](docs/02-api-reference.md) | Every current method, descriptor, error, and limit |
-| [HLSL and bindless](docs/03-hlsl-sm66-and-bindless-guide.md) | Compute shaders, root constants, SM 6.6 roadmap |
-| [Mesh and GPU-driven rendering](docs/04-mesh-shaders-indirect-vrs.md) | Mesh shaders, indirect dispatch, VRS, ROV |
-| [DXR](docs/05-dxr-rayquery-and-rtpso.md) | Current inline RayQuery and future RTPSO |
-| [Async, memory, and video](docs/06-async-compute-memory-and-video.md) | Queue, transient memory, assets, recording |
-| [Debugging](docs/07-debugging-and-fallback.md) | Error scopes, DXC diagnostics, compatibility |
+- Quick start: [docs/01-quickstart-from-webgpu.md](docs/01-quickstart-from-webgpu.md)
+- API reference: [docs/02-api-reference.md](docs/02-api-reference.md)
+- Shader and bindless guide:
+  [docs/03-hlsl-sm66-and-bindless-guide.md](docs/03-hlsl-sm66-and-bindless-guide.md)
+- Mesh and indirect rendering:
+  [docs/04-mesh-shaders-indirect-vrs.md](docs/04-mesh-shaders-indirect-vrs.md)
+- Ray tracing: [docs/05-dxr-rayquery-and-rtpso.md](docs/05-dxr-rayquery-and-rtpso.md)
+- Async work, memory, and video:
+  [docs/06-async-compute-memory-and-video.md](docs/06-async-compute-memory-and-video.md)
+- Debugging: [docs/07-debugging-and-fallback.md](docs/07-debugging-and-fallback.md)
 
-The SDK-level overview is in [the Open SDK README](../../README.md).
+Website and Documentation: https://casimir.graphics

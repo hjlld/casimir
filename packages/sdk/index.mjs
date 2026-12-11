@@ -122,7 +122,7 @@ export function createCasimirClient() {
 
   return {
     isNative,
-    version: (isNative && native.version) ? String(native.version) : '1.0.0-alpha.1',
+    version: (isNative && native.version) ? String(native.version) : '0.1.0-alpha.1',
     getCapabilities() {
       if (!isNative) {
         return {

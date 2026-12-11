@@ -1,7 +1,7 @@
 {
   "name": "@casimir-gpu/sdk",
-  "version": "1.0.0-alpha.1",
-  "license": "(MIT OR Apache-2.0)",
+  "version": "0.1.0-alpha.1",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "index.mjs",
   "types": "index.d.ts",
@@ -11,5 +11,19 @@
       "import": "./index.mjs"
     }
   },
-  "description": "Casimir Native Web Graphics SDK with graceful zero-error fallback in standard browsers."
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "README.md"
+  ],
+  "homepage": "https://casimir.graphics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hjlld/open_sdk.git",
+    "directory": "packages/sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "A browser-safe SDK for configuring Casimir native graphics enhancement levels and scene APIs."
 }

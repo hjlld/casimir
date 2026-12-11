@@ -1,4 +1,4 @@
-// Zero-dependency CDP bridge for live CasimirDirectorStage sessions.
+// Zero-dependency CDP bridge for live Casimir pages and director sessions.
 
 import fs from 'node:fs';
 import { callCasimirPipe } from './pipe_client.mjs';
@@ -200,6 +200,7 @@ export class CdpDirectorBridge {
       180000,
     );
     this.connection = null;
+    this.activePageState = null;
   }
 
   get connected() {
@@ -241,6 +242,57 @@ export class CdpDirectorBridge {
       connection.close();
       return null;
     }
+  }
+
+  async _probePage(target) {
+    const connection = await CdpConnection.connect(target, 6000);
+    try {
+      const state = await connection.evaluate(`({
+        director: !!window.__casimirDirector,
+        directorReady: window.__casimirDirectorReady === true,
+        visibility: document.visibilityState,
+        url: location.href
+      })`, 6000);
+      return { connection, state };
+    } catch (error) {
+      connection.close();
+      throw error;
+    }
+  }
+
+  async _connectActivePage() {
+    if (this.connection) {
+      this.connection.close();
+      this.connection = null;
+    }
+    this.activePageState = null;
+    const targets = await this.listTargets();
+    if (targets.length === 0) {
+      throw new Error(
+        `No active Casimir page is available at ${this.cdpUrl}. ` +
+        'Start Casimir.exe with --remote-debugging-port=19222.',
+      );
+    }
+    let fallback = null;
+    for (const target of targets) {
+      try {
+        const probe = await this._probePage(target);
+        if (!fallback) fallback = probe;
+        if (probe.state?.visibility === 'visible') {
+          if (fallback !== probe) fallback.connection.close();
+          this.connection = probe.connection;
+          this.activePageState = probe.state;
+          return probe;
+        }
+        if (fallback !== probe) probe.connection.close();
+      } catch {}
+    }
+    if (fallback) {
+      this.connection = fallback.connection;
+      this.activePageState = fallback.state;
+      return fallback;
+    }
+    throw new Error('No inspectable Casimir page could be connected over CDP');
   }
 
   async _findReadyDirector() {
@@ -393,10 +445,122 @@ export class CdpDirectorBridge {
   }
 
   async captureDirectorPreviewPng(options = {}) {
-    await this.ensureConnected();
     const maxWidth = finiteInteger(options.maxWidth, 1280, 1, 4096);
     const maxHeight = finiteInteger(options.maxHeight, 720, 1, 4096);
     const waitMs = finiteInteger(options.waitMs, 200, 0, 5000);
+    const activePage = await this._connectActivePage();
+    const captureOnce = async () => {
+      const capture = await callCasimirPipe(
+        {
+          method: 'capture_window',
+          region: 'viewport',
+          includeHud: false,
+          target: 'window',
+        },
+        15000,
+      );
+      if (!capture?.ok || !capture.path || !fs.existsSync(capture.path)) {
+        throw new Error(`capture_window failed: ${JSON.stringify(capture)}`);
+      }
+      return downsamplePngBuffer(
+        fs.readFileSync(capture.path),
+        maxWidth,
+        maxHeight,
+      ).buffer;
+    };
+    const validateCapture = async (pngBuffer, allowRefresh) => {
+      let analysis = analyzePngPixels(pngBuffer);
+      if (allowRefresh && (
+        analysis.lumaStddev < 8 ||
+        analysis.nonBlackRatio < 0.05 ||
+        analysis.uniqueQuantizedColors < 16
+      )) {
+        await this.connection.evaluate(`(async () => {
+          const renderer = window.__casimirDirector?.renderer ||
+            window.__casimirRenderer;
+          const before = Number(renderer?.getStats?.().framesExecuted || 0);
+          const deadline = performance.now() + 5000;
+          while (Number(renderer?.getStats?.().framesExecuted || 0) <
+                 before + 3) {
+            if (performance.now() >= deadline) {
+              throw new Error('Preview refresh frames did not complete');
+            }
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          );
+          return true;
+        })()`, 30000);
+        pngBuffer = await captureOnce();
+        analysis = analyzePngPixels(pngBuffer);
+      }
+      if (analysis.lumaStddev < 8 ||
+          analysis.nonBlackRatio < 0.05 ||
+          analysis.uniqueQuantizedColors < 16) {
+        throw new Error(
+          'capture_window returned a flat preview: ' +
+          `lumaStddev=${analysis.lumaStddev.toFixed(3)}, ` +
+          `nonBlackRatio=${analysis.nonBlackRatio.toFixed(3)}, ` +
+          `uniqueQuantizedColors=${analysis.uniqueQuantizedColors}`,
+        );
+      }
+      const dimensions = pngDimensions(pngBuffer);
+      if (dimensions.width > maxWidth || dimensions.height > maxHeight) {
+        throw new Error(
+          `Preview ${dimensions.width}x${dimensions.height} exceeds the ` +
+          `${maxWidth}x${maxHeight} limit`,
+        );
+      }
+      return { pngBuffer, analysis, dimensions };
+    };
+
+    if (!activePage.state?.director) {
+      const warmupDeadline = Date.now() + 30000;
+      while (Date.now() < warmupDeadline) {
+        const warmup = await this.connection.evaluate(`(() => {
+          const renderer = window.__casimirRenderer;
+          return renderer?.getWarmupState?.() || { active: false };
+        })()`, 10000);
+        if (warmup?.active !== true) break;
+        await sleep(80);
+      }
+      const finalWarmup = await this.connection.evaluate(`(() => {
+        const renderer = window.__casimirRenderer;
+        return renderer?.getWarmupState?.() || { active: false };
+      })()`, 10000);
+      if (finalWarmup?.active === true) {
+        throw new Error('Active page renderer warmup did not complete');
+      }
+      if (waitMs > 0) await sleep(waitMs);
+      let pngBuffer = await captureOnce();
+      const capture = await validateCapture(pngBuffer, false);
+      pngBuffer = capture.pngBuffer;
+      return {
+        pngBuffer,
+        width: capture.dimensions.width,
+        height: capture.dimensions.height,
+        bytes: pngBuffer.length,
+        timeSec: null,
+        captureMethod: 'capture_window',
+        captureError: '',
+        mode: 'active-tab',
+        url: String(
+          this.activePageState?.url ||
+          activePage.connection.target?.url ||
+          '',
+        ),
+        analysis: {
+          lumaMean: capture.analysis.lumaMean,
+          lumaStddev: capture.analysis.lumaStddev,
+          nonBlackRatio: capture.analysis.nonBlackRatio,
+          uniqueQuantizedColors:
+            capture.analysis.uniqueQuantizedColors,
+        },
+        renderedFrames: [],
+      };
+    }
+
     const telemetry = await this.callDirectorMethod(
       'getTelemetry',
       [],
@@ -466,68 +630,10 @@ export class CdpDirectorBridge {
       })()`, 30000);
       if (waitMs > 0) await sleep(waitMs);
 
-      const captureOnce = async () => {
-        const capture = await callCasimirPipe(
-          {
-            method: 'capture_window',
-            region: 'viewport',
-            includeHud: false,
-            target: 'window',
-          },
-          15000,
-        );
-        if (!capture?.ok || !capture.path || !fs.existsSync(capture.path)) {
-          throw new Error(`capture_window failed: ${JSON.stringify(capture)}`);
-        }
-        return downsamplePngBuffer(
-          fs.readFileSync(capture.path),
-          maxWidth,
-          maxHeight,
-        ).buffer;
-      };
-
       let pngBuffer = await captureOnce();
-      let analysis = analyzePngPixels(pngBuffer);
-      if (analysis.lumaStddev < 8 ||
-          analysis.nonBlackRatio < 0.05 ||
-          analysis.uniqueQuantizedColors < 16) {
-        await this.connection.evaluate(`(async () => {
-          const stage = window.__casimirDirector;
-          const renderer = stage.renderer;
-          const before = Number(renderer?.getStats?.().framesExecuted || 0);
-          const deadline = performance.now() + 5000;
-          while (Number(renderer?.getStats?.().framesExecuted || 0) <
-                 before + 3) {
-            if (performance.now() >= deadline) {
-              throw new Error('Preview refresh frames did not complete');
-            }
-            await new Promise((resolve) => requestAnimationFrame(resolve));
-          }
-          await new Promise((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(resolve)),
-          );
-          return true;
-        })()`, 30000);
-        pngBuffer = await captureOnce();
-        analysis = analyzePngPixels(pngBuffer);
-      }
-      if (analysis.lumaStddev < 8 ||
-          analysis.nonBlackRatio < 0.05 ||
-          analysis.uniqueQuantizedColors < 16) {
-        throw new Error(
-          'capture_window returned a flat preview: ' +
-          `lumaStddev=${analysis.lumaStddev.toFixed(3)}, ` +
-          `nonBlackRatio=${analysis.nonBlackRatio.toFixed(3)}, ` +
-          `uniqueQuantizedColors=${analysis.uniqueQuantizedColors}`,
-        );
-      }
-      const dimensions = pngDimensions(pngBuffer);
-      if (dimensions.width > maxWidth || dimensions.height > maxHeight) {
-        throw new Error(
-          `Preview ${dimensions.width}x${dimensions.height} exceeds the ` +
-          `${maxWidth}x${maxHeight} limit`,
-        );
-      }
+      const capture = await validateCapture(pngBuffer, true);
+      pngBuffer = capture.pngBuffer;
+      const { analysis, dimensions } = capture;
       return {
         pngBuffer,
         width: dimensions.width,
@@ -536,6 +642,12 @@ export class CdpDirectorBridge {
         timeSec: nextTime,
         captureMethod: 'capture_window',
         captureError: '',
+        mode: 'director',
+        url: String(
+          this.activePageState?.url ||
+          activePage.connection.target?.url ||
+          this.directorUrl,
+        ),
         analysis: {
           lumaMean: analysis.lumaMean,
           lumaStddev: analysis.lumaStddev,

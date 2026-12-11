@@ -1,7 +1,7 @@
 {
   "name": "@casimir-gpu/three",
-  "version": "1.0.0-alpha.1",
-  "license": "(MIT OR Apache-2.0)",
+  "version": "0.1.0-alpha.1",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "index.mjs",
   "types": "index.d.ts",
@@ -31,11 +31,31 @@
       "default": "./compat_pipeline.mjs"
     }
   },
+  "files": [
+    "*.mjs",
+    "index.d.ts",
+    "passes/*.mjs",
+    "tsl/*.mjs",
+    "tsl/index.d.ts",
+    "README.md"
+  ],
+  "homepage": "https://casimir.graphics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hjlld/open_sdk.git",
+    "directory": "packages/three"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "peerDependencies": {
     "three": ">=0.160.0"
   },
   "dependencies": {
-    "@casimir-gpu/jolt-physics": "1.0.0"
+    "@casimir-gpu/adapters": "0.1.0-alpha.1",
+    "@casimir-gpu/gpu": "0.1.0-alpha.1",
+    "@casimir-gpu/jolt-physics": "0.1.0-alpha.1",
+    "@casimir-gpu/sdk": "0.1.0-alpha.1"
   },
-  "description": "DirectX 12 and TSL bridge for structural Three.js scenes."
+  "description": "A native D3D12 renderer, physics bridge, director stage, and offline exporter for Three.js."
 }

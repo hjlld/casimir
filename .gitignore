@@ -10,3 +10,4 @@ build/
 *.pdb
 .DS_Store
 Thumbs.db
+.npm-stage/

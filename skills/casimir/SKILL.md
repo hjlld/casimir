@@ -26,6 +26,23 @@ infer an exposed API from the GPU model.
 Start `Casimir.exe`, then drive it through the MCP server. Inspect real frames before you change
 lighting, materials or camera.
 
+For a human and agent pair-editing loop on any page:
+
+1. Keep the user's page visible. The agent reads and edits the page source.
+2. Refresh the active page with `casimir_open_scene({ url: "http://localhost:5173" })`. Local
+   Vite, Astro, static HTML, and Casimir showcase URLs all work.
+3. Call `capture_preview({ maxWidth: 1280, maxHeight: 720 })`. On an ordinary page this captures
+   the current active tab and returns `mode: "active-tab"` plus its URL. It does not navigate to
+   `27_three_director_stage.html`.
+4. Inspect the returned image, revise the source, refresh, and capture again. Use this loop before
+   reporting a visual change as complete.
+
+The preview bridge only advances and steps frames on a page that already exposes
+`window.__casimirDirector`. On other pages it waits for optional renderer warmup and the requested
+stable delay, then captures the native window directly.
+
+Then use the diagnostic loop:
+
 1. Open the scene with `casimir_open_scene({ url: "http://localhost:5173" })`. Local URLs work, so
    does `casimir://pathtrace/` and `casimir://demo/`.
 2. Set the pipeline with `casimir_set_graphics({...})`.
@@ -227,6 +244,12 @@ AAC/MP4 muxing. Do not depend on FFmpeg in the application process. Keep
 `zeroCopyInput === true`, `cpuPixelReadback === false`, and
 `droppedFrames === 0` as delivery assertions.
 
+The exporter shows a full-screen modal progress panel by default when a DOM is
+available. Its `pausePageRaf` option defaults to true: page animation-frame
+callbacks are queued while offline rendering runs and restored when rendering
+finishes, fails, or the user cancels. The exporter's own warmup, frame loop,
+and DOM updates do not use the page `requestAnimationFrame`.
+
 `buildVisemeEnvelopeFromWav` is deterministic and supports mono/stereo integer
 PCM plus 32-bit float WAV. Fetch only an authorized `casimir-asset://` WAV.
 For Jolt, use one world, a fixed `1/60` step, one `syncTransforms()` per frame,
@@ -246,16 +269,16 @@ Start Casimir with `--remote-debugging-port=19222`, then use:
 | `set_look_at` | Aim at camera, entity, or world point. |
 | `add_audio_lipsync` | Add authorized WAV/MP3 and WAV visemes. |
 | `set_camera_shot` | Choose wide, medium, closeup, over-shoulder, orbit, or dolly. |
-| `capture_preview` | Return an active native-window PNG image. |
+| `capture_preview` | Capture the current active tab, or step a director page, and return a native-window PNG. |
 | `render_offscreen` | Run deterministic zero-FFmpeg Media Foundation export. |
 | `get_telemetry` | Merge director and host diagnostics. |
 
 Use this loop: discover assets, query anchors, build and animate the scene,
 inspect `capture_preview`, adjust framing, then call `render_offscreen`.
-The preview bridge does not alter the viewport with emulation. It waits for
-native warmup and six real frames, captures the actual native window, and
-rejects flat PNGs whose luminance or color statistics indicate a black/gray
-failure.
+On a director page the bridge waits for native warmup and six real frames. On
+any other page it captures the current tab without navigation. Both paths use
+the actual native window and reject flat PNGs whose luminance or color
+statistics indicate a black/gray failure.
 
 All MCP tool failures are structured `isError` text results and do not crash
 the server. Close stdin to release the CDP WebSocket and allow graceful exit.
@@ -293,7 +316,7 @@ textures, music, voices, or fonts to a golden example.
 | Pipeline did nothing in a standard browser | Expected. `isNative` is false and every call is a no-op. |
 | A feature silently vanished | Not allowed. Any fallback must be visible in diagnostics; report it instead of multiplying the effect by zero. |
 | Video is not deterministic | Animation read `performance.now()` deltas instead of the rAF timestamp. |
-| Director preview is flat | Wait for warmup and real frames; never change the native DX12 viewport with device emulation. |
+| Any-page preview is flat | Confirm the active tab is visible and the renderer reports warmup complete; do not assume the bridge should navigate elsewhere. |
 | Standard browser reports a missing host | Guard optional diagnostics, but imports and fallback lifecycle methods must remain no-throw. |
 
 ## 9. References

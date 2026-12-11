@@ -1,94 +1,125 @@
-# `@casimir-gpu/mcp`
+# @casimir-gpu/mcp
 
-Zero-dependency MCP `2024-11-05` server for Casimir. It uses Node.js built-in
-modules for Stdio JSON-RPC, Streamable HTTP, Named Pipe RPC, and CDP WebSocket
-communication.
+`@casimir-gpu/mcp` is a Model Context Protocol server for inspecting,
+authoring, capturing, and rendering Casimir graphics scenes. It lets an AI
+agent discover scene assets, place objects, animate characters, capture the
+active page, and start deterministic video exports.
 
-## Start
+The server uses Node.js built-in modules for JSON-RPC, HTTP, Named Pipe, and
+Chrome DevTools Protocol communication.
 
-Stdio is the default transport:
+Dual-licensed under MIT OR Apache-2.0.
 
-```powershell
-node packages/mcp-server/bin/casimir-mcp.mjs
+## Features
+
+- MCP `2024-11-05` support over stdio or Streamable HTTP.
+- Legacy GPU diagnostics, frame capture, scene navigation, and video tools.
+- Semantic tools for entities, anchors, animation, physics, gaze, audio, and
+  cameras.
+- Native-window preview images from the current active tab.
+- PNG pixel-activity checks before preview images are returned.
+- Deterministic director export and merged runtime telemetry.
+- Structured errors that do not terminate the server.
+
+## Install
+
+```sh
+npm install @casimir-gpu/mcp@alpha
 ```
 
-Streamable HTTP:
+Start the stdio server:
 
-```powershell
-node packages/mcp-server/bin/casimir-mcp.mjs --http --port=3190
+```sh
+npx casimir-mcp
 ```
 
-The HTTP endpoint is `http://127.0.0.1:3190/mcp`; `GET /health` reports that
-the server is alive.
+Start the HTTP server:
 
-For director tools, start Casimir with remote debugging enabled, then open or
-allow the MCP server to open the director stage:
+```sh
+npx casimir-mcp --http --port=3190
+```
+
+The HTTP endpoint is `http://127.0.0.1:3190/mcp`.
+
+## Quick Start
+
+Start Casimir with remote debugging enabled:
 
 ```text
 Casimir.exe --remote-debugging-port=19222
 ```
 
-## Environment
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `CASIMIR_CDP_URL` | `http://127.0.0.1:19222` | Chrome DevTools Protocol endpoint used by the director bridge |
-| `CASIMIR_PIPE_PATH` | `\\.\pipe\casimir_control_v1` | Casimir Named Pipe control endpoint |
-| `CASIMIR_DIRECTOR_URL` | `casimir://examples/27_three_director_stage.html` | Director page to discover or open |
-
-The bridge first probes open pages for
-`window.__casimirDirectorReady === true`. If none is ready, it navigates to the
-configured director URL with a blank agent-owned preview scene. The MCP server
-closes its WebSocket when stdin reaches EOF.
-
-## Legacy tools
-
-- `casimir_open_scene`
-- `casimir_capture_frame`
-- `casimir_get_diagnostics`
-- `casimir_set_graphics`
-- `casimir_list_mounted_assets`
-- `casimir_render_video`
-
-These retain the original GPU, diagnostics, mount, and Code-to-Video behavior.
-
-## Director tools
-
-| Tool | Contract |
-| --- | --- |
-| `list_assets` | Lists semantic assets, bounds, and capabilities; optionally includes authorized mounts. |
-| `query_anchors` | Filters named anchors by tag, kind, proximity, and limit. Results include exact world placement and `surfaceY`. |
-| `spawn_entity` | Spawns an asset by `assetId`, optionally grounded through `anchorId`. |
-| `attach_jolt_body` | Adds a dynamic, static, or kinematic Jolt body with box, sphere, or capsule collision. |
-| `set_anim_pose` | Sets idle, walk, wave, talk, or sit actions, expression, speed, and an optional walk target. |
-| `set_look_at` | Aims character gaze at the camera, an entity, or a world point. |
-| `add_audio_lipsync` | Adds an authorized WAV or MP3 track and preloads WAV visemes for a target character. |
-| `set_camera_shot` | Selects wide, medium, closeup, over-shoulder, orbit, or dolly camera language. |
-| `capture_preview` | Advances one deterministic frame and returns a PNG `image` content block plus JSON metadata. |
-| `render_offscreen` | Runs the fixed-step, zero-copy Media Foundation director export. |
-| `get_telemetry` | Merges director telemetry with Casimir host status. |
-
-`capture_preview` requests a viewport no larger than 1280×720, hides the
-inspection HUD, renders the current camera, and captures the GPU window through
-the Casimir Named Pipe. Oversized images are downsampled by the built-in PNG
-or BMP path without image-library dependencies. The bridge never changes the
-native viewport with device emulation; it waits for pipeline warmup and six real
-renderer frames first. Flat images are rejected using luminance variance,
-non-black coverage, and quantized color-diversity checks before `image/png`
-base64 data is returned to the client.
-
-All tool failures return:
+Use an MCP client to initialize the server, then open a page:
 
 ```json
 {
-  "isError": true,
-  "content": [
-    {
-      "type": "text",
-      "text": "{\"error\":\"...\",\"tool\":\"...\",\"hint\":\"...\"}"
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "casimir_open_scene",
+    "arguments": {
+      "url": "http://localhost:5173"
     }
-  ]
+  }
 }
 ```
 
-Tool errors do not terminate the MCP server.
+Capture the active page:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "capture_preview",
+    "arguments": {
+      "maxWidth": 1280,
+      "maxHeight": 720,
+      "waitMs": 250
+    }
+  }
+}
+```
+
+The result contains an `image/png` content block and JSON metadata. For an
+ordinary page, the metadata includes `mode: "active-tab"` and the captured
+page URL. The server captures the current tab directly and does not navigate it
+to the director stage.
+
+## Director Workflow
+
+Use these tools to create a scene without hand-authoring every matrix:
+
+1. `list_assets` to discover assets.
+2. `query_anchors` to find grounded placement.
+3. `spawn_entity` and `attach_jolt_body`.
+4. `set_anim_pose`, `set_look_at`, and `set_camera_shot`.
+5. `capture_preview` to inspect the frame.
+6. `render_offscreen` to create the final video.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CASIMIR_CDP_URL` | `http://127.0.0.1:19222` | Page inspection endpoint |
+| `CASIMIR_PIPE_PATH` | `\\.\pipe\casimir_control_v1` | Casimir control channel |
+| `CASIMIR_DIRECTOR_URL` | `casimir://examples/27_three_director_stage.html` | Director page used by director-only tools |
+
+`capture_preview` always starts with the current visible page. If that page
+exposes `window.__casimirDirector`, the tool follows the director workflow and
+advances a deterministic frame. Otherwise it waits for optional renderer
+warmup and captures the page without navigation.
+
+## Browser and Runtime Compatibility
+
+The MCP server requires a running Casimir desktop runtime for live scene
+inspection and capture. Its imports and MCP protocol handling remain safe
+without a renderer, and tool failures return structured error content.
+
+In Casimir, native D3D12 and DXR features can be used when the host reports
+support. Standard browser pages can still be opened and captured, but native
+director tools require their corresponding APIs.
+
+Website and Documentation: https://casimir.graphics

@@ -1,7 +1,7 @@
 {
   "name": "@casimir-gpu/mcp",
-  "version": "1.0.0-alpha.2",
-  "license": "(MIT OR Apache-2.0)",
+  "version": "0.1.0-alpha.1",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "bin": {
     "casimir-mcp": "./bin/casimir-mcp.mjs"
@@ -14,5 +14,20 @@
       "default": "./src/server.mjs"
     }
   },
-  "description": "Zero-dependency Casimir MCP server with legacy GPU tools and a deterministic semantic director loop over Named Pipe and CDP."
+  "files": [
+    "bin/**/*.mjs",
+    "src/**/*.mjs",
+    "index.d.ts",
+    "README.md"
+  ],
+  "homepage": "https://casimir.graphics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hjlld/open_sdk.git",
+    "directory": "packages/mcp-server"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "A Model Context Protocol server for inspecting and automating Casimir graphics scenes."
 }

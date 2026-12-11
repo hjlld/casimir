@@ -1,13 +1,33 @@
 {
   "name": "@casimir-gpu/adapters",
-  "version": "1.0.0-alpha.1",
-  "license": "(MIT OR Apache-2.0)",
+  "version": "0.1.0-alpha.1",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "index.mjs",
   "exports": {
     ".": "./index.mjs",
     "./babylon": "./babylon.mjs",
-    "./playcanvas": "./playcanvas.mjs"
+    "./playcanvas": "./playcanvas.mjs",
+    "./rt_shadow_pass": "./rt_shadow_pass.mjs"
   },
-  "description": "Zero-invasive Casimir Track 2 & Track 1 adapters for Three.js, Babylon.js, and PlayCanvas."
+  "files": [
+    "index.mjs",
+    "babylon.mjs",
+    "playcanvas.mjs",
+    "rt_shadow_pass.mjs",
+    "README.md"
+  ],
+  "homepage": "https://casimir.graphics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hjlld/open_sdk.git",
+    "directory": "packages/adapters"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@casimir-gpu/sdk": "0.1.0-alpha.1"
+  },
+  "description": "Framework adapters and reusable rendering passes for Casimir native graphics."
 }

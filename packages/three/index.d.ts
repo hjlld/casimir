@@ -696,6 +696,12 @@ export interface CasimirOfflineExportOptions {
     syncTransforms(): unknown;
   } | null;
   onStep?: (context: CasimirOfflineStepContext) => void;
+  /** Show a modal progress overlay when a DOM is available. Defaults to true. */
+  showProgressOverlay?: boolean;
+  /** Suppress page animation-frame callbacks during export. Defaults to true. */
+  pausePageRaf?: boolean;
+  /** Heading shown in the progress overlay. */
+  overlayTitle?: string;
 }
 
 export interface CasimirOfflineAudioTrackOptions {
@@ -780,6 +786,9 @@ export interface CasimirOfflineExportResult {
   audioTrackCount: number;
   elapsedWallMs: number;
   effectiveExportFps: number;
+  rafCallbacksSuppressed: number;
+  overlayShown: boolean;
+  cancelled: boolean;
 }
 
 export class CasimirOfflineExporter {
@@ -804,6 +813,8 @@ export class CasimirOfflineExporter {
   readonly timeSec: number;
   readonly recordedFrames: number;
   readonly audioTrackCount: number;
+  readonly rafCallbacksSuppressed: number;
+  readonly cancelled: boolean;
   readonly recorderStats: import('../gpu/index.js').CasimirRecorderStats;
   start(): Promise<this>;
   stepFrame(dt?: number): CasimirOfflineStepResult;
@@ -812,6 +823,7 @@ export class CasimirOfflineExporter {
     onProgress?: (progress: CasimirOfflineProgress) => void;
   }): Promise<CasimirOfflineExportResult>;
   finish(): Promise<import('../gpu/index.js').CasimirRecorderStats>;
+  cancel(): Promise<void>;
   dispose(): Promise<void>;
 }
 
