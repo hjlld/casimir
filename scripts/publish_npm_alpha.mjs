@@ -627,7 +627,42 @@ function registryHasVersion(pkg) {
   );
 }
 
-function publishPackages(auth) {
+async function waitForRegistryVersion(pkg, timeoutMs = 180000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastOutput = '';
+  while (Date.now() < deadline) {
+    const result = npm([
+      'view',
+      `${pkg.name}@${VERSION}`,
+      'version',
+      '--json',
+    ], {
+      timeout: 60000,
+      allowFailure: true,
+    });
+    lastOutput = `${result.stdout || ''}\n${result.stderr || ''}`;
+    if (result.status === 0) {
+      let version = null;
+      try {
+        version = JSON.parse(result.stdout.trim());
+      } catch {}
+      if (version === VERSION) return;
+    } else if (!/E404|404 Not Found/i.test(lastOutput)) {
+      throw new Error(
+        `Registry receipt query failed for ${pkg.name}@${VERSION}\n${
+          lastOutput
+        }`,
+      );
+    }
+    await sleep(3000);
+  }
+  throw new Error(
+    `Registry receipt did not become visible within ${timeoutMs}ms for ` +
+    `${pkg.name}@${VERSION}\n${lastOutput}`,
+  );
+}
+
+async function publishPackages(auth) {
   if (!auth.ok) {
     console.log('NPM_AUTH_REQUIRED action=login-and-2fa');
     console.log('NPM_LOGIN_COMMAND npm login');
@@ -684,19 +719,7 @@ function publishPackages(auth) {
         }`,
       );
     }
-    const registry = npm([
-      'view',
-      `${pkg.name}@${VERSION}`,
-      'version',
-      '--json',
-    ], {
-      timeout: 60000,
-    });
-    assert.equal(
-      JSON.parse(registry.stdout.trim()),
-      VERSION,
-      `${pkg.name} registry receipt mismatch`,
-    );
+    await waitForRegistryVersion(pkg);
     console.log(`NPM_PUBLISHED ${pkg.name}@${VERSION}`);
   }
   return true;
@@ -733,7 +756,7 @@ async function main() {
 
   if (PUBLISH) {
     const auth = npmAuthStatus();
-    const published = publishPackages(auth);
+    const published = await publishPackages(auth);
     if (!published) process.exitCode = 2;
   } else {
     console.log('NPM_PUBLISH SKIPPED use=--publish');
