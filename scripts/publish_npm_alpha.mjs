@@ -23,7 +23,14 @@ const PACKAGES = Object.freeze([
 const VERSION = '0.1.0-alpha.1';
 const WEBSITE = 'https://casimir.graphics';
 const STAGE_ROOT = path.join(OPEN_SDK, '.npm-stage');
-const PUBLISH = process.argv.includes('--publish');
+const CLI_ARGS = process.argv.slice(2);
+const PUBLISH = CLI_ARGS.includes('--publish');
+const INTERACTIVE_AUTH = CLI_ARGS.includes('--interactive-auth');
+const OTP_ARG = CLI_ARGS.find((arg) => arg.startsWith('--otp='));
+const OTP = OTP_ARG ? OTP_ARG.slice('--otp='.length) : '';
+if (OTP && !/^\d{6,8}$/.test(OTP)) {
+  throw new TypeError('--otp must contain 6 to 8 digits');
+}
 const NPM_CLI = path.join(
   path.dirname(process.execPath),
   'node_modules',
@@ -521,47 +528,160 @@ function npmAuthStatus() {
     timeout: 30000,
     allowFailure: true,
   });
+  const profile = result.status === 0
+    ? npm(['profile', 'get', '--json'], {
+      timeout: 30000,
+      allowFailure: true,
+    })
+    : null;
+  let tfaMode = 'unknown';
+  if (profile?.status === 0) {
+    try {
+      tfaMode = JSON.parse(profile.stdout).tfa?.mode || 'unknown';
+    } catch {}
+  }
   return {
     ok: result.status === 0,
     user: result.status === 0 ? result.stdout.trim() : '',
+    tfaMode,
     error: `${result.stdout || ''}\n${result.stderr || ''}`.trim(),
   };
+}
+
+function publishContinuation(flags = '') {
+  const script = path.join(
+    OPEN_SDK,
+    'scripts',
+    'publish_npm_alpha.mjs',
+  );
+  return `node ${script} --publish${flags ? ` ${flags}` : ''}`;
+}
+
+function publishOnePackage(pkg) {
+  const cwd = path.join(STAGE_ROOT, pkg.folder);
+  const args = [
+    'publish',
+    '--tag',
+    'alpha',
+    '--access',
+    'public',
+  ];
+  if (INTERACTIVE_AUTH) {
+    const result = spawnSync(process.execPath, [NPM_CLI, ...args], {
+      cwd,
+      stdio: 'inherit',
+      timeout: 600000,
+      env: {
+        ...process.env,
+        ...(OTP ? { NPM_CONFIG_OTP: OTP } : {}),
+      },
+      windowsHide: false,
+    });
+    return {
+      status: result.status,
+      stdout: '',
+      stderr: '',
+      output: '',
+      interactive: true,
+    };
+  }
+  const result = npm(args, {
+    cwd,
+    timeout: 300000,
+    allowFailure: true,
+    env: {
+      ...process.env,
+      ...(OTP ? { NPM_CONFIG_OTP: OTP } : {}),
+    },
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout || '',
+    stderr: result.stderr || '',
+    output: `${result.stdout || ''}\n${result.stderr || ''}`,
+    interactive: false,
+  };
+}
+
+function registryHasVersion(pkg) {
+  const result = npm([
+    'view',
+    `${pkg.name}@${VERSION}`,
+    'version',
+    '--json',
+  ], {
+    timeout: 60000,
+    allowFailure: true,
+  });
+  if (result.status === 0) {
+    try {
+      return JSON.parse(result.stdout.trim()) === VERSION;
+    } catch {
+      return false;
+    }
+  }
+  const output = `${result.stdout || ''}\n${result.stderr || ''}`;
+  if (/E404|404 Not Found/i.test(output)) return false;
+  throw new Error(
+    `Cannot query ${pkg.name}@${VERSION} before publishing\n${output}`,
+  );
 }
 
 function publishPackages(auth) {
   if (!auth.ok) {
     console.log('NPM_AUTH_REQUIRED action=login-and-2fa');
     console.log('NPM_LOGIN_COMMAND npm login');
-    console.log(`NPM_CONTINUE_COMMAND node ${
-      path.join(OPEN_SDK, 'scripts', 'publish_npm_alpha.mjs')
-    } --publish`);
+    console.log(`NPM_CONTINUE_COMMAND ${publishContinuation('--interactive-auth')}`);
+    return false;
+  }
+  if (auth.tfaMode === 'auth-and-writes' &&
+      !INTERACTIVE_AUTH &&
+      !OTP) {
+    console.log(
+      'NPM_AUTH_REQUIRED action=2fa-otp account-configured-auth-and-writes',
+    );
+    console.log(
+      `NPM_INTERACTIVE_COMMAND ${publishContinuation('--interactive-auth')}`,
+    );
+    console.log(
+      `NPM_OTP_COMMAND ${publishContinuation('--otp=<6-digit-code>')}`,
+    );
     return false;
   }
   for (const pkg of PACKAGES) {
-    const cwd = path.join(STAGE_ROOT, pkg.folder);
-    const result = npm([
-      'publish',
-      '--tag',
-      'alpha',
-      '--access',
-      'public',
-    ], {
-      cwd,
-      timeout: 300000,
-      allowFailure: true,
-    });
-    const output = `${result.stdout || ''}\n${result.stderr || ''}`;
+    if (registryHasVersion(pkg)) {
+      console.log(`NPM_ALREADY_PUBLISHED ${pkg.name}@${VERSION}`);
+      continue;
+    }
+    const result = publishOnePackage(pkg);
     if (result.status !== 0) {
-      if (/(E401|ENEEDAUTH|one-time pass|otp|2fa|login|authenticate)/i.test(output)) {
-        console.log('NPM_AUTH_REQUIRED action=publish-authentication');
-        console.log('NPM_LOGIN_COMMAND npm login');
-        console.log(`NPM_CONTINUE_COMMAND node ${
-          path.join(OPEN_SDK, 'scripts', 'publish_npm_alpha.mjs')
-        } --publish`);
+      if (result.interactive) {
+        console.log(
+          `NPM_PUBLISH_AUTH_INCOMPLETE package=${pkg.name} exit=${result.status}`,
+        );
+        console.log(
+          `NPM_RETRY_COMMAND ${publishContinuation('--interactive-auth')}`,
+        );
+        return false;
+      }
+      if (/(E401|E403|ENEEDAUTH|EOTP|one-time pass|otp|2fa|login|authenticate)/i.test(
+        result.output,
+      )) {
+        console.log(
+          `NPM_AUTH_REQUIRED action=publish-authentication package=${pkg.name}`,
+        );
+        console.log(
+          `NPM_INTERACTIVE_COMMAND ${publishContinuation('--interactive-auth')}`,
+        );
+        console.log(
+          `NPM_OTP_COMMAND ${publishContinuation('--otp=<6-digit-code>')}`,
+        );
         return false;
       }
       throw new Error(
-        `npm publish failed for ${pkg.name} with ${result.status}\n${output}`,
+        `npm publish failed for ${pkg.name} with ${result.status}\n${
+          result.output
+        }`,
       );
     }
     const registry = npm([
