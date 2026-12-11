@@ -209,6 +209,85 @@ onFrame(({ timeSec }) => {
 });
 ```
 
+## Director stage
+
+`CasimirDirectorStage` is the semantic layer used by Web 3D tools, code-first
+video agents, and MCP director tools. It owns entities, named anchors, camera
+shots, skinned actions, gaze, Jolt body bindings, audio tracks, WAV visemes,
+telemetry, and deterministic state hashing. The class does not statically import
+Three.js or require the native host, so importing and inspecting the asset and
+anchor catalog is safe in Node and standard browsers.
+
+```js
+import {
+  CasimirD3D12Renderer,
+  CasimirDirectorStage,
+} from '@casimir-gpu/three';
+
+const renderer = new CasimirD3D12Renderer({ canvas });
+await renderer.init();
+
+const stage = new CasimirDirectorStage({
+  renderer,
+  scene,
+  camera,
+});
+const assets = stage.listAssets();
+const anchors = stage.queryAnchors({ tag: 'actor' });
+const actor = stage.spawnEntity({
+  assetId: 'character_actor',
+  anchorId: 'center_stage',
+});
+
+stage.setAnimPose(actor.entityId, {
+  action: 'walk',
+  walkTo: [0.8, 0, 0.2],
+  expression: 'focused',
+});
+stage.setAnimPose(actor.entityId, {
+  action: 'talk',
+  additive: true,
+});
+stage.setLookAt(actor.entityId, 'camera', { weight: 0.85 });
+
+await stage.addAudioLipsync({
+  uri: 'casimir-asset://showcase/dialogue.wav',
+  targetEntityId: actor.entityId,
+});
+stage.setCameraShot({
+  preset: 'dolly',
+  targetEntityId: actor.entityId,
+  distance: 7,
+  elevation: 2.8,
+  dollyEnd: [5.5, 3, 5.2],
+  durationSec: 3,
+});
+
+const video = await stage.renderOffscreen({
+  outputPath: 'casimir-asset://exports/director.mp4',
+  width: 1920,
+  height: 1080,
+  fps: 60,
+  totalFrames: 180,
+});
+console.log(video.stateHash, stage.getTelemetry());
+await stage.dispose();
+```
+
+`step(dt, timeSec)` and the exporter's `onStep` callback are the only timeline
+inputs. The stage never samples wall-clock time or random values. Its 16-digit
+FNV-1a state hash covers entity transforms, bone matrices, morph weights, action
+time, gaze, physics-bound entity transforms, and the camera.
+
+Anchors expose both a placement point and bounds with an explicit `surfaceY`.
+Spawning with `anchorId` places the asset's local minimum Y on that surface.
+`drop_zone` is useful for stacked physics demonstrations; `table_top` adds a
+known elevated surface without guessing coordinates.
+
+External assets register a `casimir-asset://` identifier, dimensions,
+capabilities, and an optional object factory. Built-in procedural assets cover
+an actor, crates, spheres, capsules, pillars, a table, and the stage floor.
+
 ## Runtime behavior
 
 Native rendering requires the Casimir host. Standard browsers and Node receive

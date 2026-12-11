@@ -24,3 +24,6 @@ export {
   buildVisemeEnvelopeFromWav,
   sampleVisemeWeights,
 } from './audio_lipsync.mjs';
+export {
+  CasimirDirectorStage,
+} from './director_stage.mjs';

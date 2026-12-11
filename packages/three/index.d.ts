@@ -815,6 +815,379 @@ export class CasimirOfflineExporter {
   dispose(): Promise<void>;
 }
 
+export type CasimirDirectorAssetKind =
+  | 'character'
+  | 'prop'
+  | 'environment'
+  | 'audio';
+
+export type CasimirDirectorAction =
+  | 'idle'
+  | 'walk'
+  | 'wave'
+  | 'talk'
+  | 'sit';
+
+export type CasimirDirectorExpression =
+  | 'neutral'
+  | 'happy'
+  | 'surprised'
+  | 'focused';
+
+export type CasimirDirectorShotPreset =
+  | 'wide'
+  | 'medium'
+  | 'closeup'
+  | 'over_shoulder'
+  | 'orbit'
+  | 'dolly';
+
+export type CasimirDirectorPoint =
+  | readonly [number, number, number]
+  | Float32Array
+  | Vec3Like;
+
+export type CasimirDirectorQuaternion =
+  | readonly [number, number, number, number]
+  | Float32Array
+  | CasimirPhysicsQuat;
+
+export interface CasimirDirectorBounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+export interface CasimirDirectorAsset {
+  id: string;
+  kind: CasimirDirectorAssetKind;
+  bounds: [number, number, number];
+  capabilities: readonly string[];
+  builtIn: boolean;
+}
+
+export interface CasimirDirectorExternalAssetInput {
+  id: `casimir-asset://${string}`;
+  kind: CasimirDirectorAssetKind;
+  bounds:
+    | readonly [number, number, number]
+    | { width: number; height: number; depth: number };
+  capabilities?: string | readonly string[];
+  dimensions?: unknown;
+  material?: ThreeMaterialLike;
+  createObject?: (context: {
+    entityId: string;
+    asset: CasimirDirectorAsset;
+    material: ThreeMaterialLike;
+    spec: {
+      position: [number, number, number];
+      rotation: [number, number, number, number];
+      scale: [number, number, number];
+    };
+  }) => ThreeObjectLike;
+}
+
+export interface CasimirDirectorAnchor {
+  id: string;
+  kind: 'ground' | 'mark' | 'surface' | 'zone' | 'custom';
+  position: [number, number, number];
+  rotationY: number;
+  bounds: CasimirDirectorBounds;
+  surfaceY: number;
+  tags: string[];
+}
+
+export interface CasimirDirectorAnchorInput {
+  id: string;
+  kind?: CasimirDirectorAnchor['kind'];
+  position: CasimirDirectorPoint;
+  rotationY?: number;
+  bounds?:
+    | CasimirDirectorBounds
+    | {
+      width: number;
+      height: number;
+      depth: number;
+    };
+  size?: readonly [number, number, number];
+  surfaceY?: number;
+  tags?: string | readonly string[];
+}
+
+export interface CasimirDirectorAnchorFilter {
+  tag?: string;
+  kind?: CasimirDirectorAnchor['kind'];
+  near?:
+    | CasimirDirectorPoint
+    | {
+      point?: CasimirDirectorPoint;
+      position?: CasimirDirectorPoint;
+      radius?: number;
+    };
+  limit?: number;
+}
+
+export interface CasimirDirectorSpawnSpec {
+  assetId: string;
+  entityId?: string;
+  anchorId?: string;
+  offset?: CasimirDirectorPoint;
+  position?: CasimirDirectorPoint;
+  rotation?: CasimirDirectorQuaternion;
+  scale?: number | CasimirDirectorPoint;
+  color?: string | number | ColorLike;
+  material?: ThreeMaterialLike;
+  visible?: boolean;
+  object?: ThreeObjectLike;
+}
+
+export interface CasimirDirectorEntityPhysics {
+  bodyId: number;
+  motionType: 'dynamic' | 'static' | 'kinematic';
+  shape: 'box' | 'sphere' | 'capsule';
+  moved: boolean;
+}
+
+export interface CasimirDirectorEntity {
+  entityId: string;
+  assetId: string;
+  kind: CasimirDirectorAssetKind;
+  objectType: string;
+  anchorId: string | null;
+  anchorSurfaceY: number | null;
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  scale: [number, number, number];
+  bounds: CasimirDirectorBounds;
+  action: CasimirDirectorAction;
+  expression: CasimirDirectorExpression;
+  physics: CasimirDirectorEntityPhysics | null;
+  visemes: CasimirVisemeWeights;
+}
+
+export interface CasimirDirectorBodySpec {
+  motionType?: 'dynamic' | 'static' | 'kinematic';
+  shape?: 'box' | 'sphere' | 'capsule';
+  mass?: number;
+  friction?: number;
+  restitution?: number;
+  linearVelocity?: CasimirDirectorPoint;
+  angularVelocity?: CasimirDirectorPoint;
+  linearDamping?: number;
+  angularDamping?: number;
+  isSensor?: boolean;
+}
+
+export interface CasimirDirectorBodyBinding {
+  entityId: string;
+  bodyId: number;
+  motionType: 'dynamic' | 'static' | 'kinematic';
+  shape: 'box' | 'sphere' | 'capsule';
+  dimensions: [number, number, number];
+  native: boolean;
+}
+
+export interface CasimirDirectorAnimPoseSpec {
+  action?: CasimirDirectorAction;
+  pose?: CasimirDirectorAction;
+  name?: CasimirDirectorAction;
+  speed?: number;
+  expression?: CasimirDirectorExpression;
+  walkTo?: CasimirDirectorPoint;
+  additive?: boolean;
+}
+
+export interface CasimirDirectorPose {
+  entityId: string;
+  action: CasimirDirectorAction;
+  overlayAction: CasimirDirectorAction | null;
+  expression: CasimirDirectorExpression;
+  speed: number;
+  walkTo: [number, number, number] | null;
+  actionTime: number;
+}
+
+export interface CasimirDirectorGaze {
+  direction: [number, number, number];
+  yaw: number;
+  pitch: number;
+  weight: number;
+}
+
+export interface CasimirDirectorLookAt {
+  entityId: string;
+  look: {
+    target: 'camera' | string | [number, number, number];
+    weight: number;
+  } | null;
+  gaze: CasimirDirectorGaze;
+}
+
+export interface CasimirDirectorAudioSpec {
+  uri: `casimir-asset://${string}`;
+  startSec?: number;
+  volume?: number;
+  loop?: boolean;
+  targetEntityId?: string;
+  wavBuffer?: ArrayBuffer | ArrayBufferView;
+  lipsyncFps?: number;
+}
+
+export interface CasimirDirectorAudioTrack {
+  id: string;
+  uri: `casimir-asset://${string}`;
+  startSec: number;
+  volume: number;
+  loop: boolean;
+  targetEntityId: string | null;
+  hasVisemeEnvelope: boolean;
+}
+
+export interface CasimirDirectorCameraShotSpec {
+  preset?: CasimirDirectorShotPreset;
+  targetEntityId?: string;
+  targetAnchorId?: string;
+  lookAt?: CasimirDirectorPoint;
+  fov?: number;
+  distance?: number;
+  elevation?: number;
+  orbitSpeed?: number;
+  dollyEnd?: CasimirDirectorPoint;
+  durationSec?: number;
+}
+
+export interface CasimirDirectorCameraShot {
+  preset: CasimirDirectorShotPreset;
+  targetEntityId: string | null;
+  targetAnchorId: string | null;
+  lookAt: [number, number, number] | null;
+  fov: number | null;
+  distance: number | null;
+  elevation: number | null;
+  orbitSpeed: number;
+  dollyEnd: [number, number, number] | null;
+  durationSec: number;
+  startTime: number;
+}
+
+export interface CasimirDirectorRenderSpec {
+  outputPath?: `casimir-asset://${string}`;
+  output?: `casimir-asset://${string}`;
+  width?: number;
+  height?: number;
+  fps?: number;
+  codec?: 'hevc10' | 'h264' | 'av1';
+  bitrateMbps?: number;
+  warmupFrames?: number;
+  durationSec?: number;
+  totalFrames?: number;
+  upscaler?: 'auto' | 'dlss_rr' | 'fsr3' | 'off';
+  quality?: 'auto' | 'native' | 'quality' | 'balanced' | 'performance';
+}
+
+export interface CasimirDirectorVerificationStats {
+  visemeActiveFrames: number;
+  visemeMaxWeight: number;
+  movedBodyCount: number;
+  actions: CasimirDirectorAction[];
+}
+
+export interface CasimirDirectorExportResult
+  extends CasimirOfflineExportResult {
+  fixedDt: number;
+  stateHash: string;
+  verification: CasimirDirectorVerificationStats;
+}
+
+export interface CasimirDirectorExportUnavailable {
+  unsupported: true;
+  reason: string;
+  stateHash: string;
+  audioTrackCount: number;
+}
+
+export interface CasimirDirectorGpuMemory {
+  usedBytes: number;
+  budgetBytes: number;
+  source: 'renderer.gpuMemory' | 'renderer.adapter';
+}
+
+export interface CasimirDirectorTelemetry {
+  isNative: boolean;
+  entityCount: number;
+  physicsBodyCount: number;
+  audioTrackCount: number;
+  activeShot: CasimirDirectorCameraShot | null;
+  timeSec: number;
+  rendererStats: CasimirRendererStats | Record<string, unknown>;
+  gpuMemory: CasimirDirectorGpuMemory;
+  errorSeq: number;
+  physicsErrorSeq: number;
+  lastExportStats: CasimirDirectorExportResult | null;
+  verification: CasimirDirectorVerificationStats;
+}
+
+export interface CasimirDirectorStageOptions {
+  renderer?: CasimirD3D12Renderer | ThreeRendererLike | null;
+  scene?: ThreeSceneLike;
+  camera?: ThreeCameraLike;
+  physicsWorld?: CasimirPhysicsWorld | null;
+  physicsOptions?: CasimirPhysicsWorldOptions;
+  THREE?: unknown;
+  maxBodies?: number;
+  gravity?: CasimirPhysicsVec3;
+}
+
+export interface CasimirDirectorStepResult {
+  timeSec: number;
+  dt: number;
+  entityCount: number;
+  stateHash: string;
+}
+
+/** Semantic, deterministic runtime for director and agent workflows. */
+export class CasimirDirectorStage {
+  constructor(options?: CasimirDirectorStageOptions);
+  readonly renderer: CasimirD3D12Renderer | ThreeRendererLike | null;
+  readonly scene: ThreeSceneLike;
+  readonly camera: ThreeCameraLike;
+  readonly disposed: boolean;
+  readonly timeSec: number;
+  readonly entityCount: number;
+  readonly audioTracks: readonly CasimirDirectorAudioTrack[];
+  readonly physicsWorld: CasimirPhysicsWorld;
+  registerAsset(asset: CasimirDirectorExternalAssetInput): CasimirDirectorAsset;
+  listAssets(): CasimirDirectorAsset[];
+  registerAnchor(anchor: CasimirDirectorAnchorInput): CasimirDirectorAnchor;
+  queryAnchors(filter?: CasimirDirectorAnchorFilter): CasimirDirectorAnchor[];
+  spawnEntity(spec: CasimirDirectorSpawnSpec): CasimirDirectorEntity;
+  removeEntity(entityId: string): boolean;
+  getEntity(entityId: string): CasimirDirectorEntity | null;
+  attachJoltBody(
+    entityId: string,
+    desc?: CasimirDirectorBodySpec,
+  ): CasimirDirectorBodyBinding;
+  setAnimPose(
+    entityId: string,
+    spec: CasimirDirectorAnimPoseSpec,
+  ): CasimirDirectorPose;
+  setLookAt(
+    entityId: string,
+    target: 'camera' | string | CasimirDirectorPoint | null,
+    options?: { weight?: number },
+  ): CasimirDirectorLookAt;
+  addAudioLipsync(
+    spec: CasimirDirectorAudioSpec,
+  ): Promise<CasimirDirectorAudioTrack>;
+  setCameraShot(spec?: CasimirDirectorCameraShotSpec): CasimirDirectorCameraShot;
+  renderOffscreen(
+    spec?: CasimirDirectorRenderSpec,
+  ): Promise<CasimirDirectorExportResult | CasimirDirectorExportUnavailable>;
+  getTelemetry(): CasimirDirectorTelemetry;
+  computeStateHash(): string;
+  step(dt: number, timeSec: number): CasimirDirectorStepResult;
+  dispose(): Promise<void>;
+}
+
 export class CasimirD3D12Renderer {
   constructor(options?: CasimirD3D12RendererOptions);
   readonly domElement: RenderCanvasLike | null;

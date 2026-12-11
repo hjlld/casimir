@@ -1,5 +1,6 @@
 import {
   CasimirD3D12Renderer,
+  CasimirDirectorStage,
   CasimirMeshletAsset,
   CasimirOfflineExporter,
   CasimirPhysicsWorld,
@@ -12,6 +13,11 @@ import {
   sampleVisemeWeights,
   validateCasimirAssetUri,
   type CasimirDeformationMotionDiagnostics,
+  type CasimirDirectorAsset,
+  type CasimirDirectorAnchor,
+  type CasimirDirectorEntity,
+  type CasimirDirectorExportResult,
+  type CasimirDirectorTelemetry,
   type CasimirOfflineExportResult,
   type CasimirOfflineStepResult,
   type CasimirVisemeEnvelope,
@@ -130,6 +136,58 @@ const physics = new CasimirPhysicsWorld({
   maxContactEvents: 1024,
   gravity: [0, -9.81, 0],
 });
+const director = new CasimirDirectorStage({
+  renderer,
+  scene,
+  camera,
+  physicsWorld: physics,
+  gravity: [0, -9.81, 0],
+});
+const directorAssets: CasimirDirectorAsset[] = director.listAssets();
+const directorAnchors: CasimirDirectorAnchor[] = director.queryAnchors({
+  tag: 'standard',
+  near: [0, 1, 0],
+  limit: 8,
+});
+const directorEntity: CasimirDirectorEntity = director.spawnEntity({
+  assetId: 'character_actor',
+  anchorId: 'center_stage',
+  offset: [0, 0, 0],
+});
+director.setAnimPose(directorEntity.entityId, {
+  action: 'walk',
+  expression: 'focused',
+  walkTo: [1, 0, 0],
+  speed: 1,
+});
+director.setAnimPose(directorEntity.entityId, {
+  action: 'talk',
+  additive: true,
+});
+director.setLookAt(directorEntity.entityId, 'camera', { weight: 1 });
+director.setCameraShot({
+  preset: 'dolly',
+  targetEntityId: directorEntity.entityId,
+  dollyEnd: [5, 3, 5],
+  durationSec: 3,
+});
+const directorTelemetry: CasimirDirectorTelemetry =
+  director.getTelemetry();
+const directorHash: string = director.computeStateHash();
+const directorExport: Promise<
+  CasimirDirectorExportResult | { unsupported: true }
+> = director.renderOffscreen({
+  outputPath: 'casimir-asset://exports/director.mp4',
+  totalFrames: 180,
+  fps: 60,
+  width: 1920,
+  height: 1080,
+});
+void directorAssets;
+void directorAnchors;
+void directorTelemetry;
+void directorHash;
+void directorExport;
 const offlineExporter = new CasimirOfflineExporter(renderer, scene, camera, {
   width: 1920,
   height: 1080,
