@@ -20,3 +20,7 @@ export {
 } from './material_flags.mjs';
 export { CasimirPhysicsWorld } from './physics_bridge.mjs';
 export { CasimirOfflineExporter } from './offline_exporter.mjs';
+export {
+  buildVisemeEnvelopeFromWav,
+  sampleVisemeWeights,
+} from './audio_lipsync.mjs';

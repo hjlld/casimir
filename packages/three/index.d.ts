@@ -690,12 +690,61 @@ export interface CasimirOfflineExportOptions {
   codec?: 'hevc10' | 'h264' | 'av1';
   bitrateMbps?: number;
   warmupFrames?: number;
+  audioTracks?: CasimirOfflineAudioTrackOptions[];
   physicsWorld?: CasimirPhysicsWorld | {
     step(dt: number): unknown;
     syncTransforms(): unknown;
   } | null;
   onStep?: (context: CasimirOfflineStepContext) => void;
 }
+
+export interface CasimirOfflineAudioTrackOptions {
+  uri: `casimir-asset://${string}`;
+  startSec?: number;
+  volume?: number;
+  loop?: boolean;
+}
+
+export interface CasimirVisemeWeights {
+  jawOpen: number;
+  visemeAa: number;
+  visemeEe: number;
+  visemeOo: number;
+  energy: number;
+}
+
+export interface CasimirVisemeEnvelope {
+  readonly channelNames: readonly (
+    'jawOpen' | 'visemeAa' | 'visemeEe' | 'visemeOo' | 'energy'
+  )[];
+  readonly jawOpen: Float32Array;
+  readonly visemeAa: Float32Array;
+  readonly visemeEe: Float32Array;
+  readonly visemeOo: Float32Array;
+  readonly energy: Float32Array;
+  readonly sampleRate: number;
+  readonly channels: 1 | 2;
+  readonly durationSec: number;
+  readonly fps: number;
+  readonly frameCount: number;
+  readonly normalizedGain: number;
+}
+
+export interface CasimirVisemeEnvelopeOptions {
+  fps?: number;
+}
+
+/** Parses PCM/float WAV bytes without Web Audio or platform decoders. */
+export function buildVisemeEnvelopeFromWav(
+  wav: ArrayBuffer | ArrayBufferView,
+  options?: CasimirVisemeEnvelopeOptions,
+): CasimirVisemeEnvelope;
+
+/** Samples the deterministic interpolated viseme pose at exact simulation time. */
+export function sampleVisemeWeights(
+  envelope: CasimirVisemeEnvelope,
+  timeSec: number,
+): CasimirVisemeWeights;
 
 export interface CasimirOfflineStepContext {
   frameIndex: number;
@@ -728,6 +777,7 @@ export interface CasimirOfflineExportResult {
   totalFrames: number;
   warmupFrames: number;
   recorderStats: import('../gpu/index.js').CasimirRecorderStats;
+  audioTrackCount: number;
   elapsedWallMs: number;
   effectiveExportFps: number;
 }
@@ -753,6 +803,7 @@ export class CasimirOfflineExporter {
   readonly frameIndex: number;
   readonly timeSec: number;
   readonly recordedFrames: number;
+  readonly audioTrackCount: number;
   readonly recorderStats: import('../gpu/index.js').CasimirRecorderStats;
   start(): Promise<this>;
   stepFrame(dt?: number): CasimirOfflineStepResult;

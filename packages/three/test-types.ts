@@ -8,10 +8,14 @@ import {
   ChromeUnlimitedThreeAdapter,
   DirectStorageLoader,
   SceneSyncBridge,
+  buildVisemeEnvelopeFromWav,
+  sampleVisemeWeights,
   validateCasimirAssetUri,
   type CasimirDeformationMotionDiagnostics,
   type CasimirOfflineExportResult,
   type CasimirOfflineStepResult,
+  type CasimirVisemeEnvelope,
+  type CasimirVisemeWeights,
   type CasimirPresentationBackend,
   type CasimirRendererStats,
   type ThreeCameraLike,
@@ -134,6 +138,18 @@ const offlineExporter = new CasimirOfflineExporter(renderer, scene, camera, {
   warmupFrames: 12,
   outputPath: 'casimir-asset://exports/test.mp4',
   physicsWorld: physics,
+  audioTracks: [
+    {
+      uri: 'casimir-asset://exports/voice.wav',
+      startSec: 0.25,
+      volume: 1,
+    },
+    {
+      uri: 'casimir-asset://exports/bgm.mp3',
+      volume: 0.35,
+      loop: true,
+    },
+  ],
   onStep: (context) => {
     const deterministicTime: number = context.timeSec;
     const deterministicDt: number = context.dt;
@@ -153,6 +169,11 @@ const offlineRange: Promise<CasimirOfflineExportResult> =
     },
   });
 void offlineRange;
+const visemeEnvelope: CasimirVisemeEnvelope =
+  buildVisemeEnvelopeFromWav(new ArrayBuffer(0), { fps: 60 });
+const visemePose: CasimirVisemeWeights =
+  sampleVisemeWeights(visemeEnvelope, 1 / 60);
+void visemePose.jawOpen;
 const physicsCapacity: number = physics.maxBodies;
 const rayScratchCapacity: number = physics.raycastScratch.origins.length;
 void physicsCapacity;

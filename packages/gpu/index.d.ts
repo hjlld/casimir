@@ -110,6 +110,10 @@ export type CasimirFenceResource = CasimirGpuResource<'fence', CasimirFenceHandl
 /** Owner of a live NVENC session with a muxed output file. */
 export interface CasimirHardwareRecorderResource
   extends CasimirGpuResource<'recorder', CasimirRecorderHandle> {
+  /** Number of accepted external audio tracks. */
+  readonly audioTrackCount: number;
+  /** Registers one authorized WAV or MP3 track before finish(). */
+  addAudioTrack(desc: CasimirRecorderAudioTrackDescriptor): boolean;
   /** Encodes one native texture at its current completed contents. */
   recordTexture(
     texture: CasimirTextureResource | CasimirTextureHandle,
@@ -131,6 +135,8 @@ export interface CasimirRecorderStats {
   cpuPixelReadback: boolean;
   encodedFrames: number;
   droppedFrames: number;
+  /** Number of tracks registered for LGPL AAC muxing. */
+  audioTrackCount?: number;
   avgEncodeMs: number;
   codec: 'h264' | 'hevc' | 'av1' | string;
   hdr10Bit: boolean;
@@ -684,6 +690,18 @@ export interface CasimirHardwareRecorderDescriptor {
   outputUri: `casimir-asset://${string}`;
 }
 
+/** One authorized external audio source mixed into a recorder output. */
+export interface CasimirRecorderAudioTrackDescriptor {
+  /** Mounted `.wav` or `.mp3` asset URI. */
+  assetUri: `casimir-asset://${string}`;
+  /** Delay before the first sample is heard. Defaults to zero. */
+  startSec?: number;
+  /** Linear gain in the inclusive range 0..4. Defaults to one. */
+  volume?: number;
+  /** Repeats the source until the exact encoder timeline ends. */
+  loop?: boolean;
+}
+
 /** Static HDR color metadata retained with a decoded video texture. */
 export interface CasimirVideoColorMetadata {
   /** Transfer function such as `pq` or `hlg`. */
@@ -1130,6 +1148,11 @@ export interface CasimirNativeGpuDevice {
   createHardwareRecorder(
     desc: CasimirHardwareRecorderDescriptor,
   ): CasimirHardwareRecorderResource;
+  /** Registers an external WAV or MP3 track on a hardware recorder. */
+  addRecorderAudioTrack(
+    recorder: CasimirHardwareRecorderResource | CasimirRecorderHandle,
+    desc: CasimirRecorderAudioTrackDescriptor,
+  ): boolean;
   /** Low-level raw recorder frame submission. */
   recordTexture(
     recorder: CasimirHardwareRecorderResource | CasimirRecorderHandle,

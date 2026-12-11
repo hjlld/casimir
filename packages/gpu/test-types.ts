@@ -8,6 +8,7 @@ import {
   type CasimirAnyHandle,
   type CasimirErrorCode,
   type CasimirGpuError,
+  type CasimirRecorderAudioTrackDescriptor,
   type CasimirRecorderStats,
   type CasimirRawGpuCommand,
 } from './index.js';
@@ -154,6 +155,19 @@ const hardwareRecorder = gpu.createHardwareRecorder({
 });
 const recorderStats: CasimirRecorderStats =
   hardwareRecorder.getStats();
+const voiceTrack: CasimirRecorderAudioTrackDescriptor = {
+  assetUri: 'casimir-asset://test/voice.wav',
+  startSec: 0.25,
+  volume: 1,
+  loop: false,
+};
+const addedTrack: boolean = hardwareRecorder.addAudioTrack(voiceTrack);
+const addedTrackLowLevel: boolean =
+  gpu.addRecorderAudioTrack(hardwareRecorder, {
+    assetUri: 'casimir-asset://test/bgm.mp3',
+    volume: 0.35,
+    loop: true,
+  });
 const zeroCopy: boolean = recorderStats.zeroCopyInput;
 const videoTexture = gpu.createVideoTexture(
   'casimir-asset://test/clip.mp4',
@@ -290,6 +304,8 @@ void assetQueued;
 void assetTextureQueued;
 void recorderAccepted;
 void recorderFinished;
+void addedTrack;
+void addedTrackLowLevel;
 void zeroCopy;
 void videoTexture;
 

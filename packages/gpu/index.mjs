@@ -84,8 +84,24 @@ function makeResource(raw, kind, handle) {
 
 function makeHardwareRecorder(raw, handle) {
   const resource = makeResource(raw, 'recorder', handle);
+  let audioTrackCount = 0;
   return {
     ...resource,
+    get audioTrackCount() { return audioTrackCount; },
+    addAudioTrack(desc = {}) {
+      if (!raw || typeof raw.addRecorderAudioTrack !== 'function' ||
+          !resource.handle) {
+        return false;
+      }
+      const accepted = !!raw.addRecorderAudioTrack(resource.handle, {
+        assetUri: String(desc.assetUri ?? ''),
+        startSec: Number(desc.startSec ?? 0),
+        volume: Number(desc.volume ?? 1),
+        loop: desc.loop === true,
+      });
+      if (accepted) audioTrackCount++;
+      return accepted;
+    },
     recordTexture(texture, frameIndex = 0) {
       if (!raw || typeof raw.recordTexture !== 'function' || !resource.handle) {
         return false;
@@ -312,6 +328,19 @@ export function requestCasimirGpuDevice() {
       const h = raw && typeof raw.createHardwareRecorder === 'function'
         ? raw.createHardwareRecorder(desc) : 0;
       return makeHardwareRecorder(raw, h);
+    },
+
+    addRecorderAudioTrack(recorder, desc = {}) {
+      if (recorder && typeof recorder.addAudioTrack === 'function') {
+        return recorder.addAudioTrack(desc);
+      }
+      if (!raw || typeof raw.addRecorderAudioTrack !== 'function') return false;
+      return !!raw.addRecorderAudioTrack(unwrap(recorder), {
+        assetUri: String(desc.assetUri ?? ''),
+        startSec: Number(desc.startSec ?? 0),
+        volume: Number(desc.volume ?? 1),
+        loop: desc.loop === true,
+      });
     },
 
     recordTexture(recorder, texture, frameIndex = 0) {

@@ -157,6 +157,10 @@ const exporter = new CasimirOfflineExporter(renderer, scene, camera, {
   warmupFrames: 12,
   physicsWorld,
   outputPath: 'casimir-asset://exports/demo_4k60.mp4',
+  audioTracks: [
+    { uri: 'casimir-asset://exports/voice.wav', startSec: 0.25 },
+    { uri: 'casimir-asset://exports/bgm.mp3', volume: 0.35, loop: true },
+  ],
   onStep({ timeSec, dt, isWarmup }) {
     updateAnimation(timeSec, dt, { isWarmup });
   },
@@ -170,6 +174,7 @@ const result = await exporter.renderRange({
   },
 });
 console.log(result.recorderStats);
+console.log(result.audioTrackCount);
 await exporter.dispose();
 ```
 
@@ -177,6 +182,32 @@ Warmup frames advance temporal render history but never advance the physics
 world or enter the encoder. Recording submits the renderer's top-down record
 target directly to the native shared D3D11/NVENC bridge. The output must be a
 write-authorized `casimir-asset://` URI ending in `.mp4` or `.mkv`.
+
+Each audio track is read-authorized through the same mount broker as other
+assets. Up to eight WAV or MP3 tracks are resampled to 48 kHz stereo, delayed,
+mixed, and encoded with FFmpeg's built-in LGPL AAC encoder while the HEVC stream
+is copied without recompression.
+
+## Deterministic WAV visemes
+
+`buildVisemeEnvelopeFromWav()` parses integer PCM and 32-bit IEEE-float WAV
+files directly. It returns 60 Hz-aligned `jawOpen`, `visemeAa`, `visemeEe`,
+`visemeOo`, and `energy` channels without depending on Web Audio decoding.
+
+```js
+import {
+  buildVisemeEnvelopeFromWav,
+  sampleVisemeWeights,
+} from '@casimir-gpu/three';
+
+const bytes = await (await fetch('casimir-asset://voice/dialogue.wav')).arrayBuffer();
+const envelope = buildVisemeEnvelopeFromWav(bytes, { fps: 60 });
+
+onFrame(({ timeSec }) => {
+  const pose = sampleVisemeWeights(envelope, timeSec);
+  face.morphTargetInfluences[0] = pose.jawOpen;
+});
+```
 
 ## Runtime behavior
 

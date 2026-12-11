@@ -6,6 +6,7 @@ const DEFAULT_FPS = 60;
 const DEFAULT_WARMUP_FRAMES = 12;
 const DEFAULT_CODEC = 'hevc10';
 const MAX_WAIT_FOR_FINISH_MS = 30000;
+const MAX_AUDIO_TRACKS = 8;
 const SUPPORTED_CODECS = new Set(['hevc10', 'h264', 'av1']);
 
 function positiveInteger(value, fallback, label) {
@@ -56,6 +57,41 @@ function validateOutputUri(outputPath) {
   return uri;
 }
 
+function normalizeAudioTracks(value) {
+  if (value == null) return Object.freeze([]);
+  if (!Array.isArray(value)) {
+    throw new TypeError('audioTracks must be an array');
+  }
+  if (value.length > MAX_AUDIO_TRACKS) {
+    throw new TypeError(`audioTracks supports at most ${MAX_AUDIO_TRACKS} entries`);
+  }
+  return Object.freeze(value.map((track, index) => {
+    if (!track || typeof track !== 'object') {
+      throw new TypeError(`audioTracks[${index}] must be an object`);
+    }
+    const uri = String(track.uri ?? '');
+    if (!/^casimir-asset:\/\/[^/?#\0]+\/[^?#\0]+\.(?:wav|mp3)$/i.test(uri)) {
+      throw new TypeError(
+        `audioTracks[${index}].uri must be an authorized WAV or MP3 asset URI`,
+      );
+    }
+    const startSec = Number(track.startSec ?? 0);
+    if (!Number.isFinite(startSec) || startSec < 0) {
+      throw new TypeError(`audioTracks[${index}].startSec must be non-negative`);
+    }
+    const volume = Number(track.volume ?? 1);
+    if (!Number.isFinite(volume) || volume < 0 || volume > 4) {
+      throw new TypeError(`audioTracks[${index}].volume must be in [0, 4]`);
+    }
+    return Object.freeze({
+      uri,
+      startSec,
+      volume,
+      loop: track.loop === true,
+    });
+  }));
+}
+
 function emptyRecorderStats() {
   return Object.freeze({
     backend: 'unavailable',
@@ -63,6 +99,7 @@ function emptyRecorderStats() {
     cpuPixelReadback: false,
     encodedFrames: 0,
     droppedFrames: 0,
+    audioTrackCount: 0,
     avgEncodeMs: 0,
     codec: '',
     hdr10Bit: false,
@@ -109,6 +146,8 @@ export class CasimirOfflineExporter {
       DEFAULT_WARMUP_FRAMES,
       'warmupFrames',
     );
+    this.audioTracks = normalizeAudioTracks(options.audioTracks);
+    this.audioTrackCount = 0;
     this.physicsWorld = options.physicsWorld ?? null;
     this.onStep =
       typeof options.onStep === 'function' ? options.onStep : null;
@@ -222,6 +261,27 @@ export class CasimirOfflineExporter {
           'Hardware recorder creation failed: ' +
           (error?.message || error?.code || 'unknown error'),
         );
+      }
+      for (const track of this.audioTracks) {
+        const accepted = this._recorder.addAudioTrack?.({
+          assetUri: track.uri,
+          startSec: track.startSec,
+          volume: track.volume,
+          loop: track.loop,
+        }) === true;
+        if (!accepted) {
+          const error = this._gpu.getLastError?.();
+          try {
+            this._recorder.destroy?.();
+          } catch {}
+          this._recorder = null;
+          this.audioTrackCount = 0;
+          throw new Error(
+            'Hardware recorder audio track registration failed: ' +
+            (error?.message || error?.code || 'unknown error'),
+          );
+        }
+        this.audioTrackCount++;
       }
       this.renderer.render(this.scene, this.camera);
       await delay(20);
@@ -454,6 +514,7 @@ export class CasimirOfflineExporter {
       totalFrames,
       warmupFrames: this.warmupFrames,
       recorderStats: { ...recorderStats },
+      audioTrackCount: this.audioTrackCount,
       elapsedWallMs: this.elapsedWallMs,
       effectiveExportFps: this.effectiveExportFps,
     };
