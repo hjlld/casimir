@@ -795,6 +795,8 @@ async function executeDirectorTool(name, args) {
         timeSec: preview.timeSec,
         captureMethod: preview.captureMethod,
         captureError: preview.captureError || null,
+        analysis: preview.analysis,
+        renderedFrames: preview.renderedFrames,
         sha256: crypto
           .createHash('sha256')
           .update(preview.pngBuffer)
@@ -816,11 +818,7 @@ async function executeDirectorTool(name, args) {
     }
 
     case 'render_offscreen':
-      return textResult(await bridge.callDirectorMethod(
-        'renderOffscreen',
-        [args],
-        7200000,
-      ));
+      return textResult(await bridge.renderDirectorOffscreen(args));
 
     case 'get_telemetry': {
       const [telemetry, hostStatus] = await Promise.all([

@@ -10,7 +10,7 @@
   "scripts": {
     "mcp": "node packages/mcp-server/bin/casimir-mcp.mjs",
     "mcp:http": "node packages/mcp-server/bin/casimir-mcp.mjs --http --port=3190",
-    "check:types": "tsc --noEmit -p packages/gpu/tsconfig.check.json && tsc --noEmit -p packages/jolt-physics/tsconfig.check.json && tsc --noEmit -p packages/three/tsconfig.check.json"
+    "check:types": "tsc --noEmit -p packages/gpu/tsconfig.check.json && tsc --noEmit -p packages/jolt-physics/tsconfig.check.json && tsc --noEmit -p packages/three/tsconfig.check.json && tsc --noEmit -p packages/mcp-server/tsconfig.check.json"
   },
   "devDependencies": {
     "typescript": "5.9.3"

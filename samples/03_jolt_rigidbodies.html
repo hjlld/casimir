@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>03 Jolt Rigid Bodies</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#070f15;color:#eaf8ff;font:13px system-ui}canvas{width:100%;height:100%;display:block}#hud{position:fixed;left:14px;top:14px;padding:10px 12px;border:1px solid #2d7268;border-radius:10px;background:#08151bcc;font:12px monospace}</style></head>
+<body><canvas id="c"></canvas><div id="hud">Jolt drop · 8 bodies</div><script type="module">
+import {CasimirD3D12Renderer,CasimirDirectorStage} from 'casimir://open-sdk/packages/three/index.mjs';
+const sample={name:'jolt_rigidbodies',frames:0,errorSeq:0,ready:false};window.__sample=sample;
+addEventListener('error',e=>{sample.errorSeq++;console.error(e.error||e.message)});
+addEventListener('unhandledrejection',e=>{sample.errorSeq++;console.error(e.reason)});
+const canvas=document.getElementById('c'),hud=document.getElementById('hud');
+const renderer=new CasimirD3D12Renderer({canvas,width:innerWidth,height:innerHeight,upscaler:'dlss_rr',upscalerQuality:'quality'});
+await renderer.init();
+window.__casimirRenderer=renderer;
+const stage=new CasimirDirectorStage({renderer,maxBodies:64});
+stage.scene.children.push({isLight:true,isPointLight:true,visible:true,position:{x:4,y:7,z:4},color:{r:1,g:.72,b:.45},intensity:130,distance:36});
+stage.spawnEntity({assetId:'environment_floor',anchorId:'stage_floor',color:'#0c1920'});
+for(let i=0;i<8;i++){
+ const asset=['prop_crate','prop_sphere','prop_capsule'][i%3];
+ const entity=stage.spawnEntity({assetId:asset,entityId:`jolt-body-${i}`,anchorId:'drop_zone',offset:[(i%4-1.5)*.78,Math.floor(i/4)*.9,0],color:['#d98234','#36baa7','#745bdc'][i%3]});
+ stage.attachJoltBody(entity.entityId,{motionType:'dynamic',shape:i%3===1?'sphere':i%3===2?'capsule':'box',mass:.8,friction:.55});
+}
+stage.setCameraShot({preset:'wide',targetAnchorId:'drop_zone',fov:42,distance:10,elevation:4.4});
+addEventListener('resize',()=>renderer.setSize(innerWidth,innerHeight));
+function tick(){
+ stage.step(1/60,(sample.frames+1)/60);renderer.render(stage.scene,stage.camera);sample.frames++;
+ if(sample.frames>=60){const t=stage.getTelemetry();sample.ready=true;sample.errorSeq=Math.max(sample.errorSeq,Number(t.rendererStats.errorSeq||0),Number(t.physicsErrorSeq||0));sample.metrics={entities:t.entityCount,bodies:t.physicsBodyCount,moved:t.verification.movedBodyCount};hud.textContent=`Jolt bodies ${t.physicsBodyCount} · moved ${t.verification.movedBodyCount}`;}
+ else requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script></body></html>

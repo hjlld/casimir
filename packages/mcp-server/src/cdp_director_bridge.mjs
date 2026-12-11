@@ -2,8 +2,10 @@
 
 import fs from 'node:fs';
 import { callCasimirPipe } from './pipe_client.mjs';
-import { bmpBufferToPngBuffer } from './bmp_to_png.mjs';
-import { downsamplePngBuffer } from './png_preview.mjs';
+import {
+  analyzePngPixels,
+  downsamplePngBuffer,
+} from './png_preview.mjs';
 
 export const DEFAULT_CDP_URL = 'http://127.0.0.1:19222';
 export const DEFAULT_DIRECTOR_URL =
@@ -369,6 +371,27 @@ export class CdpDirectorBridge {
     return this.connection.evaluate(expression, timeoutMs);
   }
 
+  async renderDirectorOffscreen(args = {}, timeoutMs = 7200000) {
+    await this.ensureConnected();
+    const argsLiteral = JSON.stringify(JSON.stringify(args));
+    return this.connection.evaluate(`(async () => {
+      const stage = window.__casimirDirector;
+      if (!stage || typeof stage.renderOffscreen !== 'function') {
+        throw new Error('Director renderOffscreen is unavailable');
+      }
+      window.__casimirPauseLiveRender = true;
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      try {
+        const renderArgs = JSON.parse(${argsLiteral});
+        return await stage.renderOffscreen(renderArgs);
+      } finally {
+        window.__casimirPauseLiveRender = false;
+      }
+    })()`, timeoutMs);
+  }
+
   async captureDirectorPreviewPng(options = {}) {
     await this.ensureConnected();
     const maxWidth = finiteInteger(options.maxWidth, 1280, 1, 4096);
@@ -386,39 +409,64 @@ export class CdpDirectorBridge {
     await this.callDirectorMethod('step', [1 / 60, nextTime], 60000);
 
     await this.connection.send('Page.enable', {}, 10000);
-    let previousHudDisplay = '';
-    let metricsSet = false;
+    let hudState = null;
     try {
-      previousHudDisplay = await this.connection.evaluate(`(() => {
+      hudState = await this.connection.evaluate(`(() => {
         const hud = document.getElementById('hud');
-        if (!hud) return '';
-        const previous = hud.style.display;
+        if (!hud) return null;
+        const state = {
+          display: hud.style.display,
+          hadHiddenClass: hud.classList.contains('hidden'),
+        };
         hud.classList.add('hidden');
-        return previous;
+        return state;
       })()`, 10000);
-      await this.connection.send('Emulation.setDeviceMetricsOverride', {
-        width: maxWidth,
-        height: maxHeight,
-        deviceScaleFactor: 1,
-        mobile: false,
-        screenWidth: maxWidth,
-        screenHeight: maxHeight,
-      }, 10000);
-      metricsSet = true;
-      await this.connection.evaluate(`(async () => {
+
+      const warmupDeadline = Date.now() + 30000;
+      while (Date.now() < warmupDeadline) {
+        const warmup = await this.connection.evaluate(`(() => {
+          const stage = window.__casimirDirector;
+          return stage.renderer?.getWarmupState?.() || { active: false };
+        })()`, 10000);
+        if (warmup?.active !== true) break;
+        await sleep(80);
+      }
+      const finalWarmup = await this.connection.evaluate(`(() => {
         const stage = window.__casimirDirector;
-        stage.renderer?.setSimulationTime?.(stage.timeSec);
-        stage.renderer?.render?.(stage.scene, stage.camera);
-        await new Promise((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve)),
-        );
-        return true;
+        return stage.renderer?.getWarmupState?.() || { active: false };
+      })()`, 10000);
+      if (finalWarmup?.active === true) {
+        throw new Error('Director renderer warmup did not complete');
+      }
+
+      const frameResult = await this.connection.evaluate(`(async () => {
+        const stage = window.__casimirDirector;
+        const renderer = stage.renderer;
+        const stats = () => renderer?.getStats?.() || {};
+        const previous = [];
+        for (let frame = 0; frame < 6; frame++) {
+          const before = Number(stats().framesExecuted || 0);
+          const deadline = performance.now() + 5000;
+          while (Number(stats().framesExecuted || 0) <= before) {
+            if (performance.now() >= deadline) {
+              throw new Error('Native renderer frame did not advance');
+            }
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          );
+          previous.push(Number(stats().framesExecuted || 0));
+        }
+        return {
+          frames: previous,
+          errorSeq: Number(stats().errorSeq || 0),
+          warmup: renderer?.getWarmupState?.() || null,
+        };
       })()`, 30000);
       if (waitMs > 0) await sleep(waitMs);
-      let pngBuffer;
-      let captureMethod = 'capture_window';
-      let captureError = '';
-      try {
+
+      const captureOnce = async () => {
         const capture = await callCasimirPipe(
           {
             method: 'capture_window',
@@ -431,55 +479,47 @@ export class CdpDirectorBridge {
         if (!capture?.ok || !capture.path || !fs.existsSync(capture.path)) {
           throw new Error(`capture_window failed: ${JSON.stringify(capture)}`);
         }
-        pngBuffer = downsamplePngBuffer(
+        return downsamplePngBuffer(
           fs.readFileSync(capture.path),
           maxWidth,
           maxHeight,
         ).buffer;
-      } catch (error) {
-        captureError = String(error?.message || error);
-        try {
-          captureMethod = 'dump_frame';
-          const dump = await callCasimirPipe(
-            { method: 'dump_frame' },
-            15000,
-          );
-          if (!dump?.ok || !dump.prefix) {
-            throw new Error(`dump_frame failed: ${JSON.stringify(dump)}`);
+      };
+
+      let pngBuffer = await captureOnce();
+      let analysis = analyzePngPixels(pngBuffer);
+      if (analysis.lumaStddev < 8 ||
+          analysis.nonBlackRatio < 0.05 ||
+          analysis.uniqueQuantizedColors < 16) {
+        await this.connection.evaluate(`(async () => {
+          const stage = window.__casimirDirector;
+          const renderer = stage.renderer;
+          const before = Number(renderer?.getStats?.().framesExecuted || 0);
+          const deadline = performance.now() + 5000;
+          while (Number(renderer?.getStats?.().framesExecuted || 0) <
+                 before + 3) {
+            if (performance.now() >= deadline) {
+              throw new Error('Preview refresh frames did not complete');
+            }
+            await new Promise((resolve) => requestAnimationFrame(resolve));
           }
-          const outputPath = `${dump.prefix}_out.bmp`;
-          const originalPath = `${dump.prefix}_orig.bmp`;
-          const bmpPath = fs.existsSync(outputPath) ? outputPath : originalPath;
-          if (!fs.existsSync(bmpPath)) {
-            throw new Error('dump_frame completed without a BMP output');
-          }
-          pngBuffer = bmpBufferToPngBuffer(
-            fs.readFileSync(bmpPath),
-            { maxWidth, maxHeight },
+          await new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
           );
-        } catch (dumpFailure) {
-          captureError = `${captureError}; ${String(
-            dumpFailure?.message || dumpFailure,
-          )}`;
-          captureMethod = 'cdp-screenshot';
-          const screenshot = await this.connection.send(
-            'Page.captureScreenshot',
-            {
-              format: 'png',
-              fromSurface: true,
-              captureBeyondViewport: false,
-            },
-            60000,
-          );
-          if (!screenshot?.data) {
-            throw new Error('Page.captureScreenshot returned no PNG data');
-          }
-          pngBuffer = downsamplePngBuffer(
-            Buffer.from(screenshot.data, 'base64'),
-            maxWidth,
-            maxHeight,
-          ).buffer;
-        }
+          return true;
+        })()`, 30000);
+        pngBuffer = await captureOnce();
+        analysis = analyzePngPixels(pngBuffer);
+      }
+      if (analysis.lumaStddev < 8 ||
+          analysis.nonBlackRatio < 0.05 ||
+          analysis.uniqueQuantizedColors < 16) {
+        throw new Error(
+          'capture_window returned a flat preview: ' +
+          `lumaStddev=${analysis.lumaStddev.toFixed(3)}, ` +
+          `nonBlackRatio=${analysis.nonBlackRatio.toFixed(3)}, ` +
+          `uniqueQuantizedColors=${analysis.uniqueQuantizedColors}`,
+        );
       }
       const dimensions = pngDimensions(pngBuffer);
       if (dimensions.width > maxWidth || dimensions.height > maxHeight) {
@@ -494,33 +534,28 @@ export class CdpDirectorBridge {
         height: dimensions.height,
         bytes: pngBuffer.length,
         timeSec: nextTime,
-        captureMethod,
-        captureError,
+        captureMethod: 'capture_window',
+        captureError: '',
+        analysis: {
+          lumaMean: analysis.lumaMean,
+          lumaStddev: analysis.lumaStddev,
+          nonBlackRatio: analysis.nonBlackRatio,
+          uniqueQuantizedColors: analysis.uniqueQuantizedColors,
+        },
+        renderedFrames: frameResult.frames,
       };
     } finally {
-      if (metricsSet) {
+      if (hudState) {
         try {
-          await this.connection.send(
-            'Emulation.clearDeviceMetricsOverride',
-            {},
-            10000,
-          );
-          await this.connection.evaluate(`(async () => {
-            window.dispatchEvent(new Event('resize'));
-            await new Promise((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(resolve)),
-            );
-            return true;
-          })()`, 10000);
-        } catch {}
-      }
-      try {
         await this.connection.evaluate(`(() => {
           const hud = document.getElementById('hud');
-          if (hud) hud.style.display = ${JSON.stringify(previousHudDisplay)};
+          if (!hud) return true;
+          hud.style.display = ${JSON.stringify(hudState.display)};
+          if (!${hudState.hadHiddenClass}) hud.classList.remove('hidden');
           return true;
         })()`, 10000);
-      } catch {}
+        } catch {}
+      }
     }
   }
 

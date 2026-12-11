@@ -71,9 +71,11 @@ These retain the original GPU, diagnostics, mount, and Code-to-Video behavior.
 `capture_preview` requests a viewport no larger than 1280×720, hides the
 inspection HUD, renders the current camera, and captures the GPU window through
 the Casimir Named Pipe. Oversized images are downsampled by the built-in PNG
-or BMP path without image-library dependencies; CDP screenshot capture remains
-a fallback. The image is validated before `image/png` base64 data is returned
-to the client.
+or BMP path without image-library dependencies. The bridge never changes the
+native viewport with device emulation; it waits for pipeline warmup and six real
+renderer frames first. Flat images are rejected using luminance variance,
+non-black coverage, and quantized color-diversity checks before `image/png`
+base64 data is returned to the client.
 
 All tool failures return:
 

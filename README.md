@@ -349,13 +349,29 @@ use CDP at `http://127.0.0.1:19222`; start Casimir with `--remote-debugging-port
 Start it with `node packages/mcp-server/bin/casimir-mcp.mjs`, or `--http --port=3190` for a
 long-lived server.
 
-## 6. Agent skill
+Machine-oriented package and workflow index: `llms.txt`.
+
+## 6. Golden SDK samples
+
+These standalone pages use procedural zero-royalty content and are each under
+100 physical lines. Load them from `casimir://open-sdk/samples/`.
+
+| Sample | Covers |
+| :--- | :--- |
+| `01_hello_dxr_scene.html` | DXR scene and upscaler selection |
+| `02_skinned_viseme_actor.html` | Skinned actor, morph targets, visemes |
+| `03_jolt_rigidbodies.html` | Jolt drop and batched frame sync |
+| `04_character_raycast.html` | `CharacterVirtual`, rays, contact events |
+| `05_offline_4k60_av_export.html` | Media Foundation export and WAV visemes |
+| `06_director_one_shot.html` | Semantic `CasimirDirectorStage` workflow |
+
+## 7. Agent skill
 
 `skills/casimir/SKILL.md` is the agent-facing playbook: the mandatory capture-and-inspect loop,
 level and feature recipes, headless video flags, and the failure modes worth checking before a
 scene is declared done. Load it when an agent is asked to author or debug a 3D scene on Casimir.
 
-## 7. Examples
+## 8. Examples
 
 All examples ship as `casimir://examples/<file>` inside Casimir.
 
@@ -379,7 +395,7 @@ All examples ship as `casimir://examples/<file>` inside Casimir.
 | `16_gpu_video_zerocopy_and_rtpso.html` | RTPSO, hardware video, and NVENC recording |
 | `18_three_webgpu_native_renderer.html` | `@casimir-gpu/three` `CasimirD3D12Renderer` with WebGPU presentation shell (recommended template) |
 
-## 8. Fallback contract
+## 9. Fallback contract
 
 - `isNativeGpuAvailable()` and `client.isNative` are the only supported guards.
 - With no host, every method returns `false`, `0`, `null`, an empty array or a resource with
@@ -389,7 +405,7 @@ All examples ship as `casimir://examples/<file>` inside Casimir.
 - Pipelines keep running: `pipeline.update()` returns `false` and your own `renderer.render` still
   draws the scene.
 
-## 9. Known gaps
+## 10. Known gaps
 
 | Gap | Effect |
 | :--- | :--- |

@@ -7,5 +7,12 @@
     "casimir-mcp": "./bin/casimir-mcp.mjs"
   },
   "main": "src/server.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./src/server.mjs"
+    }
+  },
   "description": "Zero-dependency Casimir MCP server with legacy GPU tools and a deterministic semantic director loop over Named Pipe and CDP."
 }

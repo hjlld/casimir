@@ -109,6 +109,64 @@ function decodePngRgb(pngBuffer) {
   return { ...info, channels, pixels };
 }
 
+/**
+ * Computes programmatic liveness metrics without decoding through a browser.
+ */
+export function analyzePngPixels(pngBuffer) {
+  const decoded = decodePngRgb(pngBuffer);
+  const pixelCount = decoded.width * decoded.height;
+  const luma = new Float64Array(pixelCount);
+  const quantized = new Set();
+  let lumaSum = 0;
+  let lumaSquareSum = 0;
+  let nonBlackPixels = 0;
+  for (let pixel = 0; pixel < pixelCount; pixel++) {
+    const offset = pixel * decoded.channels;
+    const red = decoded.pixels[offset];
+    const green = decoded.pixels[offset + 1];
+    const blue = decoded.pixels[offset + 2];
+    const value = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    luma[pixel] = value;
+    lumaSum += value;
+    lumaSquareSum += value * value;
+    if (Math.max(red, green, blue) > 16) nonBlackPixels++;
+    quantized.add(
+      ((red >> 4) << 8) |
+      ((green >> 4) << 4) |
+      (blue >> 4),
+    );
+  }
+  const lumaMean = lumaSum / Math.max(1, pixelCount);
+  const variance = Math.max(
+    0,
+    lumaSquareSum / Math.max(1, pixelCount) - lumaMean * lumaMean,
+  );
+  return {
+    width: decoded.width,
+    height: decoded.height,
+    channels: decoded.channels,
+    pixels: decoded.pixels,
+    luma,
+    lumaMean,
+    lumaStddev: Math.sqrt(variance),
+    nonBlackRatio: nonBlackPixels / Math.max(1, pixelCount),
+    uniqueQuantizedColors: quantized.size,
+  };
+}
+
+export function meanAbsPixelDiff(left, right) {
+  if (!left || !right ||
+      left.width !== right.width || left.height !== right.height ||
+      left.channels !== right.channels) {
+    throw new Error('PNG pixel comparison requires identical dimensions');
+  }
+  let total = 0;
+  for (let index = 0; index < left.pixels.length; index++) {
+    total += Math.abs(left.pixels[index] - right.pixels[index]);
+  }
+  return total / Math.max(1, left.pixels.length);
+}
+
 function crc32(buffer) {
   let crc = 0xffffffff;
   for (let index = 0; index < buffer.length; index++) {

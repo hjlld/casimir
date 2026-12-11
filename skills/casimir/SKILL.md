@@ -194,6 +194,72 @@ For direct native recording, call `gpu.createHardwareRecorder()`, submit complet
 `recorder.recordTexture()`, and call `recorder.finish()` before navigation. Treat
 `apiSupport.videoEncode` as live-session truth.
 
+### Director pipeline with `CasimirDirectorStage`
+
+Use the semantic stage when an agent should not assemble matrices, skeletons,
+physics handles, camera state, audio tracks, and recorder state by hand.
+
+```js
+import {
+  CasimirDirectorStage,
+  buildVisemeEnvelopeFromWav,
+} from '@casimir-gpu/three';
+
+const stage = new CasimirDirectorStage({ renderer });
+stage.spawnEntity({ assetId: 'environment_floor', anchorId: 'stage_floor' });
+const actor = stage.spawnEntity({
+  assetId: 'character_actor',
+  anchorId: 'center_stage',
+});
+stage.setAnimPose(actor.entityId, { action: 'walk', walkTo: [0.6, 0, 0.2] });
+stage.setAnimPose(actor.entityId, { action: 'talk', additive: true });
+stage.setLookAt(actor.entityId, 'camera', { weight: 0.9 });
+stage.setCameraShot({
+  preset: 'dolly',
+  targetEntityId: actor.entityId,
+  dollyEnd: [5, 3, 5],
+  durationSec: 3,
+});
+```
+
+`CasimirOfflineExporter` runs a fixed `1 / fps` step and Media Foundation
+AAC/MP4 muxing. Do not depend on FFmpeg in the application process. Keep
+`zeroCopyInput === true`, `cpuPixelReadback === false`, and
+`droppedFrames === 0` as delivery assertions.
+
+`buildVisemeEnvelopeFromWav` is deterministic and supports mono/stereo integer
+PCM plus 32-bit float WAV. Fetch only an authorized `casimir-asset://` WAV.
+For Jolt, use one world, a fixed `1/60` step, one `syncTransforms()` per frame,
+and reusable batched TypedArray buffers.
+
+### 11 director MCP tools
+
+Start Casimir with `--remote-debugging-port=19222`, then use:
+
+| Tool | Contract |
+| :--- | :--- |
+| `list_assets` | Discover built-in assets and authorized mounts. |
+| `query_anchors` | Get exact placement, bounds, rotation, and `surfaceY`. |
+| `spawn_entity` | Spawn by asset ID and optional anchor. |
+| `attach_jolt_body` | Add dynamic/static/kinematic collision. |
+| `set_anim_pose` | Set idle, walk, wave, talk, sit, expression, and path. |
+| `set_look_at` | Aim at camera, entity, or world point. |
+| `add_audio_lipsync` | Add authorized WAV/MP3 and WAV visemes. |
+| `set_camera_shot` | Choose wide, medium, closeup, over-shoulder, orbit, or dolly. |
+| `capture_preview` | Return an active native-window PNG image. |
+| `render_offscreen` | Run deterministic zero-FFmpeg Media Foundation export. |
+| `get_telemetry` | Merge director and host diagnostics. |
+
+Use this loop: discover assets, query anchors, build and animate the scene,
+inspect `capture_preview`, adjust framing, then call `render_offscreen`.
+The preview bridge does not alter the viewport with emulation. It waits for
+native warmup and six real frames, captures the actual native window, and
+rejects flat PNGs whose luminance or color statistics indicate a black/gray
+failure.
+
+All MCP tool failures are structured `isError` text results and do not crash
+the server. Close stdin to release the CDP WebSocket and allow graceful exit.
+
 ## 7. Local assets
 
 Never hardcode a filesystem path. Ask the host what the user authorized with
@@ -214,6 +280,9 @@ For video, pass an authorized URI to `gpu.createVideoTexture(uri, descriptor)`. 
 resolves the Browser-authorized path, performs hardware decode, and returns a Bindless texture.
 Do not pass local filesystem paths to these APIs.
 
+Use only procedural or user-authorized assets. Never add copyrighted models,
+textures, music, voices, or fonts to a golden example.
+
 ## 8. Failure modes to check before reporting done
 
 | Symptom | Check |
@@ -224,8 +293,12 @@ Do not pass local filesystem paths to these APIs.
 | Pipeline did nothing in a standard browser | Expected. `isNative` is false and every call is a no-op. |
 | A feature silently vanished | Not allowed. Any fallback must be visible in diagnostics; report it instead of multiplying the effect by zero. |
 | Video is not deterministic | Animation read `performance.now()` deltas instead of the rAF timestamp. |
+| Director preview is flat | Wait for warmup and real frames; never change the native DX12 viewport with device emulation. |
+| Standard browser reports a missing host | Guard optional diagnostics, but imports and fallback lifecycle methods must remain no-throw. |
 
 ## 9. References
 
 - SDK reference: `../../README.md`
 - Atomic examples: `casimir://examples/`
+- Agent index: `../../llms.txt`
+- Golden samples: `casimir://open-sdk/samples/`
