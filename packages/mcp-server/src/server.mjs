@@ -1,12 +1,18 @@
 // @casimir-gpu/mcp — MCP 2024-11-05 Server (Stdio + Streamable-HTTP)
+
 import fs from 'node:fs';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { callCasimirPipe } from './pipe_client.mjs';
 import { bmpBufferToPngBuffer } from './bmp_to_png.mjs';
+import {
+  closeDirectorBridge,
+  requestDirectorBridge,
+} from './cdp_director_bridge.mjs';
 
 const SERVER_INFO = {
   name: '@casimir-gpu/mcp',
-  version: '1.0.0-alpha.1',
+  version: '1.0.0-alpha.2',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -23,23 +29,61 @@ const DEBUG_VIEW_MAP = {
   ssr: 5,
 };
 
-const TOOLS = [
+const VEC3_SCHEMA = {
+  type: 'array',
+  items: { type: 'number' },
+  minItems: 3,
+  maxItems: 3,
+};
+
+const VEC4_SCHEMA = {
+  type: 'array',
+  items: { type: 'number' },
+  minItems: 4,
+  maxItems: 4,
+};
+
+const LOOK_TARGET_SCHEMA = {
+  anyOf: [
+    { type: 'string', minLength: 1 },
+    VEC3_SCHEMA,
+  ],
+};
+
+const LEGACY_TOOLS = [
   {
     name: 'casimir_open_scene',
-    description: 'Open or navigate Casimir active viewport to a URL, local dev server, or casimir:// showcase (e.g. casimir://pathtrace/, casimir://demo/, http://localhost:5173).',
+    description:
+      'Open or navigate Casimir to a URL, local dev server, or casimir:// ' +
+      'showcase, including the director stage and existing Web 3D scenes.',
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'Target URL to open in Casimir.' },
-        newTab: { type: 'boolean', description: 'Open in a new tab instead of navigating active tab.', default: false },
-        mode: { type: 'string', enum: ['play', 'studio', 'render'], description: 'Optional workspace mode to switch into.' },
+        url: {
+          type: 'string',
+          minLength: 1,
+          description: 'Target URL to open in Casimir.',
+        },
+        newTab: {
+          type: 'boolean',
+          default: false,
+          description: 'Open in a new tab instead of the active tab.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['play', 'studio', 'render'],
+          description: 'Optional workspace mode.',
+        },
       },
       required: ['url'],
+      additionalProperties: false,
     },
   },
   {
     name: 'casimir_capture_frame',
-    description: 'Capture the live GPU-rendered frame from Casimir (Final, Linear Depth, Normals, AO, GI, Reflections, or A/B Split) and return a base64 PNG image for visual inspection.',
+    description:
+      'Capture a low-level Casimir render buffer (final, depth, normals, AO, ' +
+      'GI, reflections, or split) as a base64 PNG image.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -47,32 +91,54 @@ const TOOLS = [
           type: 'string',
           enum: ['final', 'depth', 'normals', 'ao', 'gi', 'refl', 'split'],
           default: 'final',
-          description: 'Render buffer or A/B comparison view to capture.',
         },
-        splitRatio: { type: 'number', minimum: 0.05, maximum: 0.95, default: 0.5 },
-        waitMs: { type: 'integer', minimum: 0, maximum: 5000, default: 250, description: 'Settling delay in ms before capturing.' },
+        splitRatio: {
+          type: 'number',
+          minimum: 0.05,
+          maximum: 0.95,
+          default: 0.5,
+        },
+        waitMs: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 5000,
+          default: 250,
+        },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'casimir_get_diagnostics',
-    description: 'Retrieve live Casimir GPU telemetry, frame timing (FPS, DXR us, Upscaler/FG us), AI Auto-Tuner classification, Video Capture state, active tabs, and recent page JS console logs.',
+    description:
+      'Retrieve Casimir GPU telemetry, timing, auto-tuner, video capture ' +
+      'state, active tabs, and recent page diagnostics.',
     inputSchema: {
       type: 'object',
       properties: {
-        exportBundle: { type: 'boolean', default: false, description: 'Also export a persistent JSON diagnostic bundle to captures/.' },
+        exportBundle: {
+          type: 'boolean',
+          default: false,
+          description: 'Also create a persistent JSON diagnostic bundle.',
+        },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'casimir_set_graphics',
-    description: 'Configure Casimir native graphics pipeline in real time (L0 Passthrough, L1 True-Depth, L2 Hybrid DXR, Track 2 Path Tracing, DLSS-RR, FSR 3.1, AI Auto-Tune, intensities).',
+    description:
+      'Configure Casimir native graphics, GI, path tracing, upscaler, frame ' +
+      'generation, and debug views in real time.',
     inputSchema: {
       type: 'object',
       properties: {
-        enhanceLevel: { type: 'integer', minimum: 0, maximum: 3, description: '0=L0 Native, 1=L1 Depth, 2=L2 DXR, 3=Track 2 Path Tracing' },
-        featureMask: { type: 'integer', description: 'Bitmask of CU_FEAT_* flags.' },
-        preset: { type: 'string', enum: ['native', 'low', 'medium', 'high', 'custom'] },
+        enhanceLevel: { type: 'integer', minimum: 0, maximum: 3 },
+        featureMask: { type: 'integer' },
+        preset: {
+          type: 'string',
+          enum: ['native', 'low', 'medium', 'high', 'custom'],
+        },
         upscaler: { type: 'string', enum: ['off', 'fsr', 'dlss'] },
         frameGen: { type: 'string', enum: ['off', 'fsr31', 'dlssg'] },
         renderScale: { type: 'number', minimum: 0.5, maximum: 1.0 },
@@ -85,7 +151,10 @@ const TOOLS = [
         tonemap: { type: 'boolean' },
         autoTune: { type: 'boolean' },
         pathTracing: { type: 'boolean' },
-        dlssRr: { type: 'string', enum: ['off', 'dlaa', 'quality', 'balanced'] },
+        dlssRr: {
+          type: 'string',
+          enum: ['off', 'dlaa', 'quality', 'balanced'],
+        },
         debugView: { type: 'integer', minimum: 0, maximum: 5 },
         splitCompare: { type: 'integer', minimum: 0, maximum: 1 },
         splitRatio: { type: 'number', minimum: 0.0, maximum: 1.0 },
@@ -94,40 +163,422 @@ const TOOLS = [
         ssrIntensity: { type: 'number', minimum: 0.0, maximum: 3.0 },
         exposure: { type: 'number', minimum: 0.1, maximum: 4.0 },
       },
+      additionalProperties: false,
     },
   },
   {
     name: 'casimir_list_mounted_assets',
-    description: 'List user-authorized local DirectStorage virtual mounts (opaque mountIds and casimir-asset:// URIs only — raw filesystem paths are never exposed).',
+    description:
+      'List opaque authorized mount IDs and casimir-asset:// URIs. Raw local ' +
+      'filesystem paths are never exposed.',
     inputSchema: {
       type: 'object',
       properties: {},
+      additionalProperties: false,
     },
   },
   {
     name: 'casimir_render_video',
-    description: 'Render the active 3D scene to a video file using Casimir Dual-Mode Code-to-Video (Deterministic Offline Virtual Clock or Live NVENC, hardware HEVC 10-bit / H.264 / AV1 / LGPL ProRes / PNG sequence).',
+    description:
+      'Render the active scene with Casimir Code-to-Video using offline or ' +
+      'real-time hardware encoding.',
     inputSchema: {
       type: 'object',
       properties: {
-        mode: { type: 'string', enum: ['offline', 'realtime'], default: 'offline' },
-        codec: { type: 'string', enum: ['hevc10', 'h264', 'av1', 'prores', 'ffv1', 'png'], default: 'hevc10' },
-        res: { type: 'string', default: '1280x720', description: 'Target output resolution WxH.' },
+        mode: {
+          type: 'string',
+          enum: ['offline', 'realtime'],
+          default: 'offline',
+        },
+        codec: {
+          type: 'string',
+          enum: ['hevc10', 'h264', 'av1', 'prores', 'ffv1', 'png'],
+          default: 'hevc10',
+        },
+        res: { type: 'string', default: '1280x720' },
         fps: { type: 'integer', minimum: 1, maximum: 240, default: 30 },
         duration: { type: 'integer', minimum: 1, maximum: 600, default: 2 },
         spp: { type: 'integer', minimum: 1, maximum: 64, default: 4 },
         out: { type: 'string', default: 'captures/casimir_mcp_render.mp4' },
         waitForCompletion: { type: 'boolean', default: true },
       },
+      additionalProperties: false,
     },
   },
 ];
 
+const DIRECTOR_TOOLS = [
+  {
+    name: 'list_assets',
+    description:
+      'List deterministic director-stage assets with bounds and capabilities. ' +
+      'Optionally include authorized virtual mounts from the Casimir host.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        includeMounts: {
+          type: 'boolean',
+          default: false,
+          description: 'Include authorized mount metadata.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'query_anchors',
+    description:
+      'Find named, grounded stage anchors by tag, kind, proximity, and limit. ' +
+      'Every result includes exact position, rotationY, bounds, and surfaceY.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tag: { type: 'string' },
+        kind: {
+          type: 'string',
+          enum: ['ground', 'mark', 'surface', 'zone', 'custom'],
+        },
+        near: {
+          anyOf: [
+            VEC3_SCHEMA,
+            {
+              type: 'object',
+              properties: {
+                point: VEC3_SCHEMA,
+                position: VEC3_SCHEMA,
+                radius: { type: 'number', minimum: 0 },
+              },
+              additionalProperties: false,
+            },
+          ],
+        },
+        limit: { type: 'integer', minimum: 0, maximum: 256 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'spawn_entity',
+    description:
+      'Spawn a character, prop, or environment from an asset ID. Anchored ' +
+      'placement uses the anchor surface and avoids guessed ground coordinates.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        assetId: { type: 'string', minLength: 1 },
+        entityId: { type: 'string', minLength: 1 },
+        anchorId: { type: 'string', minLength: 1 },
+        offset: VEC3_SCHEMA,
+        position: VEC3_SCHEMA,
+        rotation: VEC4_SCHEMA,
+        scale: {
+          anyOf: [
+            { type: 'number', exclusiveMinimum: 0 },
+            VEC3_SCHEMA,
+          ],
+        },
+        color: {
+          anyOf: [
+            { type: 'string' },
+            { type: 'integer' },
+            {
+              type: 'object',
+              properties: {
+                r: { type: 'number', minimum: 0, maximum: 1 },
+                g: { type: 'number', minimum: 0, maximum: 1 },
+                b: { type: 'number', minimum: 0, maximum: 1 },
+              },
+              required: ['r', 'g', 'b'],
+              additionalProperties: false,
+            },
+          ],
+        },
+      },
+      required: ['assetId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'attach_jolt_body',
+    description:
+      'Attach a dynamic, static, or kinematic Jolt collider to an entity. ' +
+      'Shape dimensions default from the entity bounds and may be overridden.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entityId: { type: 'string', minLength: 1 },
+        motionType: {
+          type: 'string',
+          enum: ['dynamic', 'static', 'kinematic'],
+          default: 'dynamic',
+        },
+        shape: {
+          type: 'string',
+          enum: ['box', 'sphere', 'capsule'],
+          default: 'box',
+        },
+        halfExtents: VEC3_SCHEMA,
+        radius: { type: 'number', exclusiveMinimum: 0 },
+        halfHeight: { type: 'number', exclusiveMinimum: 0 },
+        mass: { type: 'number', exclusiveMinimum: 0 },
+        friction: { type: 'number', minimum: 0, maximum: 4 },
+        restitution: { type: 'number', minimum: 0, maximum: 1 },
+        linearVelocity: VEC3_SCHEMA,
+      },
+      required: ['entityId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_anim_pose',
+    description:
+      'Set a character action (idle, walk, wave, talk, or sit), expression, ' +
+      'speed, and optional deterministic walk target.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entityId: { type: 'string', minLength: 1 },
+        pose: {
+          type: 'string',
+          enum: ['idle', 'walk', 'wave', 'talk', 'sit'],
+        },
+        speed: { type: 'number', exclusiveMinimum: 0 },
+        expression: {
+          type: 'string',
+          enum: ['neutral', 'happy', 'surprised', 'focused'],
+        },
+        walkTo: VEC3_SCHEMA,
+        additive: { type: 'boolean', default: false },
+      },
+      required: ['entityId', 'pose'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_look_at',
+    description:
+      'Aim a character head and gaze at the camera, another entity, or an ' +
+      'explicit world point with a blend weight.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entityId: { type: 'string', minLength: 1 },
+        target: LOOK_TARGET_SCHEMA,
+        weight: { type: 'number', minimum: 0, maximum: 1, default: 1 },
+      },
+      required: ['entityId', 'target'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'add_audio_lipsync',
+    description:
+      'Attach an authorized WAV or MP3 audio track. WAV tracks optionally ' +
+      'preload deterministic viseme weights for a target character.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        uri: {
+          type: 'string',
+          pattern:
+            '^casimir-asset://[^/?#\\\\0]+/[^?#\\\\0]+\\.(?:wav|mp3)$',
+        },
+        startSec: { type: 'number', minimum: 0, default: 0 },
+        volume: { type: 'number', minimum: 0, maximum: 4, default: 1 },
+        loop: { type: 'boolean', default: false },
+        targetEntityId: { type: 'string', minLength: 1 },
+      },
+      required: ['uri'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'set_camera_shot',
+    description:
+      'Set cinematic camera language: wide, medium, closeup, over-shoulder, ' +
+      'orbit, or dolly, with an entity, anchor, or explicit look target.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preset: {
+          type: 'string',
+          enum: [
+            'wide',
+            'medium',
+            'closeup',
+            'over_shoulder',
+            'orbit',
+            'dolly',
+          ],
+        },
+        targetEntityId: { type: 'string', minLength: 1 },
+        targetAnchorId: { type: 'string', minLength: 1 },
+        lookAt: VEC3_SCHEMA,
+        fov: { type: 'number', minimum: 8, maximum: 140 },
+        distance: { type: 'number', exclusiveMinimum: 0 },
+        elevation: { type: 'number' },
+        orbitSpeed: { type: 'number' },
+        dollyEnd: VEC3_SCHEMA,
+        durationSec: { type: 'number', exclusiveMinimum: 0 },
+      },
+      required: ['preset'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'capture_preview',
+    description:
+      'Capture the current live director composition as a PNG MCP image. Use ' +
+      'before and after camera changes for a visual inspect-and-reframe loop.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxWidth: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 1280,
+          default: 1280,
+        },
+        maxHeight: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 720,
+          default: 720,
+        },
+        waitMs: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 5000,
+          default: 200,
+        },
+        stepTimeSec: { type: 'number', minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'render_offscreen',
+    description:
+      'Render the director stage with a fixed 1/fps clock through Media ' +
+      'Foundation, returning encoder statistics and a deterministic state hash.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        outputPath: {
+          type: 'string',
+          pattern: '^casimir-asset://[^/?#\\\\0]+/[^?#\\\\0]+\\.(?:mp4|mkv)$',
+        },
+        width: {
+          type: 'integer',
+          minimum: 2,
+          maximum: 7680,
+          default: 1920,
+        },
+        height: {
+          type: 'integer',
+          minimum: 2,
+          maximum: 4320,
+          default: 1080,
+        },
+        fps: { type: 'number', exclusiveMinimum: 0, default: 60 },
+        totalFrames: { type: 'integer', minimum: 1 },
+        durationSec: { type: 'number', exclusiveMinimum: 0 },
+        warmupFrames: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 300,
+          default: 12,
+        },
+        codec: {
+          type: 'string',
+          enum: ['hevc10', 'h264', 'av1'],
+          default: 'hevc10',
+        },
+        bitrateMbps: { type: 'number', exclusiveMinimum: 0 },
+      },
+      required: ['outputPath'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_telemetry',
+    description:
+      'Return director entity, physics, audio, camera, renderer, GPU memory, ' +
+      'error, and last-export telemetry merged with Casimir host status.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+];
+
+const TOOLS = [...LEGACY_TOOLS, ...DIRECTOR_TOOLS];
+const TOOL_NAMES = new Set(TOOLS.map((tool) => tool.name));
+
 function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function executeTool(name, args = {}) {
+function textResult(value) {
+  return {
+    content: [{
+      type: 'text',
+      text: typeof value === 'string'
+        ? value
+        : JSON.stringify(value, null, 2),
+    }],
+  };
+}
+
+function errorHint(tool, error) {
+  const message = String(error?.message || error);
+  if (/director|CDP|remote-debugging|WebSocket/i.test(message)) {
+    return (
+      'Start Casimir.exe with --remote-debugging-port=19222, then open ' +
+      'casimir://examples/27_three_director_stage.html.'
+    );
+  }
+  if (/pipe|Casimir\.exe is running/i.test(message)) {
+    return 'Ensure Casimir.exe is running and CASIMIR_PIPE_PATH is correct.';
+  }
+  if (/asset|mount|WAV|MP3|URI/i.test(message)) {
+    return (
+      'Register and grant a Casimir virtual mount, then use its ' +
+      'casimir-asset:// URI.'
+    );
+  }
+  if (/entity|anchor|character/i.test(message)) {
+    return 'Call list_assets and query_anchors, then reuse returned IDs.';
+  }
+  return `Inspect the ${tool} input schema and Casimir diagnostics.`;
+}
+
+function toolError(name, error) {
+  return {
+    isError: true,
+    content: [{
+      type: 'text',
+      text: JSON.stringify({
+        error: String(error?.message || error),
+        tool: name,
+        hint: errorHint(name, error),
+      }),
+    }],
+  };
+}
+
+function validateAssetAudioUri(uri) {
+  const value = String(uri || '');
+  if (!/^casimir-asset:\/\/[^/?#\0]+\/[^?#\0]+\.(?:wav|mp3)$/i.test(value)) {
+    throw new TypeError(
+      'uri must be an authorized casimir-asset:// WAV or MP3 URI',
+    );
+  }
+  return value;
+}
+
+async function executeLegacyTool(name, args) {
   switch (name) {
     case 'casimir_open_scene': {
       if (args.mode) {
@@ -137,41 +588,35 @@ async function executeTool(name, args = {}) {
         method: args.newTab ? 'open_tab' : 'navigate',
         url: String(args.url),
       });
-      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      return textResult(res);
     }
 
     case 'casimir_set_graphics': {
       const payload = Object.assign({ method: 'set_config' }, args);
-      const res = await callCasimirPipe(payload);
-      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      return textResult(await callCasimirPipe(payload));
     }
 
     case 'casimir_get_diagnostics': {
-      const st = await callCasimirPipe({ method: 'status' });
-      let bundle = null;
-      if (args.exportBundle) {
-        bundle = await callCasimirPipe({ method: 'diag_bundle' });
-      }
-      return {
-        content: [{
-          type: 'text',
-          text: JSON.stringify(bundle ? { state: st, bundle } : st, null, 2),
-        }],
-      };
+      const state = await callCasimirPipe({ method: 'status' });
+      const bundle = args.exportBundle
+        ? await callCasimirPipe({ method: 'diag_bundle' })
+        : null;
+      return textResult(bundle ? { state, bundle } : state);
     }
 
     case 'casimir_capture_frame': {
       const view = String(args.view || 'final').toLowerCase();
-      const prevState = await callCasimirPipe({ method: 'status' });
-      const prevCfg = prevState?.config || {};
+      const previousState = await callCasimirPipe({ method: 'status' });
+      const previousConfig = previousState?.config || {};
       let modifiedView = false;
-
       if (view === 'split') {
         await callCasimirPipe({
           method: 'set_config',
           debugView: 0,
           splitCompare: 1,
-          splitRatio: typeof args.splitRatio === 'number' ? args.splitRatio : 0.5,
+          splitRatio: typeof args.splitRatio === 'number'
+            ? args.splitRatio
+            : 0.5,
         });
         modifiedView = true;
       } else if (view in DEBUG_VIEW_MAP) {
@@ -182,39 +627,27 @@ async function executeTool(name, args = {}) {
         });
         modifiedView = true;
       }
-
       const waitMs = typeof args.waitMs === 'number' ? args.waitMs : 250;
       if (waitMs > 0) await sleep(waitMs);
-
-      const dumpRes = await callCasimirPipe({ method: 'dump_frame' }, 10000);
-
-      if (modifiedView && prevCfg) {
+      const dump = await callCasimirPipe({ method: 'dump_frame' }, 10000);
+      if (modifiedView && previousConfig) {
         await callCasimirPipe({
           method: 'set_config',
-          debugView: prevCfg.debugView ?? 0,
-          splitCompare: prevCfg.splitCompare ?? 0,
-          splitRatio: prevCfg.splitRatio ?? 0.5,
+          debugView: previousConfig.debugView ?? 0,
+          splitCompare: previousConfig.splitCompare ?? 0,
+          splitRatio: previousConfig.splitRatio ?? 0.5,
         }).catch(() => {});
       }
-
-      if (!dumpRes.ok || !dumpRes.prefix) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `Frame capture failed: ${JSON.stringify(dumpRes)}` }],
-        };
+      if (!dump.ok || !dump.prefix) {
+        throw new Error(`Frame capture failed: ${JSON.stringify(dump)}`);
       }
-
-      const outBmpPath = `${dumpRes.prefix}_out.bmp`;
-      const origBmpPath = `${dumpRes.prefix}_orig.bmp`;
-      const bmpPath = fs.existsSync(outBmpPath) ? outBmpPath : origBmpPath;
+      const outputPath = `${dump.prefix}_out.bmp`;
+      const originalPath = `${dump.prefix}_orig.bmp`;
+      const bmpPath = fs.existsSync(outputPath) ? outputPath : originalPath;
       if (!fs.existsSync(bmpPath)) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `Dump succeeded but BMP file missing: ${bmpPath}` }],
-        };
+        throw new Error(`Dump succeeded but BMP file is missing`);
       }
-
-      const pngBuf = bmpBufferToPngBuffer(fs.readFileSync(bmpPath));
+      const pngBuffer = bmpBufferToPngBuffer(fs.readFileSync(bmpPath));
       return {
         content: [
           {
@@ -222,13 +655,13 @@ async function executeTool(name, args = {}) {
             text: JSON.stringify({
               ok: true,
               view,
-              prefix: dumpRes.prefix,
-              pngBytes: pngBuf.length,
+              prefix: dump.prefix,
+              pngBytes: pngBuffer.length,
             }),
           },
           {
             type: 'image',
-            data: pngBuf.toString('base64'),
+            data: pngBuffer.toString('base64'),
             mimeType: 'image/png',
           },
         ],
@@ -236,17 +669,21 @@ async function executeTool(name, args = {}) {
     }
 
     case 'casimir_list_mounted_assets': {
-      const res = await callCasimirPipe({ method: 'mounts_list' }).catch(() => ({
+      const result = await callCasimirPipe({
+        method: 'mounts_list',
+      }).catch(() => ({
         ok: true,
         mounts: [],
-        note: 'No authorized mounts registered yet; configure via casimir://mounts/',
+        note: 'No authorized mounts are registered.',
       }));
-      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+      return textResult(result);
     }
 
     case 'casimir_render_video': {
-      const startPayload = {
-        method: args.mode === 'realtime' ? 'video_start' : 'video_render_offline',
+      const payload = {
+        method: args.mode === 'realtime'
+          ? 'video_start'
+          : 'video_render_offline',
         mode: args.mode || 'offline',
         codec: args.codec || 'hevc10',
         res: args.res || '1280x720',
@@ -255,48 +692,179 @@ async function executeTool(name, args = {}) {
         spp: args.spp || 4,
         out: args.out || 'captures/casimir_mcp_render.mp4',
       };
-      const started = await callCasimirPipe(startPayload);
-      if (!started.ok) {
-        return { isError: true, content: [{ type: 'text', text: JSON.stringify(started) }] };
+      const started = await callCasimirPipe(payload);
+      if (!started.ok) throw new Error(JSON.stringify(started));
+      if (args.waitForCompletion === false) return textResult(started);
+      const deadline = Date.now() +
+        Math.max(15000, payload.duration * 6000 + 15000);
+      await sleep(300);
+      let lastStatus = null;
+      while (Date.now() < deadline) {
+        lastStatus = await callCasimirPipe({ method: 'video_status' });
+        if (!lastStatus.active && !lastStatus.coordinating) break;
+        await sleep(250);
       }
-
-      if (args.waitForCompletion !== false) {
-        const deadline = Date.now() + Math.max(15000, (startPayload.duration * 6000) + 15000);
-        await sleep(300);
-        let lastStatus = null;
-        while (Date.now() < deadline) {
-          lastStatus = await callCasimirPipe({ method: 'video_status' });
-          if (!lastStatus.active && !lastStatus.coordinating) break;
-          await sleep(250);
-        }
-        return {
-          content: [{
-            type: 'text',
-            text: JSON.stringify({ ok: true, out: startPayload.out, status: lastStatus }, null, 2),
-          }],
-        };
-      }
-
-      return { content: [{ type: 'text', text: JSON.stringify(started, null, 2) }] };
+      return textResult({
+        ok: true,
+        out: payload.out,
+        status: lastStatus,
+      });
     }
 
     default:
-      throw Object.assign(new Error(`Unknown tool: ${name}`), { code: -32601 });
+      throw new Error(`Unknown legacy tool: ${name}`);
   }
+}
+
+async function executeDirectorTool(name, args) {
+  const bridge = requestDirectorBridge();
+  switch (name) {
+    case 'list_assets': {
+      const assets = await bridge.callDirectorMethod('listAssets', []);
+      let mounts = null;
+      if (args.includeMounts === true) {
+        mounts = await callCasimirPipe({ method: 'mounts_list' })
+          .catch(() => ({ ok: false, mounts: [] }));
+      }
+      return textResult({ assets, mounts });
+    }
+
+    case 'query_anchors': {
+      const anchors = await bridge.callDirectorMethod(
+        'queryAnchors',
+        [args],
+      );
+      return textResult({ anchors });
+    }
+
+    case 'spawn_entity':
+      return textResult(await bridge.callDirectorMethod(
+        'spawnEntity',
+        [args],
+      ));
+
+    case 'attach_jolt_body':
+      return textResult(await bridge.callDirectorMethod(
+        'attachJoltBody',
+        [args.entityId, args],
+      ));
+
+    case 'set_anim_pose':
+      return textResult(await bridge.callDirectorMethod(
+        'setAnimPose',
+        [args.entityId, args],
+      ));
+
+    case 'set_look_at':
+      return textResult(await bridge.callDirectorMethod(
+        'setLookAt',
+        [args.entityId, args.target, args],
+      ));
+
+    case 'add_audio_lipsync': {
+      const normalized = {
+        ...args,
+        uri: validateAssetAudioUri(args.uri),
+      };
+      return textResult(await bridge.callDirectorMethod(
+        'addAudioLipsync',
+        [normalized],
+        120000,
+      ));
+    }
+
+    case 'set_camera_shot':
+      return textResult(await bridge.callDirectorMethod(
+        'setCameraShot',
+        [args],
+      ));
+
+    case 'capture_preview': {
+      const preview = await bridge.captureDirectorPreviewPng(args);
+      const telemetry = await bridge.callDirectorMethod(
+        'getTelemetry',
+        [],
+        30000,
+      );
+      const metadata = {
+        width: preview.width,
+        height: preview.height,
+        bytes: preview.bytes,
+        activeShot: telemetry?.activeShot || null,
+        entityCount: Number(telemetry?.entityCount || 0),
+        timeSec: preview.timeSec,
+        captureMethod: preview.captureMethod,
+        captureError: preview.captureError || null,
+        sha256: crypto
+          .createHash('sha256')
+          .update(preview.pngBuffer)
+          .digest('hex'),
+      };
+      return {
+        content: [
+          {
+            type: 'image',
+            data: preview.pngBuffer.toString('base64'),
+            mimeType: 'image/png',
+          },
+          {
+            type: 'text',
+            text: JSON.stringify(metadata),
+          },
+        ],
+      };
+    }
+
+    case 'render_offscreen':
+      return textResult(await bridge.callDirectorMethod(
+        'renderOffscreen',
+        [args],
+        7200000,
+      ));
+
+    case 'get_telemetry': {
+      const [telemetry, hostStatus] = await Promise.all([
+        bridge.callDirectorMethod('getTelemetry', []),
+        callCasimirPipe({ method: 'status' }),
+      ]);
+      return textResult({
+        ...telemetry,
+        hostStatus,
+      });
+    }
+
+    default:
+      throw new Error(`Unknown director tool: ${name}`);
+  }
+}
+
+export async function executeTool(name, args = {}) {
+  if (!TOOL_NAMES.has(name)) {
+    throw Object.assign(new Error(`Unknown tool: ${name}`), { code: -32601 });
+  }
+  if (args == null) args = {};
+  if (typeof args !== 'object' || Array.isArray(args)) {
+    throw new TypeError('Tool arguments must be a JSON object');
+  }
+  if (name.startsWith('casimir_')) {
+    return executeLegacyTool(name, args);
+  }
+  return executeDirectorTool(name, args);
+}
+
+function jsonRpcError(id, code, message) {
+  return {
+    jsonrpc: '2.0',
+    id: id ?? null,
+    error: { code, message },
+  };
 }
 
 export async function handleJsonRpcMessage(msg) {
   if (!msg || msg.jsonrpc !== '2.0' || !msg.method) {
-    return {
-      jsonrpc: '2.0',
-      id: msg?.id ?? null,
-      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request' },
-    };
+    return jsonRpcError(msg?.id, -32600, 'Invalid JSON-RPC 2.0 request');
   }
-
-  // Notifications have no id and expect no response
-  const isNotification = (msg.id === undefined);
-
+  const isNotification = msg.id === undefined;
   try {
     switch (msg.method) {
       case 'initialize':
@@ -305,8 +873,14 @@ export async function handleJsonRpcMessage(msg) {
           id: msg.id,
           result: {
             protocolVersion: PROTOCOL_VERSION,
-            capabilities: { tools: {} },
+            capabilities: {
+              tools: { listChanged: false },
+            },
             serverInfo: SERVER_INFO,
+            instructions:
+              'Use the semantic director tools to discover assets and anchors, ' +
+              'build a scene, inspect capture_preview images, reframe, and then ' +
+              'render a deterministic movie.',
           },
         };
       case 'notifications/initialized':
@@ -315,104 +889,159 @@ export async function handleJsonRpcMessage(msg) {
       case 'ping':
         return { jsonrpc: '2.0', id: msg.id, result: {} };
       case 'tools/list':
-        return { jsonrpc: '2.0', id: msg.id, result: { tools: TOOLS } };
-      case 'tools/call': {
-        const toolName = msg.params?.name;
-        const toolArgs = msg.params?.arguments || {};
-        const result = await executeTool(toolName, toolArgs);
-        return { jsonrpc: '2.0', id: msg.id, result };
-      }
-      default:
-        if (isNotification) return null;
         return {
           jsonrpc: '2.0',
           id: msg.id,
-          error: { code: -32601, message: `Method not found: ${msg.method}` },
+          result: { tools: TOOLS },
         };
+      case 'tools/call': {
+        const toolName = String(msg.params?.name || '');
+        try {
+          const result = await executeTool(
+            toolName,
+            msg.params?.arguments || {},
+          );
+          return { jsonrpc: '2.0', id: msg.id, result };
+        } catch (error) {
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: toolError(toolName, error),
+          };
+        }
+      }
+      default:
+        if (isNotification) return null;
+        return jsonRpcError(msg.id, -32601, `Method not found: ${msg.method}`);
     }
-  } catch (err) {
+  } catch (error) {
     if (isNotification) return null;
-    return {
-      jsonrpc: '2.0',
-      id: msg.id,
-      error: { code: err.code || -32000, message: err.message || String(err) },
-    };
+    return jsonRpcError(msg.id, error.code || -32000, String(
+      error?.message || error,
+    ));
   }
 }
 
+export async function closeMcpRuntime() {
+  closeDirectorBridge();
+}
+
 export function startStdioServer() {
-  let buf = '';
+  let buffer = '';
+  let queue = Promise.resolve();
+  let ended = false;
   process.stdin.setEncoding('utf8');
-  process.stdin.on('data', async (chunk) => {
-    buf += chunk;
-    let nl;
-    while ((nl = buf.indexOf('\n')) !== -1) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line) continue;
-      let parsed;
-      try {
-        parsed = JSON.parse(line);
-      } catch (_) {
-        continue;
-      }
-      const resp = await handleJsonRpcMessage(parsed);
-      if (resp) {
-        process.stdout.write(JSON.stringify(resp) + '\n');
-      }
+
+  const handleLine = async (line) => {
+    if (!line) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch (error) {
+      process.stdout.write(
+        `${JSON.stringify(jsonRpcError(null, -32700, error.message))}\n`,
+      );
+      return;
+    }
+    const response = await handleJsonRpcMessage(parsed);
+    if (response) {
+      process.stdout.write(`${JSON.stringify(response)}\n`);
+    }
+  };
+
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk;
+    let newline;
+    while ((newline = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      queue = queue.then(() => handleLine(line)).catch((error) => {
+        process.stderr.write(`[casimir-mcp] ${error.stack || error}\n`);
+      });
     }
   });
+
+  const shutdown = async () => {
+    if (ended) return;
+    ended = true;
+    if (buffer.trim()) {
+      const line = buffer.trim();
+      buffer = '';
+      await queue;
+      await handleLine(line);
+    }
+    await queue;
+    await closeMcpRuntime();
+  };
+  process.stdin.on('end', () => {
+    shutdown().catch((error) => {
+      process.stderr.write(`[casimir-mcp] shutdown: ${error.stack || error}\n`);
+    });
+  });
+  process.stdin.on('error', (error) => {
+    process.stderr.write(`[casimir-mcp] stdin: ${error.stack || error}\n`);
+  });
+  return { shutdown };
 }
 
 export function startHttpServer(port = 3190, host = '127.0.0.1') {
-  const srv = http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Mcp-Session-Id');
-
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Mcp-Session-Id',
+    );
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
       return;
     }
-
-    if (req.method === 'GET' && (req.url === '/health' || req.url === '/mcp')) {
+    if (req.method === 'GET' &&
+        (req.url === '/health' || req.url === '/mcp')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, server: SERVER_INFO, transport: 'streamable-http' }));
+      res.end(JSON.stringify({
+        ok: true,
+        server: SERVER_INFO,
+        transport: 'streamable-http',
+      }));
       return;
     }
-
     if (req.method === 'POST' && (req.url === '/mcp' || req.url === '/')) {
       let body = '';
-      req.on('data', (c) => { body += c.toString('utf8'); });
+      req.on('data', (chunk) => {
+        body += chunk.toString('utf8');
+        if (body.length > 8 * 1024 * 1024) req.destroy();
+      });
       req.on('end', async () => {
         try {
           const parsed = JSON.parse(body);
-          const resp = await handleJsonRpcMessage(parsed);
-          if (!resp) {
+          const response = await handleJsonRpcMessage(parsed);
+          if (!response) {
             res.writeHead(202);
             res.end();
           } else {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(resp));
+            res.end(JSON.stringify(response));
           }
-        } catch (err) {
+        } catch (error) {
           res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({
-            jsonrpc: '2.0',
-            id: null,
-            error: { code: -32700, message: err.message },
-          }));
+          res.end(JSON.stringify(
+            jsonRpcError(null, -32700, String(error?.message || error)),
+          ));
         }
       });
       return;
     }
-
     res.writeHead(404);
     res.end('Not Found');
   });
-
   return new Promise((resolve) => {
-    srv.listen(port, host, () => resolve(srv));
+    server.listen(port, host, () => resolve(server));
   });
 }
+
+export const PUBLIC_TOOLS = TOOLS.map((tool) => ({
+  ...tool,
+  inputSchema: structuredClone(tool.inputSchema),
+}));

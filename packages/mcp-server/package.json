@@ -1,11 +1,11 @@
 {
   "name": "@casimir-gpu/mcp",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "license": "(MIT OR Apache-2.0)",
   "type": "module",
   "bin": {
     "casimir-mcp": "./bin/casimir-mcp.mjs"
   },
   "main": "src/server.mjs",
-  "description": "Casimir Model Context Protocol (MCP) server (Stdio & Streamable-HTTP) connecting AI Agents to Casimir over Windows Named Pipe \\\\.\\pipe\\casimir_control_v1."
+  "description": "Zero-dependency Casimir MCP server with legacy GPU tools and a deterministic semantic director loop over Named Pipe and CDP."
 }

@@ -323,8 +323,8 @@ Preset names accepted by `enablePreset`: `native`, `l0`, `l1_balanced`, `dxr_ult
 ## 5. MCP server: `@casimir-gpu/mcp`
 
 Model Context Protocol `2024-11-05`, stdio by default, Streamable HTTP with `--http --port=3190`.
-The server talks to a running `Casimir.exe` over `\\.\pipe\casimir_control_v1`, so the app must be
-open before a tool call.
+The server talks to a running `Casimir.exe` over `\\.\pipe\casimir_control_v1`. Director tools also
+use CDP at `http://127.0.0.1:19222`; start Casimir with `--remote-debugging-port=19222` for those tools.
 
 | Tool | Arguments |
 | :--- | :--- |
@@ -334,6 +334,17 @@ open before a tool call.
 | `casimir_get_diagnostics` | `exportBundle`; returns telemetry, tabs, console logs and auto-tune classification |
 | `casimir_list_mounted_assets` | none; returns mount ids and `casimir-asset://` URIs, never disk paths |
 | `casimir_render_video` | `mode` (`offline`, `realtime`), `codec` (`hevc10`, `h264`, `av1`, `prores`, `ffv1`, `png`), `res`, `fps`, `duration`, `spp`, `out`, `waitForCompletion` |
+| `list_assets` | optional `includeMounts`; returns semantic assets and capabilities |
+| `query_anchors` | `tag`, `kind`, `near`, `limit`; returns exact placement and surface bounds |
+| `spawn_entity` | `assetId` plus optional anchor, transform, scale, and color |
+| `attach_jolt_body` | `entityId`, motion type, shape, dimensions, mass, and material response |
+| `set_anim_pose` | `entityId`, `pose`, speed, expression, walk target |
+| `set_look_at` | `entityId`, camera/entity/world target, weight |
+| `add_audio_lipsync` | authorized WAV/MP3 URI, timing, volume, loop, target character |
+| `set_camera_shot` | preset, target, framing, orbit, dolly, and duration |
+| `capture_preview` | 720p-or-smaller PNG MCP image plus frame metadata |
+| `render_offscreen` | deterministic fixed-step MP4 render and state hash |
+| `get_telemetry` | merged director and host telemetry |
 
 Start it with `node packages/mcp-server/bin/casimir-mcp.mjs`, or `--http --port=3190` for a
 long-lived server.

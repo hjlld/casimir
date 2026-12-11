@@ -1326,11 +1326,33 @@ export class CasimirDirectorStage {
     if (entity.physics?.bodyId) {
       throw new Error(`Entity already has a physics body: ${entity.id}`);
     }
-    const dimensions = [
+    let dimensions = [
       entity.worldDimensions[0],
       entity.worldDimensions[1],
       entity.worldDimensions[2],
     ];
+    if (desc.halfExtents != null) {
+      const halfExtents = vec3(desc.halfExtents, [0.5, 0.5, 0.5]);
+      dimensions = halfExtents.map((value) =>
+        Math.max(2e-4, Math.abs(value) * 2),
+      );
+    } else if (shape === 'sphere' && desc.radius != null) {
+      const diameter = Math.max(2e-4, finiteNumber(desc.radius, 0.5) * 2);
+      dimensions = [diameter, diameter, diameter];
+    } else if (
+      shape === 'capsule' &&
+      (desc.radius != null || desc.halfHeight != null)
+    ) {
+      const radius = Math.max(
+        1e-4,
+        finiteNumber(desc.radius, Math.min(dimensions[0], dimensions[2]) * 0.5),
+      );
+      const halfHeight = Math.max(
+        0,
+        finiteNumber(desc.halfHeight, Math.max(0, dimensions[1] * 0.5 - radius)),
+      );
+      dimensions = [radius * 2, (halfHeight + radius) * 2, radius * 2];
+    }
     let shapeDesc;
     if (shape === 'sphere') {
       shapeDesc = {

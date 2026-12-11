@@ -33,27 +33,55 @@ export function bmpBufferToPngBuffer(bmpBuf, options = {}) {
     throw new Error('Invalid BMP header');
   }
   const pixelOffset = bmpBuf.readUInt32LE(10);
-  const width = bmpBuf.readInt32LE(18);
+  const sourceWidth = bmpBuf.readInt32LE(18);
   const rawHeight = bmpBuf.readInt32LE(22);
   const bpp = bmpBuf.readUInt16LE(28);
-  const height = Math.abs(rawHeight);
+  const sourceHeight = Math.abs(rawHeight);
   const topDown = rawHeight < 0;
   const effectiveTopDown = options?.flipY ? !topDown : topDown;
-  if (width <= 0 || height <= 0 || (bpp !== 24 && bpp !== 32)) {
-    throw new Error(`Unsupported BMP format: ${width}x${height} @ ${bpp}bpp`);
+  if (sourceWidth <= 0 || sourceHeight <= 0 ||
+      (bpp !== 24 && bpp !== 32)) {
+    throw new Error(
+      `Unsupported BMP format: ${sourceWidth}x${sourceHeight} @ ${bpp}bpp`,
+    );
   }
 
+  const requestedWidth = Number(options?.maxWidth);
+  const requestedHeight = Number(options?.maxHeight);
+  const widthLimit = Number.isFinite(requestedWidth) && requestedWidth > 0
+    ? Math.trunc(requestedWidth)
+    : sourceWidth;
+  const heightLimit = Number.isFinite(requestedHeight) && requestedHeight > 0
+    ? Math.trunc(requestedHeight)
+    : sourceHeight;
+  const scale = Math.min(
+    1,
+    widthLimit / sourceWidth,
+    heightLimit / sourceHeight,
+  );
+  const width = Math.max(1, Math.floor(sourceWidth * scale));
+  const height = Math.max(1, Math.floor(sourceHeight * scale));
   const bytesPerPx = bpp / 8;
-  const srcRowStride = bpp === 24 ? ((width * 3 + 3) & ~3) : (width * 4);
+  const srcRowStride = bpp === 24
+    ? ((sourceWidth * 3 + 3) & ~3)
+    : (sourceWidth * 4);
   const rawScanlines = Buffer.alloc(height * (1 + width * 3));
 
   for (let y = 0; y < height; y++) {
-    const srcY = effectiveTopDown ? y : (height - 1 - y);
+    const outputY = effectiveTopDown ? y : (height - 1 - y);
+    const srcY = Math.min(
+      sourceHeight - 1,
+      Math.floor(outputY * sourceHeight / height),
+    );
     const srcOff = pixelOffset + srcY * srcRowStride;
     const dstOff = y * (1 + width * 3);
     rawScanlines[dstOff] = 0; // PNG filter type 0 (None)
     for (let x = 0; x < width; x++) {
-      const s = srcOff + x * bytesPerPx;
+      const srcX = Math.min(
+        sourceWidth - 1,
+        Math.floor(x * sourceWidth / width),
+      );
+      const s = srcOff + srcX * bytesPerPx;
       const d = dstOff + 1 + x * 3;
       rawScanlines[d + 0] = bmpBuf[s + 2]; // R
       rawScanlines[d + 1] = bmpBuf[s + 1]; // G
