@@ -23,6 +23,7 @@ const PACKAGES = Object.freeze([
 const VERSION = '0.1.0-alpha.1';
 const WEBSITE = 'https://casimir.graphics';
 const STAGE_ROOT = path.join(OPEN_SDK, '.npm-stage');
+const PUBLISH_STATE_PATH = path.join(STAGE_ROOT, '.publish-state.json');
 const CLI_ARGS = process.argv.slice(2);
 const PUBLISH = CLI_ARGS.includes('--publish');
 const INTERACTIVE_AUTH = CLI_ARGS.includes('--interactive-auth');
@@ -217,6 +218,20 @@ function auditPackageMetadata() {
     path.join(OPEN_SDK, 'packages', 'three', 'package.json'),
     'utf8',
   ));
+  const mcp = JSON.parse(fs.readFileSync(
+    path.join(OPEN_SDK, 'packages', 'mcp-server', 'package.json'),
+    'utf8',
+  ));
+  assert.equal(mcp.bin?.['casimir-mcp'], 'bin/casimir-mcp.mjs');
+  assert(
+    fs.existsSync(path.join(
+      OPEN_SDK,
+      'packages',
+      'mcp-server',
+      mcp.bin['casimir-mcp'],
+    )),
+    'MCP bin target is missing',
+  );
   for (const dependency of [
     '@casimir-gpu/gpu',
     '@casimir-gpu/jolt-physics',
@@ -228,11 +243,40 @@ function auditPackageMetadata() {
   return results;
 }
 
+function readPublishState() {
+  try {
+    return JSON.parse(fs.readFileSync(PUBLISH_STATE_PATH, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function writePublishState(state) {
+  fs.mkdirSync(STAGE_ROOT, { recursive: true });
+  fs.writeFileSync(
+    PUBLISH_STATE_PATH,
+    `${JSON.stringify(state, null, 2)}\n`,
+    'utf8',
+  );
+}
+
+function setPublishState(pkg, status) {
+  const state = readPublishState();
+  state[pkg.name] = {
+    version: VERSION,
+    status,
+    updatedAt: new Date().toISOString(),
+  };
+  writePublishState(state);
+}
+
 function prepareStage() {
+  const publishState = readPublishState();
   if (fs.existsSync(STAGE_ROOT)) {
     fs.rmSync(STAGE_ROOT, { recursive: true, force: true });
   }
   fs.mkdirSync(STAGE_ROOT, { recursive: true });
+  writePublishState(publishState);
   for (const pkg of PACKAGES) {
     const source = path.join(OPEN_SDK, 'packages', pkg.folder);
     const destination = path.join(STAGE_ROOT, pkg.folder);
@@ -603,7 +647,7 @@ function publishOnePackage(pkg) {
   };
 }
 
-function registryHasVersion(pkg) {
+function registryVersionState(pkg) {
   const result = npm([
     'view',
     `${pkg.name}@${VERSION}`,
@@ -615,19 +659,22 @@ function registryHasVersion(pkg) {
   });
   if (result.status === 0) {
     try {
-      return JSON.parse(result.stdout.trim()) === VERSION;
-    } catch {
-      return false;
-    }
+      if (JSON.parse(result.stdout.trim()) === VERSION) return 'published';
+    } catch {}
   }
   const output = `${result.stdout || ''}\n${result.stderr || ''}`;
-  if (/E404|404 Not Found/i.test(output)) return false;
+  if (/E404|404 Not Found/i.test(output)) {
+    if (readPublishState()[pkg.name]?.status === 'submitted') {
+      return 'pending';
+    }
+    return 'missing';
+  }
   throw new Error(
     `Cannot query ${pkg.name}@${VERSION} before publishing\n${output}`,
   );
 }
 
-async function waitForRegistryVersion(pkg, timeoutMs = 180000) {
+async function waitForRegistryVersion(pkg, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
   let lastOutput = '';
   while (Date.now() < deadline) {
@@ -646,7 +693,7 @@ async function waitForRegistryVersion(pkg, timeoutMs = 180000) {
       try {
         version = JSON.parse(result.stdout.trim());
       } catch {}
-      if (version === VERSION) return;
+      if (version === VERSION) return true;
     } else if (!/E404|404 Not Found/i.test(lastOutput)) {
       throw new Error(
         `Registry receipt query failed for ${pkg.name}@${VERSION}\n${
@@ -656,13 +703,35 @@ async function waitForRegistryVersion(pkg, timeoutMs = 180000) {
     }
     await sleep(3000);
   }
-  throw new Error(
-    `Registry receipt did not become visible within ${timeoutMs}ms for ` +
-    `${pkg.name}@${VERSION}\n${lastOutput}`,
-  );
+  return false;
 }
 
 async function publishPackages(auth) {
+  const packageStates = new Map(
+    PACKAGES.map((pkg) => [pkg.name, registryVersionState(pkg)]),
+  );
+  for (const pkg of PACKAGES) {
+    const state = packageStates.get(pkg.name);
+    if (state === 'published') {
+      console.log(`NPM_ALREADY_PUBLISHED ${pkg.name}@${VERSION}`);
+    } else if (state === 'pending') {
+      console.log(`NPM_REVIEW_PENDING ${pkg.name}@${VERSION}`);
+    }
+  }
+  const missingPackages = PACKAGES.filter(
+    (pkg) => packageStates.get(pkg.name) === 'missing',
+  );
+  if (missingPackages.length === 0) {
+    const pending = PACKAGES.filter(
+      (pkg) => packageStates.get(pkg.name) === 'pending',
+    );
+    console.log(
+      `NPM_PUBLISH_STATUS published=${
+        PACKAGES.length - pending.length
+      } pending_review=${pending.length}`,
+    );
+    return true;
+  }
   if (!auth.ok) {
     console.log('NPM_AUTH_REQUIRED action=login-and-2fa');
     console.log('NPM_LOGIN_COMMAND npm login');
@@ -683,11 +752,7 @@ async function publishPackages(auth) {
     );
     return false;
   }
-  for (const pkg of PACKAGES) {
-    if (registryHasVersion(pkg)) {
-      console.log(`NPM_ALREADY_PUBLISHED ${pkg.name}@${VERSION}`);
-      continue;
-    }
+  for (const pkg of missingPackages) {
     const result = publishOnePackage(pkg);
     if (result.status !== 0) {
       if (result.interactive) {
@@ -719,9 +784,31 @@ async function publishPackages(auth) {
         }`,
       );
     }
-    await waitForRegistryVersion(pkg);
-    console.log(`NPM_PUBLISHED ${pkg.name}@${VERSION}`);
+    setPublishState(pkg, 'submitted');
+    const receiptVisible = await waitForRegistryVersion(pkg);
+    if (receiptVisible) {
+      setPublishState(pkg, 'published');
+      console.log(`NPM_PUBLISHED ${pkg.name}@${VERSION}`);
+    } else {
+      console.log(
+        `NPM_REVIEW_PENDING ${pkg.name}@${VERSION} accepted=true`,
+      );
+    }
   }
+  let pendingCount = 0;
+  for (const pkg of PACKAGES) {
+    const state = registryVersionState(pkg);
+    if (state === 'missing') {
+      throw new Error(`Package ${pkg.name}@${VERSION} was not accepted`);
+    }
+    if (state === 'pending') pendingCount++;
+    if (state === 'published') setPublishState(pkg, 'published');
+  }
+  console.log(
+    `NPM_PUBLISH_STATUS published=${
+      PACKAGES.length - pendingCount
+    } pending_review=${pendingCount}`,
+  );
   return true;
 }
 

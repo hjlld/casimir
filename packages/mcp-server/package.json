@@ -4,7 +4,7 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "bin": {
-    "casimir-mcp": "./bin/casimir-mcp.mjs"
+    "casimir-mcp": "bin/casimir-mcp.mjs"
   },
   "main": "src/server.mjs",
   "types": "index.d.ts",
