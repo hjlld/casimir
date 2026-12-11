@@ -136,6 +136,48 @@ The final compute stage writes a top-down `_recordTarget` for recording and a
 single Y-flipped `_canvasTarget` for WebGL2 presentation. AO and RTAO affect
 only indirect terms.
 
+## Deterministic offline export
+
+`CasimirOfflineExporter` drives simulation and rendering from an explicit fixed
+timestep. It does not use real elapsed time or `requestAnimationFrame` to decide
+animation and physics state.
+
+```js
+import {
+  CasimirD3D12Renderer,
+  CasimirOfflineExporter,
+} from '@casimir-gpu/three';
+
+const exporter = new CasimirOfflineExporter(renderer, scene, camera, {
+  width: 3840,
+  height: 2160,
+  fps: 60,
+  codec: 'hevc10',
+  bitrateMbps: 60,
+  warmupFrames: 12,
+  physicsWorld,
+  outputPath: 'casimir-asset://exports/demo_4k60.mp4',
+  onStep({ timeSec, dt, isWarmup }) {
+    updateAnimation(timeSec, dt, { isWarmup });
+  },
+});
+
+await exporter.start();
+const result = await exporter.renderRange({
+  totalFrames: 180,
+  onProgress({ completedFrames, totalFrames }) {
+    console.log(completedFrames, totalFrames);
+  },
+});
+console.log(result.recorderStats);
+await exporter.dispose();
+```
+
+Warmup frames advance temporal render history but never advance the physics
+world or enter the encoder. Recording submits the renderer's top-down record
+target directly to the native shared D3D11/NVENC bridge. The output must be a
+write-authorized `casimir-asset://` URI ending in `.mp4` or `.mkv`.
+
 ## Runtime behavior
 
 Native rendering requires the Casimir host. Standard browsers and Node receive

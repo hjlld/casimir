@@ -682,6 +682,88 @@ export interface CasimirDeformationMotionDiagnostics {
   nonzeroDeformedVertexCount: number;
 }
 
+export interface CasimirOfflineExportOptions {
+  width: number;
+  height: number;
+  outputPath: `casimir-asset://${string}`;
+  fps?: number;
+  codec?: 'hevc10' | 'h264' | 'av1';
+  bitrateMbps?: number;
+  warmupFrames?: number;
+  physicsWorld?: CasimirPhysicsWorld | {
+    step(dt: number): unknown;
+    syncTransforms(): unknown;
+  } | null;
+  onStep?: (context: CasimirOfflineStepContext) => void;
+}
+
+export interface CasimirOfflineStepContext {
+  frameIndex: number;
+  timeSec: number;
+  dt: number;
+  isWarmup: boolean;
+}
+
+export interface CasimirOfflineStepResult {
+  frameIndex: number;
+  timeSec: number;
+  dt: number;
+  physicsStepMs: number;
+  renderMs: number;
+  recordedFrames: number;
+}
+
+export interface CasimirOfflineProgress {
+  completedFrames: number;
+  totalFrames: number;
+  frameIndex: number;
+}
+
+export interface CasimirOfflineExportResult {
+  outputPath: `casimir-asset://${string}`;
+  width: number;
+  height: number;
+  fps: number;
+  codec: 'hevc10' | 'h264' | 'av1';
+  totalFrames: number;
+  warmupFrames: number;
+  recorderStats: import('../gpu/index.js').CasimirRecorderStats;
+  elapsedWallMs: number;
+  effectiveExportFps: number;
+}
+
+export class CasimirOfflineExporter {
+  constructor(
+    renderer: CasimirD3D12Renderer,
+    scene: ThreeSceneLike,
+    camera: ThreeCameraLike,
+    options: CasimirOfflineExportOptions,
+  );
+  readonly renderer: CasimirD3D12Renderer;
+  readonly scene: ThreeSceneLike;
+  readonly camera: ThreeCameraLike;
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  readonly codec: 'hevc10' | 'h264' | 'av1';
+  readonly bitrateMbps: number;
+  readonly outputPath: `casimir-asset://${string}`;
+  readonly warmupFrames: number;
+  readonly isNative: boolean;
+  readonly frameIndex: number;
+  readonly timeSec: number;
+  readonly recordedFrames: number;
+  readonly recorderStats: import('../gpu/index.js').CasimirRecorderStats;
+  start(): Promise<this>;
+  stepFrame(dt?: number): CasimirOfflineStepResult;
+  renderRange(options: {
+    totalFrames: number;
+    onProgress?: (progress: CasimirOfflineProgress) => void;
+  }): Promise<CasimirOfflineExportResult>;
+  finish(): Promise<import('../gpu/index.js').CasimirRecorderStats>;
+  dispose(): Promise<void>;
+}
+
 export class CasimirD3D12Renderer {
   constructor(options?: CasimirD3D12RendererOptions);
   readonly domElement: RenderCanvasLike | null;

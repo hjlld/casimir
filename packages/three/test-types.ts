@@ -1,6 +1,7 @@
 import {
   CasimirD3D12Renderer,
   CasimirMeshletAsset,
+  CasimirOfflineExporter,
   CasimirPhysicsWorld,
   CasimirThreePipeline,
   BinaryFrameCommandWriter,
@@ -9,6 +10,8 @@ import {
   SceneSyncBridge,
   validateCasimirAssetUri,
   type CasimirDeformationMotionDiagnostics,
+  type CasimirOfflineExportResult,
+  type CasimirOfflineStepResult,
   type CasimirPresentationBackend,
   type CasimirRendererStats,
   type ThreeCameraLike,
@@ -123,6 +126,33 @@ const physics = new CasimirPhysicsWorld({
   maxContactEvents: 1024,
   gravity: [0, -9.81, 0],
 });
+const offlineExporter = new CasimirOfflineExporter(renderer, scene, camera, {
+  width: 1920,
+  height: 1080,
+  fps: 60,
+  codec: 'hevc10',
+  warmupFrames: 12,
+  outputPath: 'casimir-asset://exports/test.mp4',
+  physicsWorld: physics,
+  onStep: (context) => {
+    const deterministicTime: number = context.timeSec;
+    const deterministicDt: number = context.dt;
+    void deterministicTime;
+    void deterministicDt;
+  },
+});
+const offlineStep: CasimirOfflineStepResult =
+  offlineExporter.stepFrame(1 / 60);
+void offlineStep.physicsStepMs;
+const offlineRange: Promise<CasimirOfflineExportResult> =
+  offlineExporter.renderRange({
+    totalFrames: 180,
+    onProgress: (progress) => {
+      const completed: number = progress.completedFrames;
+      void completed;
+    },
+  });
+void offlineRange;
 const physicsCapacity: number = physics.maxBodies;
 const rayScratchCapacity: number = physics.raycastScratch.origins.length;
 void physicsCapacity;
