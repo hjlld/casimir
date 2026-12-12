@@ -33,6 +33,9 @@ import { LIGHT_CLUSTER_HLSL } from './passes/light_cluster_pass.mjs';
 import { DLSS_RR_GUIDE_HLSL } from './passes/dlss_rr_guide_pass.mjs';
 import { SKINNING_PASS_HLSL } from './passes/skinning_pass.mjs';
 import { DIRECT_STATS_HLSL } from './passes/direct_stats_pass.mjs';
+import { PARTICLE_MS_HLSL } from './passes/particle_pass.mjs';
+import { LINE_MS_HLSL } from './passes/line_pass.mjs';
+import { DUAL_KAWASE_BLOOM_HLSL } from './passes/bloom_pass.mjs';
 
 const DEBUG_VIEWS = Object.freeze({
   final: 0,
@@ -285,6 +288,9 @@ const FRAME_OFFSET = Object.freeze({
   fogColor: 1056,
   fogParams: 1068,
   instanceColorSrv: 1088,
+  bloomKnee: 1092,
+  bloomRadius: 1096,
+  bloomFlags: 1100,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -1457,10 +1463,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float4 bloomParams = asfloat(frame.Load4(372u));
   float3 color = lighting.Load(int3(sourcePixel, 0)).rgb;
   uint environmentFlags = frame.Load(1052u);
-  float3 backgroundColor = asfloat(frame.Load3(1040u));
-  if ((environmentFlags & 4u) != 0u && sceneDepth <= 0.0) {
-    color = backgroundColor;
-  }
   uint debugView = frame.Load(256u);
   uint canvasY = ((frame.Load(328u) & 1u) != 0u)
       ? (outputSize.y - 1u - threadId.y)
@@ -1611,82 +1613,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 }
 `;
 
-const BLOOM_HLSL = `
-cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
-SamplerState CasimirLinearClamp : register(s0);
-
-float3 CasimirPrefilterBloom(float3 value, float threshold) {
-  float brightness = max(max(value.r, value.g), value.b);
-  float soft = clamp(brightness - threshold + 0.5, 0.0, 1.0);
-  soft = soft * soft * 0.5;
-  float contribution = max(brightness - threshold, soft) /
-      max(brightness, 1.0e-4);
-  float3 prefiltered = value * contribution;
-  float peak = max(max(prefiltered.r, prefiltered.g), prefiltered.b);
-  return prefiltered / (1.0 + peak * 0.06);
-}
-
-[numthreads(8, 8, 1)]
-void CSMain(uint3 threadId : SV_DispatchThreadID) {
-  uint frameSrv = gParams[0].x;
-  ByteAddressBuffer frame =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
-  Texture2D<float4> source =
-      ResourceDescriptorHeap[NonUniformResourceIndex(gParams[0].y)];
-  Texture2D<float4> detail =
-      ResourceDescriptorHeap[NonUniformResourceIndex(gParams[0].z)];
-  RWTexture2D<float4> destination =
-      ResourceDescriptorHeap[NonUniformResourceIndex(gParams[0].w)];
-  uint mode = gParams[1].x;
-  uint2 destinationSize;
-  destination.GetDimensions(destinationSize.x, destinationSize.y);
-  if (threadId.x >= destinationSize.x ||
-      threadId.y >= destinationSize.y) return;
-  uint sourceWidth;
-  uint sourceHeight;
-  uint sourceLevels;
-  source.GetDimensions(0u, sourceWidth, sourceHeight, sourceLevels);
-  float threshold = max(asfloat(frame.Load(372u)), 0.0);
-  float2 uv = (float2(threadId.xy) + 0.5) /
-      float2(destinationSize);
-  if (mode <= 1u) {
-    float2 texel = 1.0 / float2(sourceWidth, sourceHeight);
-    static const float2 offsets[9] = {
-      float2(-1, -1), float2(0, -1), float2(1, -1),
-      float2(-1,  0), float2(0,  0), float2(1,  0),
-      float2(-1,  1), float2(0,  1), float2(1,  1)
-    };
-    static const float weights[9] = {
-      0.0625, 0.125, 0.0625,
-      0.125,  0.25,  0.125,
-      0.0625, 0.125, 0.0625
-    };
-    float3 accumulated = 0.0;
-    for (uint tap = 0u; tap < 9u; ++tap) {
-      float3 value = source.SampleLevel(
-          CasimirLinearClamp, uv + offsets[tap] * texel, 0).rgb;
-      if (mode == 0u) value = CasimirPrefilterBloom(value, threshold);
-      accumulated += value * weights[tap];
-    }
-    destination[threadId.xy] = float4(accumulated, 1.0);
-    return;
-  }
-  float2 texel = 1.0 / float2(sourceWidth, sourceHeight);
-  float3 accumulated = 0.0;
-  for (int y = -1; y <= 1; ++y) {
-    for (int x = -1; x <= 1; ++x) {
-      float weight = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
-      accumulated += source.SampleLevel(
-          CasimirLinearClamp, uv + float2(x, y) * texel, 0).rgb * weight;
-    }
-  }
-  accumulated /= 16.0;
-  float3 detailValue = detail.Load(int3(threadId.xy, 0)).rgb;
-  destination[threadId.xy] =
-      float4(accumulated * 0.72 + detailValue * 0.35, 1.0);
-}
-`;
-
 const VOLUMETRIC_SMOOTH_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
@@ -1810,6 +1736,13 @@ export class CasimirD3D12Renderer {
       bloomLevels: 4,
       vignette: 0.12,
       filmGrain: 0.008,
+    };
+    this._bloom = {
+      enabled: true,
+      threshold: 1.0,
+      strength: 0.075,
+      radius: 1.0,
+      knee: 0.5,
     };
     this._colorGrading = {
       lift: [0, 0, 0],
@@ -1958,6 +1891,15 @@ export class CasimirD3D12Renderer {
       textureUploads: 0,
       textureCacheHits: 0,
       texturePendingSources: 0,
+      particleCount: 0,
+      alphaParticleCount: 0,
+      additiveParticleCount: 0,
+      spriteCount: 0,
+      lineSegmentCount: 0,
+      bloomEnabled: true,
+      bloomPassMs: 0,
+      textureInPlaceUpdates: 0,
+      ownedAutoTextureCount: 0,
     };
     this._lastReportedErrorSeq = 0;
     this._diagnosticErrors = [];
@@ -2966,6 +2908,36 @@ export class CasimirD3D12Renderer {
     this._applyEnhanceLevel();
   }
 
+  setBloom(config = {}) {
+    if (config && typeof config === 'object') {
+      if (typeof config.enabled === 'boolean') {
+        this._bloom.enabled = config.enabled;
+      }
+      const finite = (value, fallback) =>
+        Number.isFinite(Number(value)) ? Number(value) : fallback;
+      this._bloom.threshold = Math.max(
+        0,
+        finite(config.threshold, this._bloom.threshold),
+      );
+      this._bloom.strength = Math.max(
+        0,
+        finite(config.strength, this._bloom.strength),
+      );
+      this._bloom.radius = Math.max(
+        0.25,
+        Math.min(4, finite(config.radius, this._bloom.radius)),
+      );
+      this._bloom.knee = Math.max(
+        0.001,
+        Math.min(2, finite(config.knee, this._bloom.knee)),
+      );
+    }
+    this._postProcess.bloomThreshold = this._bloom.threshold;
+    this._postProcess.bloomStrength =
+      this._bloom.enabled ? this._bloom.strength : 0;
+    return { ...this._bloom };
+  }
+
   setPostProcess(config = {}) {
     const finite = (value, fallback) =>
       Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -2977,6 +2949,9 @@ export class CasimirD3D12Renderer {
       0,
       finite(config.bloomStrength, this._postProcess.bloomStrength),
     );
+    this._bloom.threshold = this._postProcess.bloomThreshold;
+    this._bloom.strength = this._postProcess.bloomStrength;
+    this._bloom.enabled = this._bloom.strength > 0;
     this._postProcess.bloomLevels = Math.max(
       1,
       Math.min(5, Math.trunc(finite(config.bloomLevels, this._postProcess.bloomLevels))),
@@ -3550,6 +3525,30 @@ export class CasimirD3D12Renderer {
         target: 'ps_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      particleMesh: this._gpu.createShaderModule({
+        hlsl: PARTICLE_MS_HLSL,
+        entryPoint: 'MSMain',
+        target: 'ms_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      particlePixel: this._gpu.createShaderModule({
+        hlsl: PARTICLE_MS_HLSL,
+        entryPoint: 'PSMain',
+        target: 'ps_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      lineMesh: this._gpu.createShaderModule({
+        hlsl: LINE_MS_HLSL,
+        entryPoint: 'MSMain',
+        target: 'ms_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      linePixel: this._gpu.createShaderModule({
+        hlsl: LINE_MS_HLSL,
+        entryPoint: 'PSMain',
+        target: 'ps_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       cull: this._gpu.createShaderModule({
         hlsl: CULL_COMPUTE_HLSL,
         entryPoint: 'CSMain',
@@ -3611,7 +3610,7 @@ export class CasimirD3D12Renderer {
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
       bloom: this._gpu.createShaderModule({
-        hlsl: BLOOM_HLSL,
+        hlsl: DUAL_KAWASE_BLOOM_HLSL,
         entryPoint: 'CSMain',
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
@@ -3679,6 +3678,36 @@ export class CasimirD3D12Renderer {
     this._transparentPipeline = this._gpu.createMeshPipeline({
       meshShader: modules.mesh,
       pixelShader: modules.glass,
+      colorFormats: ['rgba16float'],
+      depthFormat: 'depth32float',
+      blendMode: 'alpha',
+      cullMode: 'none',
+      depthWrite: false,
+      depthCompare: 'greater',
+    });
+    this._particleAlphaPipeline = this._gpu.createMeshPipeline({
+      meshShader: modules.particleMesh,
+      pixelShader: modules.particlePixel,
+      colorFormats: ['rgba16float'],
+      depthFormat: 'depth32float',
+      blendMode: 'alpha',
+      cullMode: 'none',
+      depthWrite: false,
+      depthCompare: 'greater',
+    });
+    this._particleAdditivePipeline = this._gpu.createMeshPipeline({
+      meshShader: modules.particleMesh,
+      pixelShader: modules.particlePixel,
+      colorFormats: ['rgba16float'],
+      depthFormat: 'depth32float',
+      blendMode: 'additive',
+      cullMode: 'none',
+      depthWrite: false,
+      depthCompare: 'greater',
+    });
+    this._linePipeline = this._gpu.createMeshPipeline({
+      meshShader: modules.lineMesh,
+      pixelShader: modules.linePixel,
       colorFormats: ['rgba16float'],
       depthFormat: 'depth32float',
       blendMode: 'alpha',
@@ -4085,6 +4114,13 @@ export class CasimirD3D12Renderer {
       drawCount: tables.drawCount,
       instanceCount: tables.instanceCount,
       lightCount: tables.lightCount,
+      particleAlphaSrv: tables.particleAlphaSrv ?? 0,
+      particleAdditiveSrv: tables.particleAdditiveSrv ?? 0,
+      alphaParticleCount: tables.alphaParticleCount ?? 0,
+      additiveParticleCount: tables.additiveParticleCount ?? 0,
+      particleCount: tables.particleCount ?? 0,
+      lineSrv: tables.lineSrv ?? 0,
+      lineSegmentCount: tables.lineSegmentCount ?? 0,
     };
   }
 
@@ -4444,6 +4480,13 @@ export class CasimirD3D12Renderer {
       this._postProcess.bloomLevels,
       this._postProcess.vignette,
     ], FRAME_OFFSET.postParams);
+    view.setFloat32(FRAME_OFFSET.bloomKnee, this._bloom.knee, true);
+    view.setFloat32(FRAME_OFFSET.bloomRadius, this._bloom.radius, true);
+    view.setUint32(
+      FRAME_OFFSET.bloomFlags,
+      this._bloom.enabled ? 1 : 0,
+      true,
+    );
     view.setFloat32(FRAME_OFFSET.exposureEv100, this._exposureEv100, true);
     writeFloatArray(this._colorGrading.lift, FRAME_OFFSET.gradingLift);
     writeFloatArray(
@@ -4558,6 +4601,7 @@ export class CasimirD3D12Renderer {
 
   _recordCommands(cullingConstants, drawCount, frame, batches = null) {
     const binary = this._useBinaryFastPath;
+    const overlayTables = frame?.tableState ?? {};
     const rawDebugOutput =
       this._debugView === 'albedo' ||
       this._debugView === 'normal' ||
@@ -5230,6 +5274,49 @@ export class CasimirD3D12Renderer {
           ],
         });
       }
+      if ((overlayTables.alphaParticleCount ?? 0) > 0 &&
+          overlayTables.particleAlphaSrv) {
+        this._writer.dispatchMesh({
+          pipeline: this._particleAlphaPipeline,
+          workgroups: [Math.ceil(overlayTables.alphaParticleCount / 16), 1, 1],
+          constants: [
+            this._frameSrv,
+            overlayTables.particleAlphaSrv,
+            overlayTables.alphaParticleCount,
+            0,
+          ],
+        });
+      }
+      if ((overlayTables.additiveParticleCount ?? 0) > 0 &&
+          overlayTables.particleAdditiveSrv) {
+        this._writer.dispatchMesh({
+          pipeline: this._particleAdditivePipeline,
+          workgroups: [
+            Math.ceil(overlayTables.additiveParticleCount / 16),
+            1,
+            1,
+          ],
+          constants: [
+            this._frameSrv,
+            overlayTables.particleAdditiveSrv,
+            overlayTables.additiveParticleCount,
+            0,
+          ],
+        });
+      }
+      if ((overlayTables.lineSegmentCount ?? 0) > 0 &&
+          overlayTables.lineSrv) {
+        this._writer.dispatchMesh({
+          pipeline: this._linePipeline,
+          workgroups: [Math.ceil(overlayTables.lineSegmentCount / 16), 1, 1],
+          constants: [
+            this._frameSrv,
+            overlayTables.lineSrv,
+            overlayTables.lineSegmentCount,
+            0,
+          ],
+        });
+      }
       this._writer.endRenderPass();
       if (this._directDiagnosticsPending &&
           (this._debugView === 'direct' || this._debugView === 'final')) {
@@ -5265,7 +5352,7 @@ export class CasimirD3D12Renderer {
       this._writer.timestampMarker(7, 1, 'Volumetric_Fog');
       this._writer.timestampMarker(8, 0, 'Bloom_PostAgX');
       if (this._enablePostProcessing) {
-        if (!rawDebugOutput) dispatchBloom();
+        if (this._bloom.enabled && !rawDebugOutput) dispatchBloom();
         this._writer.dispatchCompute({
           pipeline: this._postOutputPipeline,
           workgroups: [
@@ -5278,7 +5365,9 @@ export class CasimirD3D12Renderer {
             ? [this._recordTarget, this._canvasTarget]
             : [this._canvasTarget],
         });
-        if (!rawDebugOutput) releaseTransient(this._bloomUpsample0);
+        if (this._bloom.enabled && !rawDebugOutput) {
+          releaseTransient(this._bloomUpsample0);
+        }
         releaseTransient(this._volumetricSmoothTexture);
       }
       this._writer.timestampMarker(8, 1, 'Bloom_PostAgX');
@@ -5533,6 +5622,49 @@ export class CasimirD3D12Renderer {
         ],
       });
     }
+    if ((overlayTables.alphaParticleCount ?? 0) > 0 &&
+        overlayTables.particleAlphaSrv) {
+      encoder.dispatchMesh({
+        pipeline: this._particleAlphaPipeline,
+        workgroups: [Math.ceil(overlayTables.alphaParticleCount / 16), 1, 1],
+        constants: [
+          this._frameSrv,
+          overlayTables.particleAlphaSrv,
+          overlayTables.alphaParticleCount,
+          0,
+        ],
+      });
+    }
+    if ((overlayTables.additiveParticleCount ?? 0) > 0 &&
+        overlayTables.particleAdditiveSrv) {
+      encoder.dispatchMesh({
+        pipeline: this._particleAdditivePipeline,
+        workgroups: [
+          Math.ceil(overlayTables.additiveParticleCount / 16),
+          1,
+          1,
+        ],
+        constants: [
+          this._frameSrv,
+          overlayTables.particleAdditiveSrv,
+          overlayTables.additiveParticleCount,
+          0,
+        ],
+      });
+    }
+    if ((overlayTables.lineSegmentCount ?? 0) > 0 &&
+        overlayTables.lineSrv) {
+      encoder.dispatchMesh({
+        pipeline: this._linePipeline,
+        workgroups: [Math.ceil(overlayTables.lineSegmentCount / 16), 1, 1],
+        constants: [
+          this._frameSrv,
+          overlayTables.lineSrv,
+          overlayTables.lineSegmentCount,
+          0,
+        ],
+      });
+    }
     encoder.endRenderPass();
     if (this._directDiagnosticsPending &&
         (this._debugView === 'direct' || this._debugView === 'final')) {
@@ -5560,7 +5692,7 @@ export class CasimirD3D12Renderer {
       }
     }
     if (this._enablePostProcessing) {
-      if (!rawDebugOutput) dispatchBloom();
+      if (this._bloom.enabled && !rawDebugOutput) dispatchBloom();
       encoder.dispatchCompute({
         pipeline: this._postOutputPipeline,
         workgroups: [
@@ -5573,7 +5705,9 @@ export class CasimirD3D12Renderer {
           ? [this._recordTarget, this._canvasTarget]
           : [this._canvasTarget],
       });
-      if (!rawDebugOutput) releaseTransient(this._bloomUpsample0);
+      if (this._bloom.enabled && !rawDebugOutput) {
+        releaseTransient(this._bloomUpsample0);
+      }
       releaseTransient(this._volumetricSmoothTexture);
     }
     encoder.compositeToCanvas({
@@ -5738,8 +5872,12 @@ export class CasimirD3D12Renderer {
       this._engineGiHook(frame);
     }
     const tables = this._activeTables(frame);
-    if (!tables || tables.drawCount <= 0 || !tables.vertexSrv ||
-        !tables.materialSrv || !tables.instanceSrv) {
+    const hasMeshWork = !!tables && tables.drawCount > 0 &&
+      !!tables.vertexSrv && !!tables.materialSrv && !!tables.instanceSrv;
+    const hasOverlayWork = !!tables &&
+      ((tables.particleCount ?? 0) > 0 ||
+       (tables.lineSegmentCount ?? 0) > 0);
+    if (!tables || (!hasMeshWork && !hasOverlayWork)) {
       return this._gpu.createCommandEncoder().submit(true);
     }
     const dynamicTables = this._dynamicTables(frame);
@@ -5869,6 +6007,15 @@ export class CasimirD3D12Renderer {
     this._stats.textureCacheHits = frame.textureCacheHits || 0;
     this._stats.texturePendingSources =
       frame.texturePendingSources || 0;
+    this._stats.textureInPlaceUpdates =
+      frame.textureInPlaceUpdates || 0;
+    this._stats.ownedAutoTextureCount =
+      frame.ownedAutoTextureCount || 0;
+    this._stats.particleCount = frame.particleCount || 0;
+    this._stats.alphaParticleCount = frame.alphaParticleCount || 0;
+    this._stats.additiveParticleCount = frame.additiveParticleCount || 0;
+    this._stats.spriteCount = frame.spriteCount || 0;
+    this._stats.lineSegmentCount = frame.lineSegmentCount || 0;
     this._stats.materialBindings =
       frame.tableState?.materialBindings ?? [];
     this._stats.gbufferFeatureFlags =
@@ -5933,6 +6080,15 @@ export class CasimirD3D12Renderer {
         textureUploads: 0,
         textureCacheHits: 0,
         texturePendingSources: 0,
+        particleCount: 0,
+        alphaParticleCount: 0,
+        additiveParticleCount: 0,
+        spriteCount: 0,
+        lineSegmentCount: 0,
+        bloomEnabled: this._bloom.enabled,
+        bloomPassMs: 0,
+        textureInPlaceUpdates: 0,
+        ownedAutoTextureCount: 0,
         width: this._width,
         height: this._height,
       };
@@ -5943,6 +6099,11 @@ export class CasimirD3D12Renderer {
       typeof this._gpu.getPassTimings === 'function'
         ? this._gpu.getPassTimings()
         : null;
+    const bloomPassMs = Number(
+      (passTimings?.passes ?? []).find(
+        (pass) => String(pass?.name || '').startsWith('Bloom'),
+      )?.gpuMs || 0,
+    );
     let motionMean = 0;
     if (this._dlssProjectionMatrix &&
         this._dlssPreviousProjectionForFrame &&
@@ -6011,6 +6172,15 @@ export class CasimirD3D12Renderer {
       textureUploads: this._stats.textureUploads || 0,
       textureCacheHits: this._stats.textureCacheHits || 0,
       texturePendingSources: this._stats.texturePendingSources || 0,
+      particleCount: this._stats.particleCount || 0,
+      alphaParticleCount: this._stats.alphaParticleCount || 0,
+      additiveParticleCount: this._stats.additiveParticleCount || 0,
+      spriteCount: this._stats.spriteCount || 0,
+      lineSegmentCount: this._stats.lineSegmentCount || 0,
+      bloomEnabled: this._bloom.enabled,
+      bloomPassMs,
+      textureInPlaceUpdates: this._stats.textureInPlaceUpdates || 0,
+      ownedAutoTextureCount: this._stats.ownedAutoTextureCount || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
@@ -6051,6 +6221,9 @@ export class CasimirD3D12Renderer {
         atrous: Number(this._atrousPipeline?.handle || 0),
         composite: Number(this._compositePipeline?.handle || 0),
         postOutput: Number(this._postOutputPipeline?.handle || 0),
+        particleAlpha: Number(this._particleAlphaPipeline?.handle || 0),
+        particleAdditive: Number(this._particleAdditivePipeline?.handle || 0),
+        line: Number(this._linePipeline?.handle || 0),
         volumetric: Number(this._volumetricPipeline?.handle || 0),
         bloom: Number(this._bloomPipeline?.handle || 0),
         volumetricSmooth: Number(
@@ -6117,6 +6290,9 @@ export class CasimirD3D12Renderer {
         this._gbufferPipelineDouble,
         this._decalPipeline,
         this._transparentPipeline,
+        this._particleAlphaPipeline,
+        this._particleAdditivePipeline,
+        this._linePipeline,
         this._cullPipeline,
         this._skinningPipeline,
         this._directStatsPipeline,

@@ -196,7 +196,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   Texture2D<float> depthTexture = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(324u))];
   if (depthTexture.Load(pixel) <= 0.0) {
-    output[threadId.xy] = float4(0.012, 0.020, 0.035, 1.0);
+    uint environmentFlags = frame.Load(1052u);
+    float3 backgroundColor = (environmentFlags & 4u) != 0u
+        ? asfloat(frame.Load3(1040u))
+        : float3(0.012, 0.020, 0.035);
+    output[threadId.xy] = float4(backgroundColor, 1.0);
     return;
   }
   Texture2D<float4> rt0 = ResourceDescriptorHeap[

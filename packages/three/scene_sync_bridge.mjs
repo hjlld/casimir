@@ -93,6 +93,30 @@ function colorTriplet(color, fallback = [1, 1, 1]) {
   ];
 }
 
+function transformPoint(matrix, x, y, z) {
+  return [
+    matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
+    matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
+    matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
+  ];
+}
+
+function attributeColor(attribute, index, fallback) {
+  const values = attribute?.array;
+  if (!values || typeof values.length !== 'number') return fallback;
+  const itemSize = Math.max(1, Math.trunc(Number(attribute.itemSize) || 3));
+  const offset = index * itemSize;
+  if (offset + Math.min(3, itemSize) > values.length) return fallback;
+  return [
+    finite(values[offset], fallback[0]),
+    finite(values[offset + (itemSize > 1 ? 1 : 0)], fallback[1]),
+    finite(values[offset + (itemSize > 2 ? 2 : 0)], fallback[2]),
+    itemSize > 3
+      ? finite(values[offset + 3], fallback[3])
+      : fallback[3],
+  ];
+}
+
 function explicitInstanceFlags(object, material) {
   const sources = [
     object?.casimirInstanceFlags,
@@ -746,6 +770,12 @@ export class SceneSyncBridge {
     this._deformedVertexOffsetCapacity = 0;
     this._deformedVertexOffsetSrv = 0;
     this._lightBuffer = null;
+    this._particleAlphaBuffer = null;
+    this._particleAdditiveBuffer = null;
+    this._lineBuffer = null;
+    this._particleAlphaCapacity = 0;
+    this._particleAdditiveCapacity = 0;
+    this._lineCapacity = 0;
     this._materialCapacity = 0;
     this._instanceCapacity = 0;
     this._lightCapacity = 0;
@@ -755,6 +785,9 @@ export class SceneSyncBridge {
     this._instanceWriteSnapshot = null;
     this._instanceColorWriteSnapshot = null;
     this._lightWriteSnapshot = null;
+    this._particleAlphaWriteSnapshot = null;
+    this._particleAdditiveWriteSnapshot = null;
+    this._lineWriteSnapshot = null;
     this._rtMetaWriteSnapshot = null;
     this._rtTlas = null;
     this._rtTlasSignature = '';
@@ -1767,7 +1800,139 @@ export class SceneSyncBridge {
     };
   }
 
-  _writeTables(entries, lights, environment = null) {
+  _writeOverlayTables(particles = null, lineSegments = []) {
+    if (!this.gpu?.isNative) return null;
+    const ensureBuffer = (buffer, capacity, bytes, key, label) => {
+      if (!bytes.byteLength) {
+        return { buffer, capacity, created: false, write: false };
+      }
+      if (buffer && capacity >= bytes.byteLength) {
+        const write = !bytesEqual(this[key], bytes);
+        if (write) writeBufferIfChanged(this, buffer, key, bytes);
+        return { buffer, capacity, created: false, write };
+      }
+      if (buffer) this.gpu.destroy(buffer);
+      const nextCapacity =
+        1 << Math.ceil(Math.log2(Math.max(64, bytes.byteLength)));
+      const next = this.gpu.createBuffer({
+        size: nextCapacity,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: bytes,
+      });
+      if (!next?.handle) {
+        throw new Error(`SceneSyncBridge ${label} allocation rejected`);
+      }
+      this._resources.push(next);
+      rememberBufferBytes(this, key, bytes);
+      return { buffer: next, capacity: nextCapacity, created: true, write: true };
+    };
+    const encodeParticles = (records) => {
+      const bytes = new Uint8Array(records.length * 64);
+      const view = new DataView(bytes.buffer);
+      for (let index = 0; index < records.length; index++) {
+        const record = records[index];
+        const offset = index * 64;
+        for (let component = 0; component < 3; component++) {
+          view.setFloat32(offset + component * 4, record.position[component], true);
+        }
+        view.setFloat32(offset + 12, record.sizeX, true);
+        view.setFloat32(offset + 16, record.sizeY, true);
+        view.setFloat32(offset + 20, record.rotation, true);
+        for (let component = 0; component < 4; component++) {
+          view.setFloat32(
+            offset + 24 + component * 4,
+            record.color[component],
+            true,
+          );
+        }
+        view.setUint32(offset + 40, record.textureSrv >>> 0, true);
+        view.setUint32(offset + 44, record.flags >>> 0, true);
+        view.setFloat32(offset + 48, record.softFadeRange, true);
+      }
+      return bytes;
+    };
+    const alphaBytes = encodeParticles(particles?.alpha ?? []);
+    const additiveBytes = encodeParticles(particles?.additive ?? []);
+    const alpha = ensureBuffer(
+      this._particleAlphaBuffer,
+      this._particleAlphaCapacity,
+      alphaBytes,
+      '_particleAlphaWriteSnapshot',
+      'alpha particle table',
+    );
+    const additive = ensureBuffer(
+      this._particleAdditiveBuffer,
+      this._particleAdditiveCapacity,
+      additiveBytes,
+      '_particleAdditiveWriteSnapshot',
+      'additive particle table',
+    );
+    this._particleAlphaBuffer = alpha.buffer;
+    this._particleAdditiveBuffer = additive.buffer;
+    this._particleAlphaCapacity = alpha.capacity;
+    this._particleAdditiveCapacity = additive.capacity;
+    const lineBytes = new Uint8Array(lineSegments.length * 64);
+    const lineView = new DataView(lineBytes.buffer);
+    for (let index = 0; index < lineSegments.length; index++) {
+      const line = lineSegments[index];
+      const offset = index * 64;
+      for (let component = 0; component < 3; component++) {
+        lineView.setFloat32(offset + component * 4, line.p0[component], true);
+        lineView.setFloat32(
+          offset + 16 + component * 4,
+          line.p1[component],
+          true,
+        );
+      }
+      lineView.setFloat32(offset + 12, line.width, true);
+      lineView.setUint32(offset + 28, line.flags >>> 0, true);
+      for (let component = 0; component < 4; component++) {
+        lineView.setFloat32(
+          offset + 32 + component * 4,
+          line.color0[component],
+          true,
+        );
+        lineView.setFloat32(
+          offset + 48 + component * 4,
+          line.color1[component],
+          true,
+        );
+      }
+    }
+    const lines = ensureBuffer(
+      this._lineBuffer,
+      this._lineCapacity,
+      lineBytes,
+      '_lineWriteSnapshot',
+      'line segment table',
+    );
+    this._lineBuffer = lines.buffer;
+    this._lineCapacity = lines.capacity;
+    return {
+      particleAlphaBuffer: alpha.buffer,
+      particleAdditiveBuffer: additive.buffer,
+      lineBuffer: lines.buffer,
+      particleAlphaSrv: alpha.buffer
+        ? this.gpu.getDescriptorIndex(alpha.buffer, 'srv')
+        : 0,
+      particleAdditiveSrv: additive.buffer
+        ? this.gpu.getDescriptorIndex(additive.buffer, 'srv')
+        : 0,
+      lineSrv: lines.buffer
+        ? this.gpu.getDescriptorIndex(lines.buffer, 'srv')
+        : 0,
+      alphaParticleCount: particles?.alpha?.length ?? 0,
+      additiveParticleCount: particles?.additive?.length ?? 0,
+      particleCount:
+        (particles?.alpha?.length ?? 0) +
+        (particles?.additive?.length ?? 0),
+      spriteCount: particles?.spriteCount ?? 0,
+      lineSegmentCount: lineSegments.length,
+    };
+  }
+
+  _writeTables(entries, lights, environment = null, particles = null,
+    lineSegments = []) {
     if (!this.gpu?.isNative) return null;
     this._ensureDefaultTexture();
     const ensureTableCapacity = (buffer, capacity, bytes, label) => {
@@ -2224,6 +2389,7 @@ export class SceneSyncBridge {
       return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
         ALPHA_MODE_MASK;
     }).length;
+    const overlayTables = this._writeOverlayTables(particles, lineSegments);
     return {
       ...geometryTables,
       ...rayTracingTables,
@@ -2269,6 +2435,7 @@ export class SceneSyncBridge {
       transparentInstanceCount,
       alphaCutoutInstanceCount,
       textureUploadStats: { ...this._textureUploader.stats },
+      ...(overlayTables ?? {}),
     };
   }
 
@@ -2321,6 +2488,10 @@ export class SceneSyncBridge {
     const ambientLights = [];
     const hemisphereLights = [];
     const entries = [];
+    const alphaParticles = [];
+    const additiveParticles = [];
+    const lineSegments = [];
+    let spriteCount = 0;
     const activeDynamicObjects = new Set();
     const previousTrackingKeys = new Set(
       (this._lastFrame?.entries ?? []).map((entry) => entry.trackingKey),
@@ -2400,6 +2571,172 @@ export class SceneSyncBridge {
         dynamicObjects.push(object);
       }
     };
+    const rememberDynamic = (object) => {
+      if (activeDynamicObjects.has(object)) return;
+      activeDynamicObjects.add(object);
+      dynamicObjects.push(object);
+    };
+    const materialColor4 = (material, color = material?.color) => {
+      const rgb = colorTriplet(color);
+      return [
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        Math.max(0, Math.min(1, finite(material?.opacity, 1))),
+      ];
+    };
+    const particleTextureSrv = (material) =>
+      this._textureUploader.resolveColorTexture(material?.map)?.srv ?? 0;
+    const pushParticle = (material, record) => {
+      const additive = finite(material?.blending) === 2;
+      const target = additive
+        ? additiveParticles
+        : alphaParticles;
+      target.push({
+        ...record,
+        flags: record.flags | (additive ? 8 : 0),
+      });
+    };
+    const collectPoints = (object) => {
+      const position = object.geometry?.attributes?.position;
+      if (!position?.array || position.count <= 0) return;
+      const material = Array.isArray(object.material)
+        ? object.material[0]
+        : object.material;
+      if (!material) return;
+      const world = matrixElements(object.matrixWorld);
+      const worldScale = Math.max(
+        Math.hypot(world[0], world[1], world[2]),
+        Math.hypot(world[4], world[5], world[6]),
+        Math.hypot(world[8], world[9], world[10]),
+      );
+      const materialColor = materialColor4(material);
+      const colorAttribute = object.geometry.attributes.color;
+      const sizeAttribute = object.geometry.attributes.size;
+      const materialSize = Math.max(0.0001, finite(material.size, 1));
+      const textureSrv = particleTextureSrv(material);
+      const sizeAttenuation = material.sizeAttenuation !== false;
+      const depthTest = material.depthTest !== false;
+      const softFadeRange = Math.max(
+        0.001,
+        finite(material.userData?.casimirSoftParticleRange, 0.45),
+      );
+      const itemSize = Math.max(1, Math.trunc(position.itemSize || 3));
+      for (let index = 0; index < position.count; index++) {
+        const source = index * itemSize;
+        const point = transformPoint(
+          world,
+          finite(position.array[source]),
+          finite(position.array[source + 1]),
+          finite(position.array[source + 2]),
+        );
+        const rawSize = sizeAttribute?.array
+          ? finite(sizeAttribute.array[index], materialSize)
+          : materialSize;
+        const size = sizeAttenuation
+          ? Math.max(0.0001, rawSize * worldScale)
+          : Math.max(0.25, rawSize);
+        const color = attributeColor(colorAttribute, index, materialColor);
+        pushParticle(material, {
+          position: point,
+          sizeX: size,
+          sizeY: size,
+          rotation: 0,
+          color: [
+            color[0] * materialColor[0],
+            color[1] * materialColor[1],
+            color[2] * materialColor[2],
+            color[3] * materialColor[3],
+          ],
+          textureSrv,
+          flags:
+            (textureSrv ? 1 : 0) |
+            (sizeAttenuation ? 2 : 0) |
+            (depthTest ? 4 : 0),
+          softFadeRange,
+        });
+      }
+      rememberDynamic(object);
+    };
+    const collectSprite = (object) => {
+      const material = Array.isArray(object.material)
+        ? object.material[0]
+        : object.material;
+      if (!material) return;
+      const world = matrixElements(object.matrixWorld);
+      const textureSrv = particleTextureSrv(material);
+      const color = materialColor4(material);
+      pushParticle(material, {
+        position: [world[12], world[13], world[14]],
+        sizeX: Math.max(
+          0.0001,
+          Math.hypot(world[0], world[1], world[2]),
+        ),
+        sizeY: Math.max(
+          0.0001,
+          Math.hypot(world[4], world[5], world[6]),
+        ),
+        rotation: finite(material.rotation),
+        color,
+        textureSrv,
+        flags:
+          (textureSrv ? 1 : 0) |
+          2 |
+          (material.depthTest !== false ? 4 : 0),
+        softFadeRange: Math.max(
+          0.001,
+          finite(material.userData?.casimirSoftParticleRange, 0.35),
+        ),
+      });
+      spriteCount++;
+      rememberDynamic(object);
+    };
+    const collectLine = (object) => {
+      const position = object.geometry?.attributes?.position;
+      if (!position?.array || position.count < 2) return;
+      const material = Array.isArray(object.material)
+        ? object.material[0]
+        : object.material;
+      if (!material) return;
+      const world = matrixElements(object.matrixWorld);
+      const itemSize = Math.max(1, Math.trunc(position.itemSize || 3));
+      const points = [];
+      for (let index = 0; index < position.count; index++) {
+        const source = index * itemSize;
+        points.push(transformPoint(
+          world,
+          finite(position.array[source]),
+          finite(position.array[source + 1]),
+          finite(position.array[source + 2]),
+        ));
+      }
+      const materialColor = materialColor4(material);
+      const colorAttribute = object.geometry.attributes.color;
+      const width = Math.max(0.5, finite(material.linewidth, 1.75));
+      const pushLine = (start, end) => {
+        lineSegments.push({
+          p0: points[start],
+          p1: points[end],
+          width,
+          color0: attributeColor(colorAttribute, start, materialColor),
+          color1: attributeColor(colorAttribute, end, materialColor),
+          flags: material.depthTest !== false ? 1 : 0,
+        });
+      };
+      if (object.isLineSegments === true) {
+        for (let index = 0; index + 1 < points.length; index += 2) {
+          pushLine(index, index + 1);
+        }
+      } else {
+        for (let index = 0; index + 1 < points.length; index++) {
+          pushLine(index, index + 1);
+        }
+        if (object.isLineLoop === true && points.length > 2) {
+          pushLine(points.length - 1, 0);
+        }
+      }
+      rememberDynamic(object);
+    };
     const collect = (object) => {
       if (!object || object.visible === false) return;
       if (object.isCasimirMeshletAsset) return;
@@ -2408,6 +2745,18 @@ export class SceneSyncBridge {
         else if (object.isHemisphereLight) hemisphereLights.push(object);
         else lights.push(object);
         dynamicObjects.push(object);
+        return;
+      }
+      if (object.isPoints === true && object.geometry) {
+        collectPoints(object);
+        return;
+      }
+      if (object.isSprite === true) {
+        collectSprite(object);
+        return;
+      }
+      if (object.isLine === true && object.geometry) {
+        collectLine(object);
         return;
       }
       if ((!object.isMesh && object.isSkinnedMesh !== true) ||
@@ -2557,7 +2906,17 @@ export class SceneSyncBridge {
         }
         : null,
     };
-    const tableState = this._writeTables(entries, lights, environment);
+    const tableState = this._writeTables(
+      entries,
+      lights,
+      environment,
+      {
+        alpha: alphaParticles,
+        additive: additiveParticles,
+        spriteCount,
+      },
+      lineSegments,
+    );
     const currentCamera = cameraFrame(
       camera,
       width,
@@ -2601,6 +2960,13 @@ export class SceneSyncBridge {
       textureUploads: this._textureUploader.stats.uploads,
       textureCacheHits: this._textureUploader.stats.cacheHits,
       texturePendingSources: this._textureUploader.stats.pendingSources,
+      textureInPlaceUpdates: this._textureUploader.stats.inPlaceUpdates,
+      ownedAutoTextureCount: this._textureUploader.ownedAutoTextureCount,
+      particleCount: tableState?.particleCount ?? 0,
+      alphaParticleCount: tableState?.alphaParticleCount ?? 0,
+      additiveParticleCount: tableState?.additiveParticleCount ?? 0,
+      spriteCount: tableState?.spriteCount ?? 0,
+      lineSegmentCount: tableState?.lineSegmentCount ?? 0,
       skinnedMeshCount: tableState?.skinnedMeshCount ?? 0,
       morphMeshCount: tableState?.morphMeshCount ?? 0,
       deformedMeshCount: tableState?.deformedMeshCount ?? 0,
@@ -2692,6 +3058,15 @@ export class SceneSyncBridge {
     this._deformedBlasCache.clear();
     this._deformedBlasResources.clear();
     this._staticBlasGeometries.clear();
+    this._particleAlphaBuffer = null;
+    this._particleAdditiveBuffer = null;
+    this._lineBuffer = null;
+    this._particleAlphaCapacity = 0;
+    this._particleAdditiveCapacity = 0;
+    this._lineCapacity = 0;
+    this._particleAlphaWriteSnapshot = null;
+    this._particleAdditiveWriteSnapshot = null;
+    this._lineWriteSnapshot = null;
     this._lastFrame = null;
   }
 }

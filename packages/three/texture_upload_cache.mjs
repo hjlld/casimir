@@ -4,6 +4,17 @@ import {
 
 const NORMAL_RGB_ROUGHNESS_A = 2;
 const METALLIC_AO_RGBA = 1;
+const LEGACY_SRGB_ENCODING = 3001;
+const SRGB_TO_LINEAR_U8 = Uint8Array.from(
+  { length: 256 },
+  (_, value) => {
+    const srgb = value / 255;
+    const linear = srgb <= 0.04045
+      ? srgb / 12.92
+      : ((srgb + 0.055) / 1.055) ** 2.4;
+    return Math.round(linear * 255);
+  },
+);
 const TEXTURE_SRV_FIELDS = Object.freeze([
   'baseColorSrv',
   'normalRoughnessSrv',
@@ -107,16 +118,22 @@ function pixelsFromDataTextures(texture) {
       rgba[target + 3] = channels >= 4 ? bytes[source + 3] : 255;
     }
   }
-  return { width, height, rgba: Array.from(rgba) };
+  return { width, height, rgba };
 }
 
 function flipRows(width, height, rgba) {
-  const flipped = new Uint8ClampedArray(rgba);
+  const source = rgba instanceof Uint8ClampedArray
+    ? rgba
+    : Uint8ClampedArray.from(rgba);
+  const flipped = new Uint8ClampedArray(source);
   const rowBytes = width * 4;
   for (let row = 0; row < height; row++) {
-    const source = row * rowBytes;
+    const sourceOffset = row * rowBytes;
     const target = (height - 1 - row) * rowBytes;
-    flipped.set(rgba.subarray(source, source + rowBytes), target);
+    flipped.set(
+      source.subarray(sourceOffset, sourceOffset + rowBytes),
+      target,
+    );
   }
   return flipped;
 }
@@ -211,6 +228,33 @@ function packRgba(pixels) {
   return new Uint8ClampedArray(pixels.rgba);
 }
 
+function shouldLinearizeColor(texture) {
+  if (!texture) return false;
+  const colorSpace = String(texture.colorSpace ?? '');
+  if (colorSpace === 'srgb' ||
+      Number(texture.encoding) === LEGACY_SRGB_ENCODING) {
+    return true;
+  }
+  if (colorSpace === 'srgb-linear') {
+    return false;
+  }
+  if (colorSpace === '') {
+    return texture.isCanvasTexture === true || !texture.image?.data;
+  }
+  return texture.isCanvasTexture === true ||
+    !texture.image?.data;
+}
+
+function linearizeColor(pixels) {
+  const output = new Uint8ClampedArray(pixels.rgba);
+  for (let offset = 0; offset < output.length; offset += 4) {
+    output[offset] = SRGB_TO_LINEAR_U8[output[offset]];
+    output[offset + 1] = SRGB_TO_LINEAR_U8[output[offset + 1]];
+    output[offset + 2] = SRGB_TO_LINEAR_U8[output[offset + 2]];
+  }
+  return output;
+}
+
 function packNormalRoughness(normal, roughness) {
   const result = new Uint8ClampedArray(normal.rgba.length);
   const count = normal.width * normal.height;
@@ -265,11 +309,17 @@ export class StandardTextureUploadCache {
     this._disposed = false;
     this.stats = {
       uploads: 0,
+      inPlaceUpdates: 0,
       cacheHits: 0,
       pendingSources: 0,
       failedUploads: 0,
+      replacedTextures: 0,
       disposedTextures: 0,
     };
+  }
+
+  get ownedAutoTextureCount() {
+    return this._ownedTextures.size;
   }
 
   _watchLoad(texture) {
@@ -323,11 +373,45 @@ export class StandardTextureUploadCache {
     };
   }
 
-  _rgba(texture) {
+  _uploadPixels(previous, width, height, bytes, version) {
+    if (previous?.gpuTexture &&
+        previous.width === width &&
+        previous.height === height) {
+      const updated = this.gpu.writeTexture(
+        previous.gpuTexture,
+        { width, height, bytesPerRow: width * 4 },
+        bytes,
+      );
+      if (!updated) {
+        this.stats.failedUploads++;
+        return null;
+      }
+      this.stats.inPlaceUpdates++;
+      return { ...previous, version };
+    }
+    const uploaded = this._createTexture(width, height, bytes);
+    if (!uploaded) return null;
+    if (previous?.gpuTexture) {
+      this.gpu.destroy?.(previous.gpuTexture);
+      this._ownedTextures.delete(previous.gpuTexture);
+      this.stats.replacedTextures++;
+    }
+    return { ...uploaded, version };
+  }
+
+  _rgba(texture, colorTexture = false) {
     if (!texture || this._disposed) return null;
     this._watchLoad(texture);
-    let record = this._textureRecords.get(texture);
-    const version = textureVersion(texture);
+    let records = this._textureRecords.get(texture);
+    if (!records) {
+      records = new Map();
+      this._textureRecords.set(texture, records);
+    }
+    const linearize = colorTexture && shouldLinearizeColor(texture);
+    const key = linearize ? 'srgb-color' : 'linear';
+    const record = records.get(key);
+    const version =
+      `${textureVersion(texture)}:${colorTexture ? 1 : 0}:${linearize ? 1 : 0}`;
     if (record?.version === version && record.gpuTexture) {
       this.stats.cacheHits++;
       return record;
@@ -337,15 +421,17 @@ export class StandardTextureUploadCache {
       this.stats.pendingSources++;
       return null;
     }
-    const uploaded = this._createTexture(
+    const bytes = linearize ? linearizeColor(pixels) : packRgba(pixels);
+    const uploaded = this._uploadPixels(
+      record,
       pixels.width,
       pixels.height,
-      packRgba(pixels),
+      bytes,
+      version,
     );
     if (!uploaded) return null;
-    record = { ...uploaded, version };
-    this._textureRecords.set(texture, record);
-    return record;
+    records.set(key, uploaded);
+    return uploaded;
   }
 
   _packed(
@@ -384,9 +470,15 @@ export class StandardTextureUploadCache {
       primaryPixels ?? fallbackPrimary(base),
       secondaryPixels ?? fallbackSecondary(base),
     );
-    const uploaded = this._createTexture(base.width, base.height, packed);
+    const uploaded = this._uploadPixels(
+      previous,
+      base.width,
+      base.height,
+      packed,
+      versions,
+    );
     if (!uploaded) return null;
-    const record = { ...uploaded, version: versions, secondary };
+    const record = { ...uploaded, secondary };
     records.set(key, record);
     return record;
   }
@@ -398,7 +490,7 @@ export class StandardTextureUploadCache {
       'normal-roughness',
       (normal, roughness) => packNormalRoughness(normal, roughness),
       (base) => neutralPixels(base, 128, 128, 255, 255),
-      (base) => neutralPixels(base, 128, 128, 255, 255),
+      (base) => neutralPixels(base, 255, 255, 255, 255),
     );
   }
 
@@ -418,8 +510,8 @@ export class StandardTextureUploadCache {
     const explicit = explicitTextureConfig(material);
     if (explicit) return { explicit, automatic: false };
 
-    const base = this._rgba(material.map);
-    const emissive = this._rgba(material.emissiveMap);
+    const base = this._rgba(material.map, true);
+    const emissive = this._rgba(material.emissiveMap, true);
     const normal = this._normalRoughness(
       material.normalMap,
       material.roughnessMap,
@@ -442,6 +534,49 @@ export class StandardTextureUploadCache {
       emissiveSrv: emissive?.srv ?? 0,
       flags,
       textureCount: [base, normal, metallic, emissive].filter(Boolean).length,
+    };
+  }
+
+  resolveColorTexture(texture) {
+    const record = this._rgba(texture, true);
+    return record
+      ? {
+        srv: record.srv,
+        width: record.width,
+        height: record.height,
+        gpuTexture: record.gpuTexture,
+      }
+      : null;
+  }
+
+  inspectColorTexture(texture, x = 0, y = 0) {
+    const pixels = decodeTexturePixels(texture);
+    if (!pixels) return null;
+    const rgba = shouldLinearizeColor(texture)
+      ? linearizeColor(pixels)
+      : packRgba(pixels);
+    const pixelX = Math.max(0, Math.min(pixels.width - 1, Math.trunc(x)));
+    const pixelY = Math.max(0, Math.min(pixels.height - 1, Math.trunc(y)));
+    const offset = (pixelY * pixels.width + pixelX) * 4;
+    return {
+      width: pixels.width,
+      height: pixels.height,
+      rgba: [...rgba.subarray(offset, offset + 4)],
+      linearized: shouldLinearizeColor(texture),
+    };
+  }
+
+  inspectNormalRoughnessAlpha(texture, x = 0, y = 0) {
+    const pixels = decodeTexturePixels(texture);
+    if (!pixels) return null;
+    const neutral = neutralPixels(pixels, 255, 255, 255, 255);
+    const packed = packNormalRoughness(pixels, neutral);
+    const pixelX = Math.max(0, Math.min(pixels.width - 1, Math.trunc(x)));
+    const pixelY = Math.max(0, Math.min(pixels.height - 1, Math.trunc(y)));
+    const offset = (pixelY * pixels.width + pixelX) * 4;
+    return {
+      rgba: [...packed.subarray(offset, offset + 4)],
+      roughnessMultiplier: packed[offset + 3] / 255,
     };
   }
 

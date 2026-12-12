@@ -121,6 +121,12 @@ export interface ThreeMaterialLike {
   transmission?: number;
   clearcoat?: number;
   transparent?: boolean;
+  blending?: number;
+  size?: number;
+  sizeAttenuation?: boolean;
+  depthTest?: boolean;
+  linewidth?: number;
+  rotation?: number;
   map?: ThreeTextureLike | null;
   normalMap?: ThreeTextureLike | null;
   roughnessMap?: ThreeTextureLike | null;
@@ -158,6 +164,8 @@ export interface ThreeGeometryLike {
     position?: ThreeBufferAttributeLike;
     normal?: ThreeBufferAttributeLike;
     uv?: ThreeBufferAttributeLike;
+    color?: ThreeBufferAttributeLike;
+    size?: ThreeBufferAttributeLike;
     skinIndex?: ThreeBufferAttributeLike;
     skinWeight?: ThreeBufferAttributeLike;
   };
@@ -254,6 +262,11 @@ export interface ThreeObjectLike {
   isLight?: boolean;
   isCasimirMeshletAsset?: boolean;
   matrixWorld?: MatrixElementsLike | ArrayLike<number>;
+  isPoints?: boolean;
+  isSprite?: boolean;
+  isLine?: boolean;
+  isLineSegments?: boolean;
+  isLineLoop?: boolean;
 }
 
 export type ThreeRendererLike = {
@@ -410,6 +423,11 @@ export interface SceneSyncFrame {
   materialGroupInstanceCount?: number;
   transparentInstanceCount?: number;
   alphaCutoutInstanceCount?: number;
+  particleCount?: number;
+  alphaParticleCount?: number;
+  additiveParticleCount?: number;
+  spriteCount?: number;
+  lineSegmentCount?: number;
   frameIndex: number;
   camera?: ThreeCameraLike;
   nativeSynced: boolean;
@@ -612,6 +630,14 @@ export interface CasimirPostProcessOptions {
   exposureEv100?: number;
 }
 
+export interface CasimirBloomOptions {
+  enabled?: boolean;
+  threshold?: number;
+  strength?: number;
+  radius?: number;
+  knee?: number;
+}
+
 export interface CasimirColorGradingOptions {
   lift?: readonly [number, number, number];
   gamma?: readonly [number, number, number];
@@ -660,6 +686,15 @@ export interface CasimirRendererStats {
   textureUploads: number;
   textureCacheHits: number;
   texturePendingSources: number;
+  particleCount: number;
+  alphaParticleCount: number;
+  additiveParticleCount: number;
+  spriteCount: number;
+  lineSegmentCount: number;
+  bloomEnabled: boolean;
+  bloomPassMs: number;
+  textureInPlaceUpdates: number;
+  ownedAutoTextureCount: number;
   width: number;
   height: number;
   warmupState?: CasimirWarmupState;
@@ -1280,6 +1315,7 @@ export class CasimirD3D12Renderer {
     listener: ((state: CasimirWarmupState) => void) | null,
   ): void;
   setPostProcess(options: CasimirPostProcessOptions): void;
+  setBloom(options?: CasimirBloomOptions): CasimirBloomOptions;
   setColorGrading(options: CasimirColorGradingOptions): void;
   getResolvedGiMode(): CasimirResolvedGiMode;
   registerCustomGiPass(
