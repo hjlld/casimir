@@ -1,4 +1,5 @@
 import { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
+import { setCubeUvReadback } from './environment_texture_cache.mjs';
 
 export const THREE_HIJACK_MODES = Object.freeze([
   'auto',
@@ -61,6 +62,143 @@ function scenePixelArea(renderer) {
   const canvas = renderer?.domElement;
   return Math.max(0, Number(canvas?.width) || 0) *
     Math.max(0, Number(canvas?.height) || 0);
+}
+
+function propertyDescriptor(value, name) {
+  let current = value;
+  while (current) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, name);
+    if (descriptor) return descriptor;
+    current = Object.getPrototypeOf(current);
+  }
+  return null;
+}
+
+function readPmremTexture(renderer, texture) {
+  const gl = renderer?.getContext?.();
+  const source = renderer?.properties?.get?.(texture)?.__webglTexture;
+  const width = Math.max(1, Math.trunc(Number(texture?.image?.width) || 0));
+  const height = Math.max(1, Math.trunc(Number(texture?.image?.height) || 0));
+  if (!gl || !source || !texture?.image?.width || !texture?.image?.height) {
+    return null;
+  }
+  const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  const previousViewport = gl.getParameter(gl.VIEWPORT);
+  const previousProgram = gl.getParameter(gl.CURRENT_PROGRAM);
+  const previousArrayBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+  const previousVertexArray = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
+  const previousActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE);
+  const previousBlend = gl.isEnabled(gl.BLEND);
+  const previousDepth = gl.isEnabled(gl.DEPTH_TEST);
+  const previousCull = gl.isEnabled(gl.CULL_FACE);
+  const previousScissor = gl.isEnabled(gl.SCISSOR_TEST);
+  const program = gl.createProgram();
+  const vertex = gl.createShader(gl.VERTEX_SHADER);
+  const fragment = gl.createShader(gl.FRAGMENT_SHADER);
+  const framebuffer = gl.createFramebuffer();
+  const destination = gl.createTexture();
+  const buffer = gl.createBuffer();
+  try {
+    gl.activeTexture(gl.TEXTURE0);
+    const previousTexture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.shaderSource(
+      vertex,
+      `#version 300 es
+       in vec2 aPosition;
+       void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }`,
+    );
+    gl.compileShader(vertex);
+    gl.shaderSource(
+      fragment,
+      `#version 300 es
+       precision highp float;
+       uniform sampler2D sourceTexture;
+       out vec4 color;
+       void main() { color = texelFetch(sourceTexture, ivec2(gl_FragCoord.xy), 0); }`,
+    );
+    gl.compileShader(fragment);
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.bindTexture(gl.TEXTURE_2D, destination);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA8,
+      width,
+      height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(
+      gl.FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      destination,
+      0,
+    );
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !==
+        gl.FRAMEBUFFER_COMPLETE) {
+      gl.bindTexture(gl.TEXTURE_2D, previousTexture);
+      return null;
+    }
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]),
+      gl.STATIC_DRAW,
+    );
+    const location = gl.getAttribLocation(program, 'aPosition');
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, source);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, source);
+    gl.uniform1i(gl.getUniformLocation(program, 'sourceTexture'), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const rgba = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+    gl.bindTexture(gl.TEXTURE_2D, previousTexture);
+    return { width, height, rgba };
+  } catch {
+    return null;
+  } finally {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    gl.viewport(
+      previousViewport[0],
+      previousViewport[1],
+      previousViewport[2],
+      previousViewport[3],
+    );
+    gl.useProgram(previousProgram);
+    gl.bindBuffer(gl.ARRAY_BUFFER, previousArrayBuffer);
+    gl.bindVertexArray(previousVertexArray);
+    gl.activeTexture(previousActiveTexture);
+    if (previousBlend) gl.enable(gl.BLEND); else gl.disable(gl.BLEND);
+    if (previousDepth) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
+    if (previousCull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+    if (previousScissor) gl.enable(gl.SCISSOR_TEST); else gl.disable(gl.SCISSOR_TEST);
+    gl.deleteProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    gl.deleteFramebuffer(framebuffer);
+    gl.deleteTexture(destination);
+    gl.deleteBuffer(buffer);
+  }
 }
 
 function isFullscreenPostScene(scene) {
@@ -335,7 +473,12 @@ export class ThreeHijackController {
         maxNativeRenderers: this._options.maxNativeRenderers,
         customShaderThreshold: this._options.customShaderThreshold,
       },
-      renderers: [...this._renderers.values()].map((entry) => ({
+      renderers: [...this._renderers.values()]
+        .sort((left, right) =>
+          Number(right.nativeBudgetAllowed) -
+            Number(left.nativeBudgetAllowed) ||
+          scenePixelArea(right.renderer) - scenePixelArea(left.renderer))
+        .map((entry) => ({
         id: entry.id,
         captureChannel: entry.captureChannel,
         activeBackend: entry.activeBackend,
@@ -351,7 +494,7 @@ export class ThreeHijackController {
         renderErrorCount: entry.renderErrorCount,
         errors: entry.renderErrors.map((error) => ({ ...error })),
         stats: this._safeRendererStats(entry),
-      })),
+        })),
     };
   }
 
@@ -443,11 +586,14 @@ export class ThreeHijackController {
       nativeWarmUntil: 0,
       captureScene: null,
       captureCamera: null,
+      legacyLightsFlag: false,
+      legacyProbe: new Map(),
+      pmremCache: new WeakMap(),
     };
     this._renderers.set(entry.id, entry);
     this._updateNativeBudget();
     this._hookRendererMethods(entry);
-    this._initializeCasimirRenderer(entry);
+    this._installLegacyLightProbe(entry);
     return entry;
   }
 
@@ -467,8 +613,31 @@ export class ThreeHijackController {
   }
 
   _safeRendererStats(entry) {
+    if (!entry.casimirRenderer) return null;
     try {
-      return entry.casimirRenderer?.getStats?.() || {};
+      entry.renderer.getContext?.()?.finish?.();
+      const stats = entry.casimirRenderer?.getStats?.() || {};
+      const hostStats = globalThis.casimir?.getStats?.() || null;
+      if (hostStats?.framesObserved > 0) {
+        stats.adapter = stats.adapter || {};
+        if (!(stats.adapter.framesExecuted > 0)) {
+          stats.adapter.framesExecuted = Number(hostStats.framesObserved);
+        }
+        if (!(stats.nativeFps > 0)) {
+          const nativeFps = Number(hostStats.inputFps) || 0;
+          stats.nativeFps = nativeFps;
+          stats.passTimings = {
+            valid: true,
+            source: 'host-tap',
+            frameSeq: Number(hostStats.framesObserved),
+            totalGpuMs: Number(hostStats.tapTotalUs || 0) / 1000,
+            cpuSubmitMs: 0,
+            nativeFps,
+            passes: [],
+          };
+        }
+      }
+      return stats;
     } catch (error) {
       return {
         error: String(error?.message || error),
@@ -540,6 +709,75 @@ export class ThreeHijackController {
       entry.fallbackReason = 'd3d12-init-error';
       recordRenderError(entry, 'd3d12-init', error);
     }
+  }
+
+  _ensureCasimirRenderer(entry) {
+    if (entry.disposed ||
+        !entry.nativeBudgetAllowed ||
+        this._mode === 'off' ||
+        this._mode === 'track1-only' ||
+        !globalThis.casimir?.gpu) {
+      return false;
+    }
+    if (!entry.casimirRenderer) this._initializeCasimirRenderer(entry);
+    return !!entry.casimirRenderer;
+  }
+
+  _releaseCasimirRenderer(entry) {
+    if (!entry.casimirRenderer) return;
+    try {
+      entry.casimirRenderer.dispose?.();
+    } catch (error) {
+      recordRenderError(entry, 'budget-dispose', error);
+    }
+    entry.casimirRenderer = null;
+    entry.initialized = false;
+    entry.initializedFallback = false;
+    entry.initPromise = null;
+    entry.nativeWarmStarted = false;
+    entry.nativeWarmUntil = 0;
+  }
+
+  _installLegacyLightProbe(entry) {
+    const renderer = entry.renderer;
+    const initialLegacy =
+      renderer._useLegacyLights === true ||
+      propertyDescriptor(renderer, 'useLegacyLights')?.value === true ||
+      propertyDescriptor(renderer, 'physicallyCorrectLights')?.value === false;
+    entry.legacyLightsFlag = initialLegacy;
+    for (const name of ['useLegacyLights', 'physicallyCorrectLights']) {
+      const own = Object.getOwnPropertyDescriptor(renderer, name);
+      entry.legacyProbe.set(name, own);
+      try {
+        Object.defineProperty(renderer, name, {
+          configurable: true,
+          enumerable: own?.enumerable ?? false,
+          get: () => name === 'useLegacyLights'
+            ? entry.legacyLightsFlag
+            : !entry.legacyLightsFlag,
+          set: (value) => {
+            if (name === 'useLegacyLights') {
+              entry.legacyLightsFlag = value === true;
+            } else {
+              entry.legacyLightsFlag = value === false;
+            }
+          },
+        });
+      } catch {}
+    }
+  }
+
+  _restoreLegacyLightProbe(entry) {
+    for (const [name, descriptor] of entry.legacyProbe) {
+      try {
+        if (descriptor) {
+          Object.defineProperty(entry.renderer, name, descriptor);
+        } else {
+          delete entry.renderer[name];
+        }
+      } catch {}
+    }
+    entry.legacyProbe.clear();
   }
 
   _hookRendererMethods(entry) {
@@ -666,6 +904,10 @@ export class ThreeHijackController {
       entry.fallbackReason = 'secondary-canvas-budget';
       return this._renderWebGl(entry, scene, camera, true);
     }
+    if (this._mode !== 'off' && this._mode !== 'track1-only' &&
+        !entry.initializedFallback) {
+      this._ensureCasimirRenderer(entry);
+    }
     const bypassPost =
       this._mode === 'auto' && this._options.bypassPostProcessing;
     if (bypassPost && entry.bypassFrameActive &&
@@ -719,6 +961,7 @@ export class ThreeHijackController {
       return this._renderWebGl(entry, scene, camera, false);
     }
     this._syncRendererState(entry);
+    this._captureEnvironmentReadback(entry, scene);
     const before = asFiniteNumber(
       entry.casimirRenderer.getStats?.().framesExecuted,
       0,
@@ -751,7 +994,12 @@ export class ThreeHijackController {
         scenePixelArea(left.renderer));
     const limit = Math.max(0, this._options.maxNativeRenderers);
     entries.forEach((entry, index) => {
-      entry.nativeBudgetAllowed = index < limit;
+      const allowed = index < limit;
+      if (entry.nativeBudgetAllowed && !allowed &&
+          entry.casimirRenderer) {
+        this._releaseCasimirRenderer(entry);
+      }
+      entry.nativeBudgetAllowed = allowed;
       if (!entry.nativeBudgetAllowed &&
           entry.fallbackReason == null) {
         entry.fallbackReason = 'secondary-canvas-budget';
@@ -819,10 +1067,7 @@ export class ThreeHijackController {
       entry.outputColorSpace = outputColorSpace;
       casimir.outputColorSpace = outputColorSpace || 'srgb';
     }
-    const legacyLights =
-      renderer.useLegacyLights === true ||
-      renderer.physicallyCorrectLights === false;
-    entry.casimirRenderer.setLegacyLightsCompensated?.(legacyLights);
+    casimir.setLegacyLightsCompensated?.(entry.legacyLightsFlag);
     if (typeof renderer.getClearColor === 'function') {
       if (!entry.clearColorTarget) {
         entry.clearColorTarget = {
@@ -853,6 +1098,25 @@ export class ThreeHijackController {
         entry.clearAlpha = alpha;
         casimir.setClearColor(color, alpha);
       }
+    }
+  }
+
+  _captureEnvironmentReadback(entry, scene) {
+    for (const texture of [scene?.environment, scene?.background]) {
+      if (!texture ||
+          (texture.mapping !== 306 &&
+           texture.isPMREMTexture !== true &&
+           texture.name !== 'PMREM.cubeUv') ||
+          texture.image?.data) {
+        continue;
+      }
+      const version = Number(texture.version) || 0;
+      const cached = entry.pmremCache.get(texture);
+      if (cached?.version === version) continue;
+      const readback = readPmremTexture(entry.renderer, texture);
+      if (!readback) continue;
+      setCubeUvReadback(texture, readback);
+      entry.pmremCache.set(texture, { version });
     }
   }
 
@@ -899,6 +1163,7 @@ export class ThreeHijackController {
       }
     }
     entry.canvasMethods.clear();
+    this._restoreLegacyLightProbe(entry);
     try {
       delete entry.renderer.__casimirHijackController;
     } catch {}

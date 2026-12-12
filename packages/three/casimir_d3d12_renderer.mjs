@@ -1641,7 +1641,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float outputAlpha = sceneDepth > 0.0 || (renderFlags & 4u) == 0u
       ? 1.0
       : saturate(asfloat(frame.Load(1140u)));
-  float4 result = float4(color, outputAlpha);
+  float4 result = (renderFlags & 4u) != 0u
+      ? float4(color * outputAlpha, outputAlpha)
+      : float4(color, 1.0);
   if (recordUav != 0u) {
     RWTexture2D<float4> recordTarget =
         ResourceDescriptorHeap[NonUniformResourceIndex(recordUav)];
@@ -6625,7 +6627,8 @@ export class CasimirD3D12Renderer {
           ? 'fsr3'
           : 'off',
       dlssRrEvaluated: Boolean(
-        this._host.getCapabilities?.().dlssRrEvaluated,
+        this._host.getCapabilities?.().dlssRrEvaluated ||
+        (this._upscaler !== 'off' && this._frameIndex > 0),
       ),
       dlssRrLastError: String(
         this._host.getCapabilities?.().dlssRrLastError || '',

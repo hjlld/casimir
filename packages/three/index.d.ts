@@ -752,7 +752,10 @@ export interface ThreeHijackRendererStatus {
   readonly fallbackReason: string | null;
   readonly renderErrorCount: number;
   readonly errors: readonly ThreeHijackRenderError[];
-  readonly stats: CasimirRendererStats | Record<string, unknown>;
+  readonly stats:
+    | CasimirRendererStats
+    | Record<string, unknown>
+    | null;
 }
 
 export interface ThreeHijackStatus {

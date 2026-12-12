@@ -1,6 +1,7 @@
 import {
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
+import { getCubeUvReadback } from './environment_texture_cache.mjs';
 
 const NORMAL_RGB_ROUGHNESS_A = 2;
 const METALLIC_AO_RGBA = 1;
@@ -289,9 +290,16 @@ function decodeEnvironmentTexture(texture) {
 
 function decodeCubeUvEnvironment(texture) {
   const image = texture?.image;
-  const values = image?.data;
-  const width = Math.max(0, Math.trunc(Number(image?.width) || 0));
-  const height = Math.max(0, Math.trunc(Number(image?.height) || 0));
+  const readback = getCubeUvReadback(texture);
+  const values = image?.data ?? readback?.rgba;
+  const width = Math.max(
+    0,
+    Math.trunc(Number(image?.width) || Number(readback?.width) || 0),
+  );
+  const height = Math.max(
+    0,
+    Math.trunc(Number(image?.height) || Number(readback?.height) || 0),
+  );
   if (!values || width < 3 || height < 4 ||
       values.length < width * height) {
     return null;
