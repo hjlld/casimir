@@ -594,6 +594,11 @@ export class ThreeHijackController {
     this._updateNativeBudget();
     this._hookRendererMethods(entry);
     this._installLegacyLightProbe(entry);
+    try {
+      this._window.casimir?.reportThreeDetected?.(JSON.stringify({
+        rendererCount: this._renderers.size,
+      }));
+    } catch {}
     return entry;
   }
 
@@ -960,6 +965,7 @@ export class ThreeHijackController {
         entry.d3d12Frames++;
         entry.activeBackend = 'd3d12';
         entry.fallbackReason = null;
+        this._reportWarmup(entry);
         return result;
       }
       entry.activeBackend = 'd3d12-warmup';
@@ -1102,6 +1108,27 @@ export class ThreeHijackController {
       setCubeUvReadback(texture, readback);
       entry.pmremCache.set(texture, { version });
     }
+  }
+
+  _reportWarmup(entry) {
+    const warmup = entry.casimirRenderer?.getWarmupState?.() || {};
+    const stats = entry.casimirRenderer?.getStats?.();
+    const ready = warmup.phase === 'ready' &&
+      Number(stats?.adapter?.framesExecuted || stats?.framesExecuted || 0) > 0;
+    const payload = {
+      phase: ready ? 'ready' : (warmup.phase || 'starting'),
+      completed: Number(warmup.completed || 0),
+      total: Number(warmup.total || 5),
+      label: String(warmup.label || ''),
+      ready,
+      activeBackend: entry.activeBackend,
+    };
+    const serialized = JSON.stringify(payload);
+    if (serialized === entry.lastWarmupReport) return;
+    entry.lastWarmupReport = serialized;
+    try {
+      this._window.casimir?.reportThreeWarmup?.(serialized);
+    } catch {}
   }
 
   _disposeRenderer(entry) {
