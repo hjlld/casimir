@@ -771,7 +771,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint featureFlags = diagStatsUav != 0u
       ? ((encodedMaterialOrFeature & 256u) != 0u ? 1u : 0u) |
             (encodedMaterialOrFeature & 14u)
-      : encodedMaterialOrFeature;
+      : encodedMaterialOrFeature & 0x1Fu;
   bool isDynamicReceiver = (featureFlags & 1u) != 0u;
   bool diffuseWrap = (featureFlags & 2u) != 0u;
   bool disableDynamicSelfShadow = (featureFlags & 8u) != 0u;

@@ -263,19 +263,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 viewDirection =
       normalize(asfloat(frame.Load3(192u)) - worldValue.xyz);
   uint encodedMaterial = (uint)round(normalRough.w);
-  uint materialIndex = encodedMaterial >> 8u;
-  uint materialFeature = encodedMaterial & 0xFFu;
-  uint materialExtSrv = frame.Load(1104u);
-  uint materialExtFlags = 0u;
-  float4 materialExt2 = float4(0.0, 0.5, 0.0, 1.5);
-  if (materialExtSrv != 0u) {
-    ByteAddressBuffer materialExt = ResourceDescriptorHeap[
-        NonUniformResourceIndex(materialExtSrv)];
-    materialExtFlags =
-        materialExt.Load(materialIndex * 64u + 48u);
-    materialExt2 =
-        asfloat(materialExt.Load4(materialIndex * 64u + 32u));
-  }
+  uint materialFeature = encodedMaterial & 0x1Fu;
+  float clearcoat =
+      (float)((encodedMaterial >> 5u) & 7u) / 7.0;
+  float clearcoatRoughness =
+      (float)((encodedMaterial >> 8u) & 7u) / 7.0;
   if ((materialFeature & 16u) != 0u) {
     output[threadId.xy] = float4(albedo, 1.0);
     return;
@@ -357,9 +349,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       1.0 - smoothstep(0.18, 0.45, roughness);
   float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
       lerp(roughnessResponse, 1.0, metallic) * specOcclusion;
-  if ((materialExtFlags & 8u) != 0u) {
-    float clearcoat = saturate(materialExt2.x);
-    float clearcoatRoughness = saturate(materialExt2.y);
+  if (clearcoat > 0.01) {
     float clearcoatFresnel = 0.04 + 0.96 *
         pow(1.0 - nDotV, 5.0);
     float clearcoatResponse =

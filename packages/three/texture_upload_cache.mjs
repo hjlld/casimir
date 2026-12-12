@@ -247,7 +247,13 @@ function decodeEnvironmentTexture(texture) {
         }
       }
     }
-    return { width, height, rgba16f: output };
+    return {
+      width,
+      height,
+      rgba16f: texture.flipY === true
+        ? flipEnvironmentRows(width, height, output)
+        : output,
+    };
   }
   const pixels = decodeTexturePixels(texture);
   if (!pixels) return null;
@@ -258,7 +264,13 @@ function decodeEnvironmentTexture(texture) {
   for (let index = 0; index < output.length; index++) {
     output[index] = floatToHalf(converted[index] / 255);
   }
-  return { width: pixels.width, height: pixels.height, rgba16f: output };
+  return {
+    width: pixels.width,
+    height: pixels.height,
+    rgba16f: texture.flipY === true
+      ? flipEnvironmentRows(pixels.width, pixels.height, output)
+      : output,
+  };
 }
 
 function neutralPixels(base, red, green, blue, alpha) {
@@ -328,6 +340,18 @@ function halfToFloat(value) {
   if (exponent === 0) return sign * mantissa * 2 ** -24;
   if (exponent === 31) return mantissa ? NaN : sign * Infinity;
   return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
+function flipEnvironmentRows(width, height, values) {
+  const flipped = new Uint16Array(values.length);
+  const rowLength = width * 4;
+  for (let row = 0; row < height; row++) {
+    flipped.set(
+      values.subarray(row * rowLength, (row + 1) * rowLength),
+      (height - 1 - row) * rowLength,
+    );
+  }
+  return flipped;
 }
 
 function packNormalRoughness(normal, roughness) {
@@ -730,6 +754,22 @@ export class StandardTextureUploadCache {
       peak,
       meanRgb: energy / Math.max(1, decoded.width * decoded.height * 3),
     };
+  }
+
+  inspectEnvironmentRows(texture) {
+    const decoded = decodeEnvironmentTexture(texture);
+    if (!decoded) return null;
+    const rowLength = decoded.width * 4;
+    const first = Array.from(
+      decoded.rgba16f.subarray(0, rowLength),
+      halfToFloat,
+    );
+    const lastStart = (decoded.height - 1) * rowLength;
+    const last = Array.from(
+      decoded.rgba16f.subarray(lastStart, lastStart + rowLength),
+      halfToFloat,
+    );
+    return { first, last, width: decoded.width, height: decoded.height };
   }
 
   dispose() {

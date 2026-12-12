@@ -70,6 +70,7 @@ function loadMaterialGroup(group, fallback) {
   const name = `CasimirLoadMaterialGroup${group}`;
   return (tableSrv, materialIndex) => hlslFn(
     `float4 ${name}(uint tableSrv, uint materialIndex) {
+  if (tableSrv == 0u) return float4(${fallback.join(', ')});
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
   return asfloat(table.Load4(materialIndex * 64 + ${group * 16}));
 }`,
@@ -317,11 +318,13 @@ function diagnosticGbufferValue(materialValue, instanceFlags, featureValue) {
 }
 
 function gbufferFeatureValue(
-  materialIndex,
   instanceFlags,
   diffuseWrap,
   subsurfaceTint,
   unlit,
+  clearcoat,
+  clearcoatRoughness,
+  hasClearcoat,
 ) {
   return hlslFn(
     `float CasimirGBufferFeatureValue(
@@ -329,16 +332,32 @@ function gbufferFeatureValue(
     bool diffuseWrap,
     bool subsurfaceTint,
     bool unlit,
-    uint materialIndex) {
+    float clearcoat,
+    float clearcoatRoughness,
+    bool hasClearcoat) {
   uint value = 0u;
   if ((instanceFlags & 2u) != 0u) value |= 1u;
   if (diffuseWrap) value |= 2u;
   if (subsurfaceTint) value |= 4u;
   if ((instanceFlags & 4u) != 0u) value |= 8u;
   if (unlit) value |= 16u;
-  return (float)((min(materialIndex, 0xFFFFu) << 8u) | value);
+  uint clearcoatQ = hasClearcoat
+      ? (uint)round(saturate(clearcoat) * 7.0)
+      : 0u;
+  uint clearcoatRoughQ = hasClearcoat
+      ? (uint)round(saturate(clearcoatRoughness) * 7.0)
+      : 0u;
+  return (float)(value | (clearcoatQ << 5u) | (clearcoatRoughQ << 8u));
 }`,
-    [instanceFlags, diffuseWrap, subsurfaceTint, unlit, materialIndex],
+    [
+      instanceFlags,
+      diffuseWrap,
+      subsurfaceTint,
+      unlit,
+      clearcoat,
+      clearcoatRoughness,
+      hasClearcoat,
+    ],
     'float',
     { name: 'CasimirGBufferFeatureValue', wgslFallback: float(0) },
   );
@@ -486,6 +505,14 @@ function materialCommon() {
     frameMaterialExtSrv,
     materialIndex,
   );
+  const hasClearcoat = hlslFn(
+    `bool CasimirHasClearcoat(uint flags) {
+  return (flags & 8u) != 0u;
+}`,
+    [extFlags],
+    'bool',
+    { name: 'CasimirHasClearcoat', wgslFallback: false },
+  );
   const transformedUv = transformMaterialUv(
     frameMaterialExtSrv,
     materialIndex,
@@ -602,6 +629,7 @@ function materialCommon() {
     ext2,
     extFlags,
     transformedUv,
+    hasClearcoat,
     diffuseWrap,
     unlit,
     subsurfaceTint,
@@ -630,11 +658,13 @@ export function buildStandardPbrGBufferShader() {
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
       const featureValue = gbufferFeatureValue(
-        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
         m.unlit,
+        m.ext2.x,
+        m.ext2.y,
+        m.hasClearcoat,
       );
       const diagnosticMaterial = frontFaceMaterialValue(
         m.materialIndex,
@@ -693,11 +723,13 @@ export function buildStandardPbrGBufferShader() {
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
       const featureValue = gbufferFeatureValue(
-        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
         m.unlit,
+        m.ext2.x,
+        m.ext2.y,
+        m.hasClearcoat,
       );
       return builder._buildStage({
         entryPoint: 'main',
@@ -734,11 +766,13 @@ export function buildEmissiveGBufferShader() {
     buildHLSL(builder) {
       const m = materialCommon();
       const featureValue = gbufferFeatureValue(
-        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
         m.unlit,
+        m.ext2.x,
+        m.ext2.y,
+        m.hasClearcoat,
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -759,11 +793,13 @@ export function buildEmissiveGBufferShader() {
       const m = materialCommon();
       const emissive = m.emissive.mul(float(1.8));
       const featureValue = gbufferFeatureValue(
-        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
         m.unlit,
+        m.ext2.x,
+        m.ext2.y,
+        m.hasClearcoat,
       );
       return builder._buildStage({
         entryPoint: 'main',
@@ -855,7 +891,9 @@ export function buildGlassForwardShader() {
       );
       const physicalAlpha = saturate(
         m.group0.a.mul(
-          transmission.add(physicalFresnel.mul(float(1).sub(transmission))),
+          float(1).sub(transmission).add(
+            physicalFresnel.mul(transmission),
+          ),
         ),
       );
       const directAlpha = saturate(
@@ -920,7 +958,9 @@ export function buildGlassForwardShader() {
       );
       const physicalAlpha = saturate(
         m.group0.a.mul(
-          transmission.add(physicalFresnel.mul(float(1).sub(transmission))),
+          float(1).sub(transmission).add(
+            physicalFresnel.mul(transmission),
+          ),
         ),
       );
       const directAlpha = saturate(
@@ -961,11 +1001,13 @@ export function buildSurfaceDecalShader() {
       const m = materialCommon();
       const opacity = saturate(m.albedo.a.mul(m.group0.a));
       const featureValue = gbufferFeatureValue(
-        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
         m.unlit,
+        m.ext2.x,
+        m.ext2.y,
+        m.hasClearcoat,
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -1000,11 +1042,13 @@ export function buildSurfaceDecalShader() {
       const m = materialCommon();
       const opacity = saturate(m.albedo.a.mul(m.group0.a));
       const featureValue = gbufferFeatureValue(
-        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
         m.unlit,
+        m.ext2.x,
+        m.ext2.y,
+        m.hasClearcoat,
       );
       return builder._buildStage({
         entryPoint: 'main',
