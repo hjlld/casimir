@@ -276,6 +276,15 @@ const FRAME_OFFSET = Object.freeze({
   staticTlasSrv: 976,
   previousVertexSrv: 980,
   deformedVertexOffsetSrv: 984,
+  ambientColor: 992,
+  hemiSkyColor: 1004,
+  hemiGroundColor: 1016,
+  hemiIntensity: 1028,
+  backgroundColor: 1040,
+  environmentFlags: 1052,
+  fogColor: 1056,
+  fogParams: 1068,
+  instanceColorSrv: 1088,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -314,6 +323,7 @@ struct VertexOut {
   uint materialIndex : TEXCOORD5;
   uint meshletId : TEXCOORD6;
   uint instanceFlags : TEXCOORD7;
+  float4 instanceColor : TEXCOORD8;
 };
 
 float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
@@ -331,6 +341,14 @@ float4 TransformColumnMajor(float4 value, float4 c0, float4 c1, float4 c2, float
 uint LoadU8(ByteAddressBuffer buffer, uint byteAddress) {
   uint word = buffer.Load(byteAddress & ~3u);
   return (word >> ((byteAddress & 3u) * 8u)) & 0xFFu;
+}
+
+float4 UnpackColorRgba8(uint packed) {
+  return float4(
+      (float)(packed & 0xFFu),
+      (float)((packed >> 8u) & 0xFFu),
+      (float)((packed >> 16u) & 0xFFu),
+      (float)((packed >> 24u) & 0xFFu)) * (1.0 / 255.0);
 }
 
 [outputtopology("triangle")]
@@ -370,6 +388,14 @@ void MSMain(in uint3 groupId : SV_GroupID,
   float4 inverse3 = asfloat(instances.Load4(instanceOffset + 112u));
   uint materialIndex = instances.Load(instanceOffset + 168u);
   uint flags = instances.Load(instanceOffset + 172u);
+  uint instanceColorSrv = frame.Load(1088u);
+  float4 instanceColor = float4(1.0, 1.0, 1.0, 1.0);
+  if (instanceColorSrv != 0u) {
+    ByteAddressBuffer instanceColors = ResourceDescriptorHeap[
+        NonUniformResourceIndex(instanceColorSrv)];
+    instanceColor =
+        UnpackColorRgba8(instanceColors.Load(instanceIndex * 4u));
+  }
   uint deformedVertexOffsetSrv = frame.Load(984);
   uint deformedVertexOffset = 0u;
   if (deformedVertexOffsetSrv != 0u) {
@@ -458,6 +484,7 @@ void MSMain(in uint3 groupId : SV_GroupID,
     output.materialIndex = materialIndex;
     output.meshletId = meshletIndex;
     output.instanceFlags = flags;
+    output.instanceColor = instanceColor;
     vertices[vertexIndex] = output;
   }
 
@@ -1424,8 +1451,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       (int2)((float2(pixel) + 0.5) * float2(sourceSize) /
           float2(outputSize)),
       int2(sourceSize) - 1);
+  Texture2D<float> sceneDepthTexture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(324u))];
+  float sceneDepth = sceneDepthTexture.Load(int3(sourcePixel, 0));
   float4 bloomParams = asfloat(frame.Load4(372u));
   float3 color = lighting.Load(int3(sourcePixel, 0)).rgb;
+  uint environmentFlags = frame.Load(1052u);
+  float3 backgroundColor = asfloat(frame.Load3(1040u));
+  if ((environmentFlags & 4u) != 0u && sceneDepth <= 0.0) {
+    color = backgroundColor;
+  }
   uint debugView = frame.Load(256u);
   uint canvasY = ((frame.Load(328u) & 1u) != 0u)
       ? (outputSize.y - 1u - threadId.y)
@@ -1538,6 +1573,30 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         frame, lights, cameraPosition, rayDirection, maximumDistance,
         dustParams) *
         dustParams.x;
+  }
+  if ((environmentFlags & 8u) != 0u && sceneDepth > 0.0) {
+    float2 fogNdc = (float2(sourcePixel) + 0.5) /
+        float2(sourceSize) * 2.0 - 1.0;
+    fogNdc.y = -fogNdc.y;
+    float4 fogWorld = mul(
+        float4(fogNdc, sceneDepth, 1.0), LoadMatrix(frame, 880u));
+    fogWorld.xyz /= max(abs(fogWorld.w), 1.0e-6);
+    float fogDistance = length(
+        fogWorld.xyz - asfloat(frame.Load3(192u)));
+    float4 fogParams = asfloat(frame.Load4(1068u));
+    float fogMode = fogParams.w;
+    float fogFactor = 0.0;
+    if (fogMode < 1.5) {
+      fogFactor = saturate(
+          (fogDistance - fogParams.x) /
+          max(fogParams.y - fogParams.x, 1.0e-4));
+    } else {
+      float densityDistance = fogParams.z * fogDistance;
+      fogFactor = 1.0 - exp(
+          -densityDistance * densityDistance);
+    }
+    color = lerp(
+        color, asfloat(frame.Load3(1056u)), saturate(fogFactor));
   }
   color = CasimirAgxToneMap(color);
   color = CasimirLinearToSrgbPost(color);
@@ -1775,6 +1834,7 @@ export class CasimirD3D12Renderer {
         speed: 0.22,
       },
     };
+    this._atmosphereCustomized = false;
     this._simulationTimeSeconds = null;
     this._dustClockOriginMs =
       globalThis.performance?.now?.() ?? Date.now();
@@ -1890,6 +1950,14 @@ export class CasimirD3D12Renderer {
       dynamicReceiverFlagCount: 0,
       mergedTlasHandle: 0,
       staticTlasHandle: 0,
+      renderInstanceCount: 0,
+      instancedInstanceCount: 0,
+      materialGroupInstanceCount: 0,
+      transparentInstanceCount: 0,
+      alphaCutoutInstanceCount: 0,
+      textureUploads: 0,
+      textureCacheHits: 0,
+      texturePendingSources: 0,
     };
     this._lastReportedErrorSeq = 0;
     this._diagnosticErrors = [];
@@ -2953,6 +3021,7 @@ export class CasimirD3D12Renderer {
   }
 
   setAtmosphere(config = {}) {
+    this._atmosphereCustomized = true;
     const finite = (value, fallback) =>
       Number.isFinite(Number(value)) ? Number(value) : fallback;
     this._atmosphere.godRayStrength = Math.max(
@@ -3347,15 +3416,15 @@ export class CasimirD3D12Renderer {
       return;
     }
     this._frameUniformBuffer = this._gpu.createBuffer({
-      size: 1024,
+      size: 1104,
       usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint8Array(1024),
+      data: new Uint8Array(1104),
     });
     this._frameSrv = this._gpu.getDescriptorIndex(this._frameUniformBuffer, 'srv');
     this._dynamicFrameUniformBuffer = this._gpu.createBuffer({
-      size: 1024,
+      size: 1104,
       usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint8Array(1024),
+      data: new Uint8Array(1104),
     });
     this._dynamicFrameSrv =
       this._gpu.getDescriptorIndex(this._dynamicFrameUniformBuffer, 'srv');
@@ -4155,7 +4224,7 @@ export class CasimirD3D12Renderer {
 
   _buildFrameUniform(frame, tables, mergedRayTracing = null) {
     const camera = frame.cameraState;
-    const data = new ArrayBuffer(1024);
+    const data = new ArrayBuffer(1104);
     const view = new DataView(data);
     const writeFloatArray = (values, offset) => {
       for (let index = 0; index < values.length; index++) {
@@ -4242,6 +4311,11 @@ export class CasimirD3D12Renderer {
     view.setUint32(FRAME_OFFSET.meshletTriSrv, tables.meshletTriSrv, true);
     view.setUint32(FRAME_OFFSET.materialSrv, tables.materialSrv, true);
     view.setUint32(FRAME_OFFSET.instanceSrv, tables.instanceSrv, true);
+    view.setUint32(
+      FRAME_OFFSET.instanceColorSrv,
+      tables.instanceColorSrv ?? 0,
+      true,
+    );
     view.setUint32(FRAME_OFFSET.meshletDrawTableSrv, tables.drawTableSrv, true);
     view.setUint32(FRAME_OFFSET.lightSrv, tables.lightSrv, true);
     view.setUint32(FRAME_OFFSET.rt0Srv, this._descriptorIndex(this._rt0, 'srv'), true);
@@ -4390,6 +4464,41 @@ export class CasimirD3D12Renderer {
       this._atmosphere.hazeDistanceFalloff,
       this._atmosphere.godRaySteps,
     ], FRAME_OFFSET.atmosphereParams);
+    const environment = frame.environment ?? {};
+    const ambientColor = environment.ambientColor ?? [0, 0, 0];
+    const hemiSkyColor = environment.hemiSkyColor ?? [0, 0, 0];
+    const hemiGroundColor = environment.hemiGroundColor ?? [0, 0, 0];
+    writeFloatArray(ambientColor, FRAME_OFFSET.ambientColor);
+    writeFloatArray(hemiSkyColor, FRAME_OFFSET.hemiSkyColor);
+    writeFloatArray(hemiGroundColor, FRAME_OFFSET.hemiGroundColor);
+    view.setFloat32(
+      FRAME_OFFSET.hemiIntensity,
+      Math.max(0, Number(environment.hemiIntensity) || 0),
+      true,
+    );
+    const backgroundColor =
+      environment.backgroundColor ?? [0.012, 0.020, 0.035];
+    writeFloatArray(backgroundColor, FRAME_OFFSET.backgroundColor);
+    const sceneFog = !this._atmosphereCustomized &&
+      environment.fog?.mode > 0
+      ? environment.fog
+      : null;
+    let environmentFlags = 0;
+    if (Number(environment.ambientLightCount) > 0) environmentFlags |= 1;
+    if (Number(environment.hemisphereLightCount) > 0) environmentFlags |= 2;
+    if (environment.backgroundColor) environmentFlags |= 4;
+    if (sceneFog) environmentFlags |= 8;
+    view.setUint32(FRAME_OFFSET.environmentFlags, environmentFlags, true);
+    writeFloatArray(
+      sceneFog?.color ?? [0, 0, 0],
+      FRAME_OFFSET.fogColor,
+    );
+    writeFloatArray([
+      Math.max(0, Number(sceneFog?.near) || 0),
+      Math.max(0, Number(sceneFog?.far) || 0),
+      Math.max(0, Number(sceneFog?.density) || 0),
+      Math.max(0, Number(sceneFog?.mode) || 0),
+    ], FRAME_OFFSET.fogParams);
     writeFloatArray([0.05, 120], FRAME_OFFSET.cameraNearFar);
     view.setFloat32(
       FRAME_OFFSET.historyWeight,
@@ -5747,6 +5856,19 @@ export class CasimirD3D12Renderer {
     this._stats.morphInfluenceUploads =
       frame.morphInfluenceUploads || 0;
     this._stats.morphIdleSkips = frame.morphIdleSkips || 0;
+    this._stats.renderInstanceCount = frame.instanceCount || 0;
+    this._stats.instancedInstanceCount =
+      frame.instancedInstanceCount || 0;
+    this._stats.materialGroupInstanceCount =
+      frame.materialGroupInstanceCount || 0;
+    this._stats.transparentInstanceCount =
+      frame.transparentInstanceCount || 0;
+    this._stats.alphaCutoutInstanceCount =
+      frame.alphaCutoutInstanceCount || 0;
+    this._stats.textureUploads = frame.textureUploads || 0;
+    this._stats.textureCacheHits = frame.textureCacheHits || 0;
+    this._stats.texturePendingSources =
+      frame.texturePendingSources || 0;
     this._stats.materialBindings =
       frame.tableState?.materialBindings ?? [];
     this._stats.gbufferFeatureFlags =
@@ -5763,6 +5885,7 @@ export class CasimirD3D12Renderer {
       const lastError = this._gpu.getLastError();
       this._stats.errorSeq = Number(lastError?.seq || 0);
     }
+    if (submitted) this._bridge?.commitFrame();
     this._frameIndex++;
     this._publishRuntimeHealth();
     return submitted;
@@ -5802,6 +5925,14 @@ export class CasimirD3D12Renderer {
         dynamicReceiverFlagCount: 0,
         mergedTlasHandle: 0,
         staticTlasHandle: 0,
+        renderInstanceCount: 0,
+        instancedInstanceCount: 0,
+        materialGroupInstanceCount: 0,
+        transparentInstanceCount: 0,
+        alphaCutoutInstanceCount: 0,
+        textureUploads: 0,
+        textureCacheHits: 0,
+        texturePendingSources: 0,
         width: this._width,
         height: this._height,
       };
@@ -5869,6 +6000,17 @@ export class CasimirD3D12Renderer {
       dynamicReceiverFlagCount: this._stats.dynamicReceiverFlagCount || 0,
       mergedTlasHandle: this._stats.mergedTlasHandle || 0,
       staticTlasHandle: this._stats.staticTlasHandle || 0,
+      renderInstanceCount: this._stats.renderInstanceCount || 0,
+      instancedInstanceCount: this._stats.instancedInstanceCount || 0,
+      materialGroupInstanceCount:
+        this._stats.materialGroupInstanceCount || 0,
+      transparentInstanceCount:
+        this._stats.transparentInstanceCount || 0,
+      alphaCutoutInstanceCount:
+        this._stats.alphaCutoutInstanceCount || 0,
+      textureUploads: this._stats.textureUploads || 0,
+      textureCacheHits: this._stats.textureCacheHits || 0,
+      texturePendingSources: this._stats.texturePendingSources || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,

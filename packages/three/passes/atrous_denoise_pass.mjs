@@ -254,9 +254,22 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       float3(0.11, 0.09, 0.075),
       float3(0.16, 0.18, 0.21),
       hemiT);
+  uint environmentFlags = frame.Load(1052u);
+  float hemiIntensity = 1.0;
+  if ((environmentFlags & 2u) != 0u) {
+    hemiEnv = lerp(
+        asfloat(frame.Load3(1016u)),
+        asfloat(frame.Load3(1004u)),
+        hemiT);
+    hemiIntensity = max(asfloat(frame.Load(1028u)), 0.0);
+  }
   float3 hemisphereAmbient =
-      hemiEnv * ambientFill * 0.15 *
+      hemiEnv * ambientFill * hemiIntensity * 0.15 *
       (1.0 - metallic) * albedo * indirectAo;
+  if ((environmentFlags & 1u) != 0u) {
+    hemisphereAmbient += asfloat(frame.Load3(992u)) *
+        ambientFill * (1.0 - metallic) * albedo * indirectAo;
+  }
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
   float3 reflectionRadiance = reflection;

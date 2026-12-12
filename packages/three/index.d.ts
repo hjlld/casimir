@@ -115,10 +115,18 @@ export interface ThreeMaterialLike {
   metalness?: number;
   roughness?: number;
   opacity?: number;
+  alphaTest?: number;
+  side?: number;
   ior?: number;
   transmission?: number;
   clearcoat?: number;
   transparent?: boolean;
+  map?: ThreeTextureLike | null;
+  normalMap?: ThreeTextureLike | null;
+  roughnessMap?: ThreeTextureLike | null;
+  metalnessMap?: ThreeTextureLike | null;
+  aoMap?: ThreeTextureLike | null;
+  emissiveMap?: ThreeTextureLike | null;
   casimirMaterial?: {
     flags?: number;
   };
@@ -129,6 +137,14 @@ export interface ThreeMaterialLike {
   userData?: {
     casimirInstanceFlags?: number;
   };
+}
+
+export interface ThreeTextureLike {
+  version?: number;
+  needsUpdate?: boolean;
+  flipY?: boolean;
+  image?: unknown;
+  source?: { data?: unknown };
 }
 
 export interface ThreeBufferAttributeLike {
@@ -151,6 +167,11 @@ export interface ThreeGeometryLike {
   };
   morphTargetsRelative?: boolean;
   index?: { array: ArrayLike<number> } | null;
+  groups?: readonly {
+    start: number;
+    count: number;
+    materialIndex?: number;
+  }[];
 }
 
 export interface ThreeSkeletonLike {
@@ -171,6 +192,7 @@ export interface ThreeMeshLike {
   bindMatrixInverse?: MatrixElementsLike;
   isInstancedMesh?: boolean;
   instanceMatrix?: { array: ArrayLike<number> };
+  instanceColor?: ThreeBufferAttributeLike | null;
   count?: number;
   casimirInstanceFlags?: number;
   userData?: {
@@ -215,6 +237,15 @@ export interface ThreeSceneLike {
   children?: readonly ThreeObjectLike[];
   traverse?: (callback: (object: ThreeObjectLike) => void) => void;
   updateMatrixWorld?: (force?: boolean) => void;
+  background?: { isColor?: boolean; r: number; g: number; b: number } | null;
+  fog?: {
+    isFog?: boolean;
+    isFogExp2?: boolean;
+    color?: ColorLike;
+    near?: number;
+    far?: number;
+    density?: number;
+  } | null;
 }
 
 export interface ThreeObjectLike {
@@ -374,6 +405,11 @@ export interface SceneSyncFrame {
   staticAssets: readonly CasimirMeshletAsset[];
   dynamicObjects: readonly ThreeObjectLike[];
   lightCount: number;
+  instanceCount?: number;
+  instancedInstanceCount?: number;
+  materialGroupInstanceCount?: number;
+  transparentInstanceCount?: number;
+  alphaCutoutInstanceCount?: number;
   frameIndex: number;
   camera?: ThreeCameraLike;
   nativeSynced: boolean;
@@ -616,6 +652,14 @@ export interface CasimirRendererStats {
   dynamicTlasMaskInvalidCount: number;
   staticTlasMaskFFCount: number;
   dynamicReceiverFlagCount: number;
+  renderInstanceCount: number;
+  instancedInstanceCount: number;
+  materialGroupInstanceCount: number;
+  transparentInstanceCount: number;
+  alphaCutoutInstanceCount: number;
+  textureUploads: number;
+  textureCacheHits: number;
+  texturePendingSources: number;
   width: number;
   height: number;
   warmupState?: CasimirWarmupState;

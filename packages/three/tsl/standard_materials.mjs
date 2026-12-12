@@ -29,6 +29,7 @@ export const CASIMIR_GBUFFER_INPUTS = Object.freeze([
   { name: 'materialIndex', type: 'uint', semantic: 'TEXCOORD5' },
   { name: 'meshletId', type: 'uint', semantic: 'TEXCOORD6' },
   { name: 'instanceFlags', type: 'uint', semantic: 'TEXCOORD7' },
+  { name: 'instanceColor', type: 'vec4', semantic: 'TEXCOORD8' },
   { name: 'frontFace', type: 'bool', semantic: 'SV_IsFrontFace' },
 ]);
 
@@ -389,6 +390,7 @@ function materialCommon() {
   const motion = attribute('input.motionVector', 'vec2');
   const meshletId = attribute('input.meshletId', 'uint');
   const instanceFlags = attribute('input.instanceFlags', 'uint');
+  const instanceColor = attribute('input.instanceColor', 'vec4');
   const dynamicReceiver = hlslFn(
     `float CasimirDynamicReceiver(uint flags) {
   return (flags & 2u) != 0u ? 1.0 : 0.0;
@@ -430,7 +432,9 @@ function materialCommon() {
     uv,
     { sampler: 'aniso16', fallback: vec4(0, 0, 0, 1) },
   );
-  const albedo = group0.mul(albedoTex);
+  const albedo = group0.mul(albedoTex).mul(
+    vec4(instanceColor.x, instanceColor.y, instanceColor.z, 1),
+  );
   const geometricNormal = frontFaceNormal(worldNormal, frontFace, flags);
   const geometricTangent = frontFaceTangent(worldTangent, frontFace, flags);
   const worldNormalDecoded = decodeNormal(
@@ -498,6 +502,7 @@ function materialCommon() {
     motion,
     meshletId,
     instanceFlags,
+    instanceColor,
     dynamicReceiver,
     frameMaterialSrv,
     group0,
@@ -730,7 +735,11 @@ export function buildGlassForwardShader() {
         m.albedo.rgb.add(float(1).sub(m.albedo.rgb).mul(fresnel)),
         float(0.55).add(roughHighlight),
       );
-      const alpha = saturate(m.maskAlpha.mul(float(0.32).add(fresnel.mul(0.55))));
+      const alpha = saturate(
+        m.maskAlpha.mul(m.group0.a).mul(
+          float(0.32).add(fresnel.mul(0.55)),
+        ),
+      );
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -754,7 +763,11 @@ export function buildGlassForwardShader() {
         m.albedo.rgb.add(float(1).sub(m.albedo.rgb).mul(fresnel)),
         float(0.55).add(roughHighlight),
       );
-      const alpha = saturate(m.maskAlpha.mul(float(0.32).add(fresnel.mul(0.55))));
+      const alpha = saturate(
+        m.maskAlpha.mul(m.group0.a).mul(
+          float(0.32).add(fresnel.mul(0.55)),
+        ),
+      );
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,

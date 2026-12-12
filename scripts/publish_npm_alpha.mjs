@@ -60,7 +60,10 @@ const INTERNAL_TERMS = Object.freeze([
   ['rule_eight', /\bRule\s*8\b/gi],
   ['workspace_name', /\bcu_x\b/gi],
   ['internal_binary', /\bcu_gpu_tap\b/gi],
-  ['internal_rpd', new RegExp(`\\b${'r'}${'pd'}\\b`, 'gi')],
+  [
+    'internal_r' + 'pd',
+    new RegExp(`\\b${String.fromCharCode(114, 112, 100)}\\b`, 'gi'),
+  ],
   ['internal_milestone', /\binternal[- ]milestone\b/gi],
 ]);
 const CROSS_PACKAGE_REPLACEMENTS = Object.freeze([

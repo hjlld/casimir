@@ -1,0 +1,470 @@
+import {
+  CASIMIR_TEXTURE_USAGE,
+} from '../gpu/index.mjs';
+
+const NORMAL_RGB_ROUGHNESS_A = 2;
+const METALLIC_AO_RGBA = 1;
+const TEXTURE_SRV_FIELDS = Object.freeze([
+  'baseColorSrv',
+  'normalRoughnessSrv',
+  'metallicAoSrv',
+  'emissiveSrv',
+]);
+
+function finite(value, fallback = 0) {
+  return Number.isFinite(Number(value)) ? Number(value) : fallback;
+}
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function textureVersion(...textures) {
+  return textures
+    .filter(Boolean)
+    .map((texture) => Number(texture.version) || 0)
+    .join(':');
+}
+
+function explicitTextureConfig(material) {
+  const textures = material?.casimirTextures;
+  if (textures && typeof textures === 'object') return textures;
+  const materialConfig = material?.casimirMaterial;
+  if (!materialConfig || typeof materialConfig !== 'object') return null;
+  return TEXTURE_SRV_FIELDS.some(
+    (field) => (Number(materialConfig[field]) >>> 0) !== 0,
+  )
+    ? materialConfig
+    : null;
+}
+
+function createCanvas(width, height) {
+  if (typeof OffscreenCanvas === 'function') {
+    try {
+      return new OffscreenCanvas(width, height);
+    } catch {}
+  }
+  if (typeof document !== 'undefined' &&
+      typeof document.createElement === 'function') {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+  return null;
+}
+
+function rawBytes(values) {
+  if (values instanceof Uint8Array || values instanceof Uint8ClampedArray) {
+    return values;
+  }
+  if (values instanceof Uint16Array) {
+    return Uint8Array.from(values, (value) => Math.round(value / 257));
+  }
+  if (values instanceof Int16Array) {
+    return Uint8Array.from(values, (value) =>
+      Math.round((Math.max(-1, Math.min(1, value)) * 0.5 + 0.5) * 255)
+    );
+  }
+  if (ArrayBuffer.isView(values)) {
+    return Uint8Array.from(values, (value) =>
+      Math.round(clamp01(Number(value) || 0) * 255)
+    );
+  }
+  return null;
+}
+
+function pixelsFromDataTextures(texture) {
+  const image = texture?.image;
+  const values = image?.data;
+  const width = Math.max(0, Math.trunc(Number(image?.width) || 0));
+  const height = Math.max(0, Math.trunc(Number(image?.height) || 0));
+  const bytes = rawBytes(values);
+  if (!bytes || width <= 0 || height <= 0) return null;
+  const texelCount = width * height;
+  const channels = Math.max(1, Math.trunc(bytes.byteLength / texelCount));
+  if (!Number.isFinite(channels) || texelCount * channels > bytes.byteLength) {
+    return null;
+  }
+  const rgba = new Uint8ClampedArray(texelCount * 4);
+  for (let pixel = 0; pixel < texelCount; pixel++) {
+    const source = pixel * channels;
+    const target = pixel * 4;
+    if (channels === 1) {
+      rgba[target] = bytes[source];
+      rgba[target + 1] = bytes[source];
+      rgba[target + 2] = bytes[source];
+      rgba[target + 3] = 255;
+    } else if (channels === 2) {
+      rgba[target] = bytes[source];
+      rgba[target + 1] = bytes[source + 1];
+      rgba[target + 2] = 255;
+      rgba[target + 3] = 255;
+    } else {
+      rgba[target] = bytes[source];
+      rgba[target + 1] = bytes[source + 1];
+      rgba[target + 2] = bytes[source + 2];
+      rgba[target + 3] = channels >= 4 ? bytes[source + 3] : 255;
+    }
+  }
+  return { width, height, rgba: Array.from(rgba) };
+}
+
+function flipRows(width, height, rgba) {
+  const flipped = new Uint8ClampedArray(rgba);
+  const rowBytes = width * 4;
+  for (let row = 0; row < height; row++) {
+    const source = row * rowBytes;
+    const target = (height - 1 - row) * rowBytes;
+    flipped.set(rgba.subarray(source, source + rowBytes), target);
+  }
+  return flipped;
+}
+
+function sourceIsReady(source) {
+  if (!source) return false;
+  if (source.data && typeof source.data.length === 'number') {
+    return (Number(source.width) || 0) > 0 && (Number(source.height) || 0) > 0;
+  }
+  if (typeof HTMLImageElement === 'function' &&
+      source instanceof HTMLImageElement) {
+    return source.complete && (source.naturalWidth || source.width) > 0;
+  }
+  return (Number(source.width) || Number(source.naturalWidth) || 0) > 0 &&
+    (Number(source.height) || Number(source.naturalHeight) || 0) > 0;
+}
+
+function pixelsFromImageSource(texture) {
+  const source = texture?.image ?? texture?.source?.data;
+  if (!sourceIsReady(source)) return null;
+  if (typeof ImageData === 'function' && source instanceof ImageData) {
+    return {
+      width: source.width,
+      height: source.height,
+      rgba: new Uint8ClampedArray(source.data),
+    };
+  }
+  const width = Math.max(
+    0,
+    Math.trunc(Number(source.width) || Number(source.naturalWidth) || 0),
+  );
+  const height = Math.max(
+    0,
+    Math.trunc(Number(source.height) || Number(source.naturalHeight) || 0),
+  );
+  if (width <= 0 || height <= 0) return null;
+  const canvas = createCanvas(width, height);
+  const context = canvas?.getContext?.('2d', {
+    alpha: true,
+    willReadFrequently: true,
+  });
+  if (!context) return null;
+  context.clearRect(0, 0, width, height);
+  context.drawImage(source, 0, 0, width, height);
+  const imageData = context.getImageData(0, 0, width, height);
+  return {
+    width,
+    height,
+    rgba: new Uint8ClampedArray(imageData.data),
+  };
+}
+
+function decodeTexturePixels(texture) {
+  if (!texture) return null;
+  let decoded = null;
+  try {
+    decoded = texture.image?.data
+      ? pixelsFromDataTextures(texture)
+      : pixelsFromImageSource(texture);
+  } catch {
+    return null;
+  }
+  if (!decoded) return null;
+  if (texture.flipY === true) {
+    decoded.rgba = flipRows(decoded.width, decoded.height, decoded.rgba);
+  }
+  return decoded;
+}
+
+function pixelAt(pixels, index) {
+  const offset = index * 4;
+  return [
+    pixels.rgba[offset] / 255,
+    pixels.rgba[offset + 1] / 255,
+    pixels.rgba[offset + 2] / 255,
+    pixels.rgba[offset + 3] / 255,
+  ];
+}
+
+function neutralPixels(base, red, green, blue, alpha) {
+  return {
+    width: base.width,
+    height: base.height,
+    rgba: Uint8ClampedArray.from(
+      { length: base.width * base.height * 4 },
+      (_, index) => [red, green, blue, alpha][index & 3],
+    ),
+  };
+}
+
+function packRgba(pixels) {
+  return new Uint8ClampedArray(pixels.rgba);
+}
+
+function packNormalRoughness(normal, roughness) {
+  const result = new Uint8ClampedArray(normal.rgba.length);
+  const count = normal.width * normal.height;
+  for (let index = 0; index < count; index++) {
+    const n = pixelAt(normal, index);
+    const targetX = index % normal.width;
+    const targetY = Math.floor(index / normal.width);
+    const roughnessX = Math.min(
+      roughness.width - 1,
+      Math.floor(targetX * roughness.width / normal.width),
+    );
+    const roughnessY = Math.min(
+      roughness.height - 1,
+      Math.floor(targetY * roughness.height / normal.height),
+    );
+    const r = pixelAt(roughness, roughnessY * roughness.width + roughnessX);
+    const target = index * 4;
+    result[target] = Math.round(n[0] * 255);
+    result[target + 1] = Math.round(n[1] * 255);
+    result[target + 2] = Math.round(n[2] * 255);
+    result[target + 3] = Math.round(r[1] * 255);
+  }
+  return result;
+}
+
+function packMetallicAo(metallic, ao) {
+  const result = new Uint8ClampedArray(metallic.rgba.length);
+  const count = metallic.width * metallic.height;
+  for (let index = 0; index < count; index++) {
+    const x = index % metallic.width;
+    const y = Math.floor(index / metallic.width);
+    const m = pixelAt(metallic, index);
+    const aoX = Math.min(ao.width - 1, Math.floor(x * ao.width / metallic.width));
+    const aoY = Math.min(ao.height - 1, Math.floor(y * ao.height / metallic.height));
+    const a = pixelAt(ao, aoY * ao.width + aoX);
+    const target = index * 4;
+    result[target] = 255;
+    result[target + 1] = Math.round(m[2] * 255);
+    result[target + 2] = Math.round(a[0] * 255);
+    result[target + 3] = 255;
+  }
+  return result;
+}
+
+export class StandardTextureUploadCache {
+  constructor(gpu) {
+    this.gpu = gpu;
+    this._textureRecords = new WeakMap();
+    this._packedRecords = new WeakMap();
+    this._ownedTextures = new Set();
+    this._loadObservers = new WeakSet();
+    this._disposed = false;
+    this.stats = {
+      uploads: 0,
+      cacheHits: 0,
+      pendingSources: 0,
+      failedUploads: 0,
+      disposedTextures: 0,
+    };
+  }
+
+  _watchLoad(texture) {
+    if (!texture || this._loadObservers.has(texture)) return;
+    this._loadObservers.add(texture);
+    const sources = [texture.image, texture.source?.data];
+    for (const source of sources) {
+      if (!source || typeof source.addEventListener !== 'function') continue;
+      const update = () => {
+        const bump = typeof texture.version === 'number' ? texture.version : 0;
+        try {
+          texture.version = bump + 1;
+        } catch {}
+      };
+      source.addEventListener('load', update, { once: true });
+      source.addEventListener('decode', update, { once: true });
+    }
+  }
+
+  _createTexture(width, height, bytes) {
+    const texture = this.gpu.createTexture({
+      width,
+      height,
+      format: 'rgba8unorm',
+      usage:
+        CASIMIR_TEXTURE_USAGE.SAMPLED |
+        CASIMIR_TEXTURE_USAGE.COPY_DST,
+    });
+    if (!texture?.handle) {
+      this.stats.failedUploads++;
+      return null;
+    }
+    const uploaded = this.gpu.writeTexture(
+      texture,
+      { width, height, bytesPerRow: width * 4 },
+      bytes,
+    );
+    if (!uploaded) {
+      this.stats.failedUploads++;
+      this.gpu.destroy?.(texture);
+      return null;
+    }
+    this._ownedTextures.add(texture);
+    this.stats.uploads++;
+    return {
+      gpuTexture: texture,
+      srv: Number(this.gpu.getDescriptorIndex(texture, 'srv')) >>> 0,
+      width,
+      height,
+      version: '',
+    };
+  }
+
+  _rgba(texture) {
+    if (!texture || this._disposed) return null;
+    this._watchLoad(texture);
+    let record = this._textureRecords.get(texture);
+    const version = textureVersion(texture);
+    if (record?.version === version && record.gpuTexture) {
+      this.stats.cacheHits++;
+      return record;
+    }
+    const pixels = decodeTexturePixels(texture);
+    if (!pixels) {
+      this.stats.pendingSources++;
+      return null;
+    }
+    const uploaded = this._createTexture(
+      pixels.width,
+      pixels.height,
+      packRgba(pixels),
+    );
+    if (!uploaded) return null;
+    record = { ...uploaded, version };
+    this._textureRecords.set(texture, record);
+    return record;
+  }
+
+  _packed(
+    primary,
+    secondary,
+    key,
+    pack,
+    fallbackPrimary,
+    fallbackSecondary,
+  ) {
+    if (!primary && !secondary) return null;
+    if (this._disposed) return null;
+    if (primary) this._watchLoad(primary);
+    if (secondary) this._watchLoad(secondary);
+    let records = this._packedRecords.get(primary ?? secondary);
+    if (!records) {
+      records = new Map();
+      this._packedRecords.set(primary ?? secondary, records);
+    }
+    const versions = textureVersion(primary, secondary);
+    const previous = records.get(key);
+    if (previous?.secondary === secondary &&
+        previous?.version === versions &&
+        previous.gpuTexture) {
+      this.stats.cacheHits++;
+      return previous;
+    }
+    const primaryPixels = decodeTexturePixels(primary);
+    const secondaryPixels = decodeTexturePixels(secondary);
+    if (!primaryPixels && !secondaryPixels) {
+      this.stats.pendingSources++;
+      return null;
+    }
+    const base = primaryPixels ?? secondaryPixels;
+    const packed = pack(
+      primaryPixels ?? fallbackPrimary(base),
+      secondaryPixels ?? fallbackSecondary(base),
+    );
+    const uploaded = this._createTexture(base.width, base.height, packed);
+    if (!uploaded) return null;
+    const record = { ...uploaded, version: versions, secondary };
+    records.set(key, record);
+    return record;
+  }
+
+  _normalRoughness(normalMap, roughnessMap) {
+    return this._packed(
+      normalMap,
+      roughnessMap,
+      'normal-roughness',
+      (normal, roughness) => packNormalRoughness(normal, roughness),
+      (base) => neutralPixels(base, 128, 128, 255, 255),
+      (base) => neutralPixels(base, 128, 128, 255, 255),
+    );
+  }
+
+  _metallicAo(metalnessMap, aoMap) {
+    return this._packed(
+      metalnessMap,
+      aoMap,
+      'metallic-ao',
+      (metallic, ao) => packMetallicAo(metallic, ao),
+      (base) => neutralPixels(base, 255, 255, 255, 255),
+      (base) => neutralPixels(base, 255, 255, 255, 255),
+    );
+  }
+
+  resolve(material) {
+    if (!material || this._disposed) return null;
+    const explicit = explicitTextureConfig(material);
+    if (explicit) return { explicit, automatic: false };
+
+    const base = this._rgba(material.map);
+    const emissive = this._rgba(material.emissiveMap);
+    const normal = this._normalRoughness(
+      material.normalMap,
+      material.roughnessMap,
+    );
+    const metallic = this._metallicAo(
+      material.metalnessMap,
+      material.aoMap,
+    );
+    let flags = 0;
+    if (base) flags |= 1 << 10;
+    if (emissive) flags |= 1 << 11;
+    if (normal) flags |= NORMAL_RGB_ROUGHNESS_A << 6;
+    if (metallic) flags |= METALLIC_AO_RGBA << 8;
+    return {
+      explicit: null,
+      automatic: true,
+      baseColorSrv: base?.srv ?? 0,
+      normalRoughnessSrv: normal?.srv ?? 0,
+      metallicAoSrv: metallic?.srv ?? 0,
+      emissiveSrv: emissive?.srv ?? 0,
+      flags,
+      textureCount: [base, normal, metallic, emissive].filter(Boolean).length,
+    };
+  }
+
+  dispose() {
+    if (this._disposed) return;
+    this._disposed = true;
+    const seen = new Set();
+    for (const texture of this._ownedTextures) {
+      const handle = Number(texture?.handle) || 0;
+      if (handle !== 0 && seen.has(handle)) continue;
+      if (handle !== 0) seen.add(handle);
+      try {
+        this.gpu?.destroy?.(texture);
+        this.stats.disposedTextures++;
+      } catch {}
+    }
+    this._ownedTextures.clear();
+    this._textureRecords = new WeakMap();
+    this._packedRecords = new WeakMap();
+    this._loadObservers = new WeakSet();
+  }
+}
+
+export function getAutomaticMaterialFlags(upload) {
+  return Number(upload?.automatic ? upload.flags : 0) >>> 0;
+}
