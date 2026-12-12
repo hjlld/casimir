@@ -31,7 +31,6 @@ void MSMain(in uint3 groupId : SV_GroupID,
   uint particleCount = gParams[0].z;
   uint particleIndex = groupId.x * 16u + groupThread.x;
   uint localCount = min(16u, particleCount - groupId.x * 16u);
-  if (particleIndex >= particleCount) localCount = 0u;
   SetMeshOutputCounts(localCount * 4u, localCount * 2u);
   if (groupThread.x >= localCount) return;
 
@@ -52,8 +51,32 @@ void MSMain(in uint3 groupId : SV_GroupID,
       CasimirParticleLoadMatrix(frame, 0u);
   float4 centerClip = mul(float4(worldPosition, 1.0), viewProjection);
   float3 cameraPosition = asfloat(frame.Load3(192u));
-  float3 forward = normalize(worldPosition - cameraPosition);
-  float3 right = normalize(cross(forward, float3(0.0, 1.0, 0.0)));
+  uint baseVertex = groupThread.x * 4u;
+  uint triangleBase = groupThread.x * 2u;
+  float3 toParticle = worldPosition - cameraPosition;
+  if (dot(toParticle, toParticle) < 1.0e-8) {
+    ParticleVertex emptyVertex;
+    emptyVertex.position = 0.0;
+    emptyVertex.uv = 0.0;
+    emptyVertex.color = 0.0;
+    emptyVertex.softFadeRange = 0.0;
+    emptyVertex.viewDepth = 0.0;
+    emptyVertex.flags = 0u;
+    emptyVertex.textureSrv = 0u;
+    for (uint particleVertex = 0u;
+         particleVertex < 4u;
+         ++particleVertex) {
+      vertices[baseVertex + particleVertex] = emptyVertex;
+    }
+    triangles[triangleBase] = uint3(0u, 0u, 0u);
+    triangles[triangleBase + 1u] = uint3(0u, 0u, 0u);
+    return;
+  }
+  float3 forward = normalize(toParticle);
+  float3 refUp = abs(forward.y) > 0.99
+      ? float3(1.0, 0.0, 0.0)
+      : float3(0.0, 1.0, 0.0);
+  float3 right = normalize(cross(forward, refUp));
   float3 up = normalize(cross(right, forward));
   float cosine = cos(rotation);
   float sine = sin(rotation);
@@ -67,7 +90,6 @@ void MSMain(in uint3 groupId : SV_GroupID,
     float2( 1.0,  1.0),
     float2(-1.0,  1.0)
   };
-  uint baseVertex = groupThread.x * 4u;
   for (uint corner = 0u; corner < 4u; ++corner) {
     float2 local = corners[corner];
     float4 clip;
@@ -93,7 +115,6 @@ void MSMain(in uint3 groupId : SV_GroupID,
     output.textureSrv = textureSrv;
     vertices[baseVertex + corner] = output;
   }
-  uint triangleBase = groupThread.x * 2u;
   triangles[triangleBase] = uint3(baseVertex, baseVertex + 1u, baseVertex + 2u);
   triangles[triangleBase + 1u] = uint3(baseVertex, baseVertex + 2u, baseVertex + 3u);
 }
@@ -116,7 +137,7 @@ float4 PSMain(ParticleVertex input) : SV_Target {
   if ((flags & 4u) != 0u) {
     Texture2D<float> depthTexture = ResourceDescriptorHeap[
         NonUniformResourceIndex(frame.Load(324u))];
-    float2 depthSize = max(asfloat(frame.Load2(224u)), 1.0);
+    uint2 depthSize = max(asuint(frame.Load2(224u)), 1u);
     int2 depthPixel = clamp(
         (int2)input.position.xy,
         int2(0, 0),

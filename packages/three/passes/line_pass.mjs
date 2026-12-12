@@ -26,7 +26,6 @@ void MSMain(in uint3 groupId : SV_GroupID,
   uint lineCount = gParams[0].z;
   uint lineIndex = groupId.x * 16u + groupThread.x;
   uint localCount = min(16u, lineCount - groupId.x * 16u);
-  if (lineIndex >= lineCount) localCount = 0u;
   SetMeshOutputCounts(localCount * 4u, localCount * 2u);
   if (groupThread.x >= localCount) return;
 
@@ -44,37 +43,64 @@ void MSMain(in uint3 groupId : SV_GroupID,
   float4x4 viewProjection = CasimirLineLoadMatrix(frame, 0u);
   float4 clip0 = mul(float4(point0, 1.0), viewProjection);
   float4 clip1 = mul(float4(point1, 1.0), viewProjection);
-  if (clip0.w <= 1.0e-4 || clip1.w <= 1.0e-4) return;
+  uint baseVertex = groupThread.x * 4u;
+  uint triangleBase = groupThread.x * 2u;
+  if (clip0.w <= 1.0e-4 || clip1.w <= 1.0e-4) {
+    LineVertex emptyVertex;
+    emptyVertex.position = float4(0.0, 0.0, 0.0, 0.0);
+    emptyVertex.color = float4(0.0, 0.0, 0.0, 0.0);
+    emptyVertex.edgeDist = 0.0;
+    for (uint clipVertex = 0u; clipVertex < 4u; ++clipVertex) {
+      vertices[baseVertex + clipVertex] = emptyVertex;
+    }
+    triangles[triangleBase] = uint3(0u, 0u, 0u);
+    triangles[triangleBase + 1u] = uint3(0u, 0u, 0u);
+    return;
+  }
   uint2 screenSize = max(asuint(frame.Load2(224u)), 1u);
   float2 screen0 = (clip0.xy / clip0.w * 0.5 + 0.5) *
       float2(screenSize);
   float2 screen1 = (clip1.xy / clip1.w * 0.5 + 0.5) *
       float2(screenSize);
   float2 direction = screen1 - screen0;
-  if (dot(direction, direction) <= 1.0e-6) return;
+  if (dot(direction, direction) <= 1.0e-6) {
+    LineVertex emptyVertex;
+    emptyVertex.position = float4(0.0, 0.0, 0.0, 0.0);
+    emptyVertex.color = float4(0.0, 0.0, 0.0, 0.0);
+    emptyVertex.edgeDist = 0.0;
+    for (uint directionVertex = 0u;
+         directionVertex < 4u;
+         ++directionVertex) {
+      vertices[baseVertex + directionVertex] = emptyVertex;
+    }
+    triangles[triangleBase] = uint3(0u, 0u, 0u);
+    triangles[triangleBase + 1u] = uint3(0u, 0u, 0u);
+    return;
+  }
   direction = normalize(direction);
   float2 normal = float2(-direction.y, direction.x);
   float2 ndcOffset = normal * width * 0.5 * 2.0 /
       float2(screenSize);
-  float4 lineClip0 = clip0;
-  float4 lineClip1 = clip1;
-  lineClip0.xy += ndcOffset * clip0.w;
-  lineClip1.xy += ndcOffset * clip1.w;
-  uint baseVertex = groupThread.x * 4u;
   LineVertex output;
   output.color = color0;
   output.edgeDist = -1.0;
-  output.position = lineClip0;
+  output.position = float4(
+      clip0.xy - ndcOffset * clip0.w, clip0.z, clip0.w);
   vertices[baseVertex] = output;
   output.edgeDist = 1.0;
+  output.position = float4(
+      clip0.xy + ndcOffset * clip0.w, clip0.z, clip0.w);
   vertices[baseVertex + 1u] = output;
   output.color = color1;
+  output.position = float4(
+      clip1.xy + ndcOffset * clip1.w, clip1.z, clip1.w);
   vertices[baseVertex + 2u] = output;
   output.edgeDist = -1.0;
+  output.position = float4(
+      clip1.xy - ndcOffset * clip1.w, clip1.z, clip1.w);
   vertices[baseVertex + 3u] = output;
-  uint triangleBase = groupThread.x * 2u;
   triangles[triangleBase] = uint3(baseVertex, baseVertex + 1u, baseVertex + 2u);
-  triangles[triangleBase + 1u] = uint3(baseVertex, baseVertex + 3u, baseVertex + 2u);
+  triangles[triangleBase + 1u] = uint3(baseVertex, baseVertex + 2u, baseVertex + 3u);
 }
 
 float4 PSMain(LineVertex input) : SV_Target {
