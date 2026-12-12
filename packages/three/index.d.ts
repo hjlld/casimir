@@ -812,6 +812,7 @@ export interface CasimirWarmupState {
   completed: number;
   total: number;
   label: string;
+  warmupDurationMs: number | null;
 }
 
 export interface CasimirAtmosphereOptions {
@@ -918,6 +919,13 @@ export interface CasimirRendererStats {
   gpuParticleCpuBytesUploadedPerFrame: number;
   width: number;
   height: number;
+  shaderCache: {
+    dxilHits: number;
+    dxilMisses: number;
+    psoHits: number;
+    psoMisses: number;
+    shaderCacheDir: string;
+  };
   warmupState?: CasimirWarmupState;
   adapter?: CasimirGpuAdapterInfo;
   shaderDiag?: {

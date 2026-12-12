@@ -1909,7 +1909,12 @@ export class CasimirD3D12Renderer {
       completed: 0,
       total: 5,
       label: '',
+      warmupDurationMs: null,
     };
+    this._warmupStartedAtMs = null;
+    this._warmupDurationMs = null;
+    this._pipelineWarmupPending = false;
+    this._pipelineWarmupExpected = 0;
     this._targetWidth = 0;
     this._targetHeight = 0;
     this._frameIndex = 0;
@@ -2141,9 +2146,26 @@ export class CasimirD3D12Renderer {
   }
 
   _setWarmupState(next) {
+    if (
+      (next?.phase === 'shaders' || next?.phase === 'pipelines') &&
+      this._warmupStartedAtMs === null
+    ) {
+      this._warmupStartedAtMs = performance.now();
+    }
+    if (
+      next?.phase === 'ready' &&
+      this._warmupStartedAtMs !== null &&
+      this._warmupDurationMs === null
+    ) {
+      this._warmupDurationMs = Math.max(
+        0,
+        performance.now() - this._warmupStartedAtMs,
+      );
+    }
     this._warmupState = {
       ...this._warmupState,
       ...next,
+      warmupDurationMs: this._warmupDurationMs,
     };
     try {
       this._warmupListener?.(this.getWarmupState());
@@ -2151,6 +2173,23 @@ export class CasimirD3D12Renderer {
       // Warmup progress is informational and must never block rendering.
       warnDegraded('warmup progress callback', error);
     }
+  }
+
+  _maybeCompletePipelineWarmup() {
+    if (!this._pipelineWarmupPending || !this.isNative) return false;
+    const adapter = this._gpu.getAdapterInfo?.();
+    const processed =
+      Number(adapter?.psoCacheHits || 0) +
+      Number(adapter?.psoCacheMisses || 0);
+    if (processed < this._pipelineWarmupExpected) return false;
+    this._pipelineWarmupPending = false;
+    this._setWarmupState({
+      active: false,
+      phase: 'ready',
+      completed: 5,
+      label: 'Shader Cache Ready',
+    });
+    return true;
   }
 
   _reportNativeDiagnostics() {
@@ -3826,7 +3865,10 @@ export class CasimirD3D12Renderer {
     }
     this._compileModules = modules;
     this._pendingPipelineModules = modules;
-    this._shaderCompileNotBefore = performance.now() + 3000;
+    // Pipeline creation starts on the next cooperative frame. Do not hold
+    // readiness for a fixed wall-clock delay: cache timings must reflect real
+    // shader and PSO work rather than an artificial three-second pause.
+    this._shaderCompileNotBefore = performance.now();
     this._gpu.createCommandEncoder().submit(true);
     return;
   }
@@ -3987,11 +4029,35 @@ export class CasimirD3D12Renderer {
     this._pendingPipelineModules = null;
     this._initialized = true;
     this._resourceWarmup = 1;
+    const submittedPipelines = [
+      this._gbufferPipeline,
+      this._gbufferPipelineDouble,
+      this._decalPipeline,
+      this._transparentPipeline,
+      this._particleAlphaPipeline,
+      this._particleAdditivePipeline,
+      this._linePipeline,
+      this._cullPipeline,
+      this._lightingPipeline,
+      this._atrousPipeline,
+      this._compositePipeline,
+      this._lightClusterPipeline,
+      this._skinningPipeline,
+      this._directStatsPipeline,
+      this._dlssGuidePipeline,
+      this._postOutputPipeline,
+      this._volumetricPipeline,
+      this._gpuParticleSimPipeline,
+      this._bloomPipeline,
+      this._volumetricSmoothPipeline,
+    ].filter((pipeline) => Number(pipeline?.handle || 0) !== 0).length;
+    this._pipelineWarmupExpected = submittedPipelines + 1;
+    this._pipelineWarmupPending = true;
     this._setWarmupState({
-      active: false,
-      phase: 'ready',
-      completed: 5,
-      label: 'Bloom & Post',
+      active: true,
+      phase: 'pipelines',
+      completed: 4,
+      label: 'GPU Pipeline Cache',
     });
     this._gpu.createCommandEncoder().submit(true);
     const pipelineError = this._gpu.getLastError();
@@ -6073,13 +6139,23 @@ export class CasimirD3D12Renderer {
         }
       } else {
         this._createNativeResources();
+        if (
+          this._pendingPipelineModules &&
+          performance.now() >= this._shaderCompileNotBefore
+        ) {
+          this._createPipelinesFromModules(
+            this._pendingPipelineModules);
+        }
       }
       return false;
     }
     this._updateDiagnostics();
     this._reportNativeDiagnostics();
     if (this._resourceWarmup > 0) this._resourceWarmup--;
-    return this._gpu.createCommandEncoder().submit(true);
+    const submitted =
+      this._gpu.createCommandEncoder().submit(true);
+    this._maybeCompletePipelineWarmup();
+    return submitted;
   }
 
   _publishRuntimeHealth() {
@@ -6125,9 +6201,17 @@ export class CasimirD3D12Renderer {
         }
       } else {
         this._createNativeResources();
+        if (
+          this._pendingPipelineModules &&
+          performance.now() >= this._shaderCompileNotBefore
+        ) {
+          this._createPipelinesFromModules(
+            this._pendingPipelineModules);
+        }
       }
       return false;
     }
+    this._maybeCompletePipelineWarmup();
     const refreshDiagnostics = (this._frameIndex & 15) === 0;
     if (refreshDiagnostics) {
       this._updateDiagnostics();
@@ -6458,10 +6542,18 @@ export class CasimirD3D12Renderer {
         gpuParticleCpuBytesUploadedPerFrame: 0,
         width: this._width,
         height: this._height,
+        shaderCache: {
+          dxilHits: 0,
+          dxilMisses: 0,
+          psoHits: 0,
+          psoMisses: 0,
+          shaderCacheDir: '',
+        },
       };
     }
     const lastDiag = this._gpu.getLastShaderDiag();
     const lastError = this._gpu.getLastError();
+    const adapter = this._gpu.getAdapterInfo();
     const passTimings =
       typeof this._gpu.getPassTimings === 'function'
         ? this._gpu.getPassTimings()
@@ -6573,7 +6665,14 @@ export class CasimirD3D12Renderer {
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
       height: this._targetHeight || this._height,
-      adapter: this._gpu.getAdapterInfo(),
+      adapter,
+      shaderCache: {
+        dxilHits: Number(adapter?.dxilCacheHits || 0),
+        dxilMisses: Number(adapter?.dxilCacheMisses || 0),
+        psoHits: Number(adapter?.psoCacheHits || 0),
+        psoMisses: Number(adapter?.psoCacheMisses || 0),
+        shaderCacheDir: String(adapter?.shaderCacheDir || ''),
+      },
       shaderDiag: {
         ok: lastDiag?.ok === true,
         warningCount: lastDiag?.warningCount || 0,
