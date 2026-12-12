@@ -24,6 +24,7 @@ export {
   encodeGBufferFeatureFlags,
 } from './material_flags.mjs';
 export { CasimirPhysicsWorld } from './physics_bridge.mjs';
+export { CasimirGpuParticleSystem } from './gpu_particle_system.mjs';
 export { CasimirOfflineExporter } from './offline_exporter.mjs';
 export {
   buildVisemeEnvelopeFromWav,

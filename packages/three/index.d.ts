@@ -300,6 +300,73 @@ export interface ThreeObjectLike {
   isLine?: boolean;
   isLineSegments?: boolean;
   isLineLoop?: boolean;
+  isCasimirGpuParticleSystem?: boolean;
+}
+
+export interface CasimirGpuParticleOptions {
+  maxParticles?: number;
+  blending?: 'additive' | 'alpha';
+  gravity?: readonly [number, number, number];
+  drag?: number;
+  turbulence?: number;
+  emitRadius?: number;
+  speedMin?: number;
+  speedMax?: number;
+  lifetimeMin?: number;
+  lifetimeMax?: number;
+  sizeStart?: number;
+  sizeEnd?: number;
+  colorStart?: readonly [number, number, number, number];
+  colorEnd?: readonly [number, number, number, number];
+  map?: ThreeTextureLike | null;
+  depthCollision?: boolean;
+  restitution?: number;
+  softFadeRange?: number;
+  collisionThickness?: number;
+  seed?: number;
+  name?: string;
+  position?: readonly [number, number, number];
+  rotation?: readonly [number, number, number];
+  scale?: readonly [number, number, number];
+}
+
+export interface CasimirGpuParticleStats {
+  particleCount: number;
+  cpuBytesUploadedPerFrame: number;
+  configUploads: number;
+  simDispatches: number;
+  initialized: boolean;
+  blending: 'additive' | 'alpha';
+}
+
+export class CasimirGpuParticleSystem implements ThreeObjectLike {
+  constructor(options?: CasimirGpuParticleOptions);
+  readonly isObject3D: true;
+  readonly isCasimirGpuParticleSystem: true;
+  readonly type: 'CasimirGpuParticleSystem';
+  name: string;
+  visible: boolean;
+  parent: ThreeObjectLike | null;
+  children: ThreeObjectLike[];
+  position: Vec3Like & { set(x?: number, y?: number, z?: number): void };
+  rotation: Vec3Like & { set(x?: number, y?: number, z?: number): void };
+  scale: Vec3Like & { set(x?: number, y?: number, z?: number): void };
+  readonly matrix: MatrixElementsLike;
+  readonly matrixWorld: MatrixElementsLike;
+  maxParticles: number;
+  blending: 'additive' | 'alpha';
+  gravity: readonly [number, number, number];
+  depthCollision: boolean;
+  add(...objects: ThreeObjectLike[]): this;
+  remove(...objects: ThreeObjectLike[]): this;
+  removeFromParent(): this;
+  traverse(callback: (object: ThreeObjectLike) => void): void;
+  updateMatrix(): MatrixElementsLike;
+  updateMatrixWorld(force?: boolean): MatrixElementsLike;
+  setEmitterConfig(options?: Partial<CasimirGpuParticleOptions>): this;
+  reset(): this;
+  getStats(): CasimirGpuParticleStats;
+  dispose(): void;
 }
 
 export type ThreeRendererLike = {
@@ -467,6 +534,8 @@ export interface SceneSyncFrame {
   uvTransformMaterialCount?: number;
   envMapActive?: boolean;
   bgMapActive?: boolean;
+  gpuParticleSystemCount?: number;
+  gpuParticleCount?: number;
   frameIndex: number;
   camera?: ThreeCameraLike;
   nativeSynced: boolean;
@@ -740,6 +809,10 @@ export interface CasimirRendererStats {
   uvTransformMaterialCount: number;
   envMapActive: boolean;
   bgMapActive: boolean;
+  gpuParticleSystemCount: number;
+  gpuParticleCount: number;
+  gpuParticleSimMs: number;
+  gpuParticleCpuBytesUploadedPerFrame: number;
   width: number;
   height: number;
   warmupState?: CasimirWarmupState;

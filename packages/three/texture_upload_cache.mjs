@@ -267,9 +267,7 @@ function decodeEnvironmentTexture(texture) {
   return {
     width: pixels.width,
     height: pixels.height,
-    rgba16f: texture.flipY === true
-      ? flipEnvironmentRows(pixels.width, pixels.height, output)
-      : output,
+    rgba16f: output,
   };
 }
 
@@ -291,8 +289,12 @@ function packRgba(pixels) {
 function shouldLinearizeColor(texture) {
   if (!texture) return false;
   const colorSpace = String(texture.colorSpace ?? '');
+  const legacyEncoding = Object.getOwnPropertyDescriptor(
+    texture,
+    'encoding',
+  )?.value;
   if (colorSpace === 'srgb' ||
-      Number(texture.encoding) === LEGACY_SRGB_ENCODING) {
+      Number(legacyEncoding) === LEGACY_SRGB_ENCODING) {
     return true;
   }
   if (colorSpace === 'srgb-linear') {

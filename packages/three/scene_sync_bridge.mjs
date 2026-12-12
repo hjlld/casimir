@@ -847,6 +847,7 @@ export class SceneSyncBridge {
     this._deformedBlasResources = new Set();
     this._staticBlasGeometries = new Set();
     this._lastFrame = null;
+    this._gpuParticleSystems = new Set();
     this._textureUploader = new StandardTextureUploadCache(gpuDevice);
   }
 
@@ -2014,6 +2015,13 @@ export class SceneSyncBridge {
         (particles?.additive?.length ?? 0),
       spriteCount: particles?.spriteCount ?? 0,
       lineSegmentCount: lineSegments.length,
+      gpuParticleSystems: particles?.gpuParticleSystems ?? [],
+      gpuParticleSystemCount:
+        particles?.gpuParticleSystems?.length ?? 0,
+      gpuParticleCount: (particles?.gpuParticleSystems ?? []).reduce(
+        (sum, system) => sum + Math.max(0, system.maxParticles || 0),
+        0,
+      ),
     };
   }
 
@@ -2702,6 +2710,7 @@ export class SceneSyncBridge {
     const alphaParticles = [];
     const additiveParticles = [];
     const lineSegments = [];
+    const gpuParticleSystems = [];
     let spriteCount = 0;
     const activeDynamicObjects = new Set();
     const previousTrackingKeys = new Set(
@@ -2951,6 +2960,14 @@ export class SceneSyncBridge {
     const collect = (object) => {
       if (!object || object.visible === false) return;
       if (object.isCasimirMeshletAsset) return;
+      if (object.isCasimirGpuParticleSystem === true) {
+        if (object._ensureGpu?.(this.gpu, this._textureUploader)) {
+          gpuParticleSystems.push(object);
+          this._gpuParticleSystems.add(object);
+          rememberDynamic(object);
+        }
+        return;
+      }
       if (object.isLight) {
         if (object.isAmbientLight) ambientLights.push(object);
         else if (object.isHemisphereLight) hemisphereLights.push(object);
@@ -3144,6 +3161,7 @@ export class SceneSyncBridge {
         alpha: alphaParticles,
         additive: additiveParticles,
         spriteCount,
+        gpuParticleSystems,
       },
       lineSegments,
     );
@@ -3204,6 +3222,9 @@ export class SceneSyncBridge {
       additiveParticleCount: tableState?.additiveParticleCount ?? 0,
       spriteCount: tableState?.spriteCount ?? 0,
       lineSegmentCount: tableState?.lineSegmentCount ?? 0,
+      gpuParticleSystemCount:
+        tableState?.gpuParticleSystemCount ?? 0,
+      gpuParticleCount: tableState?.gpuParticleCount ?? 0,
       skinnedMeshCount: tableState?.skinnedMeshCount ?? 0,
       morphMeshCount: tableState?.morphMeshCount ?? 0,
       deformedMeshCount: tableState?.deformedMeshCount ?? 0,
@@ -3310,6 +3331,10 @@ export class SceneSyncBridge {
     this._materialExtWriteSnapshot = null;
     this._combinedGeometry = null;
     this._combinedGeometryResources = [];
+    for (const system of this._gpuParticleSystems) {
+      system.dispose?.();
+    }
+    this._gpuParticleSystems.clear();
     this._lastFrame = null;
   }
 }

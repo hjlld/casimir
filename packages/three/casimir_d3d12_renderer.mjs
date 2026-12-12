@@ -36,6 +36,7 @@ import { DIRECT_STATS_HLSL } from './passes/direct_stats_pass.mjs';
 import { PARTICLE_MS_HLSL } from './passes/particle_pass.mjs';
 import { LINE_MS_HLSL } from './passes/line_pass.mjs';
 import { DUAL_KAWASE_BLOOM_HLSL } from './passes/bloom_pass.mjs';
+import { GPU_PARTICLE_SIM_HLSL } from './passes/gpu_particle_pass.mjs';
 
 const DEBUG_VIEWS = Object.freeze({
   final: 0,
@@ -1858,6 +1859,7 @@ export class CasimirD3D12Renderer {
     this._dlssPreviousView = null;
     this._dlssPreviousProjection = null;
     this._lastRenderTimestamp = 0;
+    this._lastGpuParticleTimestamp = 0;
     this._lastTargetCanvasW = 0;
     this._lastTargetCanvasH = 0;
     this._preferredPresentationContext =
@@ -1950,6 +1952,10 @@ export class CasimirD3D12Renderer {
       uvTransformMaterialCount: 0,
       envMapActive: false,
       bgMapActive: false,
+      gpuParticleSystemCount: 0,
+      gpuParticleCount: 0,
+      gpuParticleSimMs: 0,
+      gpuParticleCpuBytesUploadedPerFrame: 0,
     };
     this._lastReportedErrorSeq = 0;
     this._diagnosticErrors = [];
@@ -3757,6 +3763,12 @@ export class CasimirD3D12Renderer {
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      gpuParticleSim: this._gpu.createShaderModule({
+        hlsl: GPU_PARTICLE_SIM_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       volumetricSmooth: this._gpu.createShaderModule({
         hlsl: VOLUMETRIC_SMOOTH_HLSL,
         entryPoint: 'CSMain',
@@ -3913,6 +3925,10 @@ export class CasimirD3D12Renderer {
     });
     this._volumetricPipeline = this._gpu.createComputePipeline({
       shader: modules.volumetric,
+      bindless: true,
+    });
+    this._gpuParticleSimPipeline = this._gpu.createComputePipeline({
+      shader: modules.gpuParticleSim,
       bindless: true,
     });
     this._bloomPipeline = this._gpu.createComputePipeline({
@@ -4265,6 +4281,9 @@ export class CasimirD3D12Renderer {
       particleCount: tables.particleCount ?? 0,
       lineSrv: tables.lineSrv ?? 0,
       lineSegmentCount: tables.lineSegmentCount ?? 0,
+      gpuParticleSystems: tables.gpuParticleSystems ?? [],
+      gpuParticleSystemCount: tables.gpuParticleSystemCount ?? 0,
+      gpuParticleCount: tables.gpuParticleCount ?? 0,
     };
   }
 
@@ -4794,6 +4813,7 @@ export class CasimirD3D12Renderer {
   _recordCommands(cullingConstants, drawCount, frame, batches = null) {
     const binary = this._useBinaryFastPath;
     const overlayTables = frame?.tableState ?? {};
+    const gpuParticleStates = this._gpuParticleFrameStates ?? [];
     const rawDebugOutput =
       this._debugView === 'albedo' ||
       this._debugView === 'normal' ||
@@ -4975,6 +4995,28 @@ export class CasimirD3D12Renderer {
       releaseTransient(this._bloomTextureB);
       releaseTransient(this._bloomTextureC);
       releaseTransient(this._bloomUpsample1);
+    };
+    const dispatchGpuParticleSimulations = () => {
+      for (const state of gpuParticleStates) {
+        const deltaBuffer = new ArrayBuffer(4);
+        new DataView(deltaBuffer).setFloat32(0, state.deltaTime, true);
+        dispatchCompute(
+          this._gpuParticleSimPipeline,
+          [
+            this._frameSrv,
+            state.simUav,
+            state.renderUav,
+            state.maxParticles,
+            state.configSrv,
+            this._frameIndex >>> 0,
+            new Uint32Array(deltaBuffer)[0],
+            0,
+          ],
+          [Math.ceil(state.maxParticles / 256), 1, 1],
+          [state.system._simBuffer, state.system._renderBuffer],
+        );
+        state.system._stats.simDispatches++;
+      }
     };
     const dispatchVolumetricSmooth = () => {
       dispatchCompute(
@@ -5434,6 +5476,11 @@ export class CasimirD3D12Renderer {
         ],
         [this._compositeOut],
       );
+      if (gpuParticleStates.length) {
+        this._writer.timestampMarker(10, 0, 'GPU_ParticleSim');
+        dispatchGpuParticleSimulations();
+        this._writer.timestampMarker(10, 1, 'GPU_ParticleSim');
+      }
       this._writer.beginRenderPass({
         colors: [{ texture: this._compositeOut, loadOp: 'load' }],
         depth: { texture: this._depth, loadOp: 'load' },
@@ -5505,6 +5552,20 @@ export class CasimirD3D12Renderer {
             this._frameSrv,
             overlayTables.lineSrv,
             overlayTables.lineSegmentCount,
+            0,
+          ],
+        });
+      }
+      for (const state of gpuParticleStates) {
+        this._writer.dispatchMesh({
+          pipeline: state.blending === 'additive'
+            ? this._particleAdditivePipeline
+            : this._particleAlphaPipeline,
+          workgroups: [Math.ceil(state.maxParticles / 16), 1, 1],
+          constants: [
+            this._frameSrv,
+            state.renderSrv,
+            state.maxParticles,
             0,
           ],
         });
@@ -5782,6 +5843,9 @@ export class CasimirD3D12Renderer {
       ],
       [this._compositeOut],
     );
+    if (gpuParticleStates.length) {
+      dispatchGpuParticleSimulations();
+    }
     encoder.beginRenderPass({
       colors: [{ texture: this._compositeOut, loadOp: 'load' }],
       depth: { texture: this._depth, loadOp: 'load' },
@@ -5853,6 +5917,20 @@ export class CasimirD3D12Renderer {
           this._frameSrv,
           overlayTables.lineSrv,
           overlayTables.lineSegmentCount,
+          0,
+        ],
+      });
+    }
+    for (const state of gpuParticleStates) {
+      encoder.dispatchMesh({
+        pipeline: state.blending === 'additive'
+          ? this._particleAdditivePipeline
+          : this._particleAlphaPipeline,
+        workgroups: [Math.ceil(state.maxParticles / 16), 1, 1],
+        constants: [
+          this._frameSrv,
+          state.renderSrv,
+          state.maxParticles,
           0,
         ],
       });
@@ -6018,6 +6096,18 @@ export class CasimirD3D12Renderer {
       scene._casimirHeight = this._targetHeight;
     }
     const frame = this._bridge.sync(scene, camera);
+    const particleNow = performance.now();
+    const particleDelta = this._lastGpuParticleTimestamp > 0
+      ? Math.max(
+        0.0,
+        Math.min(0.05, (particleNow - this._lastGpuParticleTimestamp) / 1000),
+      )
+      : 1 / 60;
+    this._lastGpuParticleTimestamp = particleNow;
+    this._gpuParticleFrameStates =
+      (frame.tableState?.gpuParticleSystems ?? [])
+        .map((system) => system._getFrameState?.(particleDelta))
+        .filter(Boolean);
     const requestsDlss = this._upscaler === 'auto' ||
         this._upscaler === 'dlss_rr';
     this._useDlssRrThisFrame =
@@ -6068,7 +6158,8 @@ export class CasimirD3D12Renderer {
       !!tables.vertexSrv && !!tables.materialSrv && !!tables.instanceSrv;
     const hasOverlayWork = !!tables &&
       ((tables.particleCount ?? 0) > 0 ||
-       (tables.lineSegmentCount ?? 0) > 0);
+       (tables.lineSegmentCount ?? 0) > 0 ||
+       (tables.gpuParticleSystemCount ?? 0) > 0);
     if (!tables || (!hasMeshWork && !hasOverlayWork)) {
       return this._gpu.createCommandEncoder().submit(true);
     }
@@ -6211,6 +6302,10 @@ export class CasimirD3D12Renderer {
       frame.uvTransformMaterialCount || 0;
     this._stats.envMapActive = frame.envMapActive === true;
     this._stats.bgMapActive = frame.bgMapActive === true;
+    this._stats.gpuParticleSystemCount =
+      frame.gpuParticleSystemCount || 0;
+    this._stats.gpuParticleCount = frame.gpuParticleCount || 0;
+    this._stats.gpuParticleCpuBytesUploadedPerFrame = 0;
     this._stats.particleCount = frame.particleCount || 0;
     this._stats.alphaParticleCount = frame.alphaParticleCount || 0;
     this._stats.additiveParticleCount = frame.additiveParticleCount || 0;
@@ -6295,6 +6390,10 @@ export class CasimirD3D12Renderer {
         uvTransformMaterialCount: 0,
         envMapActive: false,
         bgMapActive: false,
+        gpuParticleSystemCount: 0,
+        gpuParticleCount: 0,
+        gpuParticleSimMs: 0,
+        gpuParticleCpuBytesUploadedPerFrame: 0,
         width: this._width,
         height: this._height,
       };
@@ -6308,6 +6407,11 @@ export class CasimirD3D12Renderer {
     const bloomPassMs = Number(
       (passTimings?.passes ?? []).find(
         (pass) => String(pass?.name || '').startsWith('Bloom'),
+      )?.gpuMs || 0,
+    );
+    const gpuParticleSimMs = Number(
+      (passTimings?.passes ?? []).find(
+        (pass) => String(pass?.name || '').includes('GPU_ParticleSim'),
       )?.gpuMs || 0,
     );
     let motionMean = 0;
@@ -6395,6 +6499,12 @@ export class CasimirD3D12Renderer {
         this._stats.uvTransformMaterialCount || 0,
       envMapActive: this._stats.envMapActive === true,
       bgMapActive: this._stats.bgMapActive === true,
+      gpuParticleSystemCount:
+        this._stats.gpuParticleSystemCount || 0,
+      gpuParticleCount: this._stats.gpuParticleCount || 0,
+      gpuParticleSimMs,
+      gpuParticleCpuBytesUploadedPerFrame:
+        this._stats.gpuParticleCpuBytesUploadedPerFrame || 0,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
@@ -6440,6 +6550,7 @@ export class CasimirD3D12Renderer {
         line: Number(this._linePipeline?.handle || 0),
         volumetric: Number(this._volumetricPipeline?.handle || 0),
         bloom: Number(this._bloomPipeline?.handle || 0),
+        gpuParticleSim: Number(this._gpuParticleSimPipeline?.handle || 0),
         volumetricSmooth: Number(
           this._volumetricSmoothPipeline?.handle || 0,
         ),
@@ -6507,6 +6618,7 @@ export class CasimirD3D12Renderer {
         this._particleAlphaPipeline,
         this._particleAdditivePipeline,
         this._linePipeline,
+        this._gpuParticleSimPipeline,
         this._cullPipeline,
         this._skinningPipeline,
         this._directStatsPipeline,
