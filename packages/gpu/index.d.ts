@@ -169,9 +169,12 @@ export type CasimirTextureFormat =
   | 'bc1-unorm-srgb'
   | 'bc3-unorm'
   | 'bc3-unorm-srgb'
+  | 'bc2-unorm'
+  | 'bc2-unorm-srgb'
   | 'bc4-unorm'
   | 'bc5-unorm'
   | 'bc6h-uf16'
+  | 'bc6h-sf16'
   | 'bc7-unorm'
   | 'bc7-unorm-srgb';
 

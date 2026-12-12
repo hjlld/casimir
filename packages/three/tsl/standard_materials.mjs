@@ -159,6 +159,7 @@ const isNormalRgbNormalRoughness = flagTest(
   0xC0,
   0x80,
 );
+const isNormalRgb = flagTest('CasimirNormalModeRgb', 0xC0, 0x40);
 const isNormalBc5Rg = flagTest('CasimirNormalModeBc5Rg', 0xC0, 0xC0);
 const isMetalScalar = flagTest('CasimirMetalModeScalar', 0x300, 0x000);
 const isMetalAlbedoAlpha = flagTest('CasimirMetalModeAlbedoAlpha', 0x300, 0x200);
@@ -422,7 +423,11 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
     select(
       isNormalRgbNormalRoughness(flags),
       nrmr,
-      select(isNormalBc5Rg(flags), bc5, standard),
+      select(
+        isNormalRgb(flags),
+        standard,
+        select(isNormalBc5Rg(flags), bc5, standard),
+      ),
     ),
   );
   return hlslFn(
@@ -596,7 +601,11 @@ function materialCommon() {
     select(
       isNormalBc5Rg(flags),
       group2.x,
-      normalTex.b.mul(group2.x),
+      select(
+        isNormalRgb(flags),
+        group2.x,
+        normalTex.b.mul(group2.x),
+      ),
     ),
   );
   const emissive = group1.xyz.mul(emissiveTex.rgb).mul(group1.w);

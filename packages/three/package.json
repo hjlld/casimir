@@ -33,6 +33,7 @@
   },
   "files": [
     "*.mjs",
+    "tier_a_capability_manifest.json",
     "index.d.ts",
     "passes/*.mjs",
     "tsl/*.mjs",

@@ -222,14 +222,26 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       farWorld.xyz /= max(abs(farWorld.w), 1.0e-6);
       float3 rayDirection = normalize(
           farWorld.xyz - asfloat(frame.Load3(192u)));
-      Texture2D<float4> backgroundTexture = ResourceDescriptorHeap[
-          NonUniformResourceIndex(bgMapSrv)];
-      backgroundColor = max(
-          backgroundTexture.SampleLevel(
-              CasimirLinearClamp,
-              CasimirEquirectangularUv(rayDirection),
-              0.0).rgb * max(asfloat(frame.Load(1124u)), 0.0),
-          0.0);
+      float backgroundIntensity =
+          max(asfloat(frame.Load(1124u)), 0.0);
+      if ((environmentFlags & 16u) != 0u) {
+        TextureCube<float4> backgroundCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(bgMapSrv)];
+        backgroundColor = max(
+            backgroundCube.SampleLevel(
+                CasimirLinearClamp, rayDirection, 0.0).rgb *
+                backgroundIntensity,
+            0.0);
+      } else {
+        Texture2D<float4> backgroundTexture = ResourceDescriptorHeap[
+            NonUniformResourceIndex(bgMapSrv)];
+        backgroundColor = max(
+            backgroundTexture.SampleLevel(
+                CasimirLinearClamp,
+                CasimirEquirectangularUv(rayDirection),
+                0.0).rgb * backgroundIntensity,
+            0.0);
+      }
     }
     output[threadId.xy] = float4(backgroundColor, 1.0);
     return;
@@ -318,22 +330,70 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
   float3 reflectionRadiance = reflection;
+  uint materialExtSrv = frame.Load(1104u);
+  if (materialExtSrv != 0u) {
+    ByteAddressBuffer materialExt = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    uint encodedMaterialIndex = (uint)round(normalRough.w) & 0x1Fu;
+    uint materialEnvSrv = materialExt.Load(
+        encodedMaterialIndex * 64u + 52u);
+    uint materialEnvFlags = materialExt.Load(
+        encodedMaterialIndex * 64u + 56u);
+    if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
+      float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
+      float3 materialReflection = reflect(-viewDirection, normal);
+      if ((materialEnvFlags & 4u) != 0u) {
+        materialReflection = refract(-viewDirection, normal, 0.95);
+      }
+      float materialLod = roughness * roughness * 5.0;
+      float3 materialSpecular;
+      if ((materialEnvFlags & 2u) != 0u) {
+        TextureCube<float4> materialCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(materialEnvSrv)];
+        materialSpecular = materialCube.SampleLevel(
+            CasimirLinearClamp, materialReflection, materialLod).rgb;
+      } else {
+        Texture2D<float4> materialEquirect = ResourceDescriptorHeap[
+            NonUniformResourceIndex(materialEnvSrv)];
+        materialSpecular = materialEquirect.SampleLevel(
+            CasimirLinearClamp,
+            CasimirEquirectangularUv(materialReflection),
+            materialLod).rgb;
+      }
+      materialSpecular *= envIntensity;
+      indirect += materialSpecular * (1.0 - metallic) * albedo *
+          indirectAo;
+      reflectionRadiance = max(reflectionRadiance, materialSpecular);
+    }
+  }
   uint envMapSrv = frame.Load(1112u);
   if (envMapSrv != 0u) {
     float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
-    Texture2D<float4> environmentTexture = ResourceDescriptorHeap[
-        NonUniformResourceIndex(envMapSrv)];
     float3 reflectionDirection = reflect(-viewDirection, normal);
     float3 environmentSpecularDirection = normalize(
         lerp(reflectionDirection, normal, roughness * roughness));
-    float3 environmentSpecular = environmentTexture.SampleLevel(
-        CasimirLinearClamp,
-        CasimirEquirectangularUv(environmentSpecularDirection),
-        0.0).rgb * envIntensity;
-    float3 environmentDiffuse = environmentTexture.SampleLevel(
-        CasimirLinearClamp,
-        CasimirEquirectangularUv(normal),
-        0.0).rgb * envIntensity;
+    float3 environmentSpecular;
+    float3 environmentDiffuse;
+    if ((environmentFlags & 32u) != 0u) {
+      TextureCube<float4> environmentCube = ResourceDescriptorHeap[
+          NonUniformResourceIndex(envMapSrv)];
+      environmentSpecular = environmentCube.SampleLevel(
+          CasimirLinearClamp, environmentSpecularDirection,
+          roughness * roughness * 5.0).rgb * envIntensity;
+      environmentDiffuse = environmentCube.SampleLevel(
+          CasimirLinearClamp, normal, 5.0).rgb * envIntensity;
+    } else {
+      Texture2D<float4> environmentTexture = ResourceDescriptorHeap[
+          NonUniformResourceIndex(envMapSrv)];
+      environmentSpecular = environmentTexture.SampleLevel(
+          CasimirLinearClamp,
+          CasimirEquirectangularUv(environmentSpecularDirection),
+          0.0).rgb * envIntensity;
+      environmentDiffuse = environmentTexture.SampleLevel(
+          CasimirLinearClamp,
+          CasimirEquirectangularUv(normal),
+          0.0).rgb * envIntensity;
+    }
     indirect += environmentDiffuse * (1.0 - metallic) * albedo *
         indirectAo;
     reflectionRadiance = max(reflectionRadiance, environmentSpecular);
