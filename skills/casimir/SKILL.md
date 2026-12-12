@@ -5,8 +5,8 @@ description: Build, visually debug, and render cinema-grade 3D WebGPU/WebGL scen
 
 # Casimir Agent Skill
 
-Use this skill when authoring a 3D web scene, a shader scene, a Three.js / Babylon.js / PlayCanvas
-app, or a deterministic Code-to-Video render that should run inside `Casimir.exe`.
+Use this skill when authoring a 3D web scene, a shader scene, a Three.js app,
+or a deterministic Code-to-Video render that should run inside `Casimir.exe`.
 
 Casimir is a CEF-based browser with a native GPU engine attached. Existing WebGL and WebGPU pages get
 hardware depth, ambient occlusion, ray tracing and upscaling without code changes. New pages can call
@@ -147,7 +147,7 @@ requestAnimationFrame(animate);
   the page stays on the native D3D12 top-down path without a D3D12-to-D3D11 bridge.
 - Reference template: `casimir://examples/18_three_webgpu_native_renderer.html`.
 
-### Existing WebGL2 Three.js / Babylon / PlayCanvas scenes (compat adapters)
+### Existing WebGL2 Three.js scenes (compatibility pipeline)
 
 Keep an existing WebGL2 engine's own API and let the adapter mirror the scene into the native
 pipeline.

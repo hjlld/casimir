@@ -52,7 +52,6 @@
     "three": ">=0.160.0"
   },
   "dependencies": {
-    "@casimir-gpu/adapters": "0.1.0-alpha.2",
     "@casimir-gpu/gpu": "0.1.0-alpha.2",
     "@casimir-gpu/jolt-physics": "0.1.0-alpha.2",
     "@casimir-gpu/sdk": "0.1.0-alpha.2"

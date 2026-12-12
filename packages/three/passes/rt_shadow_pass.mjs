@@ -1,8 +1,7 @@
-// @casimir-gpu/adapters — Internal Tier 1 (@casimir-gpu/gpu) DXR 1.1 Hardware Ray-Traced Soft Shadow Pass
-// Used by CasimirThreePipeline, CasimirBabylonPipeline, and CasimirPlayCanvasPipeline
-// so engine developers get true hardware BLAS/TLAS ray-traced shadows with ZERO low-level boilerplate.
+// @casimir-gpu/three — Internal Tier 1 (@casimir-gpu/gpu) DXR 1.1
+// hardware ray-traced soft shadow pass used by CasimirThreePipeline.
 
-import { requestCasimirGpuDevice, CASIMIR_GPU_USAGE } from '../gpu/index.mjs';
+import { requestCasimirGpuDevice, CASIMIR_GPU_USAGE } from '../../gpu/index.mjs';
 
 const RT_SHADOW_HLSL = `
 cbuffer UserCB : register(b0) {

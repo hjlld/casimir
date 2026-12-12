@@ -798,6 +798,7 @@ export class SceneSyncBridge {
     this._previousStandardGlProjMatrix = null;
     this._staticAssetWorld = null;
     this._jitterEnabled = options.jitter !== false;
+    this.legacyLightCompensation = 1;
     this._resources = [];
     this._whiteTexture = null;
     this._normalTexture = null;
@@ -2411,7 +2412,12 @@ export class SceneSyncBridge {
       lightView.setFloat32(offset + 32, finite(color.r, 1), true);
       lightView.setFloat32(offset + 36, finite(color.g, 1), true);
       lightView.setFloat32(offset + 40, finite(color.b, 1), true);
-      lightView.setFloat32(offset + 44, Math.max(0, finite(light.intensity)), true);
+      lightView.setFloat32(
+        offset + 44,
+        Math.max(0, finite(light.intensity)) *
+          Math.max(0, finite(this.legacyLightCompensation, 1)),
+        true,
+      );
       lightView.setFloat32(offset + 48, Math.cos(finite(light.angle, Math.PI / 8)), true);
       lightView.setFloat32(offset + 52, Math.cos(finite(light.angle, Math.PI / 4)), true);
       const radius = light.isRectAreaLight
@@ -3212,6 +3218,8 @@ export class SceneSyncBridge {
       vertexColorEnabled: tableState?.vertexColorEnabled === true,
       envMapActive: environment.envMapActive === true,
       bgMapActive: environment.bgMapActive === true,
+      legacyLightsCompensated:
+        Math.abs(this.legacyLightCompensation - 1) > 1e-8,
       textureUploads: this._textureUploader.stats.uploads,
       textureCacheHits: this._textureUploader.stats.cacheHits,
       texturePendingSources: this._textureUploader.stats.pendingSources,

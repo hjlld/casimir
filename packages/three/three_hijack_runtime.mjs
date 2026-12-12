@@ -42,6 +42,49 @@ function materialList(object) {
   return material ? [material] : [];
 }
 
+function hasCustomOnBeforeCompile(material) {
+  const callback = material?.onBeforeCompile;
+  if (typeof callback !== 'function') return false;
+  const prototypeCallback =
+    Object.getPrototypeOf(material)?.onBeforeCompile;
+  if (typeof prototypeCallback === 'function' &&
+      callback === prototypeCallback) {
+    return false;
+  }
+  const source = Function.prototype.toString.call(callback)
+    .replace(/\s+/g, '');
+  return !/^(?:async)?(?:function[^{]*|\([^)]*\)=>|[A-Za-z_$][\w$]*=>)?\{\}$/
+    .test(source);
+}
+
+function scenePixelArea(renderer) {
+  const canvas = renderer?.domElement;
+  return Math.max(0, Number(canvas?.width) || 0) *
+    Math.max(0, Number(canvas?.height) || 0);
+}
+
+function isFullscreenPostScene(scene) {
+  let meshCount = 0;
+  let fullscreenQuad = true;
+  if (!scene || typeof scene.traverse !== 'function') return false;
+  scene.traverse((object) => {
+    if (!object || object.visible === false) return;
+    if (object.isMesh !== true && object.isPoints !== true &&
+        object.isLine !== true && object.isSprite !== true) {
+      return;
+    }
+    meshCount++;
+    const material = Array.isArray(object.material)
+      ? object.material[0]
+      : object.material;
+    if (object.geometry?.type !== 'PlaneGeometry' ||
+        material?.isShaderMaterial !== true) {
+      fullscreenQuad = false;
+    }
+  });
+  return meshCount === 1 && fullscreenQuad;
+}
+
 function inspectSceneEligibility(scene, previous = null, force = false) {
   if (!scene || typeof scene.traverse !== 'function') {
     return Object.freeze({
@@ -51,6 +94,7 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
       supportedObjectCount: 0,
       supportedMaterialCount: 0,
       customShaderMaterialCount: 0,
+      customOnBeforeCompileCount: 0,
       unknownMaterialCount: 0,
     });
   }
@@ -60,6 +104,7 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
   let supportedObjectCount = 0;
   let supportedMaterialCount = 0;
   let customShaderMaterialCount = 0;
+  let customOnBeforeCompileCount = 0;
   let unknownMaterialCount = 0;
   scene.traverse((object) => {
     if (!object) return;
@@ -84,6 +129,9 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
         customShaderMaterialCount++;
         continue;
       }
+      if (hasCustomOnBeforeCompile(material)) {
+        customOnBeforeCompileCount++;
+      }
       const supportedMaterial =
         material.isMeshStandardMaterial === true ||
         material.isMeshPhysicalMaterial === true ||
@@ -106,6 +154,7 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
     supportedObjectCount,
     supportedMaterialCount,
     customShaderMaterialCount,
+    customOnBeforeCompileCount,
     unknownMaterialCount,
   });
 }
@@ -207,7 +256,7 @@ export class ThreeHijackController {
     if (!this._window) {
       throw new Error('installThreeHijack requires a browser window');
     }
-    this._options = Object.freeze({
+    this._options = {
       customShaderThreshold: Math.max(
         0,
         Math.trunc(asFiniteNumber(options.customShaderThreshold, 0)),
@@ -220,18 +269,24 @@ export class ThreeHijackController {
         )),
       ),
       casimirRendererOptions: isObject(options.casimirRendererOptions)
-        ? Object.freeze({ ...options.casimirRendererOptions })
-        : Object.freeze({}),
-      captureChannels: Object.freeze(
+        ? { ...options.casimirRendererOptions }
+        : {},
+      captureChannels: (
         Array.from(new Set(
           (Array.isArray(options.captureChannels)
             ? options.captureChannels
             : THREE_HIJACK_CAPTURE_CHANNELS
           ).filter((channel) =>
             channel === 'devtools' || channel === 'window-three'),
-        )),
+        ))
       ),
-    });
+      ignoreOnBeforeCompile: options.ignoreOnBeforeCompile === true,
+      bypassPostProcessing: options.bypassPostProcessing === true,
+      maxNativeRenderers: Math.max(
+        0,
+        Math.trunc(asFiniteNumber(options.maxNativeRenderers, 1)),
+      ),
+    };
     this._mode = MODE_SET.has(options.mode) ? options.mode : 'auto';
     this._installed = true;
     this._renderers = new Map();
@@ -274,6 +329,12 @@ export class ThreeHijackController {
     return {
       installed: this._installed,
       mode: this._mode,
+      options: {
+        ignoreOnBeforeCompile: this._options.ignoreOnBeforeCompile,
+        bypassPostProcessing: this._options.bypassPostProcessing,
+        maxNativeRenderers: this._options.maxNativeRenderers,
+        customShaderThreshold: this._options.customShaderThreshold,
+      },
       renderers: [...this._renderers.values()].map((entry) => ({
         id: entry.id,
         captureChannel: entry.captureChannel,
@@ -283,13 +344,58 @@ export class ThreeHijackController {
         webglFrames: entry.webglFrames,
         renderTargetPassthroughCount:
           entry.renderTargetPassthroughCount,
+        postProcessBypassCount: entry.postProcessBypassCount,
         track1CameraSubmitCount: entry.track1CameraSubmitCount,
+        nativeBudgetAllowed: entry.nativeBudgetAllowed,
         fallbackReason: entry.fallbackReason,
         renderErrorCount: entry.renderErrorCount,
         errors: entry.renderErrors.map((error) => ({ ...error })),
         stats: this._safeRendererStats(entry),
       })),
     };
+  }
+
+  setOptions(partialOptions = {}) {
+    if (!isObject(partialOptions)) return this;
+    if (Number.isFinite(Number(partialOptions.customShaderThreshold))) {
+      this._options.customShaderThreshold = Math.max(
+        0,
+        Math.trunc(Number(partialOptions.customShaderThreshold)),
+      );
+    }
+    if (Number.isFinite(Number(partialOptions.reinspectEveryFrames))) {
+      this._options.reinspectEveryFrames = Math.max(
+        1,
+        Math.trunc(Number(partialOptions.reinspectEveryFrames)),
+      );
+    }
+    if (typeof partialOptions.ignoreOnBeforeCompile === 'boolean') {
+      this._options.ignoreOnBeforeCompile =
+        partialOptions.ignoreOnBeforeCompile;
+    }
+    if (typeof partialOptions.bypassPostProcessing === 'boolean') {
+      this._options.bypassPostProcessing =
+        partialOptions.bypassPostProcessing;
+    }
+    if (Number.isFinite(Number(partialOptions.maxNativeRenderers))) {
+      this._options.maxNativeRenderers = Math.max(
+        0,
+        Math.trunc(Number(partialOptions.maxNativeRenderers)),
+      );
+    }
+    if (isObject(partialOptions.casimirRendererOptions)) {
+      this._options.casimirRendererOptions = {
+        ...this._options.casimirRendererOptions,
+        ...partialOptions.casimirRendererOptions,
+      };
+    }
+    for (const entry of this._renderers.values()) {
+      entry.inspectedFrame = -Infinity;
+      entry.lastScene = null;
+      entry.bypassFrameActive = false;
+    }
+    this._updateNativeBudget();
+    return this;
   }
 
   attachRenderer(renderer, captureChannel = 'devtools') {
@@ -308,6 +414,7 @@ export class ThreeHijackController {
       d3d12Frames: 0,
       webglFrames: 0,
       renderTargetPassthroughCount: 0,
+      postProcessBypassCount: 0,
       track1CameraSubmitCount: 0,
       fallbackReason: null,
       renderErrorCount: 0,
@@ -329,8 +436,16 @@ export class ThreeHijackController {
       outputColorSpace: '',
       track1Initialized: false,
       track1: {},
+      nativeBudgetAllowed: true,
+      bypassFrameActive: false,
+      canvasMethods: new Map(),
+      nativeWarmStarted: false,
+      nativeWarmUntil: 0,
+      captureScene: null,
+      captureCamera: null,
     };
     this._renderers.set(entry.id, entry);
+    this._updateNativeBudget();
     this._hookRendererMethods(entry);
     this._initializeCasimirRenderer(entry);
     return entry;
@@ -343,6 +458,7 @@ export class ThreeHijackController {
       this._releaseRenderer(entry, false);
     }
     this._renderers.clear();
+    this._updateNativeBudget();
     this._restoreWindowThreeChannel();
     this._restoreDevtoolsChannel();
     if (this._window.__casimirHijack === this) {
@@ -371,12 +487,15 @@ export class ThreeHijackController {
       Math.trunc(canvas?.height || canvas?.clientHeight || 1),
     );
     try {
+      const contextAlpha =
+        entry.renderer.getContext?.()?.getContextAttributes?.()?.alpha;
       entry.casimirRenderer = new CasimirD3D12Renderer({
         ...this._options.casimirRendererOptions,
         canvas,
         width,
         height,
         presentationContext: 'webgl2',
+        alpha: contextAlpha === true,
       });
       entry.casimirRenderer.setSize(
         Math.max(1, Math.trunc(canvas?.clientWidth || width)),
@@ -405,7 +524,10 @@ export class ThreeHijackController {
       }
       entry.initPromise = Promise.resolve(entry.casimirRenderer.init())
         .then(() => {
-          if (!entry.disposed) entry.initialized = true;
+          if (!entry.disposed) {
+            entry.initialized = true;
+            entry.casimirRenderer.primeFrame?.();
+          }
         })
         .catch((error) => {
           entry.initializedFallback = true;
@@ -462,6 +584,39 @@ export class ThreeHijackController {
       configurable: true,
       value: this,
     });
+    this._hookCanvasCapture(entry);
+  }
+
+  _hookCanvasCapture(entry) {
+    const canvas = entry.renderer.domElement;
+    for (const name of ['toDataURL', 'toBlob']) {
+      if (!canvas || typeof canvas[name] !== 'function') continue;
+      const original = canvas[name];
+      const ownDescriptor = Object.getOwnPropertyDescriptor(canvas, name);
+      entry.canvasMethods.set(name, { original, ownDescriptor });
+      const controller = this;
+      Object.defineProperty(canvas, name, {
+        configurable: true,
+        writable: true,
+        value: function casimirCaptureWrapper(...args) {
+          if (entry.activeBackend === 'd3d12') {
+            try {
+              entry.casimirRenderer?.flushPresentation?.();
+              if (entry.captureScene && entry.captureCamera) {
+                entry.originalMethods.get('render')?.call(
+                  entry.renderer,
+                  entry.captureScene,
+                  entry.captureCamera,
+                );
+              }
+            } catch (error) {
+              recordRenderError(entry, 'capture-flush', error);
+            }
+          }
+          return original.apply(this, args);
+        },
+      });
+    }
   }
 
   _replaceMethod(entry, name, replacement) {
@@ -496,18 +651,42 @@ export class ThreeHijackController {
   _renderRenderer(entry, scene, camera) {
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
+    if (scene) entry.captureScene = scene;
+    if (camera) entry.captureCamera = camera;
     entry.frameCount++;
     const renderTarget = typeof entry.renderer.getRenderTarget === 'function'
       ? entry.renderer.getRenderTarget()
       : null;
-    if (renderTarget != null) {
-      entry.renderTargetPassthroughCount++;
-      return this._renderWebGl(entry, scene, camera, false);
-    }
     if (this._mode === 'off') {
       return this._renderWebGl(entry, scene, camera, false);
     }
     this._refreshEligibility(entry, scene);
+    if (!entry.nativeBudgetAllowed) {
+      entry.activeBackend = 'webgl-track1';
+      entry.fallbackReason = 'secondary-canvas-budget';
+      return this._renderWebGl(entry, scene, camera, true);
+    }
+    const bypassPost =
+      this._mode === 'auto' && this._options.bypassPostProcessing;
+    if (bypassPost && entry.bypassFrameActive &&
+        isFullscreenPostScene(scene)) {
+      entry.postProcessBypassCount++;
+      return undefined;
+    }
+    if (renderTarget != null && !(
+      bypassPost &&
+      entry.eligibility.customShaderMaterialCount === 0 &&
+      entry.eligibility.customOnBeforeCompileCount === 0
+    )) {
+      entry.renderTargetPassthroughCount++;
+      return this._renderWebGl(entry, scene, camera, false);
+    }
+    if (renderTarget != null && bypassPost) {
+      entry.bypassFrameActive = true;
+      queueMicrotask(() => {
+        entry.bypassFrameActive = false;
+      });
+    }
     if (this._mode === 'track1-only') {
       return this._renderWebGl(entry, scene, camera, true);
     }
@@ -521,6 +700,13 @@ export class ThreeHijackController {
           this._options.customShaderThreshold) {
       entry.activeBackend = 'webgl-track1';
       entry.fallbackReason = 'custom-shader-material';
+      return this._renderWebGl(entry, scene, camera, true);
+    }
+    if (this._mode === 'auto' &&
+        !this._options.ignoreOnBeforeCompile &&
+        entry.eligibility.customOnBeforeCompileCount > 0) {
+      entry.activeBackend = 'webgl-track1';
+      entry.fallbackReason = 'custom-on-before-compile';
       return this._renderWebGl(entry, scene, camera, true);
     }
     if (entry.initializedFallback ||
@@ -559,8 +745,31 @@ export class ThreeHijackController {
     }
   }
 
+  _updateNativeBudget() {
+    const entries = [...this._renderers.values()]
+      .sort((left, right) => scenePixelArea(right.renderer) -
+        scenePixelArea(left.renderer));
+    const limit = Math.max(0, this._options.maxNativeRenderers);
+    entries.forEach((entry, index) => {
+      entry.nativeBudgetAllowed = index < limit;
+      if (!entry.nativeBudgetAllowed &&
+          entry.fallbackReason == null) {
+        entry.fallbackReason = 'secondary-canvas-budget';
+      }
+    });
+  }
+
   _renderWebGl(entry, scene, camera, submitCamera) {
     const originalRender = entry.originalMethods.get('render');
+    if (!entry.nativeWarmStarted && entry.casimirRenderer?.primeFrame) {
+      entry.nativeWarmStarted = true;
+      entry.nativeWarmUntil = performance.now() + 3500;
+    }
+    if (entry.casimirRenderer?.primeFrame &&
+        entry.activeBackend !== 'd3d12' &&
+        performance.now() <= entry.nativeWarmUntil) {
+      entry.casimirRenderer.primeFrame();
+    }
     if (submitCamera) entry.activeBackend = 'webgl-track1';
     entry.webglFrames++;
     const result = originalRender.call(entry.renderer, scene, camera);
@@ -604,10 +813,16 @@ export class ThreeHijackController {
       entry.toneMappingExposure = renderer.toneMappingExposure;
       casimir.toneMappingExposure = renderer.toneMappingExposure;
     }
-    if (renderer.outputColorSpace !== entry.outputColorSpace) {
-      entry.outputColorSpace = renderer.outputColorSpace;
-      casimir.outputColorSpace = renderer.outputColorSpace;
+    const outputColorSpace = renderer.outputColorSpace ||
+      (Number(renderer.outputEncoding) === 3001 ? 'srgb' : '');
+    if (outputColorSpace !== entry.outputColorSpace) {
+      entry.outputColorSpace = outputColorSpace;
+      casimir.outputColorSpace = outputColorSpace || 'srgb';
     }
+    const legacyLights =
+      renderer.useLegacyLights === true ||
+      renderer.physicallyCorrectLights === false;
+    entry.casimirRenderer.setLegacyLightsCompensated?.(legacyLights);
     if (typeof renderer.getClearColor === 'function') {
       if (!entry.clearColorTarget) {
         entry.clearColorTarget = {
@@ -671,11 +886,25 @@ export class ThreeHijackController {
     ]) {
       this._restoreMethod(entry, name);
     }
+    const canvas = entry.renderer.domElement;
+    for (const [name, state] of entry.canvasMethods) {
+      if (state.ownDescriptor) {
+        Object.defineProperty(canvas, name, state.ownDescriptor);
+      } else {
+        try {
+          delete canvas[name];
+        } catch {
+          canvas[name] = state.original;
+        }
+      }
+    }
+    entry.canvasMethods.clear();
     try {
       delete entry.renderer.__casimirHijackController;
     } catch {}
     this._attachedRenderers.delete(entry.renderer);
     this._renderers.delete(entry.id);
+    this._updateNativeBudget();
     return result;
   }
 

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "(MIT OR Apache-2.0)",
-  "description": "Casimir Open-Source Ecosystem: JS/TS SDK, Engine Adapters (Three.js, Babylon.js, PlayCanvas), AI Agent MCP Server, Skill, and Asset Plugin ABI.",
+  "description": "Casimir Open-Source Ecosystem: JS/TS SDK, native Three.js integration, AI Agent MCP Server, Skill, and Asset Plugin ABI.",
   "workspaces": [
     "packages/*"
   ],
@@ -13,6 +13,7 @@
     "check:types": "tsc --noEmit -p packages/gpu/tsconfig.check.json && tsc --noEmit -p packages/jolt-physics/tsconfig.check.json && tsc --noEmit -p packages/three/tsconfig.check.json && tsc --noEmit -p packages/mcp-server/tsconfig.check.json"
   },
   "devDependencies": {
+    "three": "0.160.0",
     "typescript": "5.9.3"
   }
 }

@@ -683,6 +683,7 @@ export interface CasimirD3D12RendererOptions {
   canvas?: RenderCanvasLike | null;
   width?: number;
   height?: number;
+  alpha?: boolean;
   presentationContext?: CasimirPresentationContext;
   giMode?: CasimirGiMode;
   renderMode?: CasimirRenderMode;
@@ -728,6 +729,7 @@ export interface ThreeHijackEligibility {
   readonly supportedObjectCount: number;
   readonly supportedMaterialCount: number;
   readonly customShaderMaterialCount: number;
+  readonly customOnBeforeCompileCount: number;
   readonly unknownMaterialCount: number;
 }
 
@@ -744,7 +746,9 @@ export interface ThreeHijackRendererStatus {
   readonly d3d12Frames: number;
   readonly webglFrames: number;
   readonly renderTargetPassthroughCount: number;
+  readonly postProcessBypassCount: number;
   readonly track1CameraSubmitCount: number;
+  readonly nativeBudgetAllowed: boolean;
   readonly fallbackReason: string | null;
   readonly renderErrorCount: number;
   readonly errors: readonly ThreeHijackRenderError[];
@@ -754,6 +758,12 @@ export interface ThreeHijackRendererStatus {
 export interface ThreeHijackStatus {
   readonly installed: boolean;
   readonly mode: ThreeHijackMode;
+  readonly options: {
+    readonly ignoreOnBeforeCompile: boolean;
+    readonly bypassPostProcessing: boolean;
+    readonly maxNativeRenderers: number;
+    readonly customShaderThreshold: number;
+  };
   readonly renderers: readonly ThreeHijackRendererStatus[];
 }
 
@@ -762,6 +772,9 @@ export interface ThreeHijackOptions {
   captureChannels?: readonly ThreeHijackCaptureChannel[];
   customShaderThreshold?: number;
   reinspectEveryFrames?: number;
+  ignoreOnBeforeCompile?: boolean;
+  bypassPostProcessing?: boolean;
+  maxNativeRenderers?: number;
   casimirRendererOptions?: Omit<
     CasimirD3D12RendererOptions,
     'canvas' | 'width' | 'height' | 'presentationContext'
@@ -773,6 +786,7 @@ export class ThreeHijackController {
   readonly installed: boolean;
   getMode(): ThreeHijackMode;
   setMode(mode: ThreeHijackMode): this;
+  setOptions(options: ThreeHijackOptions): this;
   getStatus(): ThreeHijackStatus;
   attachRenderer(
     renderer: ThreeRendererLike,
@@ -894,6 +908,7 @@ export interface CasimirRendererStats {
   uvTransformMaterialCount: number;
   envMapActive: boolean;
   bgMapActive: boolean;
+  legacyLightsCompensated: boolean;
   gpuParticleSystemCount: number;
   gpuParticleCount: number;
   gpuParticleSimMs: number;
@@ -1509,6 +1524,8 @@ export class CasimirD3D12Renderer {
   setSize(width: number, height: number): void;
   setPixelRatio(pixelRatio: number): void;
   setClearColor(color: ColorLike | number | string, alpha?: number): void;
+  setLegacyLightsCompensated(enabled: boolean): void;
+  flushPresentation(): boolean;
   getClearColor(target?: ColorLike | null): ColorLike | readonly [number, number, number];
   getClearAlpha(): number;
   compile(scene: ThreeSceneLike, camera?: ThreeCameraLike): this;

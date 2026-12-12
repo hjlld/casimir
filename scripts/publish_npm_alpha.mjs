@@ -16,7 +16,6 @@ const PACKAGES = Object.freeze([
   { folder: 'gpu', name: '@casimir-gpu/gpu' },
   { folder: 'jolt-physics', name: '@casimir-gpu/jolt-physics' },
   { folder: 'sdk', name: '@casimir-gpu/sdk' },
-  { folder: 'adapters', name: '@casimir-gpu/adapters' },
   { folder: 'three', name: '@casimir-gpu/three' },
   { folder: 'mcp-server', name: '@casimir-gpu/mcp' },
 ]);
@@ -78,10 +77,6 @@ const CROSS_PACKAGE_REPLACEMENTS = Object.freeze([
   [
     /(?:\.\.\/)+(?:sdk)\/index\.(?:mjs|js)/g,
     '@casimir-gpu/sdk',
-  ],
-  [
-    /(?:\.\.\/)+(?:adapters)\/rt_shadow_pass\.(?:mjs|js)/g,
-    '@casimir-gpu/adapters/rt_shadow_pass',
   ],
 ]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -239,7 +234,6 @@ function auditPackageMetadata() {
     '@casimir-gpu/gpu',
     '@casimir-gpu/jolt-physics',
     '@casimir-gpu/sdk',
-    '@casimir-gpu/adapters',
   ]) {
     assert.equal(three.dependencies?.[dependency], VERSION);
   }

@@ -18,7 +18,6 @@ known limitations.
 | `@casimir-gpu/gpu` | 0.1.0-alpha.2 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
 | `@casimir-gpu/sdk` | 0.1.0-alpha.2 | `packages/sdk/index.mjs` | Track 2 scene, mounts, health diagnostics and graphics level control |
 | `@casimir-gpu/three` | 0.1.0-alpha.2 | `packages/three/index.mjs` | Native Three.js renderer, packed-asset loader, scene bridge, and TSL subset |
-| `@casimir-gpu/adapters` | 0.1.0-alpha.2 | `packages/adapters/index.mjs` | Compatibility surface for Three.js, Babylon.js and PlayCanvas adapters |
 | `@casimir-gpu/mcp` | 0.1.0-alpha.2 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
 | `packages/asset-plugin-abi` | n/a | `protocol.md`, `asset_plugin_rpc.schema.json` | JSON-RPC v2 stdio subprocess protocol plus `.cmeshpack` / `.ctexpack` format headers for local archive importers |
 
@@ -238,7 +237,7 @@ casimir.scene.commit();
 12 float row-major affine transform per instance. `commit()` pushes the pending scene to the GPU
 process; `deactivate()` releases it. `clear()` drops meshes and materials.
 
-## 4. Native Three.js (`@casimir-gpu/three`) & Tier 2 adapters (`@casimir-gpu/adapters`)
+## 4. Native Three.js (`@casimir-gpu/three`)
 
 ### Best practice for new Three.js pages: `CasimirD3D12Renderer` + WebGPU presentation shell
 
@@ -270,7 +269,7 @@ requestAnimationFrame(animate);
   `await renderer.init()`.
 - See `packages/three/README.md` and `casimir://examples/18_three_webgpu_native_renderer.html`.
 
-### Tier 2 compatibility adapters (`@casimir-gpu/adapters`)
+### Existing Three.js compatibility pipeline
 
 Each adapter syncs an existing engine scene into the native pipeline without changing how you write
 that engine.
@@ -278,10 +277,6 @@ that engine.
 | Import | Classes |
 | :--- | :--- |
 | `@casimir-gpu/three/compat` | `CasimirThreeAdapter`, `CasimirThreePipeline`, `ChromeUnlimitedThreeAdapter` |
-| `@casimir-gpu/adapters/babylon` | `CasimirBabylonAdapter`, `CasimirBabylonPipeline` |
-| `@casimir-gpu/adapters/playcanvas` | `CasimirPlayCanvasAdapter`, `CasimirPlayCanvasPipeline` |
-| `@casimir-gpu/adapters` | all of the above |
-
 `ChromeUnlimitedThreeAdapter` is still exported as an alias of `CasimirThreeAdapter`. It is not a
 second implementation.
 

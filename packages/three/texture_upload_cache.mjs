@@ -5,6 +5,7 @@ import {
 const NORMAL_RGB_ROUGHNESS_A = 2;
 const METALLIC_AO_RGBA = 1;
 const LEGACY_SRGB_ENCODING = 3001;
+const CUBE_UV_REFLECTION_MAPPING = 306;
 const SRGB_TO_LINEAR_U8 = Uint8Array.from(
   { length: 256 },
   (_, value) => {
@@ -33,7 +34,16 @@ function clamp01(value) {
 function textureVersion(...textures) {
   return textures
     .filter(Boolean)
-    .map((texture) => Number(texture.version) || 0)
+    .map((texture) => {
+      const version = Number(texture.version) || 0;
+      if (texture.isVideoTexture === true) {
+        const video = texture.image;
+        const readyState = Math.trunc(Number(video?.readyState) || 0);
+        const currentTime = Number(video?.currentTime) || 0;
+        return `${version}@video:${readyState}:${currentTime.toFixed(4)}`;
+      }
+      return `${version}@texture`;
+    })
     .join(':');
 }
 
@@ -215,6 +225,12 @@ function pixelAt(pixels, index) {
 
 function decodeEnvironmentTexture(texture) {
   if (!texture) return null;
+  if (texture.mapping === CUBE_UV_REFLECTION_MAPPING ||
+      texture.isPMREMTexture === true ||
+      texture.name === 'PMREM.cubeUv') {
+    const cubeUv = decodeCubeUvEnvironment(texture);
+    if (cubeUv) return cubeUv;
+  }
   const image = texture.image;
   const width = Math.max(0, Math.trunc(Number(image?.width) || 0));
   const height = Math.max(0, Math.trunc(Number(image?.height) || 0));
@@ -267,6 +283,87 @@ function decodeEnvironmentTexture(texture) {
   return {
     width: pixels.width,
     height: pixels.height,
+    rgba16f: output,
+  };
+}
+
+function decodeCubeUvEnvironment(texture) {
+  const image = texture?.image;
+  const values = image?.data;
+  const width = Math.max(0, Math.trunc(Number(image?.width) || 0));
+  const height = Math.max(0, Math.trunc(Number(image?.height) || 0));
+  if (!values || width < 3 || height < 4 ||
+      values.length < width * height) {
+    return null;
+  }
+  const faceSize = Math.max(1, Math.floor(width / 3));
+  const outputWidth = Math.max(64, Math.min(512, faceSize * 2));
+  const outputHeight = Math.max(32, outputWidth >> 1);
+  const channels = Math.max(1, Math.trunc(values.length / (width * height)));
+  const halfEncoding = values instanceof Uint16Array &&
+    !texture.normalized;
+  const read = (x, y, component) => {
+    const px = Math.max(0, Math.min(width - 1, Math.trunc(x)));
+    const py = Math.max(0, Math.min(height - 1, Math.trunc(y)));
+    const offset = (py * width + px) * channels +
+      Math.min(component, channels - 1);
+    const value = Number(values[offset]) || 0;
+    if (halfEncoding) return halfToFloat(value);
+    const scale = values instanceof Uint8Array ||
+      values instanceof Uint8ClampedArray
+      ? 1 / 255
+      : values instanceof Uint16Array
+        ? 1 / 65535
+        : 1;
+    return value * scale;
+  };
+  const output = new Uint16Array(outputWidth * outputHeight * 4);
+  for (let y = 0; y < outputHeight; y++) {
+    const latitude = (0.5 - (y + 0.5) / outputHeight) * Math.PI;
+    const cosLatitude = Math.cos(latitude);
+    for (let x = 0; x < outputWidth; x++) {
+      const longitude = ((x + 0.5) / outputWidth * 2 - 1) * Math.PI;
+      const direction = [
+        Math.cos(longitude) * cosLatitude,
+        Math.sin(latitude),
+        Math.sin(longitude) * cosLatitude,
+      ];
+      const absolute = direction.map(Math.abs);
+      let face;
+      let u;
+      let v;
+      if (absolute[0] >= absolute[1] && absolute[0] >= absolute[2]) {
+        face = direction[0] >= 0 ? 0 : 3;
+        u = direction[2] / absolute[0];
+        v = direction[1] / absolute[0];
+      } else if (absolute[1] >= absolute[2]) {
+        face = direction[1] >= 0 ? 1 : 4;
+        u = -direction[0] / absolute[1];
+        v = -direction[2] / absolute[1];
+      } else {
+        face = direction[2] >= 0 ? 2 : 5;
+        u = -direction[0] / absolute[2];
+        v = direction[1] / absolute[2];
+      }
+      if (face > 2) {
+        u = -u;
+        v = -v;
+      }
+      const atlasX = (face % 3) * faceSize +
+        Math.max(0, Math.min(faceSize - 1, (u * 0.5 + 0.5) * faceSize));
+      const atlasY = (face > 2 ? faceSize : 0) +
+        Math.max(0, Math.min(faceSize - 1, (v * 0.5 + 0.5) * faceSize));
+      const target = (y * outputWidth + x) * 4;
+      for (let component = 0; component < 4; component++) {
+        output[target + component] = floatToHalf(
+          component === 3 ? 1 : read(atlasX, atlasY, component),
+        );
+      }
+    }
+  }
+  return {
+    width: outputWidth,
+    height: outputHeight,
     rgba16f: output,
   };
 }

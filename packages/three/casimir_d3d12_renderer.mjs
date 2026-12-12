@@ -301,6 +301,7 @@ const FRAME_OFFSET = Object.freeze({
   renderFlags: 1128,
   toneMapping: 1132,
   outputColorSpace: 1136,
+  outputAlpha: 1140,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -1637,7 +1638,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     color = CasimirLinearToSrgbPost(color);
   }
   color = CasimirApplyGrade(color, frame, threadId.xy);
-  float4 result = float4(color, 1.0);
+  float outputAlpha = sceneDepth > 0.0 || (renderFlags & 4u) == 0u
+      ? 1.0
+      : saturate(asfloat(frame.Load(1140u)));
+  float4 result = float4(color, outputAlpha);
   if (recordUav != 0u) {
     RWTexture2D<float4> recordTarget =
         ResourceDescriptorHeap[NonUniformResourceIndex(recordUav)];
@@ -1757,6 +1761,8 @@ export class CasimirD3D12Renderer {
     this._exposure = Number.isFinite(options.exposure) ? options.exposure : 1.15;
     this._clearColor = [0.012, 0.020, 0.035];
     this._clearAlpha = 1;
+    this._alpha = options.alpha === true;
+    this._legacyLightsCompensated = false;
     this._toneMappingExposure = 1;
     this._toneMapping = 6;
     this._outputColorSpace = 'srgb';
@@ -2088,6 +2094,25 @@ export class CasimirD3D12Renderer {
     return this._clearAlpha;
   }
 
+  setLegacyLightsCompensated(enabled) {
+    this._legacyLightsCompensated = enabled === true;
+    if (this._bridge) {
+      this._bridge.legacyLightCompensation =
+        this._legacyLightsCompensated ? 1 / Math.PI : 1;
+    }
+  }
+
+  flushPresentation() {
+    const gl = this._gl;
+    if (!gl) return false;
+    if (this.isNative && this._lastScene && this._lastCamera) {
+      this.render(this._lastScene, this._lastCamera);
+    }
+    gl.flush?.();
+    gl.finish?.();
+    return true;
+  }
+
   compile() {
     this.primeFrame();
     return this;
@@ -2279,7 +2304,7 @@ export class CasimirD3D12Renderer {
       this._wgpuContext.configure({
         device: this._wgpuDevice,
         format: this._wgpuFormat,
-        alphaMode: 'opaque',
+        alphaMode: this._alpha ? 'premultiplied' : 'opaque',
       });
       this._wgpuConfiguredWidth = width;
       this._wgpuConfiguredHeight = height;
@@ -2345,7 +2370,12 @@ export class CasimirD3D12Renderer {
       if (this.domElement.width !== width) this.domElement.width = width;
       if (this.domElement.height !== height) this.domElement.height = height;
       gl.viewport(0, 0, width, height);
-      gl.clearColor(0.01, 0.015, 0.025, 1);
+      gl.clearColor(
+        0.01,
+        0.015,
+        0.025,
+        this._alpha ? this._clearAlpha : 1,
+      );
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
   }
@@ -4743,11 +4773,17 @@ export class CasimirD3D12Renderer {
     let renderFlags = 0;
     if (this._toneMapping === 0) renderFlags |= 1;
     if (this._outputColorSpace === 'srgb-linear') renderFlags |= 2;
+    if (this._alpha) renderFlags |= 4;
     view.setUint32(FRAME_OFFSET.renderFlags, renderFlags, true);
     view.setUint32(FRAME_OFFSET.toneMapping, this._toneMapping, true);
     view.setUint32(
       FRAME_OFFSET.outputColorSpace,
       this._outputColorSpace === 'srgb-linear' ? 1 : 0,
+      true,
+    );
+    view.setFloat32(
+      FRAME_OFFSET.outputAlpha,
+      Math.max(0, Math.min(1, this._clearAlpha)),
       true,
     );
     writeFloatArray(
@@ -6063,6 +6099,8 @@ export class CasimirD3D12Renderer {
   }
 
   render(scene, camera) {
+    if (scene) this._lastScene = scene;
+    if (camera) this._lastCamera = camera;
     if (!this.isNative) {
       const rendered = this._fallback?.render?.(scene, camera);
       this._publishRuntimeHealth();
@@ -6314,6 +6352,8 @@ export class CasimirD3D12Renderer {
       frame.uvTransformMaterialCount || 0;
     this._stats.envMapActive = frame.envMapActive === true;
     this._stats.bgMapActive = frame.bgMapActive === true;
+    this._stats.legacyLightsCompensated =
+      frame.legacyLightsCompensated === true;
     this._stats.gpuParticleSystemCount =
       frame.gpuParticleSystemCount || 0;
     this._stats.gpuParticleCount = frame.gpuParticleCount || 0;
@@ -6402,6 +6442,7 @@ export class CasimirD3D12Renderer {
         uvTransformMaterialCount: 0,
         envMapActive: false,
         bgMapActive: false,
+      legacyLightsCompensated: false,
         gpuParticleSystemCount: 0,
         gpuParticleCount: 0,
         gpuParticleSimMs: 0,
@@ -6511,6 +6552,8 @@ export class CasimirD3D12Renderer {
         this._stats.uvTransformMaterialCount || 0,
       envMapActive: this._stats.envMapActive === true,
       bgMapActive: this._stats.bgMapActive === true,
+      legacyLightsCompensated:
+        this._stats.legacyLightsCompensated === true,
       gpuParticleSystemCount:
         this._stats.gpuParticleSystemCount || 0,
       gpuParticleCount: this._stats.gpuParticleCount || 0,
