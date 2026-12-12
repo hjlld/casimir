@@ -84,6 +84,7 @@ function loadMaterialExtGroup(group, fallback) {
   const name = `CasimirLoadMaterialExtGroup${group}`;
   return (tableSrv, materialIndex) => hlslFn(
     `float4 ${name}(uint tableSrv, uint materialIndex) {
+  if (tableSrv == 0u) return float4(${fallback.join(', ')});
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
   return asfloat(table.Load4(materialIndex * 64 + ${group * 16}));
 }`,

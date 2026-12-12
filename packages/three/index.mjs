@@ -13,6 +13,12 @@ export { DirectStorageLoader } from './direct_storage_loader.mjs';
 export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
 export { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
 export {
+  installThreeHijack,
+  ThreeHijackController,
+  THREE_HIJACK_CAPTURE_CHANNELS,
+  THREE_HIJACK_MODES,
+} from './three_hijack_runtime.mjs';
+export {
   getRuntimeHealth,
   publishRuntimeHealth,
 } from '../sdk/index.mjs';

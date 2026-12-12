@@ -704,6 +704,91 @@ export interface CasimirD3D12RendererOptions {
   onWarmupProgress?: (state: CasimirWarmupState) => void;
 }
 
+export type ThreeHijackMode =
+  | 'auto'
+  | 'force-d3d12'
+  | 'track1-only'
+  | 'off';
+
+export type ThreeHijackCaptureChannel =
+  | 'devtools'
+  | 'window-three';
+
+export type ThreeHijackBackend =
+  | 'd3d12'
+  | 'd3d12-warmup'
+  | 'webgl-track1'
+  | 'webgl-passthrough'
+  | 'webgl-fallback';
+
+export interface ThreeHijackEligibility {
+  readonly revision: number;
+  readonly inspectedAtFrame: number;
+  readonly sceneNodeCount: number;
+  readonly supportedObjectCount: number;
+  readonly supportedMaterialCount: number;
+  readonly customShaderMaterialCount: number;
+  readonly unknownMaterialCount: number;
+}
+
+export interface ThreeHijackRenderError {
+  readonly phase: string;
+  readonly message: string;
+}
+
+export interface ThreeHijackRendererStatus {
+  readonly id: number;
+  readonly captureChannel: ThreeHijackCaptureChannel;
+  readonly activeBackend: ThreeHijackBackend;
+  readonly eligibility: ThreeHijackEligibility;
+  readonly d3d12Frames: number;
+  readonly webglFrames: number;
+  readonly renderTargetPassthroughCount: number;
+  readonly track1CameraSubmitCount: number;
+  readonly fallbackReason: string | null;
+  readonly renderErrorCount: number;
+  readonly errors: readonly ThreeHijackRenderError[];
+  readonly stats: CasimirRendererStats | Record<string, unknown>;
+}
+
+export interface ThreeHijackStatus {
+  readonly installed: boolean;
+  readonly mode: ThreeHijackMode;
+  readonly renderers: readonly ThreeHijackRendererStatus[];
+}
+
+export interface ThreeHijackOptions {
+  mode?: ThreeHijackMode;
+  captureChannels?: readonly ThreeHijackCaptureChannel[];
+  customShaderThreshold?: number;
+  reinspectEveryFrames?: number;
+  casimirRendererOptions?: Omit<
+    CasimirD3D12RendererOptions,
+    'canvas' | 'width' | 'height' | 'presentationContext'
+  >;
+}
+
+export class ThreeHijackController {
+  constructor(options?: ThreeHijackOptions);
+  readonly installed: boolean;
+  getMode(): ThreeHijackMode;
+  setMode(mode: ThreeHijackMode): this;
+  getStatus(): ThreeHijackStatus;
+  attachRenderer(
+    renderer: ThreeRendererLike,
+    captureChannel?: ThreeHijackCaptureChannel,
+  ): unknown;
+  uninstall(): void;
+}
+
+export function installThreeHijack(
+  options?: ThreeHijackOptions,
+): ThreeHijackController;
+
+export const THREE_HIJACK_MODES: readonly ThreeHijackMode[];
+export const THREE_HIJACK_CAPTURE_CHANNELS:
+  readonly ThreeHijackCaptureChannel[];
+
 export interface CasimirWarmupState {
   active: boolean;
   phase: 'idle' | 'shaders' | 'pipelines' | 'ready';

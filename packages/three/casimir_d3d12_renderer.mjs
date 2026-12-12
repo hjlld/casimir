@@ -4013,7 +4013,14 @@ export class CasimirD3D12Renderer {
       this._lightClusterBuffer,
       this._directStatsBuffer,
     ]) {
-      if (resource) this._gpu.destroy(resource);
+      if (!resource) continue;
+      // Destroying a transient handle retires it in the native executor.
+      // Revoke JS-side transient ownership first so a later release command
+      // can never target the already-destroyed handle.
+      if (this._transientTextures.has(resource)) {
+        this._transientTextures.delete(resource);
+      }
+      this._gpu.destroy(resource);
     }
     this._rt0 = null;
     this._rt1 = null;
@@ -4859,7 +4866,12 @@ export class CasimirD3D12Renderer {
       else encoder.acquireTransientTexture(texture);
     };
     const releaseTransient = (texture) => {
-      if (!this._transientTextures.has(texture)) return;
+      if (!texture ||
+          !this._transientTextures.has(texture) ||
+          !Number.isFinite(Number(texture.handle)) ||
+          Number(texture.handle) <= 0) {
+        return;
+      }
       if (binary) this._writer.releaseTransientTexture(texture);
       else encoder.releaseTransientTexture(texture);
     };
@@ -6595,6 +6607,10 @@ export class CasimirD3D12Renderer {
     this._lastTargetCanvasW = 0;
     this._lastTargetCanvasH = 0;
     if (this.isNative) {
+      // The scene bridge owns the final references created by the last sync.
+      // Retire those first while all renderer-owned transient handles are
+      // still a coherent teardown set.
+      this._bridge?.dispose();
       this._destroyTargets();
       for (const resource of [
         this._frameUniformBuffer,
@@ -6635,7 +6651,6 @@ export class CasimirD3D12Renderer {
       ]) {
         if (resource) this._gpu.destroy(resource);
       }
-      this._bridge?.dispose();
       try {
         this._wgpuContext?.unconfigure?.();
       } catch (error) {
