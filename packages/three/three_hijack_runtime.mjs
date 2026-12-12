@@ -314,6 +314,7 @@ export class ThreeHijackController {
       renderErrors: [],
       frameCount: 0,
       inspectedFrame: -Infinity,
+      lastScene: null,
       casimirRenderer: null,
       initialized: false,
       initializedFallback: false,
@@ -567,17 +568,19 @@ export class ThreeHijackController {
     return result;
   }
 
-  _refreshEligibility(entry, scene) {
+  _refreshEligibility(entry, scene, force = false) {
     if (entry.inspectedFrame === entry.frameCount &&
         this._eligibilityCache.has(scene)) {
       entry.eligibility = this._eligibilityCache.get(scene);
       return;
     }
-    const force =
+    const shouldInspect =
+      force ||
+      entry.lastScene !== scene ||
       !Number.isFinite(entry.inspectedFrame) ||
       entry.frameCount - entry.inspectedFrame >=
         this._options.reinspectEveryFrames;
-    if (!force) return;
+    if (!shouldInspect) return;
     const previous = this._eligibilityCache.get(scene) || null;
     const eligibility = inspectSceneEligibility(scene, previous, true);
     const frozen = Object.freeze({
@@ -587,6 +590,7 @@ export class ThreeHijackController {
     this._eligibilityCache.set(scene, frozen);
     entry.eligibility = frozen;
     entry.inspectedFrame = entry.frameCount;
+    entry.lastScene = scene;
   }
 
   _syncRendererState(entry) {
@@ -617,9 +621,8 @@ export class ThreeHijackController {
             return this;
           },
         };
-      } else {
-        renderer.getClearColor(entry.clearColorTarget);
       }
+      renderer.getClearColor(entry.clearColorTarget);
       const color = entry.clearColorTarget;
       const alpha = typeof renderer.getClearAlpha === 'function'
         ? renderer.getClearAlpha()
@@ -797,18 +800,20 @@ export class ThreeHijackController {
           set(value) {
             if (descriptor && 'set' in descriptor &&
                 typeof descriptor.set === 'function') {
-              descriptor.set.call(this._window, value);
+              descriptor.set.call(controller._window, value);
               current = descriptor.get
-                ? descriptor.get.call(this._window)
+                ? descriptor.get.call(controller._window)
                 : value;
             } else {
               current = value;
             }
             current = patchValue(current);
+            controller._threeProperty.current = current;
           },
         });
         this._threeProperty.trapped = true;
         current = patchValue(current);
+        this._threeProperty.current = current;
       } catch {
         this._threeProperty.trapped = false;
       }
@@ -899,6 +904,13 @@ export class ThreeHijackController {
             'THREE',
             property.descriptor,
           );
+        } else if (property.current !== undefined) {
+          Object.defineProperty(this._window, 'THREE', {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value: property.current,
+          });
         } else {
           delete this._window.THREE;
         }
