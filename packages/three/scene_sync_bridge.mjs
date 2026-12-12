@@ -3,6 +3,7 @@ import {
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
 import {
+  EXT_FLAG,
   GBUFFER_FEATURE,
   INSTANCE_FLAG,
   MATERIAL_FLAG,
@@ -52,8 +53,17 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   if (material?.side === 2 || material?.transparent === true) {
     flags |= MATERIAL_FLAG.DOUBLE_SIDED;
   }
+  if (material?.isMeshBasicMaterial === true) {
+    flags |= MATERIAL_FLAG.UNLIT;
+  }
+  if (material?.vertexColors === true) {
+    flags |= MATERIAL_FLAG.HAS_VERTEX_COLORS;
+  }
   flags &= ~(3 << MATERIAL_FLAG.ALPHA_SHIFT);
-  if (material?.transparent === true ||
+  if (material?.isMeshPhysicalMaterial === true &&
+      finite(material?.transmission) > 0.01) {
+    flags |= ALPHA_MODE_BLEND << MATERIAL_FLAG.ALPHA_SHIFT;
+  } else if (material?.transparent === true ||
       finite(material?.opacity, 1) < 0.999) {
     flags |= ALPHA_MODE_BLEND << MATERIAL_FLAG.ALPHA_SHIFT;
   } else if (finite(material?.alphaTest) > 0) {
@@ -368,6 +378,34 @@ function getPosition(attribute) {
   return attribute;
 }
 
+function packVertexColors(attribute, vertexCount) {
+  if (!attribute?.array || vertexCount <= 0) return null;
+  const itemSize = Math.max(1, Math.trunc(Number(attribute.itemSize) || 3));
+  if (itemSize < 3) return null;
+  const values = attribute.array;
+  const words = new Uint32Array(vertexCount);
+  const typeScale = values instanceof Uint8Array ||
+    values instanceof Uint8ClampedArray
+    ? 255
+    : values instanceof Uint16Array
+      ? 65535
+      : 1;
+  for (let index = 0; index < vertexCount; index++) {
+    const source = index * itemSize;
+    const component = (offset, fallback = 1) => Math.round(
+      Math.max(0, Math.min(1, finite(values[offset], fallback) / typeScale)) *
+      255,
+    );
+    words[index] = (
+      component(source, 1) |
+      (component(source + 1, 1) << 8) |
+      (component(source + 2, 1) << 16) |
+      ((itemSize > 3 ? component(source + 3, 1) : 255) << 24)
+    ) >>> 0;
+  }
+  return words;
+}
+
 function packGeometry(geometry, indexRange = null) {
   const position = getPosition(geometry?.attributes?.position);
   if (!position) return null;
@@ -540,6 +578,10 @@ function packGeometry(geometry, indexRange = null) {
     meshletTriangles: Uint8Array.from(meshletTriangles),
     descriptorBytes,
     meshletCount: descriptors.length,
+    colorWords: packVertexColors(
+      geometry.attributes?.color,
+      vertexCount,
+    ),
   };
 }
 
@@ -762,6 +804,9 @@ export class SceneSyncBridge {
     this._aoMetalTexture = null;
     this._blackTexture = null;
     this._materialBuffer = null;
+    this._materialExtBuffer = null;
+    this._materialExtCapacity = 0;
+    this._materialExtSrv = 0;
     this._instanceBuffer = null;
     this._instanceColorBuffer = null;
     this._instanceColorCapacity = 0;
@@ -782,6 +827,7 @@ export class SceneSyncBridge {
     this._rtMetaBuffer = null;
     this._rtMetaCapacity = 0;
     this._materialWriteSnapshot = null;
+    this._materialExtWriteSnapshot = null;
     this._instanceWriteSnapshot = null;
     this._instanceColorWriteSnapshot = null;
     this._lightWriteSnapshot = null;
@@ -1335,6 +1381,35 @@ export class SceneSyncBridge {
         );
       }
     }
+    const hasVertexColors = [...unique.keys()].some(
+      (record) => record.cpu.colorWords?.length,
+    );
+    const vertexColorWords = hasVertexColors
+      ? new Uint32Array(
+        hasDeformation ? deformedVertexCursor : vertexBase,
+      )
+      : null;
+    if (vertexColorWords) {
+      vertexColorWords.fill(0xffffffff);
+      for (const [record, base] of unique) {
+        if (!record.cpu.colorWords) continue;
+        vertexColorWords.set(
+          record.cpu.colorWords,
+          base.vertexBase,
+        );
+      }
+      if (hasDeformation) {
+        for (const entry of entries) {
+          if (!entry.isDeformedMesh || !entry.geometry.cpu.colorWords) continue;
+          const slot = deformedSlots.get(entry.object);
+          if (!slot) continue;
+          vertexColorWords.set(
+            entry.geometry.cpu.colorWords,
+            slot.vertexBase,
+          );
+        }
+      }
+    }
 
     const drawEntries = [];
     for (let instanceIndex = 0; instanceIndex < entries.length; instanceIndex++) {
@@ -1390,6 +1465,9 @@ export class SceneSyncBridge {
       drawTable,
       storage | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT,
     );
+    const vertexColorBuffer = vertexColorWords
+      ? create(vertexColorWords, storage)
+      : null;
     this._combinedGeometryResources = [
       vertexBuffer,
       globalIndexBuffer,
@@ -1398,6 +1476,9 @@ export class SceneSyncBridge {
       meshletTriBuffer,
       drawTableBuffer,
     ];
+    if (vertexColorBuffer) {
+      this._combinedGeometryResources.push(vertexColorBuffer);
+    }
     if (deformedVertexBuffers) {
       this._combinedGeometryResources.push(...deformedVertexBuffers.filter(Boolean));
     }
@@ -1419,6 +1500,11 @@ export class SceneSyncBridge {
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
       drawCount: drawEntries.length / 2,
       drawTableBuffer,
+      vertexColorBuffer,
+      vertexColorSrv: vertexColorBuffer
+        ? this.gpu.getDescriptorIndex(vertexColorBuffer, 'srv')
+        : 0,
+      vertexColorEnabled: hasVertexColors,
       drawTableCapacity,
       drawTableSnapshot: new Uint8Array(drawTable.buffer),
       unique,
@@ -1957,9 +2043,16 @@ export class SceneSyncBridge {
     const materialCount = (this._materialCacheSize || 0) + 1;
     const materialBytes = new Uint8Array(Math.max(1, materialCount) * MATERIAL_STRIDE);
     const materialView = new DataView(materialBytes.buffer);
+    const materialExtBytes = new Uint8Array(
+      Math.max(1, materialCount) * MATERIAL_STRIDE,
+    );
+    const materialExtView = new DataView(materialExtBytes.buffer);
     const materialObjects = [];
     const materialBindings = [];
     const materialFlagsByIndex = new Map();
+    let physicalMaterialCount = 0;
+    let uvTransformMaterialCount = 0;
+    let hasMaterialExt = false;
     for (const entry of entries) {
       const key = entry.material;
       if (!key) continue;
@@ -1983,8 +2076,26 @@ export class SceneSyncBridge {
       materialView.setFloat32(offset + 20, finite(emissive.g), true);
       materialView.setFloat32(offset + 24, finite(emissive.b), true);
       materialView.setFloat32(offset + 28, finite(material.emissiveIntensity, 1), true);
-      materialView.setFloat32(offset + 32, finite(material.roughness, 0.5), true);
-      materialView.setFloat32(offset + 36, finite(material.metalness), true);
+      const mappedRoughness = material.isMeshLambertMaterial === true
+        ? 1
+        : material.isMeshPhongMaterial === true
+          ? Math.max(
+            0.08,
+            Math.min(
+              1,
+              Math.sqrt(
+                2 / (Math.max(1, finite(material.shininess, 30)) + 2),
+              ),
+            ),
+          )
+          : finite(material.roughness, 0.5);
+      const mappedMetalness =
+        material.isMeshLambertMaterial === true ||
+          material.isMeshPhongMaterial === true
+          ? 0
+          : finite(material.metalness);
+      materialView.setFloat32(offset + 32, mappedRoughness, true);
+      materialView.setFloat32(offset + 36, mappedMetalness, true);
       materialView.setFloat32(
         offset + 40,
         Math.max(0, finite(material.alphaTest)),
@@ -1996,7 +2107,13 @@ export class SceneSyncBridge {
       const automaticFlags = textureUpload?.automatic
         ? textureUpload.flags
         : 0;
-      const flags = deriveMaterialFlags(material, automaticFlags);
+      let flags = deriveMaterialFlags(material, automaticFlags);
+      if (material.isMeshBasicMaterial === true) {
+        flags |= MATERIAL_FLAG.UNLIT;
+      }
+      if (material.vertexColors === true) {
+        flags |= MATERIAL_FLAG.HAS_VERTEX_COLORS;
+      }
       const doubleSided = (flags & DYNAMIC_MATERIAL_FLAG.DOUBLE_SIDED) !== 0;
       let baseSrv = whiteSrv;
       let normalMapSrv = whiteSrv;
@@ -2018,12 +2135,65 @@ export class SceneSyncBridge {
       materialView.setUint32(offset + 52, normalMapSrv >>> 0, true);
       materialView.setUint32(offset + 56, metallicAoSrv >>> 0, true);
       materialView.setUint32(offset + 60, emissiveSrv >>> 0, true);
+      const textureTransform =
+        material.map ?? material.emissiveMap ?? material.normalMap ?? null;
+      const repeatX = finite(textureTransform?.repeat?.x, 1);
+      const repeatY = finite(textureTransform?.repeat?.y, 1);
+      const offsetX = finite(textureTransform?.offset?.x);
+      const offsetY = finite(textureTransform?.offset?.y);
+      const centerX = finite(textureTransform?.center?.x);
+      const centerY = finite(textureTransform?.center?.y);
+      const rotation = finite(textureTransform?.rotation);
+      const hasUvTransform =
+        textureTransform !== null &&
+        (repeatX !== 1 || repeatY !== 1 ||
+         offsetX !== 0 || offsetY !== 0 ||
+         centerX !== 0 || centerY !== 0 ||
+         rotation !== 0);
+      const clearcoat = material.isMeshPhysicalMaterial === true
+        ? Math.max(0, Math.min(1, finite(material.clearcoat)))
+        : 0;
+      const clearcoatRoughness = Math.max(
+        0,
+        Math.min(1, finite(material.clearcoatRoughness, 0.5)),
+      );
+      const transmission = material.isMeshPhysicalMaterial === true
+        ? Math.max(0, Math.min(1, finite(material.transmission)))
+        : 0;
+      const ior = Math.max(1, finite(material.ior, 1.5));
+      let extFlags = 0;
+      if (hasUvTransform) extFlags |= EXT_FLAG.HAS_UV_TRANSFORM;
+      if (material.isMeshBasicMaterial === true) extFlags |= EXT_FLAG.UNLIT;
+      if (material.vertexColors === true) extFlags |= EXT_FLAG.HAS_VERTEX_COLORS;
+      if (clearcoat > 0.01) extFlags |= EXT_FLAG.CLEARCOAT;
+      if (transmission > 0.01) extFlags |= EXT_FLAG.TRANSMISSION;
+      if (material.isMeshPhysicalMaterial === true) extFlags |= EXT_FLAG.PHYSICAL;
+      if (material.isMeshLambertMaterial === true) extFlags |= EXT_FLAG.LAMBERT;
+      if (material.isMeshPhongMaterial === true) extFlags |= EXT_FLAG.PHONG;
+      if (extFlags) hasMaterialExt = true;
+      const extOffset = index * MATERIAL_STRIDE;
+      materialExtView.setFloat32(extOffset, repeatX, true);
+      materialExtView.setFloat32(extOffset + 4, repeatY, true);
+      materialExtView.setFloat32(extOffset + 8, offsetX, true);
+      materialExtView.setFloat32(extOffset + 12, offsetY, true);
+      materialExtView.setFloat32(extOffset + 16, Math.cos(rotation), true);
+      materialExtView.setFloat32(extOffset + 20, Math.sin(rotation), true);
+      materialExtView.setFloat32(extOffset + 24, centerX, true);
+      materialExtView.setFloat32(extOffset + 28, centerY, true);
+      materialExtView.setFloat32(extOffset + 32, clearcoat, true);
+      materialExtView.setFloat32(extOffset + 36, clearcoatRoughness, true);
+      materialExtView.setFloat32(extOffset + 40, transmission, true);
+      materialExtView.setFloat32(extOffset + 44, ior, true);
+      materialExtView.setUint32(extOffset + 48, extFlags >>> 0, true);
+      if (hasUvTransform) uvTransformMaterialCount++;
+      if (material.isMeshPhysicalMaterial === true) physicalMaterialCount++;
       materialBindings.push({
         materialIndex: index,
         name: String(material.name || ''),
         doubleSided,
         flags: flags >>> 0,
         alphaMode: (flags >>> 2) & 3,
+        extFlags,
       });
     }
     const materialTable = ensureTableCapacity(
@@ -2044,6 +2214,36 @@ export class SceneSyncBridge {
         '_materialWriteSnapshot',
         materialBytes,
       );
+    }
+    if (hasMaterialExt) {
+      const materialExtTable = ensureTableCapacity(
+        this._materialExtBuffer,
+        this._materialExtCapacity,
+        materialExtBytes,
+        'material extension table',
+      );
+      this._materialExtBuffer = materialExtTable.buffer;
+      this._materialExtCapacity = materialExtTable.capacity;
+      if (materialExtTable.created) {
+        rememberBufferBytes(
+          this,
+          '_materialExtWriteSnapshot',
+          materialExtBytes,
+        );
+        this._materialExtSrv = this.gpu.getDescriptorIndex(
+          this._materialExtBuffer,
+          'srv',
+        );
+      } else {
+        writeBufferIfChanged(
+          this,
+          this._materialExtBuffer,
+          '_materialExtWriteSnapshot',
+          materialExtBytes,
+        );
+      }
+    } else {
+      this._materialExtSrv = 0;
     }
 
     const geometryTables = this._ensureCombinedGeometry(entries);
@@ -2389,6 +2589,10 @@ export class SceneSyncBridge {
       return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
         ALPHA_MODE_MASK;
     }).length;
+    const unlitInstanceCount = entries.filter((entry) =>
+      ((materialFlagsByIndex.get(entry.materialIndex) ?? 0) &
+        MATERIAL_FLAG.UNLIT) !== 0
+    ).length;
     const overlayTables = this._writeOverlayTables(particles, lineSegments);
     return {
       ...geometryTables,
@@ -2422,6 +2626,10 @@ export class SceneSyncBridge {
         geometryTables.deformedVertexBuffers !== null,
       materialBuffer: this._materialBuffer,
       materialSrv: this._materialSrv,
+      materialExtBuffer: this._materialExtBuffer,
+      materialExtSrv: this._materialExtSrv,
+      vertexColorEnabled: !!geometryTables.vertexColorEnabled,
+      vertexColorSrv: geometryTables.vertexColorSrv ?? 0,
       instanceBuffer: this._instanceBuffer,
       instanceSrv: this._instanceSrv,
       instanceColorSrv: this._instanceColorSrv,
@@ -2434,6 +2642,9 @@ export class SceneSyncBridge {
       instanceCount: entries.length,
       transparentInstanceCount,
       alphaCutoutInstanceCount,
+      unlitInstanceCount,
+      physicalMaterialCount,
+      uvTransformMaterialCount,
       textureUploadStats: { ...this._textureUploader.stats },
       ...(overlayTables ?? {}),
     };
@@ -2888,6 +3099,18 @@ export class SceneSyncBridge {
     const background = scene?.background?.isColor === true
       ? scene.background
       : null;
+    const backgroundTexture = scene?.background?.isTexture === true
+      ? scene.background
+      : null;
+    const environmentTexture = scene?.environment?.isTexture === true
+      ? scene.environment
+      : null;
+    const backgroundUpload = this._textureUploader.resolveEnvironmentTexture(
+      backgroundTexture,
+    );
+    const environmentUpload = this._textureUploader.resolveEnvironmentTexture(
+      environmentTexture,
+    );
     const environment = {
       ambientColor,
       ambientLightCount: ambientLights.length,
@@ -2896,6 +3119,13 @@ export class SceneSyncBridge {
       hemiIntensity,
       hemisphereLightCount: hemisphereLights.length,
       backgroundColor: background ? colorTriplet(background) : null,
+      backgroundConfigured: !!background || !!backgroundTexture,
+      bgMapSrv: backgroundUpload?.srv ?? 0,
+      envMapSrv: environmentUpload?.srv ?? 0,
+      bgIntensity: Math.max(0, finite(scene?.backgroundIntensity, 1)),
+      envIntensity: Math.max(0, finite(scene?.environmentIntensity, 1)),
+      envMapActive: !!environmentUpload,
+      bgMapActive: !!backgroundUpload,
       fog: fog
         ? {
           mode: fog.isFogExp2 === true ? 2 : fog.isFog === true ? 1 : 0,
@@ -2957,6 +3187,13 @@ export class SceneSyncBridge {
         tableState?.transparentInstanceCount ?? 0,
       alphaCutoutInstanceCount:
         tableState?.alphaCutoutInstanceCount ?? 0,
+      unlitInstanceCount: tableState?.unlitInstanceCount ?? 0,
+      physicalMaterialCount: tableState?.physicalMaterialCount ?? 0,
+      uvTransformMaterialCount:
+        tableState?.uvTransformMaterialCount ?? 0,
+      vertexColorEnabled: tableState?.vertexColorEnabled === true,
+      envMapActive: environment.envMapActive === true,
+      bgMapActive: environment.bgMapActive === true,
       textureUploads: this._textureUploader.stats.uploads,
       textureCacheHits: this._textureUploader.stats.cacheHits,
       texturePendingSources: this._textureUploader.stats.pendingSources,
@@ -3067,6 +3304,12 @@ export class SceneSyncBridge {
     this._particleAlphaWriteSnapshot = null;
     this._particleAdditiveWriteSnapshot = null;
     this._lineWriteSnapshot = null;
+    this._materialExtBuffer = null;
+    this._materialExtCapacity = 0;
+    this._materialExtSrv = 0;
+    this._materialExtWriteSnapshot = null;
+    this._combinedGeometry = null;
+    this._combinedGeometryResources = [];
     this._lastFrame = null;
   }
 }

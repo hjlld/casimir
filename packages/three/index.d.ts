@@ -117,10 +117,17 @@ export interface ThreeMaterialLike {
   opacity?: number;
   alphaTest?: number;
   side?: number;
-  ior?: number;
-  transmission?: number;
-  clearcoat?: number;
   transparent?: boolean;
+  vertexColors?: boolean;
+  isMeshBasicMaterial?: boolean;
+  isMeshLambertMaterial?: boolean;
+  isMeshPhongMaterial?: boolean;
+  isMeshPhysicalMaterial?: boolean;
+  shininess?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  transmission?: number;
+  ior?: number;
   blending?: number;
   size?: number;
   sizeAttenuation?: boolean;
@@ -151,6 +158,15 @@ export interface ThreeTextureLike {
   flipY?: boolean;
   image?: unknown;
   source?: { data?: unknown };
+  colorSpace?: string;
+  encoding?: number;
+  type?: number;
+  normalized?: boolean;
+  isCanvasTexture?: boolean;
+  repeat?: Vec2Like;
+  offset?: Vec2Like;
+  center?: Vec2Like;
+  rotation?: number;
 }
 
 export interface ThreeBufferAttributeLike {
@@ -222,11 +238,25 @@ export const MATERIAL_FLAG: Readonly<{
   METALLIC_ALPHA_SSS: number;
   DIFFUSE_WRAP: number;
   SUBSURFACE_TINT: number;
+  UNLIT: number;
+  HAS_VERTEX_COLORS: number;
+}>;
+
+export const EXT_FLAG: Readonly<{
+  HAS_UV_TRANSFORM: number;
+  UNLIT: number;
+  HAS_VERTEX_COLORS: number;
+  CLEARCOAT: number;
+  TRANSMISSION: number;
+  PHYSICAL: number;
+  LAMBERT: number;
+  PHONG: number;
 }>;
 
 export const INSTANCE_FLAG: Readonly<{
   DYNAMIC_RECEIVER: number;
   DISABLE_DYNAMIC_SELF_SHADOW: number;
+  UNLIT: number;
 }>;
 
 export const GBUFFER_FEATURE: Readonly<{
@@ -254,6 +284,9 @@ export interface ThreeSceneLike {
     far?: number;
     density?: number;
   } | null;
+  environment?: ThreeTextureLike | null;
+  environmentIntensity?: number;
+  backgroundIntensity?: number;
 }
 
 export interface ThreeObjectLike {
@@ -428,6 +461,12 @@ export interface SceneSyncFrame {
   additiveParticleCount?: number;
   spriteCount?: number;
   lineSegmentCount?: number;
+  vertexColorEnabled?: boolean;
+  unlitInstanceCount?: number;
+  physicalMaterialCount?: number;
+  uvTransformMaterialCount?: number;
+  envMapActive?: boolean;
+  bgMapActive?: boolean;
   frameIndex: number;
   camera?: ThreeCameraLike;
   nativeSynced: boolean;
@@ -695,6 +734,12 @@ export interface CasimirRendererStats {
   bloomPassMs: number;
   textureInPlaceUpdates: number;
   ownedAutoTextureCount: number;
+  vertexColorEnabled: boolean;
+  unlitInstanceCount: number;
+  physicalMaterialCount: number;
+  uvTransformMaterialCount: number;
+  envMapActive: boolean;
+  bgMapActive: boolean;
   width: number;
   height: number;
   warmupState?: CasimirWarmupState;
@@ -1292,10 +1337,24 @@ export class CasimirD3D12Renderer {
   readonly isNative: boolean;
   readonly presentationBackend: CasimirPresentationBackend;
   readonly exposureEv100: number;
+  toneMappingExposure: number;
+  toneMapping: number;
+  outputColorSpace: 'srgb' | 'srgb-linear';
+  shadowMap: {
+    enabled: boolean;
+    autoUpdate: boolean;
+    needsUpdate: boolean;
+    type: number;
+  };
   init(): Promise<this>;
   primeFrame(): boolean;
   setSize(width: number, height: number): void;
   setPixelRatio(pixelRatio: number): void;
+  setClearColor(color: ColorLike | number | string, alpha?: number): void;
+  getClearColor(target?: ColorLike | null): ColorLike | readonly [number, number, number];
+  getClearAlpha(): number;
+  compile(scene: ThreeSceneLike, camera?: ThreeCameraLike): this;
+  compileAsync(scene: ThreeSceneLike, camera?: ThreeCameraLike): Promise<this>;
   setRenderMode(mode: CasimirRenderMode): void;
   setDebugView(view: CasimirDebugView): void;
   setGiMode(mode: CasimirGiMode): void;

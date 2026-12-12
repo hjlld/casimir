@@ -13,6 +13,8 @@ export const MATERIAL_FLAG = Object.freeze({
   METALLIC_ALPHA_SSS: 1 << 14,
   DIFFUSE_WRAP: 1 << 15,
   SUBSURFACE_TINT: 1 << 16,
+  UNLIT: 1 << 17,
+  HAS_VERTEX_COLORS: 1 << 18,
 });
 
 export const INSTANCE_FLAG = Object.freeze({
@@ -25,6 +27,18 @@ export const GBUFFER_FEATURE = Object.freeze({
   DIFFUSE_WRAP: 1 << 1,
   SUBSURFACE_TINT: 1 << 2,
   DISABLE_DYNAMIC_SELF_SHADOW: 1 << 3,
+  UNLIT: 1 << 4,
+});
+
+export const EXT_FLAG = Object.freeze({
+  HAS_UV_TRANSFORM: 1 << 0,
+  UNLIT: 1 << 1,
+  HAS_VERTEX_COLORS: 1 << 2,
+  CLEARCOAT: 1 << 3,
+  TRANSMISSION: 1 << 4,
+  PHYSICAL: 1 << 5,
+  LAMBERT: 1 << 6,
+  PHONG: 1 << 7,
 });
 
 export function encodeGBufferFeatureFlags(instanceFlags = 0, materialFlags = 0) {
@@ -42,6 +56,9 @@ export function encodeGBufferFeatureFlags(instanceFlags = 0, materialFlags = 0) 
   }
   if ((instance & INSTANCE_FLAG.DISABLE_DYNAMIC_SELF_SHADOW) !== 0) {
     features |= GBUFFER_FEATURE.DISABLE_DYNAMIC_SELF_SHADOW;
+  }
+  if ((material & MATERIAL_FLAG.UNLIT) !== 0) {
+    features |= GBUFFER_FEATURE.UNLIT;
   }
   return features >>> 0;
 }

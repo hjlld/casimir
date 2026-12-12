@@ -213,6 +213,54 @@ function pixelAt(pixels, index) {
   ];
 }
 
+function decodeEnvironmentTexture(texture) {
+  if (!texture) return null;
+  const image = texture.image;
+  const width = Math.max(0, Math.trunc(Number(image?.width) || 0));
+  const height = Math.max(0, Math.trunc(Number(image?.height) || 0));
+  const values = image?.data;
+  if (values && width > 0 && height > 0) {
+    const texelCount = width * height;
+    const channels = Math.max(1, Math.trunc(values.length / texelCount));
+    const output = new Uint16Array(texelCount * 4);
+    const halfEncoding = values instanceof Uint16Array &&
+      !texture.normalized;
+    for (let index = 0; index < texelCount; index++) {
+      const source = index * channels;
+      const target = index * 4;
+      for (let component = 0; component < 4; component++) {
+        const sourceIndex = source + Math.min(component, channels - 1);
+        if (component === 3 && channels < 4) {
+          output[target + 3] = 0x3c00;
+        } else if (halfEncoding) {
+          output[target + component] = values[sourceIndex];
+        } else {
+          const scale = values instanceof Uint8Array ||
+            values instanceof Uint8ClampedArray
+            ? 1 / 255
+            : values instanceof Uint16Array
+              ? 1 / 65535
+              : 1;
+          output[target + component] = floatToHalf(
+            Number(values[sourceIndex]) * scale,
+          );
+        }
+      }
+    }
+    return { width, height, rgba16f: output };
+  }
+  const pixels = decodeTexturePixels(texture);
+  if (!pixels) return null;
+  const converted = shouldLinearizeColor(texture)
+    ? linearizeColor(pixels)
+    : packRgba(pixels);
+  const output = new Uint16Array(pixels.width * pixels.height * 4);
+  for (let index = 0; index < output.length; index++) {
+    output[index] = floatToHalf(converted[index] / 255);
+  }
+  return { width: pixels.width, height: pixels.height, rgba16f: output };
+}
+
 function neutralPixels(base, red, green, blue, alpha) {
   return {
     width: base.width,
@@ -253,6 +301,33 @@ function linearizeColor(pixels) {
     output[offset + 2] = SRGB_TO_LINEAR_U8[output[offset + 2]];
   }
   return output;
+}
+
+function floatToHalf(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number === 0) return 0;
+  const sign = number < 0 ? 0x8000 : 0;
+  const absolute = Math.min(Math.abs(number), 65504);
+  if (absolute >= 0.00006103515625) {
+    const exponent = Math.floor(Math.log2(absolute));
+    const mantissa = Math.round(
+      (absolute / (2 ** exponent) - 1) * 1024,
+    );
+    const biased = exponent + 15;
+    if (biased >= 31) return sign | 0x7c00;
+    if (mantissa === 1024) return sign | ((biased + 1) << 10);
+    return sign | (biased << 10) | mantissa;
+  }
+  return sign | Math.max(1, Math.round(absolute / 2 ** -24));
+}
+
+function halfToFloat(value) {
+  const sign = value & 0x8000 ? -1 : 1;
+  const exponent = (value >> 10) & 0x1f;
+  const mantissa = value & 0x3ff;
+  if (exponent === 0) return sign * mantissa * 2 ** -24;
+  if (exponent === 31) return mantissa ? NaN : sign * Infinity;
+  return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
 }
 
 function packNormalRoughness(normal, roughness) {
@@ -304,6 +379,7 @@ export class StandardTextureUploadCache {
     this.gpu = gpu;
     this._textureRecords = new WeakMap();
     this._packedRecords = new WeakMap();
+    this._environmentRecords = new WeakMap();
     this._ownedTextures = new Set();
     this._loadObservers = new WeakSet();
     this._disposed = false;
@@ -315,6 +391,7 @@ export class StandardTextureUploadCache {
       failedUploads: 0,
       replacedTextures: 0,
       disposedTextures: 0,
+      environmentUploads: 0,
     };
   }
 
@@ -339,11 +416,17 @@ export class StandardTextureUploadCache {
     }
   }
 
-  _createTexture(width, height, bytes) {
+  _createTexture(
+    width,
+    height,
+    bytes,
+    format = 'rgba8unorm',
+    bytesPerRow = width * 4,
+  ) {
     const texture = this.gpu.createTexture({
       width,
       height,
-      format: 'rgba8unorm',
+      format,
       usage:
         CASIMIR_TEXTURE_USAGE.SAMPLED |
         CASIMIR_TEXTURE_USAGE.COPY_DST,
@@ -354,7 +437,7 @@ export class StandardTextureUploadCache {
     }
     const uploaded = this.gpu.writeTexture(
       texture,
-      { width, height, bytesPerRow: width * 4 },
+      { width, height, bytesPerRow },
       bytes,
     );
     if (!uploaded) {
@@ -373,13 +456,21 @@ export class StandardTextureUploadCache {
     };
   }
 
-  _uploadPixels(previous, width, height, bytes, version) {
+  _uploadPixels(
+    previous,
+    width,
+    height,
+    bytes,
+    version,
+    bytesPerRow = width * 4,
+    format = 'rgba8unorm',
+  ) {
     if (previous?.gpuTexture &&
         previous.width === width &&
         previous.height === height) {
       const updated = this.gpu.writeTexture(
         previous.gpuTexture,
-        { width, height, bytesPerRow: width * 4 },
+        { width, height, bytesPerRow },
         bytes,
       );
       if (!updated) {
@@ -389,7 +480,13 @@ export class StandardTextureUploadCache {
       this.stats.inPlaceUpdates++;
       return { ...previous, version };
     }
-    const uploaded = this._createTexture(width, height, bytes);
+    const uploaded = this._createTexture(
+      width,
+      height,
+      bytes,
+      format,
+      bytesPerRow,
+    );
     if (!uploaded) return null;
     if (previous?.gpuTexture) {
       this.gpu.destroy?.(previous.gpuTexture);
@@ -580,6 +677,61 @@ export class StandardTextureUploadCache {
     };
   }
 
+  resolveEnvironmentTexture(texture) {
+    if (!texture || this._disposed) return null;
+    this._watchLoad(texture);
+    const previous = this._environmentRecords.get(texture);
+    const version = `environment:${textureVersion(texture)}`;
+    if (previous?.version === version && previous.gpuTexture) {
+      this.stats.cacheHits++;
+      return previous;
+    }
+    const decoded = decodeEnvironmentTexture(texture);
+    if (!decoded) {
+      this.stats.pendingSources++;
+      return null;
+    }
+    const uploaded = this._uploadPixels(
+      previous,
+      decoded.width,
+      decoded.height,
+      decoded.rgba16f,
+      version,
+      decoded.width * 8,
+      'rgba16float',
+    );
+    if (!uploaded) return null;
+    const record = {
+      ...uploaded,
+      format: 'rgba16float',
+      version,
+    };
+    this._environmentRecords.set(texture, record);
+    this.stats.environmentUploads++;
+    return record;
+  }
+
+  inspectEnvironmentTexture(texture) {
+    const decoded = decodeEnvironmentTexture(texture);
+    if (!decoded) return null;
+    let peak = 0;
+    let energy = 0;
+    for (let index = 0; index < decoded.rgba16f.length; index += 4) {
+      const red = halfToFloat(decoded.rgba16f[index]);
+      const green = halfToFloat(decoded.rgba16f[index + 1]);
+      const blue = halfToFloat(decoded.rgba16f[index + 2]);
+      peak = Math.max(peak, red, green, blue);
+      energy += red + green + blue;
+    }
+    return {
+      width: decoded.width,
+      height: decoded.height,
+      format: 'rgba16float',
+      peak,
+      meanRgb: energy / Math.max(1, decoded.width * decoded.height * 3),
+    };
+  }
+
   dispose() {
     if (this._disposed) return;
     this._disposed = true;
@@ -596,6 +748,7 @@ export class StandardTextureUploadCache {
     this._ownedTextures.clear();
     this._textureRecords = new WeakMap();
     this._packedRecords = new WeakMap();
+    this._environmentRecords = new WeakMap();
     this._loadObservers = new WeakSet();
   }
 }

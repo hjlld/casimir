@@ -133,6 +133,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
 export const LIGHTING_COMPOSITE_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+SamplerState CasimirLinearClamp : register(s0);
 static const float CasimirCompositePi = 3.14159265359;
 
 float3 CasimirCompositeDecodeNormal(float2 encoded) {
@@ -167,6 +168,13 @@ float CasimirCompositeHorizon(
   return saturate((occlusion - 1.0) / max(1.0e-4, 1.0 - ao) + 1.0);
 }
 
+float2 CasimirEquirectangularUv(float3 direction) {
+  return float2(
+      atan2(direction.z, direction.x) / (2.0 * CasimirCompositePi) + 0.5,
+      0.5 - asin(clamp(direction.y, -1.0, 1.0)) /
+          CasimirCompositePi);
+}
+
 [numthreads(8, 8, 1)]
 void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint frameSrv = gParams[0].x;
@@ -197,9 +205,32 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       NonUniformResourceIndex(frame.Load(324u))];
   if (depthTexture.Load(pixel) <= 0.0) {
     uint environmentFlags = frame.Load(1052u);
+    uint bgMapSrv = frame.Load(1116u);
     float3 backgroundColor = (environmentFlags & 4u) != 0u
         ? asfloat(frame.Load3(1040u))
         : float3(0.012, 0.020, 0.035);
+    if (bgMapSrv != 0u) {
+      const float4x4 inverseViewProjection = float4x4(
+          asfloat(frame.Load4(64u)),
+          asfloat(frame.Load4(80u)),
+          asfloat(frame.Load4(96u)),
+          asfloat(frame.Load4(112u)));
+      float2 ndc = (float2(threadId.xy) + 0.5) /
+          max(float2(screenSize), 1.0) * 2.0 - 1.0;
+      ndc.y = -ndc.y;
+      float4 farWorld = mul(float4(ndc, 1.0e-5, 1.0), inverseViewProjection);
+      farWorld.xyz /= max(abs(farWorld.w), 1.0e-6);
+      float3 rayDirection = normalize(
+          farWorld.xyz - asfloat(frame.Load3(192u)));
+      Texture2D<float4> backgroundTexture = ResourceDescriptorHeap[
+          NonUniformResourceIndex(bgMapSrv)];
+      backgroundColor = max(
+          backgroundTexture.SampleLevel(
+              CasimirLinearClamp,
+              CasimirEquirectangularUv(rayDirection),
+              0.0).rgb * max(asfloat(frame.Load(1124u)), 0.0),
+          0.0);
+    }
     output[threadId.xy] = float4(backgroundColor, 1.0);
     return;
   }
@@ -231,6 +262,24 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   worldValue.xyz /= max(abs(worldValue.w), 1.0e-6);
   float3 viewDirection =
       normalize(asfloat(frame.Load3(192u)) - worldValue.xyz);
+  uint encodedMaterial = (uint)round(normalRough.w);
+  uint materialIndex = encodedMaterial >> 8u;
+  uint materialFeature = encodedMaterial & 0xFFu;
+  uint materialExtSrv = frame.Load(1104u);
+  uint materialExtFlags = 0u;
+  float4 materialExt2 = float4(0.0, 0.5, 0.0, 1.5);
+  if (materialExtSrv != 0u) {
+    ByteAddressBuffer materialExt = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    materialExtFlags =
+        materialExt.Load(materialIndex * 64u + 48u);
+    materialExt2 =
+        asfloat(materialExt.Load4(materialIndex * 64u + 32u));
+  }
+  if ((materialFeature & 16u) != 0u) {
+    output[threadId.xy] = float4(albedo, 1.0);
+    return;
+  }
   float ndvRaw;
   normal = CasimirCompositeBendNormalTowardView(
       normal, viewDirection, ndvRaw);
@@ -277,6 +326,26 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
   float3 reflectionRadiance = reflection;
+  uint envMapSrv = frame.Load(1112u);
+  if (envMapSrv != 0u) {
+    float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
+    Texture2D<float4> environmentTexture = ResourceDescriptorHeap[
+        NonUniformResourceIndex(envMapSrv)];
+    float3 reflectionDirection = reflect(-viewDirection, normal);
+    float3 environmentSpecularDirection = normalize(
+        lerp(reflectionDirection, normal, roughness * roughness));
+    float3 environmentSpecular = environmentTexture.SampleLevel(
+        CasimirLinearClamp,
+        CasimirEquirectangularUv(environmentSpecularDirection),
+        0.0).rgb * envIntensity;
+    float3 environmentDiffuse = environmentTexture.SampleLevel(
+        CasimirLinearClamp,
+        CasimirEquirectangularUv(normal),
+        0.0).rgb * envIntensity;
+    indirect += environmentDiffuse * (1.0 - metallic) * albedo *
+        indirectAo;
+    reflectionRadiance = max(reflectionRadiance, environmentSpecular);
+  }
   if (metallic >= 0.2) {
     float3 physicalEnvironment = gi.rgb * 0.75 * gi.a;
     float metallicEnvWeight = smoothstep(0.1, 0.35, metallic) * 0.65;
@@ -288,6 +357,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       1.0 - smoothstep(0.18, 0.45, roughness);
   float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
       lerp(roughnessResponse, 1.0, metallic) * specOcclusion;
+  if ((materialExtFlags & 8u) != 0u) {
+    float clearcoat = saturate(materialExt2.x);
+    float clearcoatRoughness = saturate(materialExt2.y);
+    float clearcoatFresnel = 0.04 + 0.96 *
+        pow(1.0 - nDotV, 5.0);
+    float clearcoatResponse =
+        1.0 - smoothstep(0.08, 0.55, clearcoatRoughness);
+    reflectionContribution += reflectionRadiance * clearcoat *
+        clearcoatFresnel * clearcoatResponse;
+  }
   float3 color = directTotal + indirect + reflectionContribution;
   if (debugView == 7u) color = directTotal;
   if (debugView == 8u) {

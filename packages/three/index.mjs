@@ -18,6 +18,7 @@ export {
 } from '../sdk/index.mjs';
 export {
   GBUFFER_FEATURE,
+  EXT_FLAG,
   INSTANCE_FLAG,
   MATERIAL_FLAG,
   encodeGBufferFeatureFlags,

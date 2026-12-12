@@ -53,8 +53,34 @@ function materialTableSrv() {
   );
 }
 
+function materialExtTableSrv() {
+  return hlslFn(
+    `uint CasimirMaterialExtTableSrv() {
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
+  return frame.Load(1104);
+}`,
+    [],
+    'uint',
+    { name: 'CasimirMaterialExtTableSrv', wgslFallback: uint(0) },
+  );
+}
+
 function loadMaterialGroup(group, fallback) {
   const name = `CasimirLoadMaterialGroup${group}`;
+  return (tableSrv, materialIndex) => hlslFn(
+    `float4 ${name}(uint tableSrv, uint materialIndex) {
+  ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
+  return asfloat(table.Load4(materialIndex * 64 + ${group * 16}));
+}`,
+    [tableSrv, materialIndex],
+    'vec4',
+    { name, wgslFallback: vec4(...fallback) },
+  );
+}
+
+function loadMaterialExtGroup(group, fallback) {
+  const name = `CasimirLoadMaterialExtGroup${group}`;
   return (tableSrv, materialIndex) => hlslFn(
     `float4 ${name}(uint tableSrv, uint materialIndex) {
   ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
@@ -69,6 +95,22 @@ function loadMaterialGroup(group, fallback) {
 const loadMaterial0 = loadMaterialGroup(0, [1, 1, 1, 1]);
 const loadMaterial1 = loadMaterialGroup(1, [0, 0, 0, 1]);
 const loadMaterial2 = loadMaterialGroup(2, [1, 1, 0.5, 0]);
+const loadMaterialExt0 = loadMaterialExtGroup(0, [1, 1, 0, 0]);
+const loadMaterialExt1 = loadMaterialExtGroup(1, [1, 0, 0, 0]);
+const loadMaterialExt2 = loadMaterialExtGroup(2, [0, 0.5, 0, 1.5]);
+
+function loadMaterialExtFlags(tableSrv, materialIndex) {
+  return hlslFn(
+    `uint CasimirLoadMaterialExtFlags(uint tableSrv, uint materialIndex) {
+  if (tableSrv == 0u) return 0u;
+  ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
+  return table.Load(materialIndex * 64u + 48u);
+}`,
+    [tableSrv, materialIndex],
+    'uint',
+    { name: 'CasimirLoadMaterialExtFlags', wgslFallback: uint(0) },
+  );
+}
 
 function loadMaterialSrv(slot) {
   const name = `CasimirLoadMaterialSrv${slot}`;
@@ -139,6 +181,7 @@ const isSubsurfaceTint = flagTest(
   0x10000,
 );
 const isDoubleSided = flagTest('CasimirDoubleSided', 0x10, 0x10);
+const isUnlit = flagTest('CasimirUnlit', 0x20000, 0x20000);
 const isGreenFlip = (flags) => hlslFn(
   `bool CasimirNormalGreenFlip(uint flags) { return (flags & 0x20u) != 0u; }`,
   [flags],
@@ -156,6 +199,27 @@ const isMetalAlphaInverted = flagTest(
   0x1000,
   0x1000,
 );
+
+function transformMaterialUv(extSrv, materialIndex, uv, extFlags) {
+  return hlslFn(
+    `float2 CasimirTransformMaterialUv(
+    uint tableSrv, uint materialIndex, float2 uv, uint extFlags) {
+  if (tableSrv == 0u || (extFlags & 1u) == 0u) return uv;
+  ByteAddressBuffer table = ResourceDescriptorHeap[NonUniformResourceIndex(tableSrv)];
+  uint offset = materialIndex * 64u;
+  float4 transform0 = asfloat(table.Load4(offset));
+  float4 transform1 = asfloat(table.Load4(offset + 16u));
+  float2 scaled = uv - transform1.zw;
+  float2 rotated = float2(
+      transform1.x * scaled.x + transform1.y * scaled.y,
+      -transform1.y * scaled.x + transform1.x * scaled.y);
+  return rotated * transform0.xy + transform1.zw + transform0.zw;
+}`,
+    [extSrv, materialIndex, uv, extFlags],
+    'vec2',
+    { name: 'CasimirTransformMaterialUv', wgslFallback: uv },
+  );
+}
 
 function decodeOctahedral(oct) {
   return hlslFn(
@@ -253,23 +317,28 @@ function diagnosticGbufferValue(materialValue, instanceFlags, featureValue) {
 }
 
 function gbufferFeatureValue(
+  materialIndex,
   instanceFlags,
   diffuseWrap,
   subsurfaceTint,
+  unlit,
 ) {
   return hlslFn(
     `float CasimirGBufferFeatureValue(
     uint instanceFlags,
     bool diffuseWrap,
-    bool subsurfaceTint) {
+    bool subsurfaceTint,
+    bool unlit,
+    uint materialIndex) {
   uint value = 0u;
   if ((instanceFlags & 2u) != 0u) value |= 1u;
   if (diffuseWrap) value |= 2u;
   if (subsurfaceTint) value |= 4u;
   if ((instanceFlags & 4u) != 0u) value |= 8u;
-  return (float)value;
+  if (unlit) value |= 16u;
+  return (float)((min(materialIndex, 0xFFFFu) << 8u) | value);
 }`,
-    [instanceFlags, diffuseWrap, subsurfaceTint],
+    [instanceFlags, diffuseWrap, subsurfaceTint, unlit, materialIndex],
     'float',
     { name: 'CasimirGBufferFeatureValue', wgslFallback: float(0) },
   );
@@ -400,6 +469,7 @@ function materialCommon() {
     { name: 'CasimirDynamicReceiver', wgslFallback: float(0) },
   );
   const frameMaterialSrv = materialTableSrv();
+  const frameMaterialExtSrv = materialExtTableSrv();
   const fragment = { materialIndex };
   const group0 = loadMaterial0(frameMaterialSrv, materialIndex);
   const group1 = loadMaterial1(frameMaterialSrv, materialIndex);
@@ -409,27 +479,41 @@ function materialCommon() {
   const metallicAoSrv = loadMaterialSrv2(frameMaterialSrv, materialIndex);
   const emissiveSrv = loadMaterialSrv3(frameMaterialSrv, materialIndex);
   const flags = loadMaterialFlags(frameMaterialSrv, materialIndex);
+  const ext0 = loadMaterialExt0(frameMaterialExtSrv, materialIndex);
+  const ext1 = loadMaterialExt1(frameMaterialExtSrv, materialIndex);
+  const ext2 = loadMaterialExt2(frameMaterialExtSrv, materialIndex);
+  const extFlags = loadMaterialExtFlags(
+    frameMaterialExtSrv,
+    materialIndex,
+  );
+  const transformedUv = transformMaterialUv(
+    frameMaterialExtSrv,
+    materialIndex,
+    uv,
+    extFlags,
+  );
   const diffuseWrap = isDiffuseWrap(flags);
   const subsurfaceTint = isSubsurfaceTint(flags);
+  const unlit = isUnlit(flags);
   const doubleSided = isDoubleSided(flags);
   const albedoTex = bindlessTexture(
     baseColorSrv,
-    uv,
+    transformedUv,
     { sampler: 'aniso16', fallback: vec4(1, 1, 1, 1) },
   );
   const normalTex = bindlessTexture(
     normalRoughSrv,
-    uv,
+    transformedUv,
     { sampler: 'aniso16', fallback: vec4(0.5, 0.5, 1, 0.5) },
   );
   const metallicTex = bindlessTexture(
     metallicAoSrv,
-    uv,
+    transformedUv,
     { sampler: 'aniso16', fallback: vec4(1, 0, 1, 1) },
   );
   const emissiveTex = bindlessTexture(
     emissiveSrv,
-    uv,
+    transformedUv,
     { sampler: 'aniso16', fallback: vec4(0, 0, 0, 1) },
   );
   const albedo = group0.mul(albedoTex).mul(
@@ -513,7 +597,13 @@ function materialCommon() {
     metallicAoSrv,
     emissiveSrv,
     flags,
+    ext0,
+    ext1,
+    ext2,
+    extFlags,
+    transformedUv,
     diffuseWrap,
+    unlit,
     subsurfaceTint,
     albedoTex,
     normalTex,
@@ -540,9 +630,11 @@ export function buildStandardPbrGBufferShader() {
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
       const featureValue = gbufferFeatureValue(
+        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
+        m.unlit,
       );
       const diagnosticMaterial = frontFaceMaterialValue(
         m.materialIndex,
@@ -601,9 +693,11 @@ export function buildStandardPbrGBufferShader() {
       const clusterColor = meshletColor(m.meshletId);
       const meshletDebug = isMeshletDebugView();
       const featureValue = gbufferFeatureValue(
+        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
+        m.unlit,
       );
       return builder._buildStage({
         entryPoint: 'main',
@@ -640,9 +734,11 @@ export function buildEmissiveGBufferShader() {
     buildHLSL(builder) {
       const m = materialCommon();
       const featureValue = gbufferFeatureValue(
+        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
+        m.unlit,
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -663,9 +759,11 @@ export function buildEmissiveGBufferShader() {
       const m = materialCommon();
       const emissive = m.emissive.mul(float(1.8));
       const featureValue = gbufferFeatureValue(
+        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
+        m.unlit,
       );
       return builder._buildStage({
         entryPoint: 'main',
@@ -730,15 +828,53 @@ export function buildGlassForwardShader() {
       );
       const hit = reflectedIsHit(reflection);
       const roughHighlight = m.roughness.mul(hit).mul(0.15);
-      const glassColor = mix(
+      const baseGlassColor = mix(
         m.albedo.rgb,
         m.albedo.rgb.add(float(1).sub(m.albedo.rgb).mul(fresnel)),
         float(0.55).add(roughHighlight),
       );
-      const alpha = saturate(
+      const transmission = m.ext2.z.saturate();
+      const isPhysicalTransmission = hlslFn(
+        `bool CasimirIsPhysicalTransmission(float value) {
+  return value > 0.01;
+}`,
+        [transmission],
+        'bool',
+        { name: 'CasimirIsPhysicalTransmission', wgslFallback: false },
+      );
+      const ior = m.ext2.w.max(1);
+      const iorF0 = ior.sub(1).div(ior.add(1)).pow(2);
+      const physicalFresnel = iorF0.add(
+        float(1).sub(iorF0).mul(float(1).sub(facing).pow(5)),
+      );
+      const glassColor = mix(
+        baseGlassColor,
+        baseGlassColor.mul(float(1).sub(transmission.mul(0.55)))
+          .add(reflection.rgb.mul(transmission)),
+        transmission,
+      );
+      const physicalAlpha = saturate(
+        m.group0.a.mul(
+          transmission.add(physicalFresnel.mul(float(1).sub(transmission))),
+        ),
+      );
+      const directAlpha = saturate(
+        m.maskAlpha.mul(m.group0.a),
+      );
+      const legacyAlpha = saturate(
         m.maskAlpha.mul(m.group0.a).mul(
           float(0.32).add(fresnel.mul(0.55)),
         ),
+      );
+      const alpha = select(
+        isUnlit(m.flags),
+        directAlpha,
+        select(isPhysicalTransmission, physicalAlpha, legacyAlpha),
+      );
+      const outputColor = select(
+        isUnlit(m.flags),
+        m.albedo.rgb,
+        glassColor,
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -748,7 +884,7 @@ export function buildGlassForwardShader() {
           local('ray', 'vec4', reflection),
           local('glassColor', 'vec3', glassColor),
           local('alpha', 'float', alpha),
-          output('output.color', vec4(glassColor.x, glassColor.y, glassColor.z, alpha)),
+          output('output.color', vec4(outputColor.x, outputColor.y, outputColor.z, alpha)),
         ],
       }, 'hlsl');
     },
@@ -758,15 +894,52 @@ export function buildGlassForwardShader() {
       const facing = saturate(dot(view, normalize(m.worldNormal)));
       const fresnel = float(1).sub(facing).pow(5).saturate();
       const roughHighlight = m.roughness.mul(0.15);
-      const glassColor = mix(
+      const baseGlassColor = mix(
         m.albedo.rgb,
         m.albedo.rgb.add(float(1).sub(m.albedo.rgb).mul(fresnel)),
         float(0.55).add(roughHighlight),
       );
-      const alpha = saturate(
+      const transmission = m.ext2.z.saturate();
+      const isPhysicalTransmission = hlslFn(
+        `bool CasimirIsPhysicalTransmission(float value) {
+  return value > 0.01;
+}`,
+        [transmission],
+        'bool',
+        { name: 'CasimirIsPhysicalTransmission', wgslFallback: false },
+      );
+      const ior = m.ext2.w.max(1);
+      const iorF0 = ior.sub(1).div(ior.add(1)).pow(2);
+      const physicalFresnel = iorF0.add(
+        float(1).sub(iorF0).mul(float(1).sub(facing).pow(5)),
+      );
+      const glassColor = mix(
+        baseGlassColor,
+        baseGlassColor.mul(float(1).sub(transmission.mul(0.55))),
+        transmission,
+      );
+      const physicalAlpha = saturate(
+        m.group0.a.mul(
+          transmission.add(physicalFresnel.mul(float(1).sub(transmission))),
+        ),
+      );
+      const directAlpha = saturate(
+        m.maskAlpha.mul(m.group0.a),
+      );
+      const legacyAlpha = saturate(
         m.maskAlpha.mul(m.group0.a).mul(
           float(0.32).add(fresnel.mul(0.55)),
         ),
+      );
+      const alpha = select(
+        isUnlit(m.flags),
+        directAlpha,
+        select(isPhysicalTransmission, physicalAlpha, legacyAlpha),
+      );
+      const outputColor = select(
+        isUnlit(m.flags),
+        m.albedo.rgb,
+        glassColor,
       );
       return builder._buildStage({
         entryPoint: 'main',
@@ -774,7 +947,7 @@ export function buildGlassForwardShader() {
         outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
         statements: [
           local('glassColor', 'vec3', glassColor),
-          output('output.color', vec4(glassColor.x, glassColor.y, glassColor.z, alpha)),
+          output('output.color', vec4(outputColor.x, outputColor.y, outputColor.z, alpha)),
         ],
       }, 'wgsl');
     },
@@ -788,9 +961,11 @@ export function buildSurfaceDecalShader() {
       const m = materialCommon();
       const opacity = saturate(m.albedo.a.mul(m.group0.a));
       const featureValue = gbufferFeatureValue(
+        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
+        m.unlit,
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -825,9 +1000,11 @@ export function buildSurfaceDecalShader() {
       const m = materialCommon();
       const opacity = saturate(m.albedo.a.mul(m.group0.a));
       const featureValue = gbufferFeatureValue(
+        m.materialIndex,
         m.instanceFlags,
         m.diffuseWrap,
         m.subsurfaceTint,
+        m.unlit,
       );
       return builder._buildStage({
         entryPoint: 'main',

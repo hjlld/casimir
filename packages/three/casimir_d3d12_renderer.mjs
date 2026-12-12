@@ -291,6 +291,15 @@ const FRAME_OFFSET = Object.freeze({
   bloomKnee: 1092,
   bloomRadius: 1096,
   bloomFlags: 1100,
+  materialExtSrv: 1104,
+  vertexColorSrv: 1108,
+  envMapSrv: 1112,
+  bgMapSrv: 1116,
+  envIntensity: 1120,
+  bgIntensity: 1124,
+  renderFlags: 1128,
+  toneMapping: 1132,
+  outputColorSpace: 1136,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -402,6 +411,18 @@ void MSMain(in uint3 groupId : SV_GroupID,
     instanceColor =
         UnpackColorRgba8(instanceColors.Load(instanceIndex * 4u));
   }
+  uint vertexColorSrv = frame.Load(1108u);
+  uint materialExtSrv = frame.Load(1104u);
+  uint materialExtFlags = 0u;
+  bool useVertexColors = false;
+  if (materialExtSrv != 0u) {
+    ByteAddressBuffer materialExtensions = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    materialExtFlags =
+        materialExtensions.Load(materialIndex * 64u + 48u);
+    useVertexColors =
+        vertexColorSrv != 0u && (materialExtFlags & 4u) != 0u;
+  }
   uint deformedVertexOffsetSrv = frame.Load(984);
   uint deformedVertexOffset = 0u;
   if (deformedVertexOffsetSrv != 0u) {
@@ -442,6 +463,13 @@ void MSMain(in uint3 groupId : SV_GroupID,
   for (uint vertexIndex = groupThread.x; vertexIndex < vertexCount; vertexIndex += 32u) {
     uint globalVertex = meshletVertices.Load((vertexOffset + vertexIndex) * 4u);
     globalVertex += deformedVertexOffset;
+    float4 combinedInstanceColor = instanceColor;
+    if (useVertexColors) {
+      ByteAddressBuffer vertexColors = ResourceDescriptorHeap[
+          NonUniformResourceIndex(vertexColorSrv)];
+      combinedInstanceColor *= UnpackColorRgba8(
+          vertexColors.Load(globalVertex * 4u));
+    }
     uint byteOffset = globalVertex * 48u;
     float3 position = asfloat(packedVertices.Load3(byteOffset + 0u));
     float3 previousPosition =
@@ -490,7 +518,7 @@ void MSMain(in uint3 groupId : SV_GroupID,
     output.materialIndex = materialIndex;
     output.meshletId = meshletIndex;
     output.instanceFlags = flags;
-    output.instanceColor = instanceColor;
+    output.instanceColor = combinedInstanceColor;
     vertices[vertexIndex] = output;
   }
 
@@ -1600,8 +1628,13 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     color = lerp(
         color, asfloat(frame.Load3(1056u)), saturate(fogFactor));
   }
-  color = CasimirAgxToneMap(color);
-  color = CasimirLinearToSrgbPost(color);
+  uint renderFlags = frame.Load(1128u);
+  if ((renderFlags & 1u) == 0u) {
+    color = CasimirAgxToneMap(color);
+  }
+  if ((renderFlags & 2u) == 0u) {
+    color = CasimirLinearToSrgbPost(color);
+  }
   color = CasimirApplyGrade(color, frame, threadId.xy);
   float4 result = float4(color, 1.0);
   if (recordUav != 0u) {
@@ -1721,6 +1754,17 @@ export class CasimirD3D12Renderer {
       : 'final';
     this._giMode = options.giMode ?? 'auto';
     this._exposure = Number.isFinite(options.exposure) ? options.exposure : 1.15;
+    this._clearColor = [0.012, 0.020, 0.035];
+    this._clearAlpha = 1;
+    this._toneMappingExposure = 1;
+    this._toneMapping = 6;
+    this._outputColorSpace = 'srgb';
+    this.shadowMap = {
+      enabled: true,
+      autoUpdate: true,
+      needsUpdate: false,
+      type: 2,
+    };
     this._exposureEv100 = Number.isFinite(options.exposureEv100)
       ? options.exposureEv100
       : 8.0;
@@ -1900,6 +1944,12 @@ export class CasimirD3D12Renderer {
       bloomPassMs: 0,
       textureInPlaceUpdates: 0,
       ownedAutoTextureCount: 0,
+      vertexColorEnabled: false,
+      unlitInstanceCount: 0,
+      physicalMaterialCount: 0,
+      uvTransformMaterialCount: 0,
+      envMapActive: false,
+      bgMapActive: false,
     };
     this._lastReportedErrorSeq = 0;
     this._diagnosticErrors = [];
@@ -1949,6 +1999,98 @@ export class CasimirD3D12Renderer {
 
   get exposureEv100() {
     return this._exposureEv100;
+  }
+
+  get toneMappingExposure() {
+    return this._toneMappingExposure;
+  }
+
+  set toneMappingExposure(value) {
+    if (Number.isFinite(Number(value))) {
+      this._toneMappingExposure = Math.max(0, Number(value));
+    }
+  }
+
+  get toneMapping() {
+    return this._toneMapping;
+  }
+
+  set toneMapping(value) {
+    if (Number.isFinite(Number(value))) {
+      this._toneMapping = Math.max(0, Math.trunc(Number(value)));
+    }
+  }
+
+  get outputColorSpace() {
+    return this._outputColorSpace;
+  }
+
+  set outputColorSpace(value) {
+    const normalized = String(value || '').toLowerCase();
+    this._outputColorSpace =
+      normalized === 'srgb-linear' ? 'srgb-linear' : 'srgb';
+  }
+
+  setClearColor(color, alpha = 1) {
+    const readColor = (value) => {
+      if (value && typeof value === 'object' &&
+          Number.isFinite(Number(value.r))) {
+        return [
+          Math.max(0, Number(value.r)),
+          Math.max(0, Number(value.g ?? value.r)),
+          Math.max(0, Number(value.b ?? value.r)),
+        ];
+      }
+      if (typeof value === 'number') {
+        return [
+          ((value >> 16) & 0xff) / 255,
+          ((value >> 8) & 0xff) / 255,
+          (value & 0xff) / 255,
+        ];
+      }
+      const match = /^#?([0-9a-f]{6})$/i.exec(String(value || ''));
+      if (!match) return this._clearColor.slice();
+      const packed = Number.parseInt(match[1], 16);
+      return [
+        ((packed >> 16) & 0xff) / 255,
+        ((packed >> 8) & 0xff) / 255,
+        (packed & 0xff) / 255,
+      ];
+    };
+    this._clearColor = readColor(color);
+    if (Number.isFinite(Number(alpha))) {
+      this._clearAlpha = Math.max(0, Math.min(1, Number(alpha)));
+    }
+  }
+
+  getClearColor(target = null) {
+    if (target && typeof target === 'object') {
+      if (typeof target.setRGB === 'function') {
+        target.setRGB(...this._clearColor);
+      } else if (typeof target.set === 'function') {
+        target.set(...this._clearColor);
+      } else {
+        target.r = this._clearColor[0];
+        target.g = this._clearColor[1];
+        target.b = this._clearColor[2];
+      }
+    }
+    return target ?? this._clearColor.slice();
+  }
+
+  getClearAlpha() {
+    return this._clearAlpha;
+  }
+
+  compile() {
+    this.primeFrame();
+    return this;
+  }
+
+  async compileAsync() {
+    await this.init();
+    this.primeFrame();
+    return this;
   }
 
   getWarmupState() {
@@ -3391,15 +3533,15 @@ export class CasimirD3D12Renderer {
       return;
     }
     this._frameUniformBuffer = this._gpu.createBuffer({
-      size: 1104,
+      size: 1152,
       usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint8Array(1104),
+      data: new Uint8Array(1152),
     });
     this._frameSrv = this._gpu.getDescriptorIndex(this._frameUniformBuffer, 'srv');
     this._dynamicFrameUniformBuffer = this._gpu.createBuffer({
-      size: 1104,
+      size: 1152,
       usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint8Array(1104),
+      data: new Uint8Array(1152),
     });
     this._dynamicFrameSrv =
       this._gpu.getDescriptorIndex(this._dynamicFrameUniformBuffer, 'srv');
@@ -4105,6 +4247,8 @@ export class CasimirD3D12Renderer {
       meshletVertexSrv: tables.meshletVertexSrv,
       meshletTriSrv: tables.meshletTriSrv,
       materialSrv: tables.materialSrv,
+      materialExtSrv: tables.materialExtSrv ?? 0,
+      vertexColorSrv: tables.vertexColorSrv ?? 0,
       instanceSrv: tables.instanceSrv,
       drawTableSrv: tables.drawTableSrv,
       lightSrv: tables.lightSrv,
@@ -4260,7 +4404,7 @@ export class CasimirD3D12Renderer {
 
   _buildFrameUniform(frame, tables, mergedRayTracing = null) {
     const camera = frame.cameraState;
-    const data = new ArrayBuffer(1104);
+    const data = new ArrayBuffer(1152);
     const view = new DataView(data);
     const writeFloatArray = (values, offset) => {
       for (let index = 0; index < values.length; index++) {
@@ -4322,7 +4466,11 @@ export class CasimirD3D12Renderer {
     view.setUint32(FRAME_OFFSET.meshletInstanceCount, tables.drawCount, true);
     view.setUint32(FRAME_OFFSET.renderMode, RENDER_MODES[this._renderMode], true);
     view.setUint32(FRAME_OFFSET.debugView, DEBUG_VIEWS[this._debugView], true);
-    view.setFloat32(FRAME_OFFSET.exposure, this._exposure, true);
+    view.setFloat32(
+      FRAME_OFFSET.exposure,
+      this._exposure * this._toneMappingExposure,
+      true,
+    );
     view.setFloat32(FRAME_OFFSET.lightIntensityScale, this._lightIntensityScale, true);
     view.setFloat32(FRAME_OFFSET.ambientFill, this._ambientFill, true);
     view.setUint32(
@@ -4346,6 +4494,16 @@ export class CasimirD3D12Renderer {
     view.setUint32(FRAME_OFFSET.meshletVertexSrv, tables.meshletVertexSrv, true);
     view.setUint32(FRAME_OFFSET.meshletTriSrv, tables.meshletTriSrv, true);
     view.setUint32(FRAME_OFFSET.materialSrv, tables.materialSrv, true);
+    view.setUint32(
+      FRAME_OFFSET.materialExtSrv,
+      tables.materialExtSrv ?? 0,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.vertexColorSrv,
+      tables.vertexColorSrv ?? 0,
+      true,
+    );
     view.setUint32(FRAME_OFFSET.instanceSrv, tables.instanceSrv, true);
     view.setUint32(
       FRAME_OFFSET.instanceColorSrv,
@@ -4520,7 +4678,7 @@ export class CasimirD3D12Renderer {
       true,
     );
     const backgroundColor =
-      environment.backgroundColor ?? [0.012, 0.020, 0.035];
+      environment.backgroundColor ?? this._clearColor;
     writeFloatArray(backgroundColor, FRAME_OFFSET.backgroundColor);
     const sceneFog = !this._atmosphereCustomized &&
       environment.fog?.mode > 0
@@ -4529,9 +4687,43 @@ export class CasimirD3D12Renderer {
     let environmentFlags = 0;
     if (Number(environment.ambientLightCount) > 0) environmentFlags |= 1;
     if (Number(environment.hemisphereLightCount) > 0) environmentFlags |= 2;
-    if (environment.backgroundColor) environmentFlags |= 4;
+    if (environment.backgroundConfigured ||
+        environment.bgMapSrv ||
+        environment.backgroundColor) {
+      environmentFlags |= 4;
+    }
     if (sceneFog) environmentFlags |= 8;
     view.setUint32(FRAME_OFFSET.environmentFlags, environmentFlags, true);
+    view.setUint32(
+      FRAME_OFFSET.envMapSrv,
+      environment.envMapSrv ?? 0,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.bgMapSrv,
+      environment.bgMapSrv ?? 0,
+      true,
+    );
+    view.setFloat32(
+      FRAME_OFFSET.envIntensity,
+      Math.max(0, Number(environment.envIntensity) || 1),
+      true,
+    );
+    view.setFloat32(
+      FRAME_OFFSET.bgIntensity,
+      Math.max(0, Number(environment.bgIntensity) || 1),
+      true,
+    );
+    let renderFlags = 0;
+    if (this._toneMapping === 0) renderFlags |= 1;
+    if (this._outputColorSpace === 'srgb-linear') renderFlags |= 2;
+    view.setUint32(FRAME_OFFSET.renderFlags, renderFlags, true);
+    view.setUint32(FRAME_OFFSET.toneMapping, this._toneMapping, true);
+    view.setUint32(
+      FRAME_OFFSET.outputColorSpace,
+      this._outputColorSpace === 'srgb-linear' ? 1 : 0,
+      true,
+    );
     writeFloatArray(
       sceneFog?.color ?? [0, 0, 0],
       FRAME_OFFSET.fogColor,
@@ -6011,6 +6203,14 @@ export class CasimirD3D12Renderer {
       frame.textureInPlaceUpdates || 0;
     this._stats.ownedAutoTextureCount =
       frame.ownedAutoTextureCount || 0;
+    this._stats.vertexColorEnabled = frame.vertexColorEnabled === true;
+    this._stats.unlitInstanceCount = frame.unlitInstanceCount || 0;
+    this._stats.physicalMaterialCount =
+      frame.physicalMaterialCount || 0;
+    this._stats.uvTransformMaterialCount =
+      frame.uvTransformMaterialCount || 0;
+    this._stats.envMapActive = frame.envMapActive === true;
+    this._stats.bgMapActive = frame.bgMapActive === true;
     this._stats.particleCount = frame.particleCount || 0;
     this._stats.alphaParticleCount = frame.alphaParticleCount || 0;
     this._stats.additiveParticleCount = frame.additiveParticleCount || 0;
@@ -6089,6 +6289,12 @@ export class CasimirD3D12Renderer {
         bloomPassMs: 0,
         textureInPlaceUpdates: 0,
         ownedAutoTextureCount: 0,
+        vertexColorEnabled: false,
+        unlitInstanceCount: 0,
+        physicalMaterialCount: 0,
+        uvTransformMaterialCount: 0,
+        envMapActive: false,
+        bgMapActive: false,
         width: this._width,
         height: this._height,
       };
@@ -6181,6 +6387,14 @@ export class CasimirD3D12Renderer {
       bloomPassMs,
       textureInPlaceUpdates: this._stats.textureInPlaceUpdates || 0,
       ownedAutoTextureCount: this._stats.ownedAutoTextureCount || 0,
+      vertexColorEnabled: this._stats.vertexColorEnabled === true,
+      unlitInstanceCount: this._stats.unlitInstanceCount || 0,
+      physicalMaterialCount:
+        this._stats.physicalMaterialCount || 0,
+      uvTransformMaterialCount:
+        this._stats.uvTransformMaterialCount || 0,
+      envMapActive: this._stats.envMapActive === true,
+      bgMapActive: this._stats.bgMapActive === true,
       passTimings,
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
