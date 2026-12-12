@@ -616,28 +616,7 @@ export class ThreeHijackController {
     if (!entry.casimirRenderer) return null;
     try {
       entry.renderer.getContext?.()?.finish?.();
-      const stats = entry.casimirRenderer?.getStats?.() || {};
-      const hostStats = globalThis.casimir?.getStats?.() || null;
-      if (hostStats?.framesObserved > 0) {
-        stats.adapter = stats.adapter || {};
-        if (!(stats.adapter.framesExecuted > 0)) {
-          stats.adapter.framesExecuted = Number(hostStats.framesObserved);
-        }
-        if (!(stats.nativeFps > 0)) {
-          const nativeFps = Number(hostStats.inputFps) || 0;
-          stats.nativeFps = nativeFps;
-          stats.passTimings = {
-            valid: true,
-            source: 'host-tap',
-            frameSeq: Number(hostStats.framesObserved),
-            totalGpuMs: Number(hostStats.tapTotalUs || 0) / 1000,
-            cpuSubmitMs: 0,
-            nativeFps,
-            passes: [],
-          };
-        }
-      }
-      return stats;
+      return entry.casimirRenderer?.getStats?.() || {};
     } catch (error) {
       return {
         error: String(error?.message || error),
@@ -962,6 +941,11 @@ export class ThreeHijackController {
     }
     this._syncRendererState(entry);
     this._captureEnvironmentReadback(entry, scene);
+    if (renderTarget != null) {
+      const gl = entry.renderer.getContext?.();
+      gl?.bindFramebuffer?.(gl.FRAMEBUFFER, null);
+      gl?.disable?.(gl.SCISSOR_TEST);
+    }
     const before = asFiniteNumber(
       entry.casimirRenderer.getStats?.().framesExecuted,
       0,

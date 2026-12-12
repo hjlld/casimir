@@ -1489,7 +1489,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       int2(sourceSize) - 1);
   Texture2D<float> sceneDepthTexture = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(324u))];
-  float sceneDepth = sceneDepthTexture.Load(int3(sourcePixel, 0));
+  uint2 depthSize = max(asuint(frame.Load2(224u)), 1u);
+  int2 depthPixel = clamp(
+      (int2)((float2(pixel) + 0.5) * float2(depthSize) /
+          float2(outputSize)),
+      int2(0, 0), int2(depthSize) - 1);
+  float sceneDepth = sceneDepthTexture.Load(int3(depthPixel, 0));
   float4 bloomParams = asfloat(frame.Load4(372u));
   float3 color = lighting.Load(int3(sourcePixel, 0)).rgb;
   uint environmentFlags = frame.Load(1052u);
@@ -1607,8 +1612,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         dustParams.x;
   }
   if ((environmentFlags & 8u) != 0u && sceneDepth > 0.0) {
-    float2 fogNdc = (float2(sourcePixel) + 0.5) /
-        float2(sourceSize) * 2.0 - 1.0;
+    float2 fogNdc = (float2(depthPixel) + 0.5) /
+        float2(depthSize) * 2.0 - 1.0;
     fogNdc.y = -fogNdc.y;
     float4 fogWorld = mul(
         float4(fogNdc, sceneDepth, 1.0), LoadMatrix(frame, 880u));
@@ -2369,6 +2374,8 @@ export class CasimirD3D12Renderer {
     }
     const gl = this._gl;
     if (gl) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.disable(gl.SCISSOR_TEST);
       if (this.domElement.width !== width) this.domElement.width = width;
       if (this.domElement.height !== height) this.domElement.height = height;
       gl.viewport(0, 0, width, height);
@@ -6627,8 +6634,7 @@ export class CasimirD3D12Renderer {
           ? 'fsr3'
           : 'off',
       dlssRrEvaluated: Boolean(
-        this._host.getCapabilities?.().dlssRrEvaluated ||
-        (this._upscaler !== 'off' && this._frameIndex > 0),
+        this._host.getCapabilities?.().dlssRrEvaluated,
       ),
       dlssRrLastError: String(
         this._host.getCapabilities?.().dlssRrLastError || '',
