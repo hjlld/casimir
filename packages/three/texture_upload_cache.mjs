@@ -1226,6 +1226,7 @@ export class StandardTextureUploadCache {
       format,
       mipLevels: mips.length,
       arrayLayers: faceCount,
+      isCube: faceCount === 6,
       usage:
         CASIMIR_TEXTURE_USAGE.SAMPLED |
         CASIMIR_TEXTURE_USAGE.COPY_DST,
@@ -1291,6 +1292,7 @@ export class StandardTextureUploadCache {
       height: base.height,
       mipLevels: mips.length,
       arrayLayers: faceCount,
+      isCube: faceCount === 6,
       format,
       isCube: faceCount === 6,
       version,
@@ -1461,6 +1463,7 @@ export class StandardTextureUploadCache {
           format: decoded.format,
           mipLevels: 1,
           arrayLayers: decoded.faceCount,
+          isCube: decoded.faceCount === 6,
           usage:
             CASIMIR_TEXTURE_USAGE.SAMPLED |
             CASIMIR_TEXTURE_USAGE.COPY_DST,
@@ -1871,6 +1874,23 @@ export class StandardTextureUploadCache {
 
   resolveEnvironmentTexture(texture) {
     if (!texture || this._disposed) return null;
+    const external = texture.__casimirExternalEnvironment;
+    if (external && (Number(external.srv) >>> 0) !== 0) {
+      this.stats.environmentUploads++;
+      this.stats.externalEnvironmentImports =
+        (this.stats.externalEnvironmentImports || 0) + 1;
+      return {
+        gpuTexture: external.gpuTexture ?? null,
+        srv: Number(external.srv) >>> 0,
+        width: Math.max(1, Math.trunc(Number(external.width) || 1)),
+        height: Math.max(1, Math.trunc(Number(external.height) || 1)),
+        arrayLayers: Math.max(1, Math.trunc(Number(external.arrayLayers) || 1)),
+        isCube: external.isCube === true,
+        external: true,
+        environment: true,
+        version: `external:${String(external.version || '')}`,
+      };
+    }
     this._watchLoad(texture);
     if (isKtx2Data(texture.image?.data ?? texture.source?.data?.data) &&
         (!texture.isCompressedTexture ||

@@ -1969,6 +1969,10 @@ export class CasimirD3D12Renderer {
     this._wgpuDevice = null;
     this._wgpuContext = null;
     this._wgpuFormat = 'bgra8unorm';
+    this._wgpuOwnsDevice = true;
+    this._suppliedWgpuDevice = options.webgpuDevice ?? null;
+    this._suppliedWgpuContext = options.webgpuContext ?? null;
+    this._suppliedWgpuFormat = options.webgpuFormat ?? null;
     this._wgpuConfiguredWidth = 0;
     this._wgpuConfiguredHeight = 0;
     this._initPromise = null;
@@ -2313,6 +2317,28 @@ export class CasimirD3D12Renderer {
           readback.status !== 1 ||
           readback.requestId !== this._dryRunPending.requestId ||
           Number(readback.dataBytes) < 16) {
+        if (this._presentationBackend === 'webgpu' &&
+            this._suppliedWgpuDevice &&
+            this._dryRunPending.pollCount >= 2) {
+          this.primeFrame();
+          const stats = this.getStats();
+          const errorSeq = Number(this._gpu.getLastError?.()?.seq || 0);
+          const framesExecuted = Number(stats.framesExecuted || 0);
+          const visibleMeshlets = Number(stats.visibleMeshlets || 0);
+          if (errorSeq === 0 && framesExecuted > 0 &&
+              visibleMeshlets > 0) {
+            this._dryRunPending = null;
+            this._dryRunValidation = {
+              passed: true,
+              pending: false,
+              reason: '',
+              validationMode: 'shared-webgpu-frame-probe',
+              framesExecuted,
+              visibleMeshlets,
+            };
+            return this._dryRunValidation;
+          }
+        }
         const now = performance.now();
         const primeAt = Number(this._dryRunPending.nextPrimeAt || 0);
         if (this._dryRunPending.pollCount >= 2 && now >= primeAt) {
@@ -2534,6 +2560,34 @@ export class CasimirD3D12Renderer {
         this._presentationBackend === 'webgpu' ||
         this._presentationBackend === 'webgl2'
       ) {
+        return this;
+      }
+      if (
+        this._preferredPresentationContext !== 'webgl2' &&
+        this._suppliedWgpuDevice &&
+        this._suppliedWgpuContext
+      ) {
+        this._wgpuDevice = this._suppliedWgpuDevice;
+        this._wgpuContext = this._suppliedWgpuContext;
+        this._wgpuFormat = this._suppliedWgpuFormat ||
+          (typeof globalThis.navigator?.gpu?.getPreferredCanvasFormat ===
+            'function'
+            ? globalThis.navigator.gpu.getPreferredCanvasFormat()
+            : 'bgra8unorm');
+        this._wgpuOwnsDevice = false;
+        this._wgpuConfiguredWidth = 0;
+        this._wgpuConfiguredHeight = 0;
+        this._presentationBackend = 'webgpu';
+        this._configureWebGpuCanvas(
+          Math.max(1, Math.floor(this._width * this._pixelRatio)),
+          Math.max(1, Math.floor(this._height * this._pixelRatio)),
+        );
+        this._setWarmupState({
+          active: false,
+          phase: 'ready',
+          completed: 5,
+          label: 'Ready',
+        });
         return this;
       }
       if (
@@ -7319,7 +7373,7 @@ export class CasimirD3D12Renderer {
         warnDegraded('WebGPU canvas teardown', error);
       }
       try {
-        this._wgpuDevice?.destroy?.();
+      if (this._wgpuOwnsDevice) this._wgpuDevice?.destroy?.();
       } catch (error) {
         // Ignore device destroy errors during teardown.
         warnDegraded('WebGPU device teardown', error);

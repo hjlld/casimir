@@ -365,6 +365,97 @@ function gbufferFeatureValue(
   );
 }
 
+function materialFeatureEncoding(materialIndex, featureValue) {
+  return hlslFn(
+    `float CasimirMaterialFeatureEncoding(uint materialIndex, float featureValue) {
+  uint features = (uint)round(featureValue) & 0xffffu;
+  return (float)(features | ((materialIndex & 0xffffu) << 16u));
+}`,
+    [materialIndex, featureValue],
+    'float',
+    {
+      name: 'CasimirMaterialFeatureEncoding',
+      wgslFallback: featureValue,
+    },
+  );
+}
+
+function unlitEnvironmentAlbedo(
+  tableSrv,
+  materialIndex,
+  worldPosition,
+  worldNormal,
+  albedo,
+  unlit,
+) {
+  return hlslFn(
+    `float3 CasimirUnlitEnvironmentAlbedo(
+    uint tableSrv,
+    uint materialIndex,
+    float3 worldPosition,
+    float3 worldNormal,
+    float3 albedo,
+    bool unlit) {
+  if (!unlit || tableSrv == 0u) return albedo;
+  ByteAddressBuffer table = ResourceDescriptorHeap[
+      NonUniformResourceIndex(tableSrv)];
+  uint offset = materialIndex * 64u;
+  uint flags = table.Load(offset + 56u);
+  uint envSrv = table.Load(offset + 52u);
+  if ((flags & 1u) == 0u || envSrv == 0u) return albedo;
+
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frameSrv)];
+  float3 viewDirection =
+      normalize(asfloat(frame.Load3(192u)) - worldPosition);
+  float3 direction = reflect(-viewDirection, normalize(worldNormal));
+  if ((flags & 4u) != 0u) {
+    direction = refract(-viewDirection, normalize(worldNormal), 0.95);
+  }
+
+  float3 environment;
+  if ((flags & 2u) != 0u) {
+    TextureCube<float4> cube = ResourceDescriptorHeap[
+        NonUniformResourceIndex(envSrv)];
+    environment = cube.SampleLevel(s0, direction, 0.0).rgb;
+  } else {
+    Texture2D<float4> equirectangular = ResourceDescriptorHeap[
+        NonUniformResourceIndex(envSrv)];
+    float2 uv = float2(
+        atan2(direction.z, -direction.x) / 6.28318530718,
+        acos(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+    environment = equirectangular.SampleLevel(s0, uv, 0.0).rgb;
+  }
+
+  environment *= max(asfloat(frame.Load(1120u)), 0.0);
+  float reflectivity =
+      (float)((flags >> 8u) & 255u) / 255.0;
+  uint combine = (flags >> 3u) & 3u;
+  if (combine == 1u) {
+    return lerp(albedo, environment, reflectivity);
+  }
+  if (combine == 2u) {
+    return albedo + environment * reflectivity;
+  }
+  return lerp(albedo, albedo * environment, reflectivity);
+}`,
+    [
+      tableSrv,
+      materialIndex,
+      worldPosition,
+      worldNormal,
+      albedo,
+      unlit,
+    ],
+    'vec3',
+    {
+      name: 'CasimirUnlitEnvironmentAlbedo',
+      wgslFallback: albedo,
+    },
+  );
+}
+
 function directDiagnosticMode() {
   return hlslFn(
     `bool CasimirDirectDiagnosticMode() {
@@ -560,6 +651,14 @@ function materialCommon() {
     geometricTangent,
     flags,
   );
+  const albedoWithEnvironment = unlitEnvironmentAlbedo(
+    frameMaterialExtSrv,
+    materialIndex,
+    worldPosition,
+    worldNormalDecoded,
+    albedo.rgb,
+    unlit,
+  );
   const albedoAlphaMetallic = select(
     isMetalAlphaInverted(flags),
     float(1).sub(albedoTex.a).mul(group2.y),
@@ -648,6 +747,7 @@ function materialCommon() {
     metallicTex,
     emissiveTex,
     albedo,
+    albedoWithEnvironment,
     worldNormalDecoded,
     metallic,
     ao,
@@ -675,6 +775,10 @@ export function buildStandardPbrGBufferShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+      );
+      const encodedFeatureValue = materialFeatureEncoding(
+        m.materialIndex,
+        featureValue,
       );
       const diagnosticMaterial = frontFaceMaterialValue(
         m.materialIndex,
@@ -714,13 +818,18 @@ export function buildStandardPbrGBufferShader() {
           output('output.rt0', select(
             meshletDebug,
             vec4(clusterColor, 1),
-            vec4(m.albedo.x, m.albedo.y, m.albedo.z, m.metallic),
+            vec4(
+              m.albedoWithEnvironment.x,
+              m.albedoWithEnvironment.y,
+              m.albedoWithEnvironment.z,
+              m.metallic,
+            ),
           )),
           output('output.rt1', vec4(
             oct.x,
             oct.y,
             m.roughness,
-            select(diagnosticMode, diagnosticValue, featureValue),
+            select(diagnosticMode, diagnosticValue, encodedFeatureValue),
           )),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
@@ -741,6 +850,10 @@ export function buildStandardPbrGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
+      const encodedFeatureValue = materialFeatureEncoding(
+        m.materialIndex,
+        featureValue,
+      );
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -758,10 +871,15 @@ export function buildStandardPbrGBufferShader() {
           output('output.rt0', select(
             meshletDebug,
             vec4(clusterColor, 1),
-            vec4(m.albedo.x, m.albedo.y, m.albedo.z, m.metallic),
+            vec4(
+              m.albedoWithEnvironment.x,
+              m.albedoWithEnvironment.y,
+              m.albedoWithEnvironment.z,
+              m.metallic,
+            ),
           )),
           output('output.rt1', vec4(
-            oct.x, oct.y, m.roughness, featureValue)),
+            oct.x, oct.y, m.roughness, encodedFeatureValue)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
@@ -784,6 +902,10 @@ export function buildEmissiveGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
+      const encodedFeatureValue = materialFeatureEncoding(
+        m.materialIndex,
+        featureValue,
+      );
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -793,7 +915,7 @@ export function buildEmissiveGBufferShader() {
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(encodeOctahedral(normalize(m.worldNormal)).x,
             encodeOctahedral(normalize(m.worldNormal)).y, 1,
-            featureValue)),
+            encodedFeatureValue)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, 1)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],
@@ -811,6 +933,10 @@ export function buildEmissiveGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
+      const encodedFeatureValue = materialFeatureEncoding(
+        m.materialIndex,
+        featureValue,
+      );
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -818,7 +944,7 @@ export function buildEmissiveGBufferShader() {
         statements: [
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(normalize(m.worldNormal).x,
-            normalize(m.worldNormal).y, 1, featureValue)),
+            normalize(m.worldNormal).y, 1, encodedFeatureValue)),
           output('output.rt2', vec4(emissive.x, emissive.y, emissive.z, 1)),
           output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
         ],

@@ -43,10 +43,38 @@ function isCanvas(value) {
       value?.tagName === 'CANVAS');
 }
 
-function isWebGLRenderer(value) {
+function isThreeRenderer(value) {
   return isObject(value) &&
     (value.isWebGLRenderer === true ||
+      value.isWebGPURenderer === true ||
       (typeof value.render === 'function' && isCanvas(value.domElement)));
+}
+
+function rendererApi(value) {
+  if (value?.isWebGPURenderer === true) return 'webgpu';
+  if (value?.isWebGLRenderer === true) return 'webgl';
+  if (value?.backend?.isWebGPUBackend === true) return 'webgpu';
+  if (value?.backend?.isWebGLBackend === true) return 'webgl';
+  return 'unknown';
+}
+
+function webGpuRendererResources(renderer) {
+  const backend = renderer?.backend;
+  if (backend?.isWebGPUBackend !== true) return null;
+  const device = backend.device;
+  const context = typeof renderer.getContext === 'function'
+    ? renderer.getContext()
+    : null;
+  if (!device || !context) return null;
+  return {
+    device,
+    context,
+    format: String(
+      backend.format ||
+      globalThis.navigator?.gpu?.getPreferredCanvasFormat?.() ||
+      'bgra8unorm',
+    ),
+  };
 }
 
 function asFiniteNumber(value, fallback = 0) {
@@ -76,10 +104,43 @@ function runtimeMaterialType(material) {
   if (!material) return '';
   if (material.isRawShaderMaterial === true) return 'RawShaderMaterial';
   if (material.isShaderMaterial === true) return 'ShaderMaterial';
+  const nodeMaterialAliases = [
+    ['isMeshPhysicalNodeMaterial', 'MeshPhysicalMaterial'],
+    ['isMeshStandardNodeMaterial', 'MeshStandardMaterial'],
+    ['isMeshLambertNodeMaterial', 'MeshLambertMaterial'],
+    ['isMeshPhongNodeMaterial', 'MeshPhongMaterial'],
+    ['isMeshBasicNodeMaterial', 'MeshBasicMaterial'],
+  ];
+  for (const [flag, type] of nodeMaterialAliases) {
+    if (material[flag] === true) return type;
+  }
+  const declaredType = String(material.type || '');
+  if (declaredType.endsWith('NodeMaterial')) {
+    const tierAType = declaredType.replace(/NodeMaterial$/, 'Material');
+    if (TIER_A_MATERIALS.has(tierAType)) return tierAType;
+  }
   for (const name of TIER_A_MATERIALS) {
     if (material[`is${name}`] === true) return name;
   }
   return String(material.type || 'UnknownMaterial');
+}
+
+function hasCustomNodeMaterial(material) {
+  if (!material || typeof material !== 'object') return false;
+  for (const name of [
+    'colorNode',
+    'positionNode',
+    'normalNode',
+    'emissiveNode',
+    'roughnessNode',
+    'metalnessNode',
+    'opacityNode',
+    'alphaTestNode',
+    'outputNode',
+  ]) {
+    if (material[name] != null) return true;
+  }
+  return false;
 }
 
 function runtimeCameraType(camera) {
@@ -462,6 +523,15 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
           objectType,
         );
       }
+      if (hasCustomNodeMaterial(material) &&
+          material.casimirMaterial == null) {
+        customShaderMaterialCount++;
+        addUnsupported(
+          'NodeMaterial',
+          'Custom TSL material nodes require the H7 hybrid compositor',
+          objectType,
+        );
+      }
       const materialType = runtimeMaterialType(material);
       for (const texture of [material.envMap, material.background]) {
         if (texture?.isCubeTexture === true &&
@@ -655,7 +725,7 @@ export class ThreeHijackController {
   _publishUnsupportedFeature(signal) {
     const payload = {
       ...signal,
-      routeDecision: 'pending_h7_hybrid',
+      routeDecision: 'hybrid_d3d12',
     };
     try {
       this._window.casimir?.reportUnsupportedFeature?.(
@@ -683,7 +753,7 @@ export class ThreeHijackController {
     )) {
       entry.unsupportedSignals.push(signal);
     }
-    if (entry) entry.eepRoute = 'pending_h7_hybrid';
+    if (entry) entry.eepRoute = 'hybrid_d3d12';
     return signal;
   }
 
@@ -730,6 +800,7 @@ export class ThreeHijackController {
           scenePixelArea(right.renderer) - scenePixelArea(left.renderer))
         .map((entry) => ({
         id: entry.id,
+        rendererApi: entry.rendererApi,
         captureChannel: entry.captureChannel,
         activeBackend: entry.activeBackend,
         eligibility: { ...entry.eligibility },
@@ -752,6 +823,8 @@ export class ThreeHijackController {
         dryRunFailure: entry.dryRunFailure,
         hotSwapSucceeded: entry.hotSwapSucceeded,
         hotSwapFrame: entry.hotSwapFrame,
+        hybridImportCount: entry.hybridImports.size,
+        hybridImportFailures: entry.hybridImportFailures,
         renderPhaseMs: { ...entry.renderPhaseMs },
         silentDropCount: 0,
         unsupportedSignals: [...entry.unsupportedSignals],
@@ -806,7 +879,7 @@ export class ThreeHijackController {
   }
 
   attachRenderer(renderer, captureChannel = 'devtools') {
-    if (!this._installed || !isWebGLRenderer(renderer) ||
+    if (!this._installed || !isThreeRenderer(renderer) ||
         this._attachedRenderers.has(renderer)) {
       return null;
     }
@@ -815,6 +888,7 @@ export class ThreeHijackController {
     const entry = {
       id: nextRendererId++,
       renderer,
+      rendererApi: rendererApi(renderer),
       captureChannel,
       activeBackend: 'webgl-passthrough',
       eligibility: inspectSceneEligibility(null),
@@ -873,6 +947,9 @@ export class ThreeHijackController {
       frameStatsCache: null,
       lastStatsFramesExecuted: 0,
       renderPhaseMs: { sync: 0, environment: 0, render: 0, total: 0 },
+      hybridImports: new Map(),
+      hybridImportFailures: [],
+      fallbackReported: false,
     };
     this._renderers.set(entry.id, entry);
     this._updateNativeBudget();
@@ -966,6 +1043,9 @@ export class ThreeHijackController {
       Math.trunc(canvas?.height || canvas?.clientHeight || 1),
     );
     try {
+      const wgpu = entry.rendererApi === 'webgpu'
+        ? webGpuRendererResources(entry.renderer)
+        : null;
       const contextAlpha =
         entry.renderer.getContext?.()?.getContextAttributes?.()?.alpha;
       entry.casimirRenderer = new CasimirD3D12Renderer({
@@ -973,7 +1053,10 @@ export class ThreeHijackController {
         canvas,
         width,
         height,
-        presentationContext: 'webgl2',
+        presentationContext: wgpu ? 'webgpu' : 'webgl2',
+        webgpuDevice: wgpu?.device ?? null,
+        webgpuContext: wgpu?.context ?? null,
+        webgpuFormat: wgpu?.format ?? null,
         alpha: contextAlpha === true,
         onUnsupportedFeature: (signal) => this._signalUnsupported(
           entry,
@@ -1141,6 +1224,50 @@ export class ThreeHijackController {
       const controller = entry.renderer.__casimirHijackController;
       return controller._disposeRenderer(entry);
     });
+    if (entry.rendererApi === 'webgpu') {
+      if (typeof renderer.init === 'function') {
+        this._replaceMethod(entry, 'init', function hijackedInit(...args) {
+          const original = entry.originalMethods.get('init');
+          const result = original.call(entry.renderer, ...args);
+          return Promise.resolve(result).then((value) => {
+            entry.webgpuInitialized = true;
+            entry.casimirRenderer?.setPixelRatio?.(
+              Math.max(0.1, asFiniteNumber(
+                entry.renderer.getPixelRatio?.(),
+                1,
+              )),
+            );
+            return value;
+          });
+        });
+      }
+      if (typeof renderer.renderAsync === 'function') {
+        this._replaceMethod(
+          entry,
+          'renderAsync',
+          function hijackedRenderAsync(scene, camera) {
+            const original = entry.originalMethods.get('renderAsync');
+            return Promise.resolve(
+              original.call(entry.renderer, scene, camera),
+            );
+          },
+        );
+      }
+      if (typeof renderer.setAnimationLoop === 'function') {
+        this._replaceMethod(
+          entry,
+          'setAnimationLoop',
+          function hijackedSetAnimationLoop(callback) {
+            const original = entry.originalMethods.get('setAnimationLoop');
+            const result = original.call(entry.renderer, callback);
+            return Promise.resolve(result).then((value) => {
+              entry.webgpuAnimationLoopSet = true;
+              return value;
+            });
+          },
+        );
+      }
+    }
     Object.defineProperty(renderer, '__casimirHijackController', {
       configurable: true,
       value: this,
@@ -1209,6 +1336,126 @@ export class ThreeHijackController {
     }
   }
 
+  _releaseHybridImports(entry) {
+    const gpu = globalThis.casimir?.gpu;
+    for (const imported of entry.hybridImports.values()) {
+      if (imported.texture?.__casimirExternalEnvironment ===
+          imported.external) {
+        try {
+          delete imported.texture.__casimirExternalEnvironment;
+        } catch {}
+      }
+      gpu?.destroy?.(imported.handle);
+    }
+    entry.hybridImports.clear();
+  }
+
+  _importWebGpuHybridEnvironments(entry, scene) {
+    if (entry.rendererApi !== 'webgpu' || !scene) return 0;
+    const gpu = globalThis.casimir?.gpu;
+    const backend = entry.renderer?.backend;
+    if (!gpu ||
+        globalThis.casimir?.isNative === false ||
+        typeof gpu.importWebGPUTexture !== 'function' ||
+        typeof gpu.getDescriptorIndex !== 'function' ||
+        backend?.isWebGPUBackend !== true ||
+        typeof backend.get !== 'function') {
+      return 0;
+    }
+    const textures = new Set();
+    for (const texture of [scene.environment, scene.background]) {
+      if (texture?.isRenderTargetTexture === true) textures.add(texture);
+    }
+    scene.traverse?.((object) => {
+      for (const material of materialList(object)) {
+        if (material?.envMap?.isRenderTargetTexture === true) {
+          textures.add(material.envMap);
+        }
+      }
+    });
+    let importedCount = 0;
+    for (const texture of textures) {
+      const backendTexture = backend.get(texture)?.texture;
+      if (!backendTexture) {
+        entry.hybridImportFailures.push({
+          reason: 'backend-texture-unavailable',
+          label: String(texture?.name || texture?.uuid || ''),
+        });
+        continue;
+      }
+      let imported = entry.hybridImports.get(texture);
+      if (imported?.gpuTexture !== backendTexture) {
+        if (imported) this._releaseHybridImports(entry);
+        const importId = `${entry.id}_${entry.hybridImports.size + 1}`;
+        const label = `casimir:import:hybrid_${importId}`;
+        try {
+          backendTexture.label = label;
+        } catch {}
+        const handle = gpu.importWebGPUTexture(backendTexture);
+        const srv = handle
+          ? Number(gpu.getDescriptorIndex(handle, 'srv')) >>> 0
+          : 0;
+        if (!handle || !srv) {
+          entry.hybridImportFailures.push({
+            reason: 'descriptor-import-failed',
+            label,
+          });
+          continue;
+        }
+        const arrayLayers = Math.max(
+          1,
+          Math.trunc(Number(backendTexture.depthOrArrayLayers) || 1),
+        );
+        imported = {
+          texture,
+          gpuTexture: backendTexture,
+          label,
+          handle,
+          external: {
+            srv,
+            gpuTexture: null,
+            width: Math.max(
+              1,
+              Math.trunc(Number(backendTexture.width) || 1),
+            ),
+            height: Math.max(
+              1,
+              Math.trunc(Number(backendTexture.height) || 1),
+            ),
+            arrayLayers,
+            isCube: texture.isCubeTexture === true || arrayLayers === 6,
+            version: 0,
+          },
+        };
+        entry.hybridImports.set(texture, imported);
+      }
+      imported.external.version =
+        (Number(imported.external.version) || 0) + 1;
+      try {
+        Object.defineProperty(
+          texture,
+          '__casimirExternalEnvironment',
+          {
+            configurable: true,
+            enumerable: false,
+            writable: true,
+            value: imported.external,
+          },
+        );
+      } catch {
+        texture.__casimirExternalEnvironment = imported.external;
+      }
+      importedCount++;
+    }
+    if (entry.hybridImportFailures.length > 32) {
+      entry.hybridImportFailures.splice(
+        0,
+        entry.hybridImportFailures.length - 32,
+      );
+    }
+    return importedCount;
+  }
+
   _renderRenderer(entry, scene, camera) {
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
@@ -1230,7 +1477,20 @@ export class ThreeHijackController {
       return this._renderWebGl(entry, scene, camera, false);
     }
     this._refreshEligibility(entry, scene);
+    const currentEep = readEep(this._window);
+    if (currentEep) {
+      entry.eep = currentEep;
+      entry.eepRoute = String(
+        currentEep.routeDecision || 'pending_eep',
+      );
+    }
+    if (renderTarget != null && entry.rendererApi === 'webgpu') {
+      return this._renderWebGl(entry, scene, camera, false);
+    }
     const cameraType = runtimeCameraType(camera);
+    const hybridRoute =
+      entry.rendererApi === 'webgpu' &&
+      entry.eepRoute === 'hybrid_d3d12';
     const strictGateFailed =
       renderTarget != null ||
       !TIER_A_CAMERAS.has(cameraType) ||
@@ -1238,7 +1498,8 @@ export class ThreeHijackController {
       Number(entry.eligibility.unknownMaterialCount || 0) > 0 ||
       Number(entry.eligibility.customShaderMaterialCount || 0) > 0 ||
       Number(entry.eligibility.customOnBeforeCompileCount || 0) > 0 ||
-      Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0;
+      (!hybridRoute &&
+        Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0);
     if (entry.casimirRenderer?._dryRunPending) {
       if (strictGateFailed) {
         entry.casimirRenderer.cancelOffscreenDryRun(
@@ -1277,6 +1538,13 @@ export class ThreeHijackController {
       );
     }
     for (const feature of entry.eligibility.unsupportedFeatureDetails ?? []) {
+      if ((hybridRoute || entry.rendererApi === 'webgpu') &&
+          (feature.featureKey === 'CubeCamera' ||
+           feature.featureKey === 'WebGLCubeRenderTarget' ||
+           feature.featureKey === 'CubeRenderTarget' ||
+           feature.featureKey === 'WebGPURenderTarget')) {
+        continue;
+      }
       this._signalUnsupported(
         entry,
         feature.featureKey,
@@ -1286,9 +1554,15 @@ export class ThreeHijackController {
     }
     if (strictGateFailed &&
         this._mode !== 'track1-only') {
+      if (!entry.eep) {
+        entry.activeBackend = 'webgl-eep-pending';
+        entry.fallbackReason = 'eep-not-ready';
+        return this._renderWebGl(entry, scene, camera, false);
+      }
       entry.activeBackend = 'webgl-h7-protected';
-      entry.fallbackReason = 'pending-h7-hybrid';
-      entry.eepRoute = 'pending_h7_hybrid';
+      entry.fallbackReason = 'hybrid-compositor-required';
+      entry.eepRoute = 'hybrid_d3d12';
+      this._reportStableFallback(entry, entry.fallbackReason);
       return this._renderWebGl(entry, scene, camera, true);
     }
     if (this._mode !== 'off' && this._mode !== 'track1-only' &&
@@ -1312,7 +1586,7 @@ export class ThreeHijackController {
       entry.activeBackend = 'd3d12-warmup';
       return this._renderWebGl(entry, scene, camera, false);
     }
-    const eep = readEep(this._window);
+    const eep = currentEep || readEep(this._window);
     if (eep) {
       entry.eep = eep;
       entry.eepRoute = String(eep.routeDecision || 'pending_eep');
@@ -1322,9 +1596,21 @@ export class ThreeHijackController {
       entry.fallbackReason = 'eep-not-ready';
       return this._renderWebGl(entry, scene, camera, false);
     }
-    if (eep.routeDecision !== 'native_d3d12') {
+    const routeDecision = String(eep.routeDecision || 'pending_eep');
+    if (routeDecision !== 'native_d3d12' &&
+        routeDecision !== 'hybrid_d3d12') {
       entry.activeBackend = 'webgl-h7-protected';
-      entry.fallbackReason = 'pending-h7-hybrid';
+      entry.fallbackReason = 'eep-route-pending';
+      return this._renderWebGl(entry, scene, camera, true);
+    }
+    if (routeDecision === 'hybrid_d3d12' &&
+        entry.rendererApi === 'webgl') {
+      entry.activeBackend = 'webgl-hybrid-protected';
+      entry.eepRoute = 'hybrid_d3d12';
+      this._reportStableFallback(
+        entry,
+        'angle-shared-texture-unavailable',
+      );
       return this._renderWebGl(entry, scene, camera, true);
     }
     if (!entry.baselineComplete) {
@@ -1341,6 +1627,10 @@ export class ThreeHijackController {
     this._syncRendererState(entry);
     const phaseSync = performance.now();
     this._captureEnvironmentReadback(entry, scene);
+    if (routeDecision === 'hybrid_d3d12' &&
+        entry.rendererApi === 'webgpu') {
+      this._importWebGpuHybridEnvironments(entry, scene);
+    }
     const phaseEnvironment = performance.now();
     nextRenderFrameInfo(entry.renderer);
     try {
@@ -1381,9 +1671,11 @@ export class ThreeHijackController {
       if (after > before) {
         entry.lastStatsFramesExecuted = after;
         entry.d3d12Frames++;
-        entry.activeBackend = 'd3d12';
+        entry.activeBackend = routeDecision === 'hybrid_d3d12'
+          ? 'd3d12-hybrid'
+          : 'd3d12';
         entry.fallbackReason = null;
-        entry.eepRoute = 'native_d3d12';
+        entry.eepRoute = routeDecision;
         entry.hotSwapSucceeded = true;
         entry.hotSwapFrame = entry.frameCount;
         this._reportWarmup(entry);
@@ -1422,7 +1714,7 @@ export class ThreeHijackController {
     const originalRender = entry.originalMethods.get('render');
     if (!entry.nativeWarmStarted && entry.casimirRenderer?.primeFrame) {
       entry.nativeWarmStarted = true;
-      entry.nativeWarmUntil = performance.now() + 3500;
+      entry.nativeWarmUntil = performance.now() + 20000;
     }
     if (entry.casimirRenderer?.primeFrame &&
         entry.activeBackend !== 'd3d12' &&
@@ -1566,6 +1858,24 @@ export class ThreeHijackController {
     } catch {}
   }
 
+  _reportStableFallback(entry, reason) {
+    if (entry.fallbackReported) return;
+    entry.fallbackReported = true;
+    entry.fallbackReason = reason;
+    try {
+      this._window.casimir?.reportThreeWarmup?.(JSON.stringify({
+        phase: 'fallback',
+        completed: 0,
+        total: 5,
+        label: 'Native full-speed mode',
+        ready: false,
+        stable: true,
+        activeBackend: entry.activeBackend,
+        fallbackReason: reason,
+      }));
+    } catch {}
+  }
+
   _disposeRenderer(entry) {
     return this._releaseRenderer(entry, true);
   }
@@ -1587,8 +1897,12 @@ export class ThreeHijackController {
     } catch (error) {
       recordRenderError(entry, 'casimir-dispose', error);
     }
+    this._releaseHybridImports(entry);
     for (const name of [
       'render',
+      'renderAsync',
+      'init',
+      'setAnimationLoop',
       'setSize',
       'setPixelRatio',
       'setClearColor',
@@ -1767,69 +2081,68 @@ export class ThreeHijackController {
     if (!isObject(namespace)) return namespace;
     const cached = this._threeNamespaces.get(namespace);
     if (cached) return namespace;
-    const Original = namespace.WebGLRenderer;
-    if (typeof Original !== 'function') {
-      return namespace;
+    const patched = [];
+    const controller = this;
+    for (const rendererName of ['WebGLRenderer', 'WebGPURenderer']) {
+      const Original = namespace[rendererName];
+      if (typeof Original !== 'function') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(
+        namespace,
+        rendererName,
+      );
+      try {
+        const Wrapped = function CasimirHijackedRenderer(...args) {
+          if (!new.target) {
+            throw new TypeError(
+              `Class constructor ${rendererName} cannot be invoked without 'new'`,
+            );
+          }
+          const instance = Reflect.construct(Original, args, new.target);
+          controller.attachRenderer(instance, 'window-three');
+          return instance;
+        };
+        Wrapped.prototype = Original.prototype;
+        Object.setPrototypeOf(Wrapped, Original);
+        Object.defineProperty(Wrapped, 'name', {
+          configurable: true,
+          value: Original.name || rendererName,
+        });
+        Object.defineProperty(namespace, rendererName, {
+          configurable: descriptor?.configurable ?? true,
+          enumerable: descriptor?.enumerable ?? false,
+          writable: descriptor?.writable ?? true,
+          value: Wrapped,
+        });
+        patched.push({
+          namespace,
+          rendererName,
+          Original,
+          Wrapped,
+          descriptor,
+        });
+      } catch {}
     }
-    const descriptor = Object.getOwnPropertyDescriptor(
-      namespace,
-      'WebGLRenderer',
-    );
-    let Wrapped;
-    try {
-      const controller = this;
-      Wrapped = function CasimirHijackedWebGLRenderer(...args) {
-        if (!new.target) {
-          throw new TypeError(
-            "Class constructor WebGLRenderer cannot be invoked without 'new'",
-          );
-        }
-        const instance = Reflect.construct(Original, args, new.target);
-        controller.attachRenderer(instance, 'window-three');
-        return instance;
-      };
-      Wrapped.prototype = Original.prototype;
-      Object.setPrototypeOf(Wrapped, Original);
-      Object.defineProperty(Wrapped, 'name', {
-        configurable: true,
-        value: Original.name || 'WebGLRenderer',
-      });
-      Object.defineProperty(namespace, 'WebGLRenderer', {
-        configurable: descriptor?.configurable ?? true,
-        enumerable: descriptor?.enumerable ?? false,
-        writable: descriptor?.writable ?? true,
-        value: Wrapped,
-      });
-    } catch {
-      return namespace;
-    }
+    if (patched.length === 0) return namespace;
     this._threeNamespaces.set(namespace, {
       namespace,
-      Original,
-      Wrapped,
-      descriptor,
+      patched,
     });
-    this._threeNamespacePatches.push({
-      namespace,
-      Original,
-      Wrapped,
-      descriptor,
-    });
+    this._threeNamespacePatches.push(...patched);
     return namespace;
   }
 
   _restoreWindowThreeChannel() {
     for (const state of this._threeNamespacePatches.reverse()) {
-      if (state.namespace.WebGLRenderer !== state.Wrapped) continue;
+      if (state.namespace[state.rendererName] !== state.Wrapped) continue;
       try {
         if (state.descriptor) {
           Object.defineProperty(
             state.namespace,
-            'WebGLRenderer',
+            state.rendererName,
             state.descriptor,
           );
         } else {
-          state.namespace.WebGLRenderer = state.Original;
+          state.namespace[state.rendererName] = state.Original;
         }
       } catch {}
     }

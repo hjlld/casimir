@@ -59,6 +59,26 @@ function explicitFlagConfig(material) {
     : null;
 }
 
+function isBasicMaterial(material) {
+  return material?.isMeshBasicMaterial === true ||
+    material?.isMeshBasicNodeMaterial === true;
+}
+
+function isPhysicalMaterial(material) {
+  return material?.isMeshPhysicalMaterial === true ||
+    material?.isMeshPhysicalNodeMaterial === true;
+}
+
+function isLambertMaterial(material) {
+  return material?.isMeshLambertMaterial === true ||
+    material?.isMeshLambertNodeMaterial === true;
+}
+
+function isPhongMaterial(material) {
+  return material?.isMeshPhongMaterial === true ||
+    material?.isMeshPhongNodeMaterial === true;
+}
+
 function deriveMaterialFlags(material, automaticFlags = 0) {
   const explicit = explicitFlagConfig(material);
   if (explicit) return Number(explicit.flags) >>> 0;
@@ -66,14 +86,14 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   if (material?.side === 2 || material?.transparent === true) {
     flags |= MATERIAL_FLAG.DOUBLE_SIDED;
   }
-  if (material?.isMeshBasicMaterial === true) {
+  if (isBasicMaterial(material)) {
     flags |= MATERIAL_FLAG.UNLIT;
   }
   if (material?.vertexColors === true) {
     flags |= MATERIAL_FLAG.HAS_VERTEX_COLORS;
   }
   flags &= ~(3 << MATERIAL_FLAG.ALPHA_SHIFT);
-  if (material?.isMeshPhysicalMaterial === true &&
+  if (isPhysicalMaterial(material) &&
       finite(material?.transmission) > 0.01) {
     flags |= ALPHA_MODE_BLEND << MATERIAL_FLAG.ALPHA_SHIFT;
   } else if (material?.transparent === true ||
@@ -2391,9 +2411,9 @@ export class SceneSyncBridge {
       materialView.setFloat32(offset + 20, finite(emissive.g), true);
       materialView.setFloat32(offset + 24, finite(emissive.b), true);
       materialView.setFloat32(offset + 28, finite(material.emissiveIntensity, 1), true);
-      const mappedRoughness = material.isMeshLambertMaterial === true
+      const mappedRoughness = isLambertMaterial(material)
         ? 1
-        : material.isMeshPhongMaterial === true
+        : isPhongMaterial(material)
           ? Math.max(
             0.08,
             Math.min(
@@ -2405,8 +2425,8 @@ export class SceneSyncBridge {
           )
           : finite(material.roughness, 0.5);
       const mappedMetalness =
-        material.isMeshLambertMaterial === true ||
-          material.isMeshPhongMaterial === true
+        isLambertMaterial(material) ||
+          isPhongMaterial(material)
           ? 0
           : finite(material.metalness);
       materialView.setFloat32(offset + 32, mappedRoughness, true);
@@ -2423,7 +2443,7 @@ export class SceneSyncBridge {
         ? textureUpload.flags
         : 0;
       let flags = deriveMaterialFlags(material, automaticFlags);
-      if (material.isMeshBasicMaterial === true) {
+      if (isBasicMaterial(material)) {
         flags |= MATERIAL_FLAG.UNLIT;
       }
       if (material.vertexColors === true) {
@@ -2465,14 +2485,14 @@ export class SceneSyncBridge {
          offsetX !== 0 || offsetY !== 0 ||
          centerX !== 0 || centerY !== 0 ||
          rotation !== 0);
-      const clearcoat = material.isMeshPhysicalMaterial === true
+      const clearcoat = isPhysicalMaterial(material)
         ? Math.max(0, Math.min(1, finite(material.clearcoat)))
         : 0;
       const clearcoatRoughness = Math.max(
         0,
         Math.min(1, finite(material.clearcoatRoughness, 0.5)),
       );
-      const transmission = material.isMeshPhysicalMaterial === true
+      const transmission = isPhysicalMaterial(material)
         ? Math.max(0, Math.min(1, finite(material.transmission)))
         : 0;
       const ior = Math.max(1, finite(material.ior, 1.5));
@@ -2480,13 +2500,13 @@ export class SceneSyncBridge {
         this._textureUploader.resolveEnvironmentTexture(material.envMap);
       let extFlags = 0;
       if (hasUvTransform) extFlags |= EXT_FLAG.HAS_UV_TRANSFORM;
-      if (material.isMeshBasicMaterial === true) extFlags |= EXT_FLAG.UNLIT;
+      if (isBasicMaterial(material)) extFlags |= EXT_FLAG.UNLIT;
       if (material.vertexColors === true) extFlags |= EXT_FLAG.HAS_VERTEX_COLORS;
       if (clearcoat > 0.01) extFlags |= EXT_FLAG.CLEARCOAT;
       if (transmission > 0.01) extFlags |= EXT_FLAG.TRANSMISSION;
-      if (material.isMeshPhysicalMaterial === true) extFlags |= EXT_FLAG.PHYSICAL;
-      if (material.isMeshLambertMaterial === true) extFlags |= EXT_FLAG.LAMBERT;
-      if (material.isMeshPhongMaterial === true) extFlags |= EXT_FLAG.PHONG;
+      if (isPhysicalMaterial(material)) extFlags |= EXT_FLAG.PHYSICAL;
+      if (isLambertMaterial(material)) extFlags |= EXT_FLAG.LAMBERT;
+      if (isPhongMaterial(material)) extFlags |= EXT_FLAG.PHONG;
       let materialEnvFlags = 0;
       if (materialEnvUpload) {
         materialEnvFlags |= 1;
@@ -2529,7 +2549,7 @@ export class SceneSyncBridge {
         true,
       );
       if (hasUvTransform) uvTransformMaterialCount++;
-      if (material.isMeshPhysicalMaterial === true) physicalMaterialCount++;
+      if (isPhysicalMaterial(material)) physicalMaterialCount++;
       materialBindings.push({
         materialIndex: index,
         name: String(material.name || ''),

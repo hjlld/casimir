@@ -1,6 +1,10 @@
 {
   "schema": "casimir-tier-a-capability-manifest-v1",
-  "planVersion": "h6-2026.12.13",
+  "planVersion": "h7-2026.12.13",
+  "rendererApis": [
+    "webgl",
+    "webgpu"
+  ],
   "supported": {
     "nodes": [
       "Mesh",
@@ -77,6 +81,49 @@
       "key": "WebGLCubeRenderTarget",
       "astPatterns": [
         "WebGLCubeRenderTarget"
+      ]
+    },
+    {
+      "key": "CubeRenderTarget",
+      "astPatterns": [
+        "CubeRenderTarget"
+      ]
+    },
+    {
+      "key": "WebGPURenderTarget",
+      "astPatterns": [
+        "WebGPURenderTarget",
+        "RenderTarget"
+      ]
+    },
+    {
+      "key": "PostProcessing",
+      "astPatterns": [
+        "PostProcessing"
+      ]
+    },
+    {
+      "key": "wgslFn",
+      "astPatterns": [
+        "wgslFn"
+      ]
+    },
+    {
+      "key": "NodeMaterial",
+      "astPatterns": [
+        "NodeMaterial"
+      ]
+    },
+    {
+      "key": "colorNode",
+      "astPatterns": [
+        "colorNode"
+      ]
+    },
+    {
+      "key": "positionNode",
+      "astPatterns": [
+        "positionNode"
       ]
     },
     {
