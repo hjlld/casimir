@@ -77,6 +77,7 @@ const DEBUG_VIEWS = Object.freeze({
 });
 
 const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
+const ZERO_INDIRECT_ARGS = new Uint32Array([0, 1, 1, 0]);
 const DIAGNOSTICS_VERSION = 1;
 const DIAGNOSTICS_HISTORY_LIMIT = 100;
 const physicsDiagnosticErrors = [];
@@ -1682,10 +1683,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       // exposure through this operator; mapping it to AgX compressed diffuse
       // energy into near-black pixels.
       color = color / (1.0.xxx + max(color, 0.0));
-      // WebGPU's Reinhard output path preserves slightly more mid-tone
-      // headroom than this single-pass approximation. This operator-level
-      // calibration is scene-independent and keeps shadows continuous.
-      color *= 1.80;
     } else if (toneMapping == 3u) {
       color = max(color, 0.0);
       float3 cineon = max(1.04 * color - 0.04, 0.0);
@@ -3527,15 +3524,24 @@ export class CasimirD3D12Renderer {
         this._frameIndex - this._scenePassTierFrame < 30) {
       return this._scenePassTier;
     }
-    let lightweight = true;
+    let supportedRasterScene = true;
+    let hasShadowCastingLight = false;
+    let explicitRayTracing = false;
+    let lightCount = 0;
     let renderableCount = 0;
     let semanticMaterialCount = 0;
-    if (scene?.fog) lightweight = false;
-    if (typeof scene?.traverse !== 'function') lightweight = false;
-    if (lightweight) {
+    if (scene?.fog) supportedRasterScene = false;
+    if (typeof scene?.traverse !== 'function') supportedRasterScene = false;
+    if (supportedRasterScene) {
       scene.traverse((object) => {
-        if (!object || object.visible === false ||
-            object.isMesh !== true) return;
+        if (!object || object.visible === false) return;
+        if (object.isLight === true) {
+          lightCount++;
+          if (object.castShadow === true) {
+            hasShadowCastingLight = true;
+          }
+        }
+        if (object.isMesh !== true) return;
         renderableCount++;
         const materials = Array.isArray(object.material)
           ? object.material
@@ -3543,38 +3549,55 @@ export class CasimirD3D12Renderer {
         for (const material of materials) {
           if (!material) continue;
           if (material.isShaderMaterial === true ||
-              material.isRawShaderMaterial === true ||
-              material.isMeshPhysicalMaterial === true) {
-            lightweight = false;
-            return;
+              material.isRawShaderMaterial === true) {
+            supportedRasterScene = false;
+            continue;
           }
           if (material.isMeshStandardMaterial !== true &&
             material.isMeshBasicMaterial !== true &&
             material.isMeshLambertMaterial !== true &&
-            material.isMeshPhongMaterial !== true
+            material.isMeshPhongMaterial !== true &&
+            material.isMeshPhysicalMaterial !== true &&
+            material.isMeshStandardNodeMaterial !== true &&
+            material.isMeshBasicNodeMaterial !== true &&
+            material.isMeshLambertNodeMaterial !== true &&
+            material.isMeshPhongNodeMaterial !== true &&
+            material.isMeshPhysicalNodeMaterial !== true &&
+            !String(material.type || '').endsWith('NodeMaterial')
           ) {
-            lightweight = false;
-            return;
+            supportedRasterScene = false;
+            continue;
           }
           semanticMaterialCount++;
         }
       });
     }
-    if (!renderableCount || !semanticMaterialCount) lightweight = false;
-    const tier = lightweight ? 'raster_light' : 'full';
+    explicitRayTracing =
+      scene?.userData?.casimirRayTracing === true ||
+      this._giMode === 'custom' ||
+      typeof this._customGiPass === 'function';
+    if (!renderableCount || !semanticMaterialCount) {
+      supportedRasterScene = false;
+    }
+    let tier = 'full';
+    if (supportedRasterScene &&
+        !explicitRayTracing &&
+        renderableCount <= 512 &&
+        lightCount <= 4) {
+      tier = hasShadowCastingLight ? 'raster_dxr' : 'raster_light';
+    }
     this._scenePassTierScene = scene;
     this._scenePassTierFrame = this._frameIndex;
     if (tier !== this._scenePassTier) {
       this._scenePassTier = tier;
-      this._enableVolumetric = tier === 'raster_light'
-        ? false
-        : this._configuredVolumetric;
-      this._enablePostProcessing = tier === 'raster_light'
-        ? true
-        : this._configuredPostProcessing;
-      this._enableSurfaceDecals = tier === 'raster_light'
-        ? false
-        : this._configuredSurfaceDecals;
+      this._enableVolumetric =
+        tier === 'full' ? this._configuredVolumetric : false;
+      this._enablePostProcessing =
+        tier === 'full'
+          ? this._configuredPostProcessing
+          : true;
+      this._enableSurfaceDecals =
+        tier === 'full' ? this._configuredSurfaceDecals : false;
       this.resetHistory();
     }
     this._bloomActiveThisFrame = this._bloom.enabled &&
@@ -5412,7 +5435,28 @@ export class CasimirD3D12Renderer {
     const binary = this._useBinaryFastPath;
     const lightweightRaster = this._scenePassTier === 'raster_light';
     const overlayTables = frame?.tableState ?? {};
+    const transparentDrawCount = Number(
+      batches?.transparentDrawCount ??
+      frame?.transparentInstanceCount ??
+      0,
+    );
+    const decalDrawCount = Number(
+      batches?.decalDrawCount ??
+      frame?.surfaceDecalCount ??
+      0,
+    );
     const gpuParticleStates = this._gpuParticleFrameStates ?? [];
+    const overlayDrawCount = Number(
+      batches?.overlayDrawCount ??
+      (Number(frame?.alphaParticleCount || 0) +
+       Number(frame?.additiveParticleCount || 0) +
+       Number(frame?.lineSegmentCount || 0) +
+       Number(frame?.spriteCount || 0) +
+       Number(frame?.gpuParticleSystemCount || 0)),
+    );
+    const needsTransparentPass =
+      transparentDrawCount > 0 || overlayDrawCount > 0;
+    const needsDecalPass = decalDrawCount > 0;
     const rawDebugOutput =
       this._debugView === 'albedo' ||
       this._debugView === 'normal' ||
@@ -5959,44 +6003,46 @@ export class CasimirD3D12Renderer {
         });
       }
       this._writer.endRenderPass();
-      this._writer.beginRenderPass({
-        colors: [
-          { texture: this._rt0, loadOp: 'load' },
-          { texture: this._rt1, loadOp: 'load' },
-          { texture: this._rt2, loadOp: 'load' },
-          { texture: this._rt3, loadOp: 'load' },
-        ],
-        depth: { texture: this._depth, loadOp: 'load' },
-      });
-      this._writer.executeIndirect({
-        kind: 'mesh',
-        pipeline: this._decalPipeline,
-        argsBuffer: this._visibleDecalArgsBuffer,
-        maxCommandCount: 1,
-        countBuffer: this._indirectCountBuffer,
-        constants: [
-          this._frameSrv,
-          this._visibleDecalArgsSrv,
-          drawCount,
-          this._directDiagnosticsPending ? 1 : 0,
-        ],
-      });
-      if (dynamic) {
+      if (needsDecalPass) {
+        this._writer.beginRenderPass({
+          colors: [
+            { texture: this._rt0, loadOp: 'load' },
+            { texture: this._rt1, loadOp: 'load' },
+            { texture: this._rt2, loadOp: 'load' },
+            { texture: this._rt3, loadOp: 'load' },
+          ],
+          depth: { texture: this._depth, loadOp: 'load' },
+        });
         this._writer.executeIndirect({
           kind: 'mesh',
           pipeline: this._decalPipeline,
-          argsBuffer: this._dynamicVisibleDecalArgsBuffer,
+          argsBuffer: this._visibleDecalArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
           constants: [
-            dynamic.frameSrv,
-            this._dynamicVisibleDecalArgsSrv,
-            dynamic.drawCount,
+            this._frameSrv,
+            this._visibleDecalArgsSrv,
+            drawCount,
             this._directDiagnosticsPending ? 1 : 0,
           ],
         });
+        if (dynamic) {
+          this._writer.executeIndirect({
+            kind: 'mesh',
+            pipeline: this._decalPipeline,
+            argsBuffer: this._dynamicVisibleDecalArgsBuffer,
+            maxCommandCount: 1,
+            countBuffer: this._indirectCountBuffer,
+            constants: [
+              dynamic.frameSrv,
+              this._dynamicVisibleDecalArgsSrv,
+              dynamic.drawCount,
+              this._directDiagnosticsPending ? 1 : 0,
+            ],
+          });
+        }
+        this._writer.endRenderPass();
       }
-      this._writer.endRenderPass();
       this._writer.timestampMarker(1, 1, 'GBuffer');
       this._writer.timestampMarker(3, 0, 'RayTracing_Lighting');
       this._writer.dispatchCompute({
@@ -6120,11 +6166,12 @@ export class CasimirD3D12Renderer {
         dispatchGpuParticleSimulations();
         this._writer.timestampMarker(10, 1, 'GPU_ParticleSim');
       }
-      this._writer.beginRenderPass({
-        colors: [{ texture: this._compositeOut, loadOp: 'load' }],
-        depth: { texture: this._depth, loadOp: 'load' },
-      });
-      this._writer.executeIndirect({
+      if (needsTransparentPass) {
+        this._writer.beginRenderPass({
+          colors: [{ texture: this._compositeOut, loadOp: 'load' }],
+          depth: { texture: this._depth, loadOp: 'load' },
+        });
+        this._writer.executeIndirect({
         kind: 'mesh',
         pipeline: this._transparentPipeline,
         argsBuffer: this._visibleTransparentArgsBuffer,
@@ -6136,9 +6183,9 @@ export class CasimirD3D12Renderer {
           drawCount,
           0,
         ],
-      });
-      if (dynamic) {
-        this._writer.executeIndirect({
+        });
+        if (dynamic) {
+          this._writer.executeIndirect({
           kind: 'mesh',
           pipeline: this._transparentPipeline,
           argsBuffer: this._dynamicVisibleTransparentArgsBuffer,
@@ -6150,11 +6197,11 @@ export class CasimirD3D12Renderer {
             dynamic.drawCount,
             0,
           ],
-        });
-      }
-      if ((overlayTables.alphaParticleCount ?? 0) > 0 &&
-          overlayTables.particleAlphaSrv) {
-        this._writer.dispatchMesh({
+          });
+        }
+        if ((overlayTables.alphaParticleCount ?? 0) > 0 &&
+            overlayTables.particleAlphaSrv) {
+          this._writer.dispatchMesh({
           pipeline: this._particleAlphaPipeline,
           workgroups: [Math.ceil(overlayTables.alphaParticleCount / 16), 1, 1],
           constants: [
@@ -6163,11 +6210,11 @@ export class CasimirD3D12Renderer {
             overlayTables.alphaParticleCount,
             0,
           ],
-        });
-      }
-      if ((overlayTables.additiveParticleCount ?? 0) > 0 &&
-          overlayTables.particleAdditiveSrv) {
-        this._writer.dispatchMesh({
+          });
+        }
+        if ((overlayTables.additiveParticleCount ?? 0) > 0 &&
+            overlayTables.particleAdditiveSrv) {
+          this._writer.dispatchMesh({
           pipeline: this._particleAdditivePipeline,
           workgroups: [
             Math.ceil(overlayTables.additiveParticleCount / 16),
@@ -6180,11 +6227,11 @@ export class CasimirD3D12Renderer {
             overlayTables.additiveParticleCount,
             0,
           ],
-        });
-      }
-      if ((overlayTables.lineSegmentCount ?? 0) > 0 &&
-          overlayTables.lineSrv) {
-        this._writer.dispatchMesh({
+          });
+        }
+        if ((overlayTables.lineSegmentCount ?? 0) > 0 &&
+            overlayTables.lineSrv) {
+          this._writer.dispatchMesh({
           pipeline: this._linePipeline,
           workgroups: [Math.ceil(overlayTables.lineSegmentCount / 16), 1, 1],
           constants: [
@@ -6193,10 +6240,10 @@ export class CasimirD3D12Renderer {
             overlayTables.lineSegmentCount,
             0,
           ],
-        });
-      }
-      for (const state of gpuParticleStates) {
-        this._writer.dispatchMesh({
+          });
+        }
+        for (const state of gpuParticleStates) {
+          this._writer.dispatchMesh({
           pipeline: state.blending === 'additive'
             ? this._particleAdditivePipeline
             : this._particleAlphaPipeline,
@@ -6207,9 +6254,10 @@ export class CasimirD3D12Renderer {
             state.maxParticles,
             0,
           ],
-        });
+          });
+        }
+        this._writer.endRenderPass();
       }
-      this._writer.endRenderPass();
       if (this._directDiagnosticsPending &&
           (this._debugView === 'direct' || this._debugView === 'final')) {
         this._writer.timestampMarker(9, 0, 'DirectStatsProbe');
@@ -6338,44 +6386,46 @@ export class CasimirD3D12Renderer {
       });
     }
     encoder.endRenderPass();
-    encoder.beginRenderPass({
-      colors: [
-        { texture: this._rt0, loadOp: 'load' },
-        { texture: this._rt1, loadOp: 'load' },
-        { texture: this._rt2, loadOp: 'load' },
-        { texture: this._rt3, loadOp: 'load' },
-      ],
-      depth: { texture: this._depth, loadOp: 'load' },
-    });
-    encoder.executeIndirect({
-      kind: 'mesh',
-      pipeline: this._decalPipeline,
-      argsBuffer: this._visibleDecalArgsBuffer,
-      maxCommandCount: 1,
-      countBuffer: this._indirectCountBuffer,
-      constants: [
-        this._frameSrv,
-        this._visibleDecalArgsSrv,
-        drawCount,
-        this._directDiagnosticsPending ? 1 : 0,
-      ],
-    });
-    if (dynamic) {
+    if (needsDecalPass) {
+      encoder.beginRenderPass({
+        colors: [
+          { texture: this._rt0, loadOp: 'load' },
+          { texture: this._rt1, loadOp: 'load' },
+          { texture: this._rt2, loadOp: 'load' },
+          { texture: this._rt3, loadOp: 'load' },
+        ],
+        depth: { texture: this._depth, loadOp: 'load' },
+      });
       encoder.executeIndirect({
         kind: 'mesh',
         pipeline: this._decalPipeline,
-        argsBuffer: this._dynamicVisibleDecalArgsBuffer,
+        argsBuffer: this._visibleDecalArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
         constants: [
-          dynamic.frameSrv,
-          this._dynamicVisibleDecalArgsSrv,
-          dynamic.drawCount,
+          this._frameSrv,
+          this._visibleDecalArgsSrv,
+          drawCount,
           this._directDiagnosticsPending ? 1 : 0,
         ],
       });
+      if (dynamic) {
+        encoder.executeIndirect({
+          kind: 'mesh',
+          pipeline: this._decalPipeline,
+          argsBuffer: this._dynamicVisibleDecalArgsBuffer,
+          maxCommandCount: 1,
+          countBuffer: this._indirectCountBuffer,
+          constants: [
+            dynamic.frameSrv,
+            this._dynamicVisibleDecalArgsSrv,
+            dynamic.drawCount,
+            this._directDiagnosticsPending ? 1 : 0,
+          ],
+        });
+      }
+      encoder.endRenderPass();
     }
-    encoder.endRenderPass();
     encoder.dispatchCompute({
       pipeline: this._lightingPipeline,
       workgroups: [
@@ -6491,11 +6541,12 @@ export class CasimirD3D12Renderer {
     if (gpuParticleStates.length) {
       dispatchGpuParticleSimulations();
     }
-    encoder.beginRenderPass({
-      colors: [{ texture: this._compositeOut, loadOp: 'load' }],
-      depth: { texture: this._depth, loadOp: 'load' },
-    });
-    encoder.executeIndirect({
+    if (needsTransparentPass) {
+      encoder.beginRenderPass({
+        colors: [{ texture: this._compositeOut, loadOp: 'load' }],
+        depth: { texture: this._depth, loadOp: 'load' },
+      });
+      encoder.executeIndirect({
       kind: 'mesh',
       pipeline: this._transparentPipeline,
       argsBuffer: this._visibleTransparentArgsBuffer,
@@ -6507,9 +6558,9 @@ export class CasimirD3D12Renderer {
         drawCount,
         0,
       ],
-    });
-    if (dynamic) {
-      encoder.executeIndirect({
+      });
+      if (dynamic) {
+        encoder.executeIndirect({
         kind: 'mesh',
         pipeline: this._transparentPipeline,
         argsBuffer: this._dynamicVisibleTransparentArgsBuffer,
@@ -6521,11 +6572,11 @@ export class CasimirD3D12Renderer {
           dynamic.drawCount,
           0,
         ],
-      });
-    }
-    if ((overlayTables.alphaParticleCount ?? 0) > 0 &&
-        overlayTables.particleAlphaSrv) {
-      encoder.dispatchMesh({
+        });
+      }
+      if ((overlayTables.alphaParticleCount ?? 0) > 0 &&
+          overlayTables.particleAlphaSrv) {
+        encoder.dispatchMesh({
         pipeline: this._particleAlphaPipeline,
         workgroups: [Math.ceil(overlayTables.alphaParticleCount / 16), 1, 1],
         constants: [
@@ -6534,11 +6585,11 @@ export class CasimirD3D12Renderer {
           overlayTables.alphaParticleCount,
           0,
         ],
-      });
-    }
-    if ((overlayTables.additiveParticleCount ?? 0) > 0 &&
-        overlayTables.particleAdditiveSrv) {
-      encoder.dispatchMesh({
+        });
+      }
+      if ((overlayTables.additiveParticleCount ?? 0) > 0 &&
+          overlayTables.particleAdditiveSrv) {
+        encoder.dispatchMesh({
         pipeline: this._particleAdditivePipeline,
         workgroups: [
           Math.ceil(overlayTables.additiveParticleCount / 16),
@@ -6551,11 +6602,11 @@ export class CasimirD3D12Renderer {
           overlayTables.additiveParticleCount,
           0,
         ],
-      });
-    }
-    if ((overlayTables.lineSegmentCount ?? 0) > 0 &&
-        overlayTables.lineSrv) {
-      encoder.dispatchMesh({
+        });
+      }
+      if ((overlayTables.lineSegmentCount ?? 0) > 0 &&
+          overlayTables.lineSrv) {
+        encoder.dispatchMesh({
         pipeline: this._linePipeline,
         workgroups: [Math.ceil(overlayTables.lineSegmentCount / 16), 1, 1],
         constants: [
@@ -6564,10 +6615,10 @@ export class CasimirD3D12Renderer {
           overlayTables.lineSegmentCount,
           0,
         ],
-      });
-    }
-    for (const state of gpuParticleStates) {
-      encoder.dispatchMesh({
+        });
+      }
+      for (const state of gpuParticleStates) {
+        encoder.dispatchMesh({
         pipeline: state.blending === 'additive'
           ? this._particleAdditivePipeline
           : this._particleAlphaPipeline,
@@ -6578,9 +6629,10 @@ export class CasimirD3D12Renderer {
           state.maxParticles,
           0,
         ],
-      });
+        });
+      }
+      encoder.endRenderPass();
     }
-    encoder.endRenderPass();
     if (this._directDiagnosticsPending &&
         (this._debugView === 'direct' || this._debugView === 'final')) {
       dispatchDirectStats();
@@ -6738,7 +6790,7 @@ export class CasimirD3D12Renderer {
       return false;
     }
     this._maybeCompletePipelineWarmup();
-    const refreshDiagnostics = (this._frameIndex & 15) === 0;
+    const refreshDiagnostics = (this._frameIndex % 60) === 0;
     if (refreshDiagnostics) {
       this._updateDiagnostics();
       this._reportNativeDiagnostics();
@@ -6766,6 +6818,10 @@ export class CasimirD3D12Renderer {
     }
     const profileStart = performance.now();
     this._resolveScenePassTier(scene);
+    if (this._bridge) {
+      this._bridge._rayTracingEnabled =
+        this._scenePassTier !== 'raster_light';
+    }
     const frame = this._bridge.sync(scene, camera);
     const profileAfterSync = performance.now();
     const particleNow = performance.now();
@@ -6783,12 +6839,12 @@ export class CasimirD3D12Renderer {
     const requestsDlss = this._upscaler === 'auto' ||
         this._upscaler === 'dlss_rr';
     this._useDlssRrThisFrame =
-        this._scenePassTier !== 'raster_light' &&
+        this._scenePassTier === 'full' &&
         this._dlssRrAvailable && requestsDlss &&
         this._debugView === 'final';
     this._useFsr3ThisFrame =
         !this._useDlssRrThisFrame &&
-        this._scenePassTier !== 'raster_light' &&
+        this._scenePassTier === 'full' &&
         (this._upscaler === 'fsr3' ||
          (this._upscaler === 'auto' && !this._dlssRrAvailable)) &&
         this._debugView === 'final';
@@ -6857,36 +6913,61 @@ export class CasimirD3D12Renderer {
     this._gpu.writeBuffer(
       this._visibleArgsBuffer,
       0,
-      new Uint32Array([0, 1, 1, 0]),
+      ZERO_INDIRECT_ARGS,
     );
     this._gpu.writeBuffer(
       this._visibleDoubleArgsBuffer,
       0,
-      new Uint32Array([0, 1, 1, 0]),
+      ZERO_INDIRECT_ARGS,
     );
-    this._gpu.writeBuffer(
-      this._visibleTransparentArgsBuffer,
-      0,
-      new Uint32Array([0, 1, 1, 0]),
-    );
-    this._gpu.writeBuffer(
-      this._visibleDecalArgsBuffer,
-      0,
-      new Uint32Array([0, 1, 1, 0]),
-    );
+    const transparentDrawCount =
+      Number(frame.transparentInstanceCount || 0);
+    const overlayDrawCount =
+      Number(frame.alphaParticleCount || 0) +
+      Number(frame.additiveParticleCount || 0) +
+      Number(frame.lineSegmentCount || 0) +
+      Number(frame.spriteCount || 0) +
+      Number(frame.gpuParticleSystemCount || 0);
+    const decalDrawCount = Number(frame.surfaceDecalCount || 0);
+    if (transparentDrawCount > 0) {
+      this._gpu.writeBuffer(
+        this._visibleTransparentArgsBuffer,
+        0,
+        ZERO_INDIRECT_ARGS,
+      );
+    }
+    if (decalDrawCount > 0) {
+      this._gpu.writeBuffer(
+        this._visibleDecalArgsBuffer,
+        0,
+        ZERO_INDIRECT_ARGS,
+      );
+    }
     let dynamic = null;
     if (dynamicTables) {
       this._ensureDynamicVisibleArgsCapacity(dynamicTables.drawCount);
       for (const buffer of [
         this._dynamicVisibleArgsBuffer,
         this._dynamicVisibleDoubleArgsBuffer,
-        this._dynamicVisibleTransparentArgsBuffer,
-        this._dynamicVisibleDecalArgsBuffer,
       ]) {
         this._gpu.writeBuffer(
           buffer,
           0,
-          new Uint32Array([0, 1, 1, 0]),
+          ZERO_INDIRECT_ARGS,
+        );
+      }
+      if (Number(dynamicTables.transparentInstanceCount || 0) > 0) {
+        this._gpu.writeBuffer(
+          this._dynamicVisibleTransparentArgsBuffer,
+          0,
+          ZERO_INDIRECT_ARGS,
+        );
+      }
+      if (decalDrawCount > 0) {
+        this._gpu.writeBuffer(
+          this._dynamicVisibleDecalArgsBuffer,
+          0,
+          ZERO_INDIRECT_ARGS,
         );
       }
     }
@@ -6912,7 +6993,15 @@ export class CasimirD3D12Renderer {
       constants,
       tables.drawCount,
       frame,
-      { dynamic, mergedRayTracing },
+      {
+        dynamic,
+        mergedRayTracing,
+        transparentDrawCount:
+          transparentDrawCount +
+          Number(dynamicTables?.transparentInstanceCount || 0),
+        decalDrawCount,
+        overlayDrawCount,
+      },
     );
     const profileAfterRecord = performance.now();
     this._frameBreakdownMs = {
@@ -6920,7 +7009,6 @@ export class CasimirD3D12Renderer {
       commandRecord: profileAfterRecord - profileAfterSync,
       submit: Number(this._lastRecordedPassStats?.cpuSubmitMs || 0),
     };
-    if (submitted) this._bridge.commitFrame?.();
     if (this._useUpscalerThisFrame) {
       this._dlssPreviousView = new Float32Array(this._dlssViewMatrix);
       this._dlssPreviousProjection =
@@ -7016,7 +7104,19 @@ export class CasimirD3D12Renderer {
     }
     if (submitted) this._bridge?.commitFrame();
     this._frameIndex++;
-    this._publishRuntimeHealth();
+    if ((this._frameIndex % 60) === 0 &&
+        this._runtimeHealthPublishQueued !== true) {
+      this._runtimeHealthPublishQueued = true;
+      const scheduled = globalThis.setTimeout;
+      if (typeof scheduled === 'function') {
+        scheduled(() => {
+          this._runtimeHealthPublishQueued = false;
+          this._publishRuntimeHealth();
+        }, 0);
+      } else {
+        this._runtimeHealthPublishQueued = false;
+      }
+    }
     return submitted;
   }
 
@@ -7161,6 +7261,12 @@ export class CasimirD3D12Renderer {
       errorSeq: this._stats.errorSeq,
       binaryFastPath: this._stats.binaryFastPath,
       submitResult: this._stats.submitResult,
+      lastFrameDescriptorsCopied: Number(
+        passTimings?.lastFrameDescriptorsCopied || 0,
+      ),
+      executeSetupUs: Number(passTimings?.executeSetupUs || 0),
+      executeCommandsUs: Number(passTimings?.executeCommandsUs || 0),
+      executeFinalizeUs: Number(passTimings?.executeFinalizeUs || 0),
       visibleMeshlets: this._stats.visibleMeshlets,
       skinnedMeshCount: this._stats.skinnedMeshCount,
       morphMeshCount: this._stats.morphMeshCount,

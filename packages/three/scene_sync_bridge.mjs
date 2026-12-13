@@ -439,6 +439,19 @@ function numericTransformHash(matrix, objectId = 0) {
   return hash >>> 0;
 }
 
+function numericPropertyHash(values, seed = 2166136261) {
+  let hash = seed >>> 0;
+  for (const value of values) {
+    const number = Number(value);
+    const quantized = Number.isFinite(number)
+      ? Math.round(number * 1e6)
+      : -1;
+    hash ^= quantized;
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 function computeGeneratedNormals(geometry, position, vertexCount) {
   const normals = new Float32Array(vertexCount * 3);
   const source = geometry?.index?.array;
@@ -486,6 +499,128 @@ function computeGeneratedNormals(geometry, position, vertexCount) {
     getX(index) { return normals[index * 3]; },
     getY(index) { return normals[index * 3 + 1]; },
     getZ(index) { return normals[index * 3 + 2]; },
+  };
+}
+
+function computeGeneratedTangents(
+  geometry,
+  position,
+  normal,
+  uv,
+  vertexCount,
+) {
+  const tangentBasis = new Float32Array(vertexCount * 3);
+  const bitangentBasis = new Float32Array(vertexCount * 3);
+  const source = geometry?.index?.array;
+  const triangleCount = source
+    ? Math.floor(source.length / 3)
+    : Math.floor(vertexCount / 3);
+  for (let triangle = 0; triangle < triangleCount; triangle++) {
+    const ia = source ? Number(source[triangle * 3]) : triangle * 3;
+    const ib = source ? Number(source[triangle * 3 + 1]) : triangle * 3 + 1;
+    const ic = source ? Number(source[triangle * 3 + 2]) : triangle * 3 + 2;
+    if (ia >= vertexCount || ib >= vertexCount || ic >= vertexCount) continue;
+    const ax = attributeComponent(position, ia, 0);
+    const ay = attributeComponent(position, ia, 1);
+    const az = attributeComponent(position, ia, 2);
+    const abx = attributeComponent(position, ib, 0) - ax;
+    const aby = attributeComponent(position, ib, 1) - ay;
+    const abz = attributeComponent(position, ib, 2) - az;
+    const acx = attributeComponent(position, ic, 0) - ax;
+    const acy = attributeComponent(position, ic, 1) - ay;
+    const acz = attributeComponent(position, ic, 2) - az;
+    let tx = 1;
+    let ty = 0;
+    let tz = 0;
+    let bx = 0;
+    let by = 1;
+    let bz = 0;
+    if (uv) {
+      const ua = attributeComponent(uv, ia, 0);
+      const va = attributeComponent(uv, ia, 1);
+      const du1 = attributeComponent(uv, ib, 0) - ua;
+      const dv1 = attributeComponent(uv, ib, 1) - va;
+      const du2 = attributeComponent(uv, ic, 0) - ua;
+      const dv2 = attributeComponent(uv, ic, 1) - va;
+      const determinant = du1 * dv2 - du2 * dv1;
+      if (Math.abs(determinant) > 1e-12) {
+        const reciprocal = 1 / determinant;
+        tx = (abx * dv2 - acx * dv1) * reciprocal;
+        ty = (aby * dv2 - acy * dv1) * reciprocal;
+        tz = (abz * dv2 - acz * dv1) * reciprocal;
+        bx = (acx * du1 - abx * du2) * reciprocal;
+        by = (acy * du1 - aby * du2) * reciprocal;
+        bz = (acz * du1 - abz * du2) * reciprocal;
+      } else {
+        tx = ty = tz = bx = by = bz = 0;
+      }
+    }
+    for (const index of [ia, ib, ic]) {
+      tangentBasis[index * 3] += tx;
+      tangentBasis[index * 3 + 1] += ty;
+      tangentBasis[index * 3 + 2] += tz;
+      bitangentBasis[index * 3] += bx;
+      bitangentBasis[index * 3 + 1] += by;
+      bitangentBasis[index * 3 + 2] += bz;
+    }
+  }
+  const tangents = new Float32Array(vertexCount * 4);
+  for (let index = 0; index < vertexCount; index++) {
+    const normalValue = normalize3(
+      attributeComponent(normal, index, 0),
+      attributeComponent(normal, index, 1),
+      attributeComponent(normal, index, 2),
+    );
+    const offset = index * 3;
+    let tx = tangentBasis[offset];
+    let ty = tangentBasis[offset + 1];
+    let tz = tangentBasis[offset + 2];
+    const projection =
+      tx * normalValue[0] + ty * normalValue[1] + tz * normalValue[2];
+    tx -= normalValue[0] * projection;
+    ty -= normalValue[1] * projection;
+    tz -= normalValue[2] * projection;
+    let length = Math.hypot(tx, ty, tz);
+    if (length < 1e-8) {
+      const axis = Math.abs(normalValue[0]) < 0.8
+        ? [1, 0, 0]
+        : [0, 1, 0];
+      tx = axis[1] * normalValue[2] - axis[2] * normalValue[1];
+      ty = axis[2] * normalValue[0] - axis[0] * normalValue[2];
+      tz = axis[0] * normalValue[1] - axis[1] * normalValue[0];
+      length = Math.hypot(tx, ty, tz);
+    }
+    if (length < 1e-8) {
+      tx = 1;
+      ty = 0;
+      tz = 0;
+    } else {
+      tx /= length;
+      ty /= length;
+      tz /= length;
+    }
+    const crossX = normalValue[1] * tz - normalValue[2] * ty;
+    const crossY = normalValue[2] * tx - normalValue[0] * tz;
+    const crossZ = normalValue[0] * ty - normalValue[1] * tx;
+    const handedness =
+      crossX * bitangentBasis[offset] +
+      crossY * bitangentBasis[offset + 1] +
+      crossZ * bitangentBasis[offset + 2] < 0
+        ? -1
+        : 1;
+    tangents[index * 4] = tx;
+    tangents[index * 4 + 1] = ty;
+    tangents[index * 4 + 2] = tz;
+    tangents[index * 4 + 3] = handedness;
+  }
+  return {
+    count: vertexCount,
+    itemSize: 4,
+    normalized: false,
+    getX(index) { return tangents[index * 4]; },
+    getY(index) { return tangents[index * 4 + 1]; },
+    getZ(index) { return tangents[index * 4 + 2]; },
+    getW(index) { return tangents[index * 4 + 3]; },
   };
 }
 
@@ -599,10 +734,18 @@ function packGeometry(geometry, indexRange = null) {
   if (!position) return null;
   const sourceNormal = getPosition(geometry.attributes.normal);
   const uv = getPosition(geometry.attributes.uv);
-  const tangent = getPosition(geometry.attributes.tangent);
+  const sourceTangent = getPosition(geometry.attributes.tangent);
   const vertexCount = Math.max(0, Math.trunc(position.count));
   const normal = sourceNormal ??
     computeGeneratedNormals(geometry, position, vertexCount);
+  const tangent = sourceTangent ??
+    computeGeneratedTangents(
+      geometry,
+      position,
+      normal,
+      uv,
+      vertexCount,
+    );
   const vertexBytes = new Uint8Array(vertexCount * 48);
   const view = new DataView(vertexBytes.buffer);
   for (let index = 0; index < vertexCount; index++) {
@@ -621,33 +764,26 @@ function packGeometry(geometry, indexRange = null) {
     view.setFloat32(offset + 12, n[0], true);
     view.setFloat32(offset + 16, n[1], true);
     view.setFloat32(offset + 20, n[2], true);
-    if (tangent) {
-      view.setFloat32(
-        offset + 24,
-        attributeComponent(tangent, index, 0, 1),
-        true,
-      );
-      view.setFloat32(
-        offset + 28,
-        attributeComponent(tangent, index, 1),
-        true,
-      );
-      view.setFloat32(
-        offset + 32,
-        attributeComponent(tangent, index, 2),
-        true,
-      );
-      view.setFloat32(
-        offset + 36,
-        attributeComponent(tangent, index, 3, 1),
-        true,
-      );
-    } else {
-      view.setFloat32(offset + 24, 1, true);
-      view.setFloat32(offset + 28, 0, true);
-      view.setFloat32(offset + 32, 0, true);
-      view.setFloat32(offset + 36, 1, true);
-    }
+    view.setFloat32(
+      offset + 24,
+      attributeComponent(tangent, index, 0, 1),
+      true,
+    );
+    view.setFloat32(
+      offset + 28,
+      attributeComponent(tangent, index, 1),
+      true,
+    );
+    view.setFloat32(
+      offset + 32,
+      attributeComponent(tangent, index, 2),
+      true,
+    );
+    view.setFloat32(
+      offset + 36,
+      attributeComponent(tangent, index, 3, 1),
+      true,
+    );
     if (uv) {
       view.setFloat32(offset + 40, attributeComponent(uv, index, 0), true);
       view.setFloat32(offset + 44, attributeComponent(uv, index, 1), true);
@@ -1034,6 +1170,7 @@ export class SceneSyncBridge {
     this._staticAssetWorld = null;
     this._jitterEnabled = options.jitter !== false;
     this.legacyLightCompensation = 1;
+    this._rayTracingEnabled = true;
     this._unsupported = new UnsupportedFeatureRegistry(
       options.onUnsupportedFeature,
     );
@@ -1086,6 +1223,9 @@ export class SceneSyncBridge {
     this._deformedBlasResources = new Set();
     this._staticBlasGeometries = new Set();
     this._lastFrame = null;
+    this._flatScene = null;
+    this._flatSceneObjects = [];
+    this._flatSceneSignature = 0;
     this._gpuParticleSystems = new Set();
     this._syncPhaseMs = {
       collect: 0,
@@ -1097,6 +1237,14 @@ export class SceneSyncBridge {
       overlays: 0,
       total: 0,
     };
+    this._fastSyncEligible = false;
+    this._fastSyncObjects = null;
+    this._fastSyncMaterials = null;
+    this._fastSyncGeometries = null;
+    this._fastSyncLights = null;
+    this._fastSyncEnvironment = null;
+    this._instanceBytesScratch = null;
+    this._instanceViewScratch = null;
     this._textureUploader = new StandardTextureUploadCache(gpuDevice, {
       onUnsupportedFeature: (signal) => this._unsupportedFeature(
         signal.featureKey,
@@ -1977,6 +2125,14 @@ export class SceneSyncBridge {
   }
 
   _writeRayTracing(entries, geometryTables, materialFlagsByIndex = null) {
+    if (!this._rayTracingEnabled) {
+      return {
+        tlasSrv: 0,
+        rtInstanceMetaSrv: 0,
+        rtInstanceMetaBytes: null,
+        tlasUpdate: null,
+      };
+    }
     const adapter = this.gpu?.getAdapterInfo?.();
     if (!adapter?.features?.dxr || !this.gpu?.createBLAS || !this.gpu?.createTLAS) {
       return { tlasSrv: 0, rtInstanceMetaSrv: 0 };
@@ -2496,6 +2652,20 @@ export class SceneSyncBridge {
         ? Math.max(0, Math.min(1, finite(material.transmission)))
         : 0;
       const ior = Math.max(1, finite(material.ior, 1.5));
+      const encodeNormalScale = (value) => Math.max(
+        0,
+        Math.min(
+          255,
+          Math.round(
+            (Math.max(-2, Math.min(2, finite(value, 1))) + 2) * 63.75,
+          ),
+        ),
+      );
+      const packedNormalScales =
+        encodeNormalScale(material.normalScale?.x) |
+        (encodeNormalScale(material.normalScale?.y) << 8) |
+        (encodeNormalScale(material.clearcoatNormalScale?.x) << 16) |
+        (encodeNormalScale(material.clearcoatNormalScale?.y) << 24);
       const materialEnvUpload =
         this._textureUploader.resolveEnvironmentTexture(material.envMap);
       let extFlags = 0;
@@ -2503,6 +2673,9 @@ export class SceneSyncBridge {
       if (isBasicMaterial(material)) extFlags |= EXT_FLAG.UNLIT;
       if (material.vertexColors === true) extFlags |= EXT_FLAG.HAS_VERTEX_COLORS;
       if (clearcoat > 0.01) extFlags |= EXT_FLAG.CLEARCOAT;
+      if (material.clearcoatNormalMap) {
+        extFlags |= EXT_FLAG.CLEARCOAT_NORMAL;
+      }
       if (transmission > 0.01) extFlags |= EXT_FLAG.TRANSMISSION;
       if (isPhysicalMaterial(material)) extFlags |= EXT_FLAG.PHYSICAL;
       if (isLambertMaterial(material)) extFlags |= EXT_FLAG.LAMBERT;
@@ -2547,6 +2720,11 @@ export class SceneSyncBridge {
       materialExtView.setUint32(
         extOffset + 56,
         materialEnvFlags >>> 0,
+        true,
+      );
+      materialExtView.setUint32(
+        extOffset + 60,
+        packedNormalScales >>> 0,
         true,
       );
       if (hasUvTransform) uvTransformMaterialCount++;
@@ -2662,8 +2840,12 @@ export class SceneSyncBridge {
       }
       deformedVertexOffsetSrv = this._deformedVertexOffsetSrv;
     }
-    const instanceBytes = new Uint8Array(Math.max(1, entries.length) * INSTANCE_STRIDE);
+    const instanceBytes = new Uint8Array(
+      Math.max(1, entries.length) * INSTANCE_STRIDE,
+    );
     const instanceView = new DataView(instanceBytes.buffer);
+    this._instanceBytesScratch = instanceBytes;
+    this._instanceViewScratch = instanceView;
     for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const offset = index * INSTANCE_STRIDE;
@@ -3038,11 +3220,374 @@ export class SceneSyncBridge {
     };
   }
 
+  _tryFastSync(scene, camera, width, height) {
+    const previous = this._lastFrame;
+    if (!this._fastSyncEligible || !previous?.entries?.length ||
+        previous.entries.length !== this._fastSyncObjects.length) {
+      return null;
+    }
+    if (scene.environment !== this._fastSyncEnvironment.environment ||
+        scene.background !== this._fastSyncEnvironment.background ||
+        scene.fog != null) {
+      return null;
+    }
+    const environment = this._fastSyncEnvironment;
+    if (finite(scene.environmentIntensity, 1) !==
+          environment.environmentIntensity ||
+        finite(scene.backgroundIntensity, 1) !==
+          environment.backgroundIntensity ||
+        numericPropertyHash([
+          scene.background?.isColor === true
+            ? scene.background.r
+            : undefined,
+          scene.background?.isColor === true
+            ? scene.background.g
+            : undefined,
+          scene.background?.isColor === true
+            ? scene.background.b
+            : undefined,
+          scene.environmentRotation?.x,
+          scene.environmentRotation?.y,
+          scene.environmentRotation?.z,
+        ]) !== environment.colorSignature) {
+      return null;
+    }
+    for (const [index, entry] of previous.entries.entries()) {
+      const object = this._fastSyncObjects[index];
+      const material = Array.isArray(object?.material)
+        ? object.material[entry.materialGroupIndex]
+        : object?.material;
+      if (object !== entry.object ||
+          material !== entry.material ||
+          entry.geometry !== this._fastSyncGeometries[index] ||
+          object?.geometry !==
+            this._fastSyncObjectGeometries[index]) {
+        return null;
+      }
+      if (object.visible !== this._fastSyncVisibility[index] ||
+          numericPropertyHash([
+            material.color?.r,
+            material.color?.g,
+            material.color?.b,
+            material.emissive?.r,
+            material.emissive?.g,
+            material.emissive?.b,
+            material.emissiveIntensity,
+            material.roughness,
+            material.metalness,
+            material.clearcoat,
+            material.clearcoatRoughness,
+            material.transmission,
+            material.opacity,
+            material.alphaTest,
+            material.side,
+            material.transparent === true ? 1 : 0,
+            material.depthWrite === false ? 0 : 1,
+            material.blending,
+            material.map?.version,
+            material.normalMap?.version,
+            material.roughnessMap?.version,
+            material.metalnessMap?.version,
+            material.aoMap?.version,
+            material.emissiveMap?.version,
+            material.envMap?.version,
+            material.normalScale?.x,
+            material.normalScale?.y,
+            material.clearcoatNormalScale?.x,
+            material.clearcoatNormalScale?.y,
+          ]) !== this._fastSyncMaterialSignatures[index]) {
+        return null;
+      }
+    }
+    for (let index = 0; index < previous.lights.length; index++) {
+      const light = previous.lights[index];
+      if (this._fastSyncLights[index] !== light ||
+          numericPropertyHash([
+            light.color?.r,
+            light.color?.g,
+            light.color?.b,
+            light.intensity,
+            light.distance,
+            light.decay,
+            light.power,
+            light.visible === false ? 0 : 1,
+            light.target?.position?.x,
+            light.target?.position?.y,
+            light.target?.position?.z,
+            light.shadow?.radius,
+            light.shadow?.bias,
+          ]) !== this._fastSyncLightSignatures[index] ||
+          !matrixEqual(
+            matrixElements(light.matrixWorld),
+            this._fastSyncEnvironment.lightWorlds[index],
+          )) {
+        return null;
+      }
+    }
+    if (typeof this._updateSceneObjects === 'function') {
+      this._updateSceneObjects();
+    }
+    let anyChanged = false;
+    for (const object of this._fastSyncEnvironment.objects) {
+      const entries = this._fastSyncEnvironment.entriesByObject.get(object);
+      if (!entries?.length) continue;
+      const world = matrixElements(object.matrixWorld);
+      const priorWorld = this._fastSyncEnvironment.worlds.get(object);
+      if (!matrixEqual(world, priorWorld)) {
+        for (const entry of entries) {
+          entry.prevModelMatrix.set(entry.world);
+          entry.world.set(world);
+          entry.inverseTranspose.set(
+            transposeColumnMajor(invertColumnMajor(world), true),
+          );
+          entry.changed = true;
+        }
+        priorWorld.set(world);
+        anyChanged = true;
+      } else {
+        for (const entry of entries) entry.changed = false;
+      }
+    }
+    if (anyChanged) {
+      this._writeInstanceTableFast(previous.entries);
+    }
+    const currentCamera = cameraFrame(
+      camera,
+      width,
+      height,
+      this._frameIndex++,
+      this._jitterEnabled,
+      this._previousUnjitteredViewProj,
+    );
+    currentCamera.prevStandardGlProjMatrix =
+      this._previousStandardGlProjMatrix ??
+      currentCamera.standardGlProjMatrix;
+    currentCamera.prevViewProj = currentCamera.prevUnjitteredViewProj;
+    for (let index = 0; index < 16; index++) {
+      this._previousViewProj[index] =
+        currentCamera.viewProj[index];
+      this._previousUnjitteredViewProj[index] =
+        currentCamera.unjitteredViewProj[index];
+      this._previousStandardGlProjMatrix[index] =
+        currentCamera.standardGlProjMatrix[index];
+    }
+    this._syncPhaseMs.collect = 0;
+    this._syncPhaseMs.combinedGeometry = 0;
+    this._syncPhaseMs.rayTracing = 0;
+    this._syncPhaseMs.tables = 0;
+    this._syncPhaseMs.camera = 0;
+    this._syncPhaseMs.materials = 0;
+    this._syncPhaseMs.overlays = 0;
+    this._syncPhaseMs.total = 0;
+    const frame = {
+      ...previous,
+      cameraState: currentCamera,
+      frameIndex: this._frameIndex,
+      syncPhaseMs: { ...this._syncPhaseMs },
+    };
+    this._lastFrame = frame;
+    return frame;
+  }
+
+  _writeInstanceTableFast(entries) {
+    if (!this._instanceBuffer || !this._instanceBytesScratch ||
+        !this._instanceViewScratch) {
+      return;
+    }
+    const view = this._instanceViewScratch;
+    const bytes = this._instanceBytesScratch;
+    for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      const offset = index * INSTANCE_STRIDE;
+      for (let value = 0; value < 16; value++) {
+        view.setFloat32(
+          offset + value * 4,
+          entry.world[value],
+          true,
+        );
+        view.setFloat32(
+          offset + 64 + value * 4,
+          entry.inverseTranspose[value],
+          true,
+        );
+        view.setFloat32(
+          offset + 176 + value * 4,
+          entry.prevModelMatrix[value],
+          true,
+        );
+      }
+    }
+    this.gpu.writeBuffer(
+      this._instanceBuffer,
+      0,
+      bytes,
+    );
+  }
+
+  _cacheFastSyncState(scene, frame) {
+    const entries = frame?.entries ?? [];
+    const eligible =
+      entries.length > 0 &&
+      entries.length <= 128 &&
+      entries.every((entry) =>
+        entry.sourceInstanceIndex < 0 &&
+        !entry.isDeformedMesh &&
+        !entry.material?.envMap,
+      ) &&
+      Number(frame.particleCount || 0) === 0 &&
+      Number(frame.alphaParticleCount || 0) === 0 &&
+      Number(frame.additiveParticleCount || 0) === 0 &&
+      Number(frame.lineSegmentCount || 0) === 0 &&
+      Number(frame.spriteCount || 0) === 0 &&
+      Number(frame.gpuParticleSystemCount || 0) === 0 &&
+      Number(frame.texturePendingSources || 0) === 0 &&
+      this._flatScene === scene;
+    this._fastSyncEligible = eligible;
+    if (!eligible) return;
+    const objects = [];
+    const seen = new Set();
+    const entriesByObject = new Map();
+    const worlds = new Map();
+    for (const entry of entries) {
+      if (!seen.has(entry.object)) {
+        seen.add(entry.object);
+        objects.push(entry.object);
+        entriesByObject.set(entry.object, []);
+        worlds.set(entry.object, new Float32Array(entry.world));
+      }
+      entriesByObject.get(entry.object).push(entry);
+    }
+    this._fastSyncObjects = entries.map((entry) => entry.object);
+    this._fastSyncMaterials = entries.map((entry) => entry.material);
+    this._fastSyncGeometries = entries.map((entry) => entry.geometry);
+    this._fastSyncObjectGeometries =
+      entries.map((entry) => entry.object.geometry);
+    this._fastSyncVisibility =
+      entries.map((entry) => entry.object.visible);
+    this._fastSyncMaterialSignatures = entries.map((entry) => {
+      const material = entry.material;
+      return numericPropertyHash([
+        material.color?.r,
+        material.color?.g,
+        material.color?.b,
+        material.emissive?.r,
+        material.emissive?.g,
+        material.emissive?.b,
+        material.emissiveIntensity,
+        material.roughness,
+        material.metalness,
+        material.clearcoat,
+        material.clearcoatRoughness,
+        material.transmission,
+        material.opacity,
+        material.alphaTest,
+        material.side,
+        material.transparent === true ? 1 : 0,
+        material.depthWrite === false ? 0 : 1,
+        material.blending,
+        material.map?.version,
+        material.normalMap?.version,
+        material.roughnessMap?.version,
+        material.metalnessMap?.version,
+        material.aoMap?.version,
+        material.emissiveMap?.version,
+        material.envMap?.version,
+        material.normalScale?.x,
+        material.normalScale?.y,
+        material.clearcoatNormalScale?.x,
+        material.clearcoatNormalScale?.y,
+      ]);
+    });
+    this._fastSyncLights = [...(frame.lights ?? [])];
+    this._fastSyncLightSignatures = this._fastSyncLights.map((light) =>
+      numericPropertyHash([
+        light.color?.r,
+        light.color?.g,
+        light.color?.b,
+        light.intensity,
+        light.distance,
+        light.decay,
+        light.power,
+        light.visible === false ? 0 : 1,
+        light.target?.position?.x,
+        light.target?.position?.y,
+        light.target?.position?.z,
+        light.shadow?.radius,
+        light.shadow?.bias,
+      ])
+    );
+    this._fastSyncEnvironment = {
+      environment: scene.environment ?? null,
+      background: scene.background ?? null,
+      environmentIntensity: finite(scene.environmentIntensity, 1),
+      backgroundIntensity: finite(scene.backgroundIntensity, 1),
+      colorSignature: numericPropertyHash([
+        scene.background?.isColor === true ? scene.background.r : undefined,
+        scene.background?.isColor === true ? scene.background.g : undefined,
+        scene.background?.isColor === true ? scene.background.b : undefined,
+        scene.environmentRotation?.x,
+        scene.environmentRotation?.y,
+        scene.environmentRotation?.z,
+      ]),
+      lightWorlds: this._fastSyncLights.map((light) =>
+        matrixElements(light.matrixWorld)
+      ),
+      objects,
+      entriesByObject,
+      worlds,
+    };
+  }
+
   sync(scene, camera) {
     const syncStarted = performance.now();
     const width = Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280));
     const height = Math.max(1, Math.trunc(scene?._casimirHeight ?? 720));
     const directChildren = Array.isArray(scene?.children) ? scene.children : [];
+    let structureSignature = this._flatSceneObjects.length;
+    for (const object of this._flatSceneObjects) {
+      structureSignature = Math.imul(
+        structureSignature ^
+          (Number(object?.children?.length) || 0) ^
+          (object?.visible === false ? 1 : 0),
+        16777619,
+      );
+    }
+    if (scene !== this._flatScene ||
+        structureSignature !== this._flatSceneSignature ||
+        this._flatSceneObjects.length === 0) {
+      const flattened = [];
+      if (typeof scene?.traverse === 'function') {
+        scene.traverse((object) => flattened.push(object));
+      } else {
+        const flatten = (object) => {
+          if (!object) return;
+          flattened.push(object);
+          if (Array.isArray(object.children)) {
+            object.children.forEach(flatten);
+          }
+        };
+        directChildren.forEach(flatten);
+      }
+      this._flatScene = scene;
+      this._flatSceneObjects = flattened;
+      structureSignature = flattened.length;
+      for (const object of flattened) {
+        structureSignature = Math.imul(
+          structureSignature ^
+            (Number(object?.children?.length) || 0) ^
+            (object?.visible === false ? 1 : 0),
+          16777619,
+        );
+      }
+      this._flatSceneSignature = structureSignature;
+    }
+    const fastFrame = this._tryFastSync(
+      scene,
+      camera,
+      Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280)),
+      Math.max(1, Math.trunc(scene?._casimirHeight ?? 720)),
+    );
+    if (fastFrame) return fastFrame;
     const staticAssets = directChildren.filter(
       (object) => object?.visible !== false && object?.isCasimirMeshletAsset,
     );
@@ -3630,16 +4175,8 @@ export class SceneSyncBridge {
       }
     };
     const collectStarted = performance.now();
-    if (typeof scene?.traverse === 'function') {
-      scene.traverse(collect);
-    } else {
-      const collectRecursive = (object) => {
-        collect(object);
-        if (Array.isArray(object?.children)) {
-          object.children.forEach(collectRecursive);
-        }
-      };
-      directChildren.forEach(collectRecursive);
+    for (const object of this._flatSceneObjects) {
+      collect(object);
     }
     this._syncPhaseMs.collect = performance.now() - collectStarted;
     const ambientColor = [0, 0, 0];
@@ -3834,6 +4371,7 @@ export class SceneSyncBridge {
       this._staticAssetWorld = new Float32Array(staticAssetWorld);
     }
     this._lastFrame = frame;
+    this._cacheFastSyncState(scene, frame);
     return frame;
   }
 

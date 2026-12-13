@@ -39,6 +39,7 @@ export const EXT_FLAG = Object.freeze({
   PHYSICAL: 1 << 5,
   LAMBERT: 1 << 6,
   PHONG: 1 << 7,
+  CLEARCOAT_NORMAL: 1 << 8,
 });
 
 export function encodeGBufferFeatureFlags(instanceFlags = 0, materialFlags = 0) {

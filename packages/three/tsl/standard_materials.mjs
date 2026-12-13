@@ -202,6 +202,11 @@ const isMetalAlphaInverted = flagTest(
   0x1000,
   0x1000,
 );
+const hasClearcoatNormal = flagTest(
+  'CasimirHasClearcoatNormal',
+  0x100,
+  0x100,
+);
 
 function transformMaterialUv(extSrv, materialIndex, uv, extFlags) {
   return hlslFn(
@@ -549,6 +554,25 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
   );
 }
 
+function loadNormalScales(tableSrv, materialIndex) {
+  return hlslFn(
+    `float4 CasimirLoadNormalScales(uint tableSrv, uint materialIndex) {
+  if (tableSrv == 0u) return float4(1.0, 1.0, 1.0, 1.0);
+  ByteAddressBuffer table = ResourceDescriptorHeap[
+      NonUniformResourceIndex(tableSrv)];
+  uint packed = table.Load(materialIndex * 64u + 60u);
+  return (float4(
+      (float)(packed & 255u),
+      (float)((packed >> 8u) & 255u),
+      (float)((packed >> 16u) & 255u),
+      (float)((packed >> 24u) & 255u)) / 63.75) - 2.0;
+}`,
+    [tableSrv, materialIndex],
+    'vec4',
+    { name: 'CasimirLoadNormalScales', wgslFallback: vec4(1, 1, 1, 1) },
+  );
+}
+
 function frontFaceNormal(worldNormal, frontFace, flags) {
   return hlslFn(
     `float3 CasimirFrontFaceNormal(float3 normal, bool frontFace, uint flags) {
@@ -609,6 +633,10 @@ function materialCommon() {
     frameMaterialExtSrv,
     materialIndex,
   );
+  const normalScales = loadNormalScales(
+    frameMaterialExtSrv,
+    materialIndex,
+  );
   const hasClearcoat = hlslFn(
     `bool CasimirHasClearcoat(uint flags) {
   return (flags & 8u) != 0u;
@@ -652,8 +680,14 @@ function materialCommon() {
   );
   const geometricNormal = frontFaceNormal(worldNormal, frontFace, flags);
   const geometricTangent = frontFaceTangent(worldTangent, frontFace, flags);
+  const scaledNormalTex = vec4(
+    normalTex.r.mul(normalScales.x),
+    normalTex.g.mul(normalScales.y),
+    normalTex.b,
+    normalTex.a,
+  );
   const worldNormalDecoded = decodeNormal(
-    normalTex,
+    scaledNormalTex,
     geometricNormal,
     geometricTangent,
     flags,

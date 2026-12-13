@@ -228,6 +228,54 @@ function invokeRenderCallbacks(entry, phase, frame, scene, camera) {
   }
 }
 
+function cacheRenderCallbacks(entry, scene) {
+  const callbacks = [];
+  if (typeof scene?.traverse !== 'function') {
+    entry.fastPathCallbacks = callbacks;
+    return;
+  }
+  scene.traverse((object) => {
+    if (typeof object?.onBeforeRender === 'function' ||
+        typeof object?.onAfterRender === 'function') {
+      callbacks.push(object);
+    }
+  });
+  entry.fastPathCallbacks = callbacks;
+}
+
+function invokeCachedRenderCallbacks(entry, phase, scene, camera) {
+  for (const object of entry.fastPathCallbacks) {
+    const callback = object?.[phase];
+    if (typeof callback !== 'function') continue;
+    try {
+      callback.call(
+        object,
+        entry.renderer,
+        scene,
+        camera,
+        object.geometry,
+        object.material,
+        null,
+      );
+    } catch (error) {
+      recordRenderError(entry, `${phase}-callback`, error);
+    }
+  }
+}
+
+function sceneStructureSignature(scene) {
+  let signature = Number(scene?.children?.length) || 0;
+  for (const child of scene?.children ?? []) {
+    signature = Math.imul(
+      signature ^
+        (Number(child?.children?.length) || 0) ^
+        (child?.visible === false ? 1 : 0),
+      16777619,
+    );
+  }
+  return signature >>> 0;
+}
+
 function readEep(window) {
   const candidates = [
     window?.__casimirEEP,
@@ -715,6 +763,9 @@ export class ThreeHijackController {
     );
     this._devtools = null;
     this._threeProperty = null;
+    this._contextCanvases = new Set();
+    this._contextGate = null;
+    this._multiCanvasBypass = false;
     this._isThreeHijackController = true;
   }
 
@@ -758,6 +809,7 @@ export class ThreeHijackController {
   }
 
   install() {
+    this._installCanvasContextGate();
     if (this._options.captureChannels.includes('devtools')) {
       this._installDevtoolsChannel();
     }
@@ -765,6 +817,54 @@ export class ThreeHijackController {
       this._installWindowThreeChannel();
     }
     return this;
+  }
+
+  _installCanvasContextGate() {
+    const prototype = this._window.HTMLCanvasElement?.prototype;
+    if (!prototype || typeof prototype.getContext !== 'function' ||
+        this._contextGate) {
+      return;
+    }
+    const original = prototype.getContext;
+    const controller = this;
+    const wrapped = function casimirTrackCanvasContext(type, ...args) {
+      const context = original.call(this, type, ...args);
+      const normalized = String(type || '').toLowerCase();
+      if (context &&
+          (normalized === 'webgl' ||
+           normalized === 'webgl2' ||
+           normalized === 'experimental-webgl' ||
+           normalized === 'webgpu')) {
+        controller._contextCanvases.add(this);
+      }
+      return context;
+    };
+    try {
+      Object.defineProperty(prototype, 'getContext', {
+        configurable: true,
+        writable: true,
+        value: wrapped,
+      });
+      this._contextGate = { prototype, original, wrapped };
+    } catch {
+      this._contextGate = null;
+    }
+  }
+
+  _restoreCanvasContextGate() {
+    const gate = this._contextGate;
+    if (!gate) return;
+    if (gate.prototype.getContext === gate.wrapped) {
+      try {
+        Object.defineProperty(gate.prototype, 'getContext', {
+          configurable: true,
+          writable: true,
+          value: gate.original,
+        });
+      } catch {}
+    }
+    this._contextGate = null;
+    this._contextCanvases.clear();
   }
 
   getMode() {
@@ -783,6 +883,8 @@ export class ThreeHijackController {
     this._mode = mode;
     if (mode === 'off' && previousMode !== 'off') {
       for (const entry of this._renderers.values()) {
+        entry.stateDirty = true;
+        entry.steadyFastPathActive = false;
         this._restoreNativeRendererState(entry);
       }
     } else if (mode !== 'off') {
@@ -797,6 +899,15 @@ export class ThreeHijackController {
     return {
       installed: this._installed,
       mode: this._mode,
+      multiCanvasBypass: this._multiCanvasBypass,
+      active3dCanvasCount: Number(this._active3dCanvasCount || 0),
+      activeContextCount: Number(this._activeContextCount || 0),
+      fallbackReason: this._multiCanvasBypass
+        ? 'multi-canvas-unsupported'
+        : null,
+      activeBackend: this._multiCanvasBypass
+        ? 'native-multi-canvas-bypass'
+        : null,
       options: {
         ignoreOnBeforeCompile: this._options.ignoreOnBeforeCompile,
         bypassPostProcessing: this._options.bypassPostProcessing,
@@ -833,6 +944,7 @@ export class ThreeHijackController {
         dryRunFailure: entry.dryRunFailure,
         hotSwapSucceeded: entry.hotSwapSucceeded,
         hotSwapFrame: entry.hotSwapFrame,
+        steadyFastPathActive: entry.steadyFastPathActive,
         hybridImportCount: entry.hybridImports.size,
         hybridImportFailures: entry.hybridImportFailures,
         renderPhaseMs: { ...entry.renderPhaseMs },
@@ -923,6 +1035,19 @@ export class ThreeHijackController {
       clearColorTarget: null,
       clearColor: [NaN, NaN, NaN],
       clearAlpha: NaN,
+      stateDirty: true,
+      drawingBufferWidth:
+        Math.max(0, Number(renderer.domElement?.width) || 0),
+      drawingBufferHeight:
+        Math.max(0, Number(renderer.domElement?.height) || 0),
+      cachedRenderTarget: null,
+      cachedViewport: null,
+      cachedScissor: null,
+      cachedScissorTest: false,
+      steadyFastPathActive: false,
+      fastPathScene: null,
+      fastPathSceneSignature: -1,
+      fastPathCallbacks: [],
       toneMapping: NaN,
       toneMappingExposure: NaN,
       outputColorSpace: '',
@@ -964,6 +1089,7 @@ export class ThreeHijackController {
       fallbackReported: false,
     };
     this._renderers.set(entry.id, entry);
+    this._evaluateMultiCanvasSupport();
     this._updateNativeBudget();
     this._hookRendererMethods(entry);
     this._installLegacyLightProbe(entry);
@@ -983,7 +1109,9 @@ export class ThreeHijackController {
       this._releaseRenderer(entry, false);
     }
     this._renderers.clear();
+    this._evaluateMultiCanvasSupport();
     this._updateNativeBudget();
+    this._restoreCanvasContextGate();
     this._restoreWindowThreeChannel();
     this._restoreDevtoolsChannel();
     if (this._window.__casimirHijack === this) {
@@ -1207,8 +1335,17 @@ export class ThreeHijackController {
     this._replaceMethod(entry, 'setSize', function hijackedSetSize(
       width, height, updateStyle,
     ) {
+      entry.stateDirty = true;
       const result = entry.originalMethods.get('setSize')
         .call(entry.renderer, width, height, updateStyle);
+      entry.drawingBufferWidth = Math.max(
+        0,
+        Number(entry.renderer.domElement?.width) || 0,
+      );
+      entry.drawingBufferHeight = Math.max(
+        0,
+        Number(entry.renderer.domElement?.height) || 0,
+      );
       entry.casimirRenderer?.setSize?.(
         Math.max(1, Math.trunc(width)),
         Math.max(1, Math.trunc(height)),
@@ -1218,8 +1355,17 @@ export class ThreeHijackController {
     this._replaceMethod(entry, 'setPixelRatio', function hijackedSetPixelRatio(
       ratio,
     ) {
+      entry.stateDirty = true;
       const result = entry.originalMethods.get('setPixelRatio')
         .call(entry.renderer, ratio);
+      entry.drawingBufferWidth = Math.max(
+        0,
+        Number(entry.renderer.domElement?.width) || 0,
+      );
+      entry.drawingBufferHeight = Math.max(
+        0,
+        Number(entry.renderer.domElement?.height) || 0,
+      );
       entry.casimirRenderer?.setPixelRatio?.(ratio);
       return result;
     });
@@ -1236,6 +1382,23 @@ export class ThreeHijackController {
       const controller = entry.renderer.__casimirHijackController;
       return controller._disposeRenderer(entry);
     });
+    for (const name of [
+      'setViewport',
+      'setScissor',
+      'setScissorTest',
+      'setRenderTarget',
+    ]) {
+      if (typeof renderer[name] !== 'function') continue;
+      this._replaceMethod(
+        entry,
+        name,
+        function hijackedRenderState(...args) {
+          entry.stateDirty = true;
+          return entry.originalMethods.get(name)
+            .call(entry.renderer, ...args);
+        },
+      );
+    }
     if (entry.rendererApi === 'webgpu') {
       if (typeof renderer.init === 'function') {
         this._replaceMethod(entry, 'init', function hijackedInit(...args) {
@@ -1403,6 +1566,11 @@ export class ThreeHijackController {
     this._releaseNativeCanvasState(entry);
     entry.activeBackend = 'webgl-passthrough';
     entry.fallbackReason = null;
+    entry.stateDirty = true;
+    entry.steadyFastPathActive = false;
+    entry.fastPathScene = null;
+    entry.fastPathSceneSignature = -1;
+    entry.fastPathCallbacks = [];
     entry.hotSwapSucceeded = false;
     entry.hotSwapFrame = -1;
     entry.dryRunPassed = false;
@@ -1539,24 +1707,91 @@ export class ThreeHijackController {
         entry.capturedScenes.length < 64) {
       entry.capturedScenes.push(scene);
     }
+    const structureSignature = sceneStructureSignature(scene);
+    const canUseSteadyFastPath =
+      entry.steadyFastPathActive === true &&
+      entry.hotSwapSucceeded === true &&
+      String(entry.activeBackend).startsWith('d3d12') &&
+      entry.stateDirty !== true &&
+      this._mode !== 'off' &&
+      this._mode !== 'track1-only' &&
+      entry.fastPathScene === scene &&
+      entry.fastPathSceneSignature === structureSignature &&
+      !entry.casimirRenderer?._dryRunPending;
+    if (canUseSteadyFastPath) {
+      entry.frameCount++;
+      entry.frameStatsCache = null;
+      entry.frameStatsCacheFrame = -1;
+      const fastStart = performance.now();
+      try {
+        prepareSceneMatrices(scene, camera);
+        invokeCachedRenderCallbacks(
+          entry,
+          'onBeforeRender',
+          scene,
+          camera,
+        );
+        const result = entry.casimirRenderer.render(scene, camera);
+        const fastEnd = performance.now();
+        entry.renderPhaseMs = {
+          sync: 0,
+          environment: 0,
+          render: fastEnd - fastStart,
+          total: fastEnd - fastStart,
+        };
+        invokeCachedRenderCallbacks(
+          entry,
+          'onAfterRender',
+          scene,
+          camera,
+        );
+        entry.d3d12Frames++;
+        return result;
+      } catch (error) {
+        entry.stateDirty = true;
+        entry.steadyFastPathActive = false;
+        recordRenderError(entry, 'steady-fast-path', error);
+        return this._renderWebGl(entry, scene, camera, false);
+      }
+    }
     entry.frameCount++;
     entry.frameStatsCache = null;
     entry.frameStatsCacheFrame = -1;
     prepareSceneMatrices(scene, camera);
-    const renderTarget = typeof entry.renderer.getRenderTarget === 'function'
-      ? entry.renderer.getRenderTarget()
-      : null;
-    let viewport = null;
-    let scissor = null;
-    try {
-      viewport = entry.renderer.getViewport?.() || null;
-      scissor = entry.renderer.getScissor?.() || null;
-    } catch {}
-    const scissorTest = entry.renderer.getScissorTest?.() === true;
-    const drawingWidth = Number(entry.renderer.getContext?.().drawingBufferWidth ||
-      entry.renderer.domElement?.width || 0);
-    const drawingHeight = Number(entry.renderer.getContext?.().drawingBufferHeight ||
-      entry.renderer.domElement?.height || 0);
+    if (entry.stateDirty) {
+      entry.cachedRenderTarget =
+        typeof entry.renderer.getRenderTarget === 'function'
+          ? entry.renderer.getRenderTarget()
+          : null;
+      try {
+        entry.cachedViewport =
+          entry.renderer.getViewport?.() || null;
+        entry.cachedScissor =
+          entry.renderer.getScissor?.() || null;
+      } catch {
+        entry.cachedViewport = null;
+        entry.cachedScissor = null;
+      }
+      entry.cachedScissorTest =
+        entry.renderer.getScissorTest?.() === true;
+      entry.drawingBufferWidth = Number(
+        entry.renderer.getContext?.().drawingBufferWidth ||
+        entry.renderer.domElement?.width ||
+        0,
+      );
+      entry.drawingBufferHeight = Number(
+        entry.renderer.getContext?.().drawingBufferHeight ||
+        entry.renderer.domElement?.height ||
+        0,
+      );
+      entry.stateDirty = false;
+    }
+    const renderTarget = entry.cachedRenderTarget;
+    const viewport = entry.cachedViewport;
+    const scissor = entry.cachedScissor;
+    const scissorTest = entry.cachedScissorTest;
+    const drawingWidth = entry.drawingBufferWidth;
+    const drawingHeight = entry.drawingBufferHeight;
     const compositeViewport = scissorTest ||
       entry.renderer.autoClear === false ||
       (viewport && (
@@ -1755,7 +1990,7 @@ export class ThreeHijackController {
       entry.fallbackReason = 'warmup-pending';
       return this._renderWebGl(entry, scene, camera, false);
     }
-    const phaseStart = performance.now();
+      const phaseStart = performance.now();
     this._syncRendererState(entry);
     const phaseSync = performance.now();
     this._captureEnvironmentReadback(entry, scene);
@@ -1810,6 +2045,11 @@ export class ThreeHijackController {
         entry.eepRoute = routeDecision;
         entry.hotSwapSucceeded = true;
         entry.hotSwapFrame = entry.frameCount;
+        entry.steadyFastPathActive = true;
+        entry.fastPathScene = scene;
+        entry.fastPathSceneSignature =
+          sceneStructureSignature(scene);
+        cacheRenderCallbacks(entry, scene);
         this._reportWarmup(entry);
         return result;
       }
@@ -1824,6 +2064,12 @@ export class ThreeHijackController {
   }
 
   _updateNativeBudget() {
+    if (this._multiCanvasBypass) {
+      for (const entry of this._renderers.values()) {
+        entry.nativeBudgetAllowed = false;
+      }
+      return;
+    }
     const entries = [...this._renderers.values()]
       .sort((left, right) => scenePixelArea(right.renderer) -
         scenePixelArea(left.renderer));
@@ -1840,6 +2086,80 @@ export class ThreeHijackController {
         entry.fallbackReason = 'secondary-canvas-budget';
       }
     });
+  }
+
+  _evaluateMultiCanvasSupport() {
+    const document = this._window.document;
+    const activeEntries = [...this._renderers.values()].filter((entry) => {
+      const canvas = entry.renderer?.domElement;
+      return !entry.disposed &&
+        scenePixelArea(entry.renderer) >= 64 * 64 &&
+        canvas?.ownerDocument === document &&
+        canvas.isConnected !== false;
+    });
+    const contexts = new Set();
+    for (const entry of activeEntries) {
+      contexts.add(entry.renderer.domElement);
+    }
+    for (const canvas of this._contextCanvases) {
+      if (canvas?.ownerDocument === document &&
+          canvas.isConnected !== false &&
+          Math.max(0, Number(canvas.width) || 0) >= 64 &&
+          Math.max(0, Number(canvas.height) || 0) >= 64) {
+        contexts.add(canvas);
+      }
+    }
+    const multiCanvas =
+      activeEntries.length >= 2 || contexts.size >= 2;
+    if (multiCanvas && !this._multiCanvasBypass) {
+      this._multiCanvasBypass = true;
+      for (const entry of this._renderers.values()) {
+        this._releaseHybridImports(entry);
+        this._restoreNativeRendererState(entry);
+        entry.nativePassthrough = true;
+        entry.activeBackend = 'native-multi-canvas-bypass';
+        entry.fallbackReason = 'multi-canvas-unsupported';
+        entry.steadyFastPathActive = false;
+        entry.stateDirty = true;
+        this._reportStableFallback(
+          entry,
+          'multi-canvas-unsupported',
+        );
+      }
+      try {
+        this._window.casimir?.reportThreeWarmup?.(JSON.stringify({
+          phase: 'fallback',
+          ready: false,
+          stable: true,
+          activeBackend: 'native-multi-canvas-bypass',
+          fallbackReason: 'multi-canvas-unsupported',
+          active3dCanvasCount: activeEntries.length,
+          activeContextCount: contexts.size,
+          debuggerCanDetach: true,
+        }));
+      } catch {}
+    } else if (multiCanvas) {
+      for (const entry of this._renderers.values()) {
+        if (entry.activeBackend === 'native-multi-canvas-bypass') continue;
+        this._releaseHybridImports(entry);
+        this._restoreNativeRendererState(entry);
+        entry.nativePassthrough = true;
+        entry.activeBackend = 'native-multi-canvas-bypass';
+        entry.fallbackReason = 'multi-canvas-unsupported';
+        entry.steadyFastPathActive = false;
+        entry.stateDirty = true;
+      }
+    } else if (!multiCanvas && this._multiCanvasBypass) {
+      this._multiCanvasBypass = false;
+      for (const entry of this._renderers.values()) {
+        entry.nativePassthrough = false;
+        entry.fallbackReported = false;
+        entry.fallbackReason = null;
+        entry.stateDirty = true;
+      }
+    }
+    this._active3dCanvasCount = activeEntries.length;
+    this._activeContextCount = contexts.size;
   }
 
   _renderWebGl(entry, scene, camera, submitCamera) {
@@ -1987,6 +2307,10 @@ export class ThreeHijackController {
       label: String(warmup.label || ''),
       ready,
       activeBackend: entry.activeBackend,
+      steadyFastPathActive: ready &&
+        entry.steadyFastPathActive === true,
+      debuggerCanDetach: ready &&
+        entry.steadyFastPathActive === true,
     };
     const serialized = JSON.stringify(payload);
     if (serialized === entry.lastWarmupReport) return;
@@ -2010,6 +2334,7 @@ export class ThreeHijackController {
         stable: true,
         activeBackend: entry.activeBackend,
         fallbackReason: reason,
+        debuggerCanDetach: true,
       }));
     } catch {}
   }
@@ -2044,6 +2369,10 @@ export class ThreeHijackController {
       'setSize',
       'setPixelRatio',
       'setClearColor',
+      'setViewport',
+      'setScissor',
+      'setScissorTest',
+      'setRenderTarget',
       'dispose',
     ]) {
       this._restoreMethod(entry, name);
@@ -2067,6 +2396,7 @@ export class ThreeHijackController {
     } catch {}
     this._attachedRenderers.delete(entry.renderer);
     this._renderers.delete(entry.id);
+    this._evaluateMultiCanvasSupport();
     this._updateNativeBudget();
     return result;
   }

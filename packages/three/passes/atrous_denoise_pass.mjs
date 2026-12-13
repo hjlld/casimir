@@ -349,6 +349,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
   float3 reflectionRadiance = reflection;
+  float3 legacyContribution = 0.0;
   uint materialExtSrv = frame.Load(1104u);
   if (materialExtSrv != 0u) {
     ByteAddressBuffer materialExt = ResourceDescriptorHeap[
@@ -365,7 +366,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       if ((materialEnvFlags & 4u) != 0u) {
         materialReflection = refract(-viewDirection, normal, 0.95);
       }
-      float materialLod = roughness * roughness * 5.0;
+      // Lambert/Phong envMap is evaluated as Three.js' sharp legacy
+      // reflection and must not inherit the PBR roughness response.
+      bool legacyReflectionMaterial =
+          (materialExtFlags & 0xC0u) != 0u;
+      float materialLod =
+          legacyReflectionMaterial ? 0.0 : roughness * roughness * 5.0;
       float3 materialSpecular;
       if ((materialEnvFlags & 2u) != 0u) {
         TextureCube<float4> materialCube = ResourceDescriptorHeap[
@@ -384,16 +390,21 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             materialLod).rgb;
       }
       materialSpecular *= envIntensity;
-      // Lambert/Phong envMap is a legacy reflection term. Adding it as both
-      // diffuse irradiance and PBR specular doubles the environment energy
-      // compared with the native renderer.
-      bool legacyReflectionMaterial =
-          (materialExtFlags & 0xC0u) != 0u;
-      if (!legacyReflectionMaterial) {
+      if (legacyReflectionMaterial) {
+        uint legacyCombine = (materialEnvFlags >> 3u) & 3u;
+        float legacyReflectivity =
+            (float)((materialEnvFlags >> 8u) & 255u) / 255.0;
+        float3 legacyRadiance = materialSpecular;
+        if (legacyCombine < 1u) {
+          legacyRadiance *= albedo;
+        }
+        legacyContribution = legacyRadiance *
+            legacyReflectivity * (1.0 - metallic) * 0.55;
+      } else {
         indirect += materialSpecular * (1.0 - metallic) * albedo *
             indirectAo;
+        reflectionRadiance = max(reflectionRadiance, materialSpecular);
       }
-      reflectionRadiance = max(reflectionRadiance, materialSpecular);
     }
   }
   uint envMapSrv = frame.Load(1112u);
@@ -456,6 +467,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         clearcoatFresnel * clearcoatResponse;
   }
   float3 color = directTotal + indirect + reflectionContribution;
+  color += legacyContribution;
   if (debugView == 7u) color = directTotal;
   if (debugView == 8u) {
     color = directTotal + indirect;
