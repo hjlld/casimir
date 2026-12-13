@@ -1,7 +1,11 @@
 import { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
 import { setCubeUvReadback } from './environment_texture_cache.mjs';
 import { UnsupportedFeatureRegistry } from './unsupported_feature_registry.mjs';
-import { ThreeDialectExtractor } from './three_dialect_extractor.mjs';
+import {
+  ThreeDialectExtractor,
+  materialFamily,
+} from './three_dialect_extractor.mjs';
+import { CasimirEffectComposer } from './post_processing.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -91,11 +95,18 @@ function materialList(object) {
 
 function runtimeObjectType(object) {
   if (!object) return 'Object3D';
+  if (object.isClippingGroup === true ||
+      object.type === 'ClippingGroup') {
+    return 'ClippingGroup';
+  }
+  if (object.isLOD === true) return 'LOD';
+  if (object.isBatchedMesh === true) return 'BatchedMesh';
   if (object.isInstancedMesh === true) return 'InstancedMesh';
   if (object.isSkinnedMesh === true) return 'SkinnedMesh';
   if (object.isMesh === true) return 'Mesh';
   if (object.isPoints === true) return 'Points';
   if (object.isLineSegments === true) return 'LineSegments';
+  if (object.isLineLoop === true) return 'LineLoop';
   if (object.isLine === true) return 'Line';
   if (object.isSprite === true) return 'Sprite';
   return String(object.type || 'Object3D');
@@ -105,25 +116,7 @@ function runtimeMaterialType(material) {
   if (!material) return '';
   if (material.isRawShaderMaterial === true) return 'RawShaderMaterial';
   if (material.isShaderMaterial === true) return 'ShaderMaterial';
-  const nodeMaterialAliases = [
-    ['isMeshPhysicalNodeMaterial', 'MeshPhysicalMaterial'],
-    ['isMeshStandardNodeMaterial', 'MeshStandardMaterial'],
-    ['isMeshLambertNodeMaterial', 'MeshLambertMaterial'],
-    ['isMeshPhongNodeMaterial', 'MeshPhongMaterial'],
-    ['isMeshBasicNodeMaterial', 'MeshBasicMaterial'],
-  ];
-  for (const [flag, type] of nodeMaterialAliases) {
-    if (material[flag] === true) return type;
-  }
-  const declaredType = String(material.type || '');
-  if (declaredType.endsWith('NodeMaterial')) {
-    const tierAType = declaredType.replace(/NodeMaterial$/, 'Material');
-    if (TIER_A_MATERIALS.has(tierAType)) return tierAType;
-  }
-  for (const name of TIER_A_MATERIALS) {
-    if (material[`is${name}`] === true) return name;
-  }
-  return String(material.type || 'UnknownMaterial');
+  return materialFamily(material);
 }
 
 function hasCustomNodeMaterial(material) {
@@ -147,6 +140,9 @@ function hasCustomNodeMaterial(material) {
 function runtimeCameraType(camera) {
   if (camera?.isOrthographicCamera === true) return 'OrthographicCamera';
   if (camera?.isPerspectiveCamera === true) return 'PerspectiveCamera';
+  if (camera?.isCubeCamera === true) return 'CubeCamera';
+  if (camera?.isArrayCamera === true) return 'ArrayCamera';
+  if (camera?.isStereoCamera === true) return 'StereoCamera';
   return String(camera?.type || 'UnknownCamera');
 }
 
@@ -1045,6 +1041,8 @@ export class ThreeHijackController {
       drawingBufferHeight:
         Math.max(0, Number(renderer.domElement?.height) || 0),
       cachedRenderTarget: null,
+      renderTargetFace: 0,
+      renderTargetMip: 0,
       cachedViewport: null,
       cachedScissor: null,
       cachedScissorTest: false,
@@ -1218,6 +1216,14 @@ export class ThreeHijackController {
           },
         ),
       });
+      try {
+        Object.defineProperty(entry.renderer, '__casimirRenderer', {
+          configurable: true,
+          enumerable: false,
+          writable: true,
+          value: entry.casimirRenderer,
+        });
+      } catch {}
       entry.casimirRenderer.setWarmupListener?.((warmup) => {
         entry.warmupReady = warmup?.phase === 'ready';
         this._reportWarmup(entry);
@@ -1281,6 +1287,11 @@ export class ThreeHijackController {
 
   _releaseCasimirRenderer(entry) {
     if (!entry.casimirRenderer) return;
+    if (entry.renderer?.__casimirRenderer === entry.casimirRenderer) {
+      try {
+        delete entry.renderer.__casimirRenderer;
+      } catch {}
+    }
     try {
       entry.casimirRenderer.dispose?.();
     } catch (error) {
@@ -1396,7 +1407,6 @@ export class ThreeHijackController {
       'setViewport',
       'setScissor',
       'setScissorTest',
-      'setRenderTarget',
     ]) {
       if (typeof renderer[name] !== 'function') continue;
       this._replaceMethod(
@@ -1406,6 +1416,32 @@ export class ThreeHijackController {
           entry.stateDirty = true;
           return entry.originalMethods.get(name)
             .call(entry.renderer, ...args);
+        },
+      );
+    }
+    if (typeof renderer.setRenderTarget === 'function') {
+      this._replaceMethod(
+        entry,
+        'setRenderTarget',
+        function hijackedSetRenderTarget(target, face = 0, mip = 0) {
+          entry.stateDirty = true;
+          entry.renderTargetFace = Math.max(
+            0,
+            Math.trunc(Number(face) || 0),
+          );
+          entry.renderTargetMip = Math.max(
+            0,
+            Math.trunc(Number(mip) || 0),
+          );
+          const result = entry.originalMethods.get('setRenderTarget')
+            .call(entry.renderer, target, face, mip);
+          entry.cachedRenderTarget = target ?? null;
+          entry.casimirRenderer?.setRenderTarget?.(
+            target ?? null,
+            entry.renderTargetFace,
+            entry.renderTargetMip,
+          );
+          return result;
         },
       );
     }
@@ -1867,21 +1903,23 @@ export class ThreeHijackController {
       entry.fallbackReason = 'composite-viewport-native';
       return this._renderWebGl(entry, scene, camera, false);
     }
-    if (renderTarget != null && entry.rendererApi === 'webgpu') {
-      return this._renderWebGl(entry, scene, camera, false);
-    }
     const cameraType = runtimeCameraType(camera);
+    const nativeRenderTargetCapable =
+      entry.casimirRenderer?.nativeRenderTargetSupported === true;
+    const nativeCubeCameraCapable =
+      entry.casimirRenderer?.nativeCubeCameraSupported === true;
     const hybridRoute =
       entry.rendererApi === 'webgpu' &&
       entry.eepRoute === 'hybrid_d3d12';
     const strictGateFailed =
-      renderTarget != null ||
+      (renderTarget != null && !nativeRenderTargetCapable) ||
       !TIER_A_CAMERAS.has(cameraType) ||
       Number(entry.eligibility.unsupportedRenderableCount || 0) > 0 ||
       Number(entry.eligibility.unknownMaterialCount || 0) > 0 ||
       Number(entry.eligibility.customShaderMaterialCount || 0) > 0 ||
       Number(entry.eligibility.customOnBeforeCompileCount || 0) > 0 ||
       (!hybridRoute &&
+        !nativeCubeCameraCapable &&
         Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0);
     if (entry.casimirRenderer?._dryRunPending) {
       if (strictGateFailed) {
@@ -1912,7 +1950,7 @@ export class ThreeHijackController {
         { objectType: cameraType },
       );
     }
-    if (renderTarget != null) {
+    if (renderTarget != null && !nativeRenderTargetCapable) {
       this._signalUnsupported(
         entry,
         'setRenderTarget',
@@ -1926,7 +1964,9 @@ export class ThreeHijackController {
            feature.featureKey === 'WebGLCubeRenderTarget' ||
            feature.featureKey === 'CubeRenderTarget' ||
            feature.featureKey === 'WebGPURenderTarget')) {
-        continue;
+        if (nativeCubeCameraCapable || nativeRenderTargetCapable) {
+          continue;
+        }
       }
       this._signalUnsupported(
         entry,
@@ -1979,7 +2019,18 @@ export class ThreeHijackController {
       entry.fallbackReason = 'eep-not-ready';
       return this._renderWebGl(entry, scene, camera, false);
     }
-    const routeDecision = String(eep.routeDecision || 'pending_eep');
+    let routeDecision = String(eep.routeDecision || 'pending_eep');
+    const nativeResolvedHybrid =
+      routeDecision === 'hybrid_d3d12' &&
+      nativeRenderTargetCapable &&
+      Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0 &&
+      Number(entry.eligibility.customShaderMaterialCount || 0) === 0 &&
+      Number(entry.eligibility.customOnBeforeCompileCount || 0) === 0;
+    if (nativeResolvedHybrid) {
+      routeDecision = 'native_d3d12';
+      entry.eepRoute = routeDecision;
+      entry.hybridCapabilityResolved = true;
+    }
     if (routeDecision !== 'native_d3d12' &&
         routeDecision !== 'hybrid_d3d12') {
       entry.activeBackend = 'webgl-h7-protected';
@@ -1987,7 +2038,8 @@ export class ThreeHijackController {
       return this._renderWebGl(entry, scene, camera, true);
     }
     if (routeDecision === 'hybrid_d3d12' &&
-        entry.rendererApi === 'webgl') {
+        entry.rendererApi === 'webgl' &&
+        !nativeCubeCameraCapable) {
       entry.activeBackend = 'webgl-hybrid-protected';
       entry.eepRoute = 'hybrid_d3d12';
       this._reportStableFallback(
@@ -2235,6 +2287,16 @@ export class ThreeHijackController {
   _syncRendererState(entry) {
     const renderer = entry.renderer;
     const casimir = entry.casimirRenderer;
+    if (casimir?.nativeRenderTargetSupported === true) {
+      const target = entry.cachedRenderTarget ?? null;
+      if (casimir.getRenderTarget?.() !== target) {
+        casimir.setRenderTarget(
+          target,
+          entry.renderTargetFace || 0,
+          entry.renderTargetMip || 0,
+        );
+      }
+    }
     if (renderer.toneMapping !== entry.toneMapping) {
       entry.toneMapping = renderer.toneMapping;
       casimir.toneMapping = renderer.toneMapping;
@@ -2249,6 +2311,11 @@ export class ThreeHijackController {
       entry.outputColorSpace = outputColorSpace;
       casimir.outputColorSpace = outputColorSpace || 'srgb';
     }
+    if (Array.isArray(renderer.clippingPlanes)) {
+      casimir.clippingPlanes = renderer.clippingPlanes.slice();
+    }
+    casimir.localClippingEnabled =
+      renderer.localClippingEnabled === true;
     casimir.setLegacyLightsCompensated?.(entry.legacyLightsFlag);
     if (typeof renderer.getClearColor === 'function') {
       if (!entry.clearColorTarget) {
@@ -2680,6 +2747,73 @@ export class ThreeHijackController {
           rendererName: 'PMREMGenerator',
           Original: OriginalPMREM,
           Wrapped: WrappedPMREM,
+          descriptor,
+        });
+      } catch {}
+    }
+    const OriginalEffectComposer = namespace.EffectComposer;
+    if (typeof OriginalEffectComposer === 'function') {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        namespace,
+        'EffectComposer',
+      );
+      try {
+        const WrappedEffectComposer =
+          function CasimirHijackedEffectComposer(...args) {
+            if (!new.target) {
+              throw new TypeError(
+                "Class constructor EffectComposer cannot be invoked " +
+                "without 'new'",
+              );
+            }
+            const instance = Reflect.construct(
+              OriginalEffectComposer,
+              args,
+              new.target,
+            );
+            const sourceRenderer = args[0];
+            const entry = [...controller._renderers.values()].find(
+              (candidate) => candidate.renderer === sourceRenderer,
+            );
+            const composer = new CasimirEffectComposer(
+              entry?.casimirRenderer ?? sourceRenderer,
+            );
+            instance.passes = composer.passes;
+            instance.addPass = composer.addPass.bind(composer);
+            instance.insertPass = composer.insertPass.bind(composer);
+            instance.removePass = composer.removePass.bind(composer);
+            instance.isLastEnabledPass =
+              composer.isLastEnabledPass.bind(composer);
+            instance.render = composer.render.bind(composer);
+            instance.setSize = composer.setSize.bind(composer);
+            instance.setPixelRatio =
+              composer.setPixelRatio.bind(composer);
+            instance.dispose = composer.dispose.bind(composer);
+            instance.__casimirComposer = composer;
+            instance.__casimirNativeEffectComposer = true;
+            return instance;
+          };
+        WrappedEffectComposer.prototype =
+          OriginalEffectComposer.prototype;
+        Object.setPrototypeOf(
+          WrappedEffectComposer,
+          OriginalEffectComposer,
+        );
+        Object.defineProperty(WrappedEffectComposer, 'name', {
+          configurable: true,
+          value: OriginalEffectComposer.name || 'EffectComposer',
+        });
+        Object.defineProperty(namespace, 'EffectComposer', {
+          configurable: descriptor?.configurable ?? true,
+          enumerable: descriptor?.enumerable ?? false,
+          writable: descriptor?.writable ?? true,
+          value: WrappedEffectComposer,
+        });
+        patched.push({
+          namespace,
+          rendererName: 'EffectComposer',
+          Original: OriginalEffectComposer,
+          Wrapped: WrappedEffectComposer,
           descriptor,
         });
       } catch {}

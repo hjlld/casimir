@@ -8,14 +8,33 @@
   "supported": {
     "nodes": [
       "Mesh",
-      "InstancedMesh"
+      "InstancedMesh",
+      "BatchedMesh",
+      "SkinnedMesh",
+      "Points",
+      "Line",
+      "LineSegments",
+      "LineLoop",
+      "Sprite",
+      "LOD",
+      "ClippingGroup"
     ],
     "materials": [
       "MeshStandardMaterial",
       "MeshPhysicalMaterial",
       "MeshLambertMaterial",
       "MeshPhongMaterial",
-      "MeshBasicMaterial"
+      "MeshBasicMaterial",
+      "MeshToonMaterial",
+      "MeshMatcapMaterial",
+      "MeshNormalMaterial",
+      "MeshDepthMaterial",
+      "MeshDistanceMaterial",
+      "ShadowMaterial",
+      "PointsMaterial",
+      "LineBasicMaterial",
+      "LineDashedMaterial",
+      "SpriteMaterial"
     ],
     "textures": [
       "Texture",
@@ -25,7 +44,10 @@
     ],
     "cameras": [
       "PerspectiveCamera",
-      "OrthographicCamera"
+      "OrthographicCamera",
+      "CubeCamera",
+      "ArrayCamera",
+      "StereoCamera"
     ]
   },
   "requiresHybridH7": [
@@ -70,18 +92,11 @@
     },
     {
       "key": "CubeCamera",
-      "astPatterns": [
-        "CubeCamera"
-      ],
-      "implies": [
-        "WebGLCubeRenderTarget"
-      ]
+      "astPatterns": ["CubeCamera"]
     },
     {
       "key": "WebGLCubeRenderTarget",
-      "astPatterns": [
-        "WebGLCubeRenderTarget"
-      ]
+      "astPatterns": ["WebGLCubeRenderTarget"]
     },
     {
       "key": "CubeRenderTarget",
@@ -140,33 +155,23 @@
     },
     {
       "key": "Points",
-      "astPatterns": [
-        "Points"
-      ]
+      "astPatterns": ["Points"]
     },
     {
       "key": "Line",
-      "astPatterns": [
-        "Line"
-      ]
+      "astPatterns": ["Line"]
     },
     {
       "key": "LineSegments",
-      "astPatterns": [
-        "LineSegments"
-      ]
+      "astPatterns": ["LineSegments"]
     },
     {
       "key": "Sprite",
-      "astPatterns": [
-        "Sprite"
-      ]
+      "astPatterns": ["Sprite"]
     },
     {
       "key": "SkinnedMesh",
-      "astPatterns": [
-        "SkinnedMesh"
-      ]
+      "astPatterns": ["SkinnedMesh"]
     },
     {
       "key": "morphTargetInfluences",
@@ -176,9 +181,7 @@
     },
     {
       "key": "clippingPlanes",
-      "astPatterns": [
-        "clippingPlanes"
-      ]
+      "astPatterns": ["clippingPlanes"]
     }
   ]
 }

@@ -1,4 +1,11 @@
 export const POST_AGX_HLSL = String.raw`
+static const uint CASIMIR_TONE_MAPPING_LINEAR = 1u;
+static const uint CASIMIR_TONE_MAPPING_REINHARD = 2u;
+static const uint CASIMIR_TONE_MAPPING_CINEON = 3u;
+static const uint CASIMIR_TONE_MAPPING_ACES = 4u;
+static const uint CASIMIR_TONE_MAPPING_AGX = 6u;
+static const uint CASIMIR_TONE_MAPPING_NEUTRAL = 7u;
+
 float3 CasimirAgxToneMap(float3 color) {
   const float3x3 inputMatrix = float3x3(
       0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -13,6 +20,67 @@ float3 CasimirAgxToneMap(float3 color) {
                 (color * (0.983729 * color + 0.4329510) + 0.238081),
                 0.0, 1.0);
   return saturate(mul(outputMatrix, color));
+}
+
+float3 CasimirNeutralToneMap(float3 color) {
+  const float startCompression = 0.8 - 0.04;
+  const float desaturation = 0.15;
+  float x = min(color.r, min(color.g, color.b));
+  float offset = x < 0.08
+      ? x - 6.25 * x * x
+      : 0.04;
+  color -= offset;
+  float peak = max(color.r, max(color.g, color.b));
+  if (peak < startCompression) return color;
+  const float d = 1.0 - startCompression;
+  float newPeak = 1.0 - d * exp(-(peak - startCompression) / d);
+  float newPeakMix = lerp(
+      newPeak,
+      saturate(newPeak - 0.25 * (1.0 - exp(-newPeak))),
+      saturate(desaturation + (x - color.r) * 100.0));
+  color *= newPeakMix / peak;
+  return color;
+}
+
+float3 CasimirCineonToneMap(float3 color) {
+  color = max(1.04 * color - 0.04, 0.0);
+  return 1.0 - exp(-color);
+}
+
+float3 CasimirAcesFilmicToneMap(float3 color) {
+  const float3x3 inputMatrix = float3x3(
+      0.59719, 0.07600, 0.02840,
+      0.35458, 0.90834, 0.13383,
+      0.04823, 0.01566, 0.83777);
+  const float3x3 outputMatrix = float3x3(
+      1.60475, -0.10208, -0.00327,
+      -0.53108, 1.10813, -0.07276,
+      -0.07367, -0.00605, 1.07602);
+  color *= 1.0 / 0.6;
+  color = mul(color, inputMatrix);
+  float3 a = color * (color + 0.0245786) - 0.000090537;
+  float3 b = color * (0.983729 * color + 0.4329510) + 0.238081;
+  return saturate(mul(a / b, outputMatrix));
+}
+
+float3 CasimirApplyThreeToneMapping(float3 color, uint mode) {
+  if (mode == CASIMIR_TONE_MAPPING_LINEAR) return saturate(color);
+  if (mode == CASIMIR_TONE_MAPPING_REINHARD) {
+    return color / (1.0.xxx + max(color, 0.0));
+  }
+  if (mode == CASIMIR_TONE_MAPPING_CINEON) {
+    return saturate(CasimirCineonToneMap(color));
+  }
+  if (mode == CASIMIR_TONE_MAPPING_ACES) {
+    return CasimirAcesFilmicToneMap(color);
+  }
+  if (mode == CASIMIR_TONE_MAPPING_NEUTRAL) {
+    return saturate(CasimirNeutralToneMap(color));
+  }
+  if (mode == CASIMIR_TONE_MAPPING_AGX) {
+    return CasimirAgxToneMap(color);
+  }
+  return color;
 }
 
 float3 CasimirLinearToSrgbPost(float3 color) {

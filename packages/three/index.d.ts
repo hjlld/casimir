@@ -703,6 +703,9 @@ export interface CasimirD3D12RendererOptions {
   ambientFill?: number;
   autoPmremEnvironment?: boolean;
   autoPmremCubeEnvironment?: boolean;
+  adaptiveProfiles?: boolean;
+  targetFrameMs?: number;
+  profile?: 'A' | 'B' | 'C';
   fallbackRendererFactory?: (canvas: RenderCanvasLike | null) => ThreeRendererLike;
   onWarmupProgress?: (state: CasimirWarmupState) => void;
 }
@@ -1524,6 +1527,8 @@ export class CasimirD3D12Renderer {
   readonly presentationBackend: CasimirPresentationBackend;
   readonly nativeRenderTargetSupported: boolean;
   readonly nativeCubeCameraSupported: boolean;
+  clippingPlanes: readonly unknown[];
+  localClippingEnabled: boolean;
   readonly exposureEv100: number;
   toneMappingExposure: number;
   toneMapping: number;
@@ -1562,6 +1567,11 @@ export class CasimirD3D12Renderer {
     scene: ThreeSceneLike,
     cubeCamera: object,
   ): boolean;
+  setRenderProfile(
+    profile: 'A' | 'B' | 'C',
+    reason?: string,
+  ): 'A' | 'B' | 'C';
+  getFpsWatchdogState(): CasimirFpsWatchdogState;
   createPmremGenerator(options?: CasimirPmremOptions): CasimirPMREMGenerator;
   setLegacyLightsCompensated(enabled: boolean): void;
   flushPresentation(): boolean;
@@ -1937,3 +1947,207 @@ export class CasimirPhysicsWorld {
   syncTransforms(): number;
   dispose(): void;
 }
+
+export type CasimirRenderProfile = 'A' | 'B' | 'C';
+
+export const RENDER_PROFILE: Readonly<{
+  A: 'A';
+  B: 'B';
+  C: 'C';
+}>;
+
+export const PROFILE_CONFIG: Readonly<
+  Record<CasimirRenderProfile, Readonly<{
+    scenePassTier: 'raster_light' | 'raster_dxr' | null;
+    volumetric: boolean;
+    denoiser: boolean;
+    rayTracedShadows: boolean;
+    bloom: boolean;
+  }>>
+>;
+
+export const THREE_BUILTIN_MATERIALS: readonly string[];
+export const THREE_NODE_MATERIALS: readonly string[];
+export const THREE_LIGHT_TYPES: readonly string[];
+export const THREE_RENDER_OBJECTS: readonly string[];
+export const THREE_CAMERA_TYPES: readonly string[];
+export const THREE_POST_PASS_TYPES: readonly string[];
+export const THREE_TONE_MAPPING: Readonly<{
+  NoToneMapping: 0;
+  LinearToneMapping: 1;
+  ReinhardToneMapping: 2;
+  CineonToneMapping: 3;
+  ACESFilmicToneMapping: 4;
+  AgXToneMapping: 6;
+  NeutralToneMapping: 7;
+}>;
+
+export interface CasimirThreeParityManifest {
+  readonly schema: string;
+  readonly materialCount: number;
+  readonly nodeMaterialCount: number;
+  readonly lightCount: number;
+  readonly renderObjectCount: number;
+  readonly cameraCount: number;
+  readonly postPassCount: number;
+  readonly toneMappingCount: number;
+  readonly materials: readonly string[];
+  readonly nodeMaterials: readonly string[];
+  readonly lights: readonly string[];
+  readonly renderObjects: readonly string[];
+  readonly cameras: readonly string[];
+  readonly postPasses: readonly string[];
+  readonly toneMapping: typeof THREE_TONE_MAPPING;
+}
+
+export function getThreeParityManifest(): CasimirThreeParityManifest;
+
+export function createReversedZOrthographicProjection(
+  camera?: {
+    left?: number;
+    right?: number;
+    top?: number;
+    bottom?: number;
+    near?: number;
+    far?: number;
+    zoom?: number;
+  },
+): Float32Array;
+
+export interface CasimirFpsWatchdogOptions {
+  targetFrameMs?: number;
+  windowSize?: number;
+  downshiftFrames?: number;
+  upshiftFrames?: number;
+  headroomRatio?: number;
+  profile?: CasimirRenderProfile;
+}
+
+export interface CasimirFpsWatchdogSample {
+  frameMs?: number;
+  cpuMs?: number;
+  gpuMs?: number;
+  hardwareError?: boolean;
+  error?: string;
+}
+
+export interface CasimirFpsWatchdogEvent {
+  readonly previous: CasimirRenderProfile;
+  readonly profile: CasimirRenderProfile;
+  readonly reason: string;
+  readonly atMs: number;
+  readonly sampleCount: number;
+  readonly averageFrameMs: number;
+}
+
+export interface CasimirFpsWatchdogState {
+  readonly profile: CasimirRenderProfile;
+  readonly targetFrameMs: number;
+  readonly averageFrameMs: number;
+  readonly sampleCount: number;
+  readonly overBudgetFrames: number;
+  readonly underBudgetFrames: number;
+  readonly profileConfig: (typeof PROFILE_CONFIG)[CasimirRenderProfile];
+  readonly events: readonly CasimirFpsWatchdogEvent[];
+  readonly lastError: string | null;
+  readonly adaptiveProfiles?: boolean;
+  readonly forcedScenePassTier?: string | null;
+  readonly profileEvents?: readonly Record<string, unknown>[];
+}
+
+export class CasimirFpsWatchdog {
+  constructor(options?: CasimirFpsWatchdogOptions);
+  targetFrameMs: number;
+  windowSize: number;
+  downshiftFrames: number;
+  upshiftFrames: number;
+  headroomRatio: number;
+  profile: CasimirRenderProfile;
+  readonly averageFrameMs: number;
+  setProfile(
+    profile: CasimirRenderProfile,
+    reason?: string,
+  ): CasimirRenderProfile;
+  sample(sample?: CasimirFpsWatchdogSample): CasimirFpsWatchdogState;
+  getState(): CasimirFpsWatchdogState;
+  reset(profile?: CasimirRenderProfile): void;
+}
+
+export class RenderPass {
+  constructor(
+    scene?: ThreeSceneLike | null,
+    camera?: ThreeCameraLike | null,
+    overrideMaterial?: unknown,
+  );
+  scene: ThreeSceneLike | null;
+  camera: ThreeCameraLike | null;
+  overrideMaterial: unknown;
+  enabled: boolean;
+  needsSwap: boolean;
+  clear: boolean;
+  clearDepth: boolean;
+  readonly type: 'RenderPass';
+}
+
+export class UnrealBloomPass {
+  constructor(
+    resolution?: unknown,
+    strength?: number,
+    radius?: number,
+    threshold?: number,
+  );
+  strength: number;
+  radius: number;
+  threshold: number;
+  enabled: boolean;
+  needsSwap: boolean;
+  readonly type: 'UnrealBloomPass';
+}
+
+export class OutputPass {
+  constructor(options?: {
+    toneMapping?: number;
+    toneMappingExposure?: number;
+    outputColorSpace?: 'srgb' | 'srgb-linear';
+  });
+  toneMapping: number;
+  toneMappingExposure: number;
+  outputColorSpace: 'srgb' | 'srgb-linear';
+  enabled: boolean;
+  needsSwap: boolean;
+  readonly type: 'OutputPass';
+}
+
+export class FXAAPass {
+  enabled: boolean;
+  needsSwap: boolean;
+  readonly type: 'FXAAPass';
+}
+
+export class SMAAPass {
+  constructor(width?: number, height?: number);
+  width: number;
+  height: number;
+  enabled: boolean;
+  needsSwap: boolean;
+  readonly type: 'SMAAPass';
+}
+
+export class CasimirEffectComposer {
+  constructor(
+    renderer: CasimirD3D12Renderer | ThreeRendererLike,
+    renderTarget?: unknown,
+  );
+  renderer: CasimirD3D12Renderer | ThreeRendererLike | null;
+  readonly passes: unknown[];
+  addPass(pass: unknown, index?: number): this;
+  insertPass(pass: unknown, index: number): this;
+  removePass(pass: unknown): this;
+  isLastEnabledPass(index: number): boolean;
+  setSize(width: number, height: number): this;
+  setPixelRatio(ratio: number): this;
+  render(deltaTime?: number, renderToScreen?: boolean): this;
+  dispose(): void;
+}
+
+export { CasimirEffectComposer as EffectComposer };

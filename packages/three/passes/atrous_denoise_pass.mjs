@@ -33,10 +33,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       NonUniformResourceIndex(frame.Load(324u))];
   Texture2D<float4> normalRoughness = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(312u))];
+  Texture2D<float4> materialIndexTexture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(320u))];
 
   int2 center = int2(threadId.xy);
   float centerDepth = depthTexture.Load(int3(center, 0));
   float4 centerNormalRough = normalRoughness.Load(int3(center, 0));
+  float4 centerMaterialValue = materialIndexTexture.Load(int3(center, 0));
+  uint centerMaterialIndex =
+      (uint)round(centerMaterialValue.z) |
+      ((uint)round(centerMaterialValue.w) << 10u);
   float3 centerNormal = CasimirAtrousDecodeNormal(centerNormalRough.xy);
   float roughness = clamp(centerNormalRough.z, 0.12, 1.0);
   float4 reflectionCenter = reflectionInput.Load(int3(center, 0));
@@ -69,7 +75,15 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         float depthWeight = exp(-giRelativeDepth * (18.0 / max(1.0, (float)baseStep)));
         float normalWeight = pow(alignment, giNormalPower);
         float spatialWeight = (x == 0 && y == 0) ? 1.0 : 0.75;
-        float weight = depthWeight * normalWeight * spatialWeight;
+        float4 neighborMaterialValue =
+            materialIndexTexture.Load(int3(giCoordinate, 0));
+        uint neighborMaterialIndex =
+            (uint)round(neighborMaterialValue.z) |
+            ((uint)round(neighborMaterialValue.w) << 10u);
+        float materialWeight =
+            centerMaterialIndex == neighborMaterialIndex ? 1.0 : 0.0;
+        float weight = depthWeight * normalWeight * spatialWeight *
+            materialWeight;
         giAccumulated += giInput.Load(int3(giCoordinate, 0)).rgb * weight;
         giWeightSum += weight;
         directAccumulated +=
@@ -104,8 +118,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
               -reflectionRelativeDepth * (24.0 / max(1.0, (float)baseStep)));
           float normalWeight = pow(alignment, reflectionNormalPower);
           float spatialWeight = (x == 0 && y == 0) ? 1.0 : 0.72;
+          float4 neighborMaterialValue =
+              materialIndexTexture.Load(int3(reflectionCoordinate, 0));
+          uint neighborMaterialIndex =
+              (uint)round(neighborMaterialValue.z) |
+              ((uint)round(neighborMaterialValue.w) << 10u);
+          float materialWeight =
+              centerMaterialIndex == neighborMaterialIndex ? 1.0 : 0.0;
           float weight =
-              depthWeight * normalWeight * spatialWeight * roughnessWeight;
+              depthWeight * normalWeight * spatialWeight *
+              roughnessWeight * materialWeight;
           reflectionAccumulated += reflectionSample.rgb * weight;
           reflectionWeightSum += weight;
         }

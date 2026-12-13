@@ -29,6 +29,14 @@
     "./compat": {
       "types": "./index.d.ts",
       "default": "./compat_pipeline.mjs"
+    },
+    "./postprocessing": {
+      "types": "./index.d.ts",
+      "default": "./post_processing.mjs"
+    },
+    "./parity": {
+      "types": "./index.d.ts",
+      "default": "./three_parity.mjs"
     }
   },
   "files": [

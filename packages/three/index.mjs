@@ -30,12 +30,37 @@ export {
   classifyThreeSupport,
   extractMaterialTextures,
   extractThreeCamera,
+  extractThreeLight,
   extractThreeMaterial,
+  extractThreeObject,
   materialFamily,
   parseThreeRevision,
   WEBGL_MIN_REVISION,
   WEBGPU_MIN_REVISION,
 } from './three_dialect_extractor.mjs';
+export {
+  CasimirFpsWatchdog,
+  PROFILE_CONFIG,
+  RENDER_PROFILE,
+  THREE_BUILTIN_MATERIALS,
+  THREE_CAMERA_TYPES,
+  THREE_LIGHT_TYPES,
+  THREE_NODE_MATERIALS,
+  THREE_POST_PASS_TYPES,
+  THREE_RENDER_OBJECTS,
+  THREE_TONE_MAPPING,
+  createReversedZOrthographicProjection,
+  getThreeParityManifest,
+} from './three_parity.mjs';
+export {
+  CasimirEffectComposer,
+  EffectComposer,
+  FXAAPass,
+  OutputPass,
+  RenderPass,
+  SMAAPass,
+  UnrealBloomPass,
+} from './post_processing.mjs';
 export {
   getRuntimeHealth,
   publishRuntimeHealth,

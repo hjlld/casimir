@@ -28,6 +28,7 @@ export const GBUFFER_FEATURE = Object.freeze({
   SUBSURFACE_TINT: 1 << 2,
   DISABLE_DYNAMIC_SELF_SHADOW: 1 << 3,
   UNLIT: 1 << 4,
+  TOON: 1 << 11,
 });
 
 export const EXT_FLAG = Object.freeze({
@@ -40,6 +41,13 @@ export const EXT_FLAG = Object.freeze({
   LAMBERT: 1 << 6,
   PHONG: 1 << 7,
   CLEARCOAT_NORMAL: 1 << 8,
+  TOON: 1 << 9,
+  MATCAP: 1 << 10,
+  NORMAL_VIEW: 1 << 11,
+  DEPTH_VIEW: 1 << 12,
+  DISTANCE_VIEW: 1 << 13,
+  SHADOW_ONLY: 1 << 14,
+  CLIPPING: 1 << 15,
 });
 
 export function encodeGBufferFeatureFlags(instanceFlags = 0, materialFlags = 0) {

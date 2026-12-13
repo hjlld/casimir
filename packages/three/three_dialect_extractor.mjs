@@ -13,6 +13,8 @@ const MATERIAL_TEXTURE_FIELDS = Object.freeze([
   'bumpMap',
   'displacementMap',
   'lightMap',
+  'gradientMap',
+  'matcap',
 ]);
 const NODE_TEXTURE_FIELDS = Object.freeze([
   'colorNode',
@@ -27,11 +29,31 @@ const NODE_TEXTURE_FIELDS = Object.freeze([
 const MATERIAL_FAMILIES = Object.freeze([
   ['isMeshPhysicalNodeMaterial', 'MeshPhysicalMaterial'],
   ['isMeshStandardNodeMaterial', 'MeshStandardMaterial'],
+  ['isMeshToonNodeMaterial', 'MeshToonMaterial'],
+  ['isMeshMatcapNodeMaterial', 'MeshMatcapMaterial'],
+  ['isMeshNormalNodeMaterial', 'MeshNormalMaterial'],
+  ['isMeshDepthNodeMaterial', 'MeshDepthMaterial'],
+  ['isMeshDistanceNodeMaterial', 'MeshDistanceMaterial'],
+  ['isShadowNodeMaterial', 'ShadowMaterial'],
+  ['isPointsNodeMaterial', 'PointsMaterial'],
+  ['isLineBasicNodeMaterial', 'LineBasicMaterial'],
+  ['isLineDashedNodeMaterial', 'LineDashedMaterial'],
+  ['isSpriteNodeMaterial', 'SpriteMaterial'],
   ['isMeshLambertNodeMaterial', 'MeshLambertMaterial'],
   ['isMeshPhongNodeMaterial', 'MeshPhongMaterial'],
   ['isMeshBasicNodeMaterial', 'MeshBasicMaterial'],
   ['isMeshPhysicalMaterial', 'MeshPhysicalMaterial'],
   ['isMeshStandardMaterial', 'MeshStandardMaterial'],
+  ['isMeshToonMaterial', 'MeshToonMaterial'],
+  ['isMeshMatcapMaterial', 'MeshMatcapMaterial'],
+  ['isMeshNormalMaterial', 'MeshNormalMaterial'],
+  ['isMeshDepthMaterial', 'MeshDepthMaterial'],
+  ['isMeshDistanceMaterial', 'MeshDistanceMaterial'],
+  ['isShadowMaterial', 'ShadowMaterial'],
+  ['isPointsMaterial', 'PointsMaterial'],
+  ['isLineDashedMaterial', 'LineDashedMaterial'],
+  ['isLineBasicMaterial', 'LineBasicMaterial'],
+  ['isSpriteMaterial', 'SpriteMaterial'],
   ['isMeshLambertMaterial', 'MeshLambertMaterial'],
   ['isMeshPhongMaterial', 'MeshPhongMaterial'],
   ['isMeshBasicMaterial', 'MeshBasicMaterial'],
@@ -252,13 +274,20 @@ export function materialFamily(material) {
   if (!isObject(material)) return 'UnknownMaterial';
   if (material.isRawShaderMaterial === true) return 'RawShaderMaterial';
   if (material.isShaderMaterial === true) return 'ShaderMaterial';
+  const declared = String(material.type || '');
+  if (declared === 'ShaderMaterial' &&
+      material.isShaderMaterial !== true) {
+    return declared;
+  }
   for (const [flag, family] of MATERIAL_FAMILIES) {
     if (material[flag] === true) return family;
   }
-  const declared = String(material.type || '');
-  return declared.endsWith('NodeMaterial')
+  const normalized = declared.endsWith('NodeMaterial')
     ? declared.replace(/NodeMaterial$/, 'Material')
     : declared || 'UnknownMaterial';
+  return normalized === 'RawShaderMaterial'
+    ? 'RawShaderMaterial'
+    : normalized;
 }
 
 export function extractMaterialTextures(material) {
@@ -284,15 +313,24 @@ export function extractMaterialTextures(material) {
       textures.envMap = texture;
     }
   }
+  if (materialFamily(material) === 'MeshMatcapMaterial' &&
+      textures.matcap && !textures.map) {
+    textures.map = textures.matcap;
+  }
+  if (materialFamily(material) === 'MeshToonMaterial' &&
+      textures.gradientMap && !textures.emissiveMap) {
+    textures.gradientMap = textures.gradientMap;
+  }
   return textures;
 }
 
 export function extractThreeMaterial(material) {
   if (!isObject(material)) return null;
+  const family = materialFamily(material);
   const textures = extractMaterialTextures(material);
   return {
-    family: materialFamily(material),
-    nodeMaterial: materialFamily(material).includes('NodeMaterial') ||
+    family,
+    nodeMaterial: family.endsWith('NodeMaterial') ||
       String(material.type || '').endsWith('NodeMaterial'),
     textures,
     color: material.color ?? null,
@@ -301,6 +339,29 @@ export function extractThreeMaterial(material) {
     metalness: finite(material.metalness, 0),
     clearcoat: finite(material.clearcoat, 0),
     clearcoatRoughness: finite(material.clearcoatRoughness, 0),
+    transmission: finite(material.transmission, 0),
+    ior: finite(material.ior, 1.5),
+    sheen: finite(material.sheen, 0),
+    sheenRoughness: finite(material.sheenRoughness, 1),
+    sheenColor: material.sheenColor ?? null,
+    iridescence: finite(material.iridescence, 0),
+    iridescenceIOR: finite(material.iridescenceIOR, 1.3),
+    anisotropy: finite(material.anisotropy, 0),
+    gradientMap: textures.gradientMap ?? null,
+    matcap: textures.matcap ?? null,
+    size: finite(material.size, 1),
+    sizeAttenuation: material.sizeAttenuation !== false,
+    linewidth: finite(material.linewidth, 1),
+    dashed: material.dashed === true,
+    dashSize: finite(material.dashSize, 3),
+    gapSize: finite(material.gapSize, 1),
+    rotation: finite(material.rotation, 0),
+    alphaTest: finite(material.alphaTest, 0),
+    toneMapped: material.toneMapped !== false,
+    fog: material.fog !== false,
+    clippingPlanes: Array.isArray(material.clippingPlanes)
+      ? material.clippingPlanes
+      : [],
     emissiveIntensity: finite(material.emissiveIntensity, 1),
     normalScale: material.normalScale ?? null,
     clearcoatNormalScale: material.clearcoatNormalScale ?? null,
@@ -327,6 +388,84 @@ export function extractThreeCamera(camera) {
   };
 }
 
+export function extractThreeLight(light) {
+  if (!isObject(light)) return null;
+  const type = light.isAmbientLight === true
+    ? 'AmbientLight'
+    : light.isHemisphereLight === true
+      ? 'HemisphereLight'
+      : light.isDirectionalLight === true
+        ? 'DirectionalLight'
+        : light.isPointLight === true
+          ? 'PointLight'
+          : light.isSpotLight === true
+            ? 'SpotLight'
+            : light.isRectAreaLight === true
+              ? 'RectAreaLight'
+              : light.isLightProbe === true
+                ? 'LightProbe'
+                : String(light.type || 'UnknownLight');
+  return {
+    type,
+    color: light.color ?? null,
+    groundColor: light.groundColor ?? null,
+    intensity: finite(light.intensity, 1),
+    distance: finite(light.distance, 0),
+    decay: finite(light.decay, 2),
+    angle: finite(light.angle, Math.PI / 3),
+    penumbra: finite(light.penumbra, 0),
+    width: finite(light.width, 0),
+    height: finite(light.height, 0),
+    castShadow: light.castShadow === true,
+    sh: Array.isArray(light.sh) ? light.sh : null,
+    position: light.position ?? null,
+    target: light.target ?? null,
+  };
+}
+
+export function extractThreeObject(object) {
+  if (!isObject(object)) return null;
+  const type = object.isClippingGroup === true ||
+      object.type === 'ClippingGroup'
+    ? 'ClippingGroup'
+    : object.isLOD === true
+      ? 'LOD'
+      : object.isBatchedMesh === true
+        ? 'BatchedMesh'
+        : object.isInstancedMesh === true
+          ? 'InstancedMesh'
+          : object.isSkinnedMesh === true
+            ? 'SkinnedMesh'
+            : object.isMesh === true
+              ? 'Mesh'
+              : object.isPoints === true
+                ? 'Points'
+                : object.isLineSegments === true
+                  ? 'LineSegments'
+                  : object.isLineLoop === true
+                    ? 'LineLoop'
+                    : object.isLine === true
+                      ? 'Line'
+                      : object.isSprite === true
+                        ? 'Sprite'
+                        : String(object.type || 'Object3D');
+  return {
+    type,
+    visible: object.visible !== false,
+    instanceCount: finite(object.count, finite(object.instanceCount, 0)),
+    levels: Array.isArray(object.levels)
+      ? object.levels.map((level) => ({
+        distance: finite(level?.distance, 0),
+        hysteresis: finite(level?.hysteresis, 0),
+      }))
+      : [],
+    clippingPlanes: Array.isArray(object.clippingPlanes)
+      ? object.clippingPlanes
+      : [],
+    morphTargetInfluences: object.morphTargetInfluences ?? null,
+  };
+}
+
 export class ThreeDialectExtractor {
   constructor(windowObject = globalThis.window ?? null) {
     this.windowObject = windowObject;
@@ -346,6 +485,14 @@ export class ThreeDialectExtractor {
 
   extractCamera(camera) {
     return extractThreeCamera(camera);
+  }
+
+  extractLight(light) {
+    return extractThreeLight(light);
+  }
+
+  extractObject(object) {
+    return extractThreeObject(object);
   }
 }
 

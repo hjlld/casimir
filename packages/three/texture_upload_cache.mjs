@@ -1881,8 +1881,24 @@ export class StandardTextureUploadCache {
     if (explicit) return { explicit, automatic: false };
 
     const dialectTextures = extractMaterialTextures(material);
-    const base = this._rgba(dialectTextures.map, true);
-    const emissive = this._rgba(dialectTextures.emissiveMap, true);
+    const family = String(material?.type || '');
+    const matcap = material?.isMeshMatcapMaterial === true ||
+      material?.isMeshMatcapNodeMaterial === true ||
+      family.includes('MeshMatcap');
+    const toon = material?.isMeshToonMaterial === true ||
+      material?.isMeshToonNodeMaterial === true ||
+      family.includes('MeshToon');
+    const base = this._rgba(
+      matcap ? dialectTextures.matcap ?? dialectTextures.map
+        : dialectTextures.map,
+      true,
+    );
+    const emissive = this._rgba(
+      toon && !dialectTextures.emissiveMap
+        ? dialectTextures.gradientMap
+        : dialectTextures.emissiveMap,
+      true,
+    );
     const normal = this._normalRoughness(
       dialectTextures.normalMap,
       dialectTextures.roughnessMap,

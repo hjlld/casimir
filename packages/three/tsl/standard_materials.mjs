@@ -207,6 +207,83 @@ const hasClearcoatNormal = flagTest(
   0x100,
   0x100,
 );
+const hasToon = flagTest('CasimirHasToon', 0x200, 0x200);
+const hasMatcap = flagTest('CasimirHasMatcap', 0x400, 0x400);
+const hasNormalView = flagTest(
+  'CasimirHasNormalView',
+  0x800,
+  0x800,
+);
+const hasDepthView = flagTest(
+  'CasimirHasDepthView',
+  0x1000,
+  0x1000,
+);
+const hasDistanceView = flagTest(
+  'CasimirHasDistanceView',
+  0x2000,
+  0x2000,
+);
+const hasShadowOnly = flagTest(
+  'CasimirHasShadowOnly',
+  0x4000,
+  0x4000,
+);
+
+function matcapUv(worldNormal, worldPosition) {
+  return hlslFn(
+    `float2 CasimirMatcapUv(float3 worldNormal, float3 worldPosition) {
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frameSrv)];
+  float3 viewDirection =
+      normalize(asfloat(frame.Load3(192u)) - worldPosition);
+  float3 right = normalize(cross(float3(0.0, 1.0, 0.0), viewDirection));
+  float3 up = cross(viewDirection, right);
+  float3 viewNormal = normalize(float3(
+      dot(worldNormal, right),
+      dot(worldNormal, up),
+      dot(worldNormal, viewDirection)));
+  return viewNormal.xy * float2(-0.5, 0.5) + 0.5;
+}`,
+    [worldNormal, worldPosition],
+    'vec2',
+    { name: 'CasimirMatcapUv', wgslFallback: vec2(0.5, 0.5) },
+  );
+}
+
+function cameraDistance(worldPosition) {
+  return hlslFn(
+    `float CasimirCameraDistance(float3 worldPosition) {
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frameSrv)];
+  return length(asfloat(frame.Load3(192u)) - worldPosition);
+}`,
+    [worldPosition],
+    'float',
+    { name: 'CasimirCameraDistance', wgslFallback: float(0) },
+  );
+}
+
+function clippingDiscard(worldPosition) {
+  return hlslFn(
+    `bool CasimirClippingDiscard(float3 worldPosition) {
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frameSrv)];
+  uint planeCount = min(frame.Load(1152u), 6u);
+  for (uint planeIndex = 0u; planeIndex < planeCount; ++planeIndex) {
+    float4 plane = asfloat(frame.Load4(1156u + planeIndex * 16u));
+    if (dot(worldPosition, plane.xyz) + plane.w < 0.0) return true;
+  }
+  return false;
+}`,
+    [worldPosition],
+    'bool',
+    { name: 'CasimirClippingDiscard', wgslFallback: false },
+  );
+}
 
 function transformMaterialUv(extSrv, materialIndex, uv, extFlags) {
   return hlslFn(
@@ -332,6 +409,7 @@ function gbufferFeatureValue(
   clearcoat,
   clearcoatRoughness,
   hasClearcoat,
+  toon,
 ) {
   return hlslFn(
     `float CasimirGBufferFeatureValue(
@@ -341,7 +419,8 @@ function gbufferFeatureValue(
     bool unlit,
     float clearcoat,
     float clearcoatRoughness,
-    bool hasClearcoat) {
+    bool hasClearcoat,
+    bool toon) {
   uint value = 0u;
   if ((instanceFlags & 2u) != 0u) value |= 1u;
   if (diffuseWrap) value |= 2u;
@@ -354,6 +433,7 @@ function gbufferFeatureValue(
   uint clearcoatRoughQ = hasClearcoat
       ? (uint)round(saturate(clearcoatRoughness) * 7.0)
       : 0u;
+  if (toon) value |= 0x800u;
   return (float)(value | (clearcoatQ << 5u) | (clearcoatRoughQ << 8u));
 }`,
     [
@@ -364,6 +444,7 @@ function gbufferFeatureValue(
       clearcoat,
       clearcoatRoughness,
       hasClearcoat,
+      toon,
     ],
     'float',
     { name: 'CasimirGBufferFeatureValue', wgslFallback: float(0) },
@@ -721,11 +802,23 @@ function materialCommon() {
   const subsurfaceTint = isSubsurfaceTint(flags);
   const unlit = isUnlit(flags);
   const doubleSided = isDoubleSided(flags);
-  const albedoTex = bindlessTexture(
+  const toon = hasToon(extFlags);
+  const matcap = hasMatcap(extFlags);
+  const normalView = hasNormalView(extFlags);
+  const depthView = hasDepthView(extFlags);
+  const distanceView = hasDistanceView(extFlags);
+  const shadowOnly = hasShadowOnly(extFlags);
+  const regularAlbedoTex = bindlessTexture(
     baseColorSrv,
     transformedUv,
     { sampler: 'aniso16', fallback: vec4(1, 1, 1, 1) },
   );
+  const matcapSample = bindlessTexture(
+    baseColorSrv,
+    matcapUv(worldNormal, worldPosition),
+    { sampler: 'aniso16', fallback: vec4(1, 1, 1, 1) },
+  );
+  const albedoTex = select(matcap, matcapSample, regularAlbedoTex);
   const normalTex = bindlessTexture(
     normalRoughSrv,
     transformedUv,
@@ -757,13 +850,47 @@ function materialCommon() {
     flags,
     frontFace,
   );
-  const albedoWithEnvironment = unlitEnvironmentAlbedo(
+  const environmentAlbedo = unlitEnvironmentAlbedo(
     frameMaterialExtSrv,
     materialIndex,
     worldPosition,
     worldNormalDecoded,
     albedo.rgb,
     unlit,
+  );
+  const normalViewColor = worldNormalDecoded.mul(float(0.5)).add(float(0.5));
+  const radialDistance = cameraDistance(worldPosition);
+  const depthValue = hlslFn(
+    `float CasimirDepthViewValue(float distanceToCamera) {
+  return saturate(log2(max(distanceToCamera, 1.0e-5)) / 9.965784);
+}`,
+    [radialDistance],
+    'float',
+    { name: 'CasimirDepthViewValue', wgslFallback: float(0) },
+  );
+  const distanceValue = hlslFn(
+    `float CasimirDistanceViewValue(float distanceToCamera) {
+  return saturate(distanceToCamera / 1000.0);
+}`,
+    [radialDistance],
+    'float',
+    { name: 'CasimirDistanceViewValue', wgslFallback: float(0) },
+  );
+  const depthColor = vec3(depthValue, depthValue, depthValue);
+  const distanceColor = vec3(distanceValue, distanceValue, distanceValue);
+  const shadowOnlyColor = albedo.rgb.mul(float(0.035));
+  const albedoWithEnvironment = select(
+    shadowOnly,
+    shadowOnlyColor,
+    select(
+      distanceView,
+      distanceColor,
+      select(
+        depthView,
+        depthColor,
+        select(normalView, normalViewColor, environmentAlbedo),
+      ),
+    ),
   );
   const albedoAlphaMetallic = select(
     isMetalAlphaInverted(flags),
@@ -845,6 +972,12 @@ function materialCommon() {
     extFlags,
     transformedUv,
     hasClearcoat,
+    toon,
+    matcap,
+    normalView,
+    depthView,
+    distanceView,
+    shadowOnly,
     diffuseWrap,
     unlit,
     subsurfaceTint,
@@ -881,6 +1014,7 @@ export function buildStandardPbrGBufferShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+        m.toon,
       );
       const materialChannels = materialIndexChannels(m.materialIndex);
       const diagnosticMaterial = frontFaceMaterialValue(
@@ -917,6 +1051,7 @@ export function buildStandardPbrGBufferShader() {
           local('clusterColor', 'vec3', clusterColor),
           local('featureValue', 'float', featureValue),
           local('diagnosticValue', 'float', diagnosticValue),
+          discardIf(clippingDiscard(m.worldPosition)),
           discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.rt0', select(
             meshletDebug,
@@ -957,6 +1092,7 @@ export function buildStandardPbrGBufferShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+        m.toon,
       );
       const materialChannels = materialIndexChannels(m.materialIndex);
       return builder._buildStage({
@@ -1011,6 +1147,7 @@ export function buildEmissiveGBufferShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+        m.toon,
       );
       const materialChannels = materialIndexChannels(m.materialIndex);
       return builder._buildStage({
@@ -1044,6 +1181,7 @@ export function buildEmissiveGBufferShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+        m.toon,
       );
       const materialChannels = materialIndexChannels(m.materialIndex);
       return builder._buildStage({
@@ -1263,6 +1401,7 @@ export function buildSurfaceDecalShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+        m.toon,
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -1304,6 +1443,7 @@ export function buildSurfaceDecalShader() {
         m.ext2.x,
         m.ext2.y,
         m.hasClearcoat,
+        m.toon,
       );
       return builder._buildStage({
         entryPoint: 'main',

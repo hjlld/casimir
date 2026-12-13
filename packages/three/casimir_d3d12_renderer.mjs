@@ -38,6 +38,12 @@ import { LINE_MS_HLSL } from './passes/line_pass.mjs';
 import { DUAL_KAWASE_BLOOM_HLSL } from './passes/bloom_pass.mjs';
 import { GPU_PARTICLE_SIM_HLSL } from './passes/gpu_particle_pass.mjs';
 import { CasimirPMREMGenerator } from './pmrem_generator.mjs';
+import { materialFamily } from './three_dialect_extractor.mjs';
+import {
+  CasimirFpsWatchdog,
+  PROFILE_CONFIG,
+  RENDER_PROFILE,
+} from './three_parity.mjs';
 
 const DRY_RUN_VALIDATOR_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
@@ -331,7 +337,11 @@ const FRAME_OFFSET = Object.freeze({
   outputAlpha: 1140,
   environmentPmremTableSrv: 1144,
   environmentPmremFlags: 1148,
+  clippingPlaneCount: 1152,
+  clippingPlanes: 1156,
 });
+const FRAME_UNIFORM_BYTES = 2048;
+const FRAME_UNIFORM_SLOT_COUNT = 8;
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
 const LIGHT_CLUSTER_STRIDE = 81;
@@ -582,6 +592,27 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 }
 `;
 
+const CUBE_FACE_COPY_HLSL = String.raw`
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 threadId : SV_DispatchThreadID) {
+  uint2 size = asuint(gParams[0].zw);
+  uint face = gParams[2].x;
+  if (threadId.x >= size.x || threadId.y >= size.y || face >= 6u) return;
+  Texture2D<float4> source = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].x)];
+  RWTexture2DArray<float4> destination = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].y)];
+  uint2 sourceSize = max(asuint(gParams[1].xy), 1u);
+  uint2 sourcePixel = min(
+      (threadId.xy * sourceSize) / size,
+      sourceSize - 1u);
+  destination[uint3(threadId.xy, face)] = source.Load(
+      int3(sourcePixel, 0));
+}
+`;
+
 const CULL_COMPUTE_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
@@ -821,8 +852,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint encodedMaterialOrFeature = (uint)round(normalRough.w);
   uint featureFlags = diagStatsUav != 0u
       ? ((encodedMaterialOrFeature & 256u) != 0u ? 1u : 0u) |
-            (encodedMaterialOrFeature & 14u)
-      : encodedMaterialOrFeature & 0x1Fu;
+            (encodedMaterialOrFeature & 0xFFFu)
+      : encodedMaterialOrFeature & 0xFFFu;
   bool isDynamicReceiver = (featureFlags & 1u) != 0u;
   bool diffuseWrap = (featureFlags & 2u) != 0u;
   bool disableDynamicSelfShadow = (featureFlags & 8u) != 0u;
@@ -1401,8 +1432,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       diagnostics.Store(detailBase + 156u, 1u);
     }
   }
-  output[threadId.xy] = float4(
-      mainDirect + deterministicLocalDirect, 1.0);
+  float3 directResult = mainDirect + deterministicLocalDirect;
+  if ((featureFlags & 0x800u) != 0u) {
+    float directLuma = dot(
+        directResult, float3(0.2126, 0.7152, 0.0722));
+    float steppedLuma = floor(saturate(directLuma) * 3.999) / 3.0;
+    directResult *= directLuma > 1.0e-5
+        ? steppedLuma / directLuma
+        : 0.0;
+  }
+  output[threadId.xy] = float4(directResult, 1.0);
 }
 `;
 
@@ -1700,37 +1739,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   }
   if ((renderFlags & 1u) == 0u) {
     uint toneMapping = frame.Load(1132u);
-    if (toneMapping == 2u) {
-      // Three.js ReinhardToneMapping. Physical-light examples commonly set
-      // exposure through this operator; mapping it to AgX compressed diffuse
-      // energy into near-black pixels.
-      color = color / (1.0.xxx + max(color, 0.0));
-    } else if (toneMapping == 3u) {
-      color = max(color, 0.0);
-      float3 cineon = max(1.04 * color - 0.04, 0.0);
-      color = 1.0.xxx - exp(-cineon);
-    } else if (toneMapping == 1u) {
-      color = saturate(color);
-    } else if (toneMapping == 4u) {
-      const float3x3 acesInput = float3x3(
-          0.59719, 0.07600, 0.02840,
-          0.35458, 0.90834, 0.13383,
-          0.04823, 0.01566, 0.83777);
-      const float3x3 acesOutput = float3x3(
-          1.60475, -0.10208, -0.00327,
-          -0.53108, 1.10813, -0.07276,
-          -0.07367, -0.00605, 1.07602);
-      color *= 1.0 / 0.6;
-      color = mul(color, acesInput);
-      float3 acesA =
-          color * (color + 0.0245786) - 0.000090537;
-      float3 acesB =
-          color * (0.983729 * color + 0.4329510) + 0.238081;
-      color = mul(acesA / acesB, acesOutput);
-      color = saturate(color);
-    } else {
-      color = CasimirAgxToneMap(color);
-    }
+    color = CasimirApplyThreeToneMapping(color, toneMapping);
   }
   if ((renderFlags & 2u) == 0u) {
     color = CasimirLinearToSrgbPost(color);
@@ -1861,6 +1870,18 @@ export class CasimirD3D12Renderer {
     this._renderTarget = null;
     this._nativeRenderTargets = new WeakMap();
     this._recordingRenderTarget = null;
+    this.clippingPlanes = [];
+    this.localClippingEnabled = false;
+    this._frameUniformSlots = [];
+    this._offscreenFrameBuffers = [];
+    this._mainFrameBuffer = null;
+    this._adaptiveProfiles = options.adaptiveProfiles !== false;
+    this._forcedScenePassTier = null;
+    this._fpsWatchdog = new CasimirFpsWatchdog({
+      targetFrameMs: options.targetFrameMs,
+      profile: options.profile,
+    });
+    this._adaptiveProfile = this._fpsWatchdog.profile;
     this._activeCubeFace = 0;
     this._activeMipmapLevel = 0;
     this._renderTargetFallbackReason = '';
@@ -2010,7 +2031,7 @@ export class CasimirD3D12Renderer {
     this._presentationBackend = this.isNative ? 'none' : 'fallback';
     this._autoPmremEnvironment = options.autoPmremEnvironment !== false;
     this._autoPmremCubeEnvironment =
-      options.autoPmremCubeEnvironment === true;
+      options.autoPmremCubeEnvironment !== false;
     this._pendingPrepassOps = [];
     this._prepassEnqueueCount = 0;
     this._prepassRecordHistory = [];
@@ -2116,6 +2137,8 @@ export class CasimirD3D12Renderer {
       gpuParticleCount: 0,
       gpuParticleSimMs: 0,
       gpuParticleCpuBytesUploadedPerFrame: 0,
+      nativeRenderTargetCopyCount: 0,
+      cubeCameraFacesSubmitted: 0,
     };
     this._lastReportedErrorSeq = 0;
     this._diagnosticErrors = [];
@@ -2152,6 +2175,8 @@ export class CasimirD3D12Renderer {
     this._dryRunCounterUav = 0;
     this._dryRunValidation = null;
     this._dryRunLastReadback = null;
+    this._dryRunDispatchIssued = false;
+    this._dryRunRetryCount = 0;
     this._unsupportedFeatureListener =
       typeof options.onUnsupportedFeature === 'function'
         ? options.onUnsupportedFeature
@@ -2249,11 +2274,11 @@ export class CasimirD3D12Renderer {
   }
 
   get nativeRenderTargetSupported() {
-    return false;
+    return this.isNative;
   }
 
   get nativeCubeCameraSupported() {
-    return false;
+    return this.isNative;
   }
 
   setRenderTarget(target = null, activeCubeFace = 0,
@@ -2302,12 +2327,19 @@ export class CasimirD3D12Renderer {
         this._targetHeight,
       ),
     );
+    const isCube = target.texture?.isCubeTexture === true ||
+      target.isCubeRenderTarget === true ||
+      target.isWebGLCubeRenderTarget === true;
+    const format = isCube || Number(target.texture?.type) === 1016
+      ? 'rgba16float'
+      : 'rgba8unorm';
     const gpuTexture = this._gpu.createTexture({
       width,
       height,
-      format: 'rgba8unorm',
+      format,
       mipLevels: 1,
-      arrayLayers: 1,
+      arrayLayers: isCube ? 6 : 1,
+      isCube,
       usage:
         CASIMIR_TEXTURE_USAGE.SAMPLED |
         CASIMIR_TEXTURE_USAGE.STORAGE,
@@ -2319,6 +2351,9 @@ export class CasimirD3D12Renderer {
       uav: Number(this._gpu.getDescriptorIndex(gpuTexture, 'uav')) >>> 0,
       width,
       height,
+      format,
+      isCube,
+      arrayLayers: isCube ? 6 : 1,
       version: 1,
     };
     this._nativeRenderTargets.set(target, record);
@@ -2333,8 +2368,19 @@ export class CasimirD3D12Renderer {
         srv: record.srv,
         width,
         height,
+        format,
+        mipLevels: 1,
+        arrayLayers: isCube ? 6 : 1,
+        isCube,
         version: record.version,
       };
+      if (isCube) {
+        texture.__casimirExternalEnvironment = {
+          ...texture.__casimirExternalColor,
+          cubeXFlip: false,
+          uploadReported: true,
+        };
+      }
     }
     return true;
   }
@@ -2395,9 +2441,40 @@ export class CasimirD3D12Renderer {
       activeMipmapLevel: this._activeMipmapLevel,
       target: this._renderTarget,
     };
-    this._cubeCameraFallbackReason =
-      'native-cube-camera-six-face-pass-pending';
-    return false;
+    const target = cubeCamera?.renderTarget ?? this._renderTarget;
+    const faces = Array.isArray(cubeCamera?.children)
+      ? cubeCamera.children.slice(0, 6)
+      : [];
+    if (!this.nativeCubeCameraSupported ||
+        !target ||
+        faces.length !== 6) {
+      this._cubeCameraFallbackReason =
+        'native-cube-camera-six-faces-unavailable';
+      return false;
+    }
+    const previousTarget = this._renderTarget;
+    const previousFace = this._activeCubeFace;
+    const previousMip = this._activeMipmapLevel;
+    const wasVisible = cubeCamera.visible;
+    let submittedFaces = 0;
+    try {
+      cubeCamera.visible = false;
+      for (let face = 0; face < 6; face++) {
+        this.setRenderTarget(target, face, 0);
+        if (this.render(scene, faces[face]) === true) submittedFaces++;
+      }
+      this._cubeCameraFallbackReason = submittedFaces === 6
+        ? ''
+        : 'native-cube-camera-partial-submit';
+      this._stats.cubeCameraFacesSubmitted =
+        Number(this._stats.cubeCameraFacesSubmitted || 0) + submittedFaces;
+      return submittedFaces === 6;
+    } finally {
+      cubeCamera.visible = wasVisible;
+      this._renderTarget = previousTarget;
+      this._activeCubeFace = previousFace;
+      this._activeMipmapLevel = previousMip;
+    }
   }
 
   getClearColor(target = null) {
@@ -2490,9 +2567,10 @@ export class CasimirD3D12Renderer {
       return;
     }
     if (scene.__casimirPmremEnvironment?.sourceTexture === source) return;
-    if (source.isRenderTargetTexture === true ||
-        source.__webglFramebuffer != null) {
-      this._pmremFallbackReason = 'dynamic-render-target-pending-native-cube';
+    if ((source.isRenderTargetTexture === true ||
+        source.__webglFramebuffer != null) &&
+        !source.__casimirExternalEnvironment?.srv) {
+      this._pmremFallbackReason = 'dynamic-render-target-native-data-pending';
       return;
     }
     const sourceUpload = this.resolveEnvironmentTexture(source);
@@ -2559,6 +2637,7 @@ export class CasimirD3D12Renderer {
           return;
         }
         scene.__casimirPmremEnvironment = facade.texture ?? facade;
+        this._bridge?.invalidateEnvironmentSync?.();
         this._pendingPmremSource = null;
         this._pmremPendingValidation = {
           source,
@@ -2587,6 +2666,8 @@ export class CasimirD3D12Renderer {
     this._dryRunRequestId = 0;
     this._dryRunThisFrame = false;
     this._dryRunValidation = null;
+    this._dryRunDispatchIssued = false;
+    this._dryRunRetryCount = 0;
     this._dryRunLastReadback = {
       valid: false,
       status: 0,
@@ -2660,6 +2741,16 @@ export class CasimirD3D12Renderer {
           readback.status !== 1 ||
           readback.requestId !== this._dryRunPending.requestId ||
           Number(readback.dataBytes) < 16) {
+        if (this._dryRunPending.pollCount >= 8 &&
+            this._dryRunRetryCount < 3) {
+          this._dryRunRetryCount++;
+          this._dryRunPending = null;
+          return {
+            passed: false,
+            reason: 'dry-run-readback-retry',
+            pending: true,
+          };
+        }
         if (this._presentationBackend === 'webgpu' &&
             this._suppliedWgpuDevice &&
             this._dryRunPending.pollCount >= 2) {
@@ -2701,6 +2792,7 @@ export class CasimirD3D12Renderer {
       const ratio = total > 0 ? nonBlack / total : 0;
       const passed = total > 0 && invalid === 0 && ratio > 0.05;
       this._dryRunPending = null;
+      this._dryRunRetryCount = 0;
       this._dryRunValidation = {
         passed,
         pending: false,
@@ -2727,6 +2819,7 @@ export class CasimirD3D12Renderer {
       ((Date.now() ^ (performance.now() * 1000)) >>> 0) || 1;
     this._dryRunRequestId = requestId;
     this._dryRunThisFrame = true;
+    this._dryRunDispatchIssued = false;
     let submitted = false;
     try {
       submitted = this.render(scene, camera) === true;
@@ -2739,6 +2832,14 @@ export class CasimirD3D12Renderer {
         reason: 'dry-run-submit-failed',
       };
       return this._dryRunValidation;
+    }
+    if (this._dryRunDispatchIssued !== true) {
+      this._dryRunRequestId = 0;
+      return {
+        passed: false,
+        reason: 'dry-run-content-not-ready',
+        pending: true,
+      };
     }
     this._dryRunPending = {
       requestId,
@@ -3853,6 +3954,15 @@ export class CasimirD3D12Renderer {
   }
 
   _resolveScenePassTier(scene) {
+    if (this._forcedScenePassTier) {
+      this._scenePassTier = this._forcedScenePassTier;
+      this._scenePassTierScene = scene;
+      this._scenePassTierFrame = this._frameIndex;
+      this._bloomActiveThisFrame = this._bloom.enabled &&
+        (this._forcedScenePassTier !== 'raster_light' ||
+         this._bloomExplicitlyConfigured);
+      return this._scenePassTier;
+    }
     if (scene === this._scenePassTierScene &&
         this._frameIndex - this._scenePassTierFrame < 30) {
       return this._scenePassTier;
@@ -3886,18 +3996,24 @@ export class CasimirD3D12Renderer {
             supportedRasterScene = false;
             continue;
           }
-          if (material.isMeshStandardMaterial !== true &&
-            material.isMeshBasicMaterial !== true &&
-            material.isMeshLambertMaterial !== true &&
-            material.isMeshPhongMaterial !== true &&
-            material.isMeshPhysicalMaterial !== true &&
-            material.isMeshStandardNodeMaterial !== true &&
-            material.isMeshBasicNodeMaterial !== true &&
-            material.isMeshLambertNodeMaterial !== true &&
-            material.isMeshPhongNodeMaterial !== true &&
-            material.isMeshPhysicalNodeMaterial !== true &&
-            !String(material.type || '').endsWith('NodeMaterial')
-          ) {
+          const family = materialFamily(material);
+          if (![
+            'MeshBasicMaterial',
+            'MeshLambertMaterial',
+            'MeshPhongMaterial',
+            'MeshStandardMaterial',
+            'MeshPhysicalMaterial',
+            'MeshToonMaterial',
+            'MeshMatcapMaterial',
+            'MeshNormalMaterial',
+            'MeshDepthMaterial',
+            'MeshDistanceMaterial',
+            'ShadowMaterial',
+            'PointsMaterial',
+            'LineBasicMaterial',
+            'LineDashedMaterial',
+            'SpriteMaterial',
+          ].includes(family)) {
             supportedRasterScene = false;
             continue;
           }
@@ -3936,6 +4052,51 @@ export class CasimirD3D12Renderer {
     this._bloomActiveThisFrame = this._bloom.enabled &&
       (tier !== 'raster_light' || this._bloomExplicitlyConfigured);
     return tier;
+  }
+
+  setRenderProfile(profile, reason = 'external') {
+    if (!Object.hasOwn(RENDER_PROFILE, profile)) {
+      throw new TypeError(`Unknown render profile: ${String(profile)}`);
+    }
+    const config = PROFILE_CONFIG[profile];
+    if (this._adaptiveProfile !== profile) {
+      const previous = this._adaptiveProfile;
+      this._adaptiveProfile = profile;
+      this._fpsWatchdog.setProfile(profile, reason);
+      this._adaptiveProfileEvents = [
+        ...(this._adaptiveProfileEvents || []),
+        {
+          previous,
+          profile,
+          reason: String(reason),
+          frameIndex: this._frameIndex,
+        },
+      ].slice(-32);
+    }
+    this._forcedScenePassTier = config.scenePassTier;
+    this._enableVolumetric =
+      config.volumetric && this._configuredVolumetric;
+    this._enablePostProcessing = this._configuredPostProcessing;
+    this._enableSurfaceDecals =
+      profile === 'C' && this._configuredSurfaceDecals;
+    this._bloomActiveThisFrame = config.bloom && this._bloom.enabled;
+    this._scenePassTierScene = null;
+    this._scenePassTierFrame = -Infinity;
+    if (this._bridge) {
+      this._bridge._rayTracingEnabled = profile !== 'A';
+    }
+    this.resetHistory();
+    return profile;
+  }
+
+  getFpsWatchdogState() {
+    return Object.freeze({
+      ...this._fpsWatchdog.getState(),
+      adaptiveProfiles: this._adaptiveProfiles,
+      forcedScenePassTier: this._forcedScenePassTier,
+      profileEvents: (this._adaptiveProfileEvents || [])
+        .map((event) => ({ ...event })),
+    });
   }
 
   registerCustomGiPass(passFn) {
@@ -4442,16 +4603,26 @@ export class CasimirD3D12Renderer {
       this._resourceWarmup = 1;
       return;
     }
-    this._frameUniformBuffer = this._gpu.createBuffer({
-      size: 1152,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint8Array(1152),
-    });
-    this._frameSrv = this._gpu.getDescriptorIndex(this._frameUniformBuffer, 'srv');
+    this._frameUniformSlots = Array.from(
+      { length: FRAME_UNIFORM_SLOT_COUNT },
+      () => this._gpu.createBuffer({
+        size: FRAME_UNIFORM_BYTES,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: new Uint8Array(FRAME_UNIFORM_BYTES),
+      }),
+    );
+    this._offscreenFrameBuffers = this._frameUniformSlots.slice(0, 7);
+    this._mainFrameBuffer =
+      this._frameUniformSlots[FRAME_UNIFORM_SLOT_COUNT - 1];
+    this._frameUniformBuffer = this._mainFrameBuffer;
+    this._frameSrv = this._gpu.getDescriptorIndex(
+      this._frameUniformBuffer,
+      'srv',
+    );
     this._dynamicFrameUniformBuffer = this._gpu.createBuffer({
-      size: 1152,
+      size: FRAME_UNIFORM_BYTES,
       usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint8Array(1152),
+      data: new Uint8Array(FRAME_UNIFORM_BYTES),
     });
     this._dynamicFrameSrv =
       this._gpu.getDescriptorIndex(this._dynamicFrameUniformBuffer, 'srv');
@@ -4579,6 +4750,12 @@ export class CasimirD3D12Renderer {
       }),
       targetCopy: this._gpu.createShaderModule({
         hlsl: TARGET_COPY_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      cubeFaceCopy: this._gpu.createShaderModule({
+        hlsl: CUBE_FACE_COPY_HLSL,
         entryPoint: 'CSMain',
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
@@ -4806,6 +4983,10 @@ export class CasimirD3D12Renderer {
     });
     this._targetCopyPipeline = this._gpu.createComputePipeline({
       shader: modules.targetCopy,
+      bindless: true,
+    });
+    this._cubeFaceCopyPipeline = this._gpu.createComputePipeline({
+      shader: modules.cubeFaceCopy,
       bindless: true,
     });
     this._lightClusterPipeline = this._gpu.createComputePipeline({
@@ -5371,7 +5552,7 @@ export class CasimirD3D12Renderer {
 
   _buildFrameUniform(frame, tables, mergedRayTracing = null) {
     const camera = frame.cameraState;
-    const data = new ArrayBuffer(1152);
+    const data = new ArrayBuffer(FRAME_UNIFORM_BYTES);
     const view = new DataView(data);
     const writeFloatArray = (values, offset) => {
       for (let index = 0; index < values.length; index++) {
@@ -5748,6 +5929,26 @@ export class CasimirD3D12Renderer {
       dust.size,
       elapsedSeconds * dust.speed,
     ], FRAME_OFFSET.dustParams);
+    const clippingPlanes = [
+      ...(Array.isArray(this.clippingPlanes) ? this.clippingPlanes : []),
+      ...(Array.isArray(environment.clippingPlanes)
+        ? environment.clippingPlanes
+        : []),
+    ].slice(0, 6);
+    view.setUint32(
+      FRAME_OFFSET.clippingPlaneCount,
+      clippingPlanes.length,
+      true,
+    );
+    for (let index = 0; index < clippingPlanes.length; index++) {
+      const plane = clippingPlanes[index];
+      writeFloatArray([
+        Number(plane?.normal?.x) || 0,
+        Number(plane?.normal?.y) || 0,
+        Number(plane?.normal?.z) || 0,
+        Number(plane?.constant) || 0,
+      ], FRAME_OFFSET.clippingPlanes + index * 16);
+    }
     void diCurrentBuffer;
     void diPreviousBuffer;
     return {
@@ -5941,6 +6142,7 @@ export class CasimirD3D12Renderer {
     };
     const dispatchDryRunValidation = () => {
       if (!this._dryRunThisFrame || !this._dryRunRequestId) return;
+      this._dryRunDispatchIssued = true;
       const source = this._canvasTarget;
       const descriptor = {
         pipeline: this._dryRunPipeline,
@@ -7091,11 +7293,14 @@ export class CasimirD3D12Renderer {
     const record = target
       ? this._nativeRenderTargets.get(target)
       : null;
-    if (!target || !record || !this._targetCopyPipeline?.handle) {
+    const pipeline = record?.isCube
+      ? this._cubeFaceCopyPipeline
+      : this._targetCopyPipeline;
+    if (!target || !record || !pipeline?.handle) {
       return false;
     }
     const descriptor = {
-      pipeline: this._targetCopyPipeline,
+      pipeline,
       uavs: [record.gpuTexture],
       workgroups: [
         Math.ceil(record.width / 8),
@@ -7110,12 +7315,16 @@ export class CasimirD3D12Renderer {
         this._outputWidth,
         this._outputHeight,
         0,
-        0,
+        record.isCube
+          ? Math.max(0, Math.min(5, this._activeCubeFace))
+          : 0,
       ]),
     };
     if (binary) this._writer.dispatchCompute(descriptor);
     else encoder.dispatchCompute(descriptor);
     record.version++;
+    this._stats.nativeRenderTargetCopyCount =
+      Number(this._stats.nativeRenderTargetCopyCount || 0) + 1;
     if (target.texture?.__casimirExternalColor) {
       target.texture.__casimirExternalColor.version = record.version;
       target.texture.version =
@@ -7197,6 +7406,7 @@ export class CasimirD3D12Renderer {
   }
 
   render(scene, camera) {
+    const renderStartedAt = performance.now();
     if (scene) this._lastScene = scene;
     if (camera) this._lastCamera = camera;
     if (!this.isNative) {
@@ -7560,6 +7770,19 @@ export class CasimirD3D12Renderer {
       this._stats.errorSeq = Number(lastError?.seq || 0);
     }
     if (submitted) this._bridge?.commitFrame();
+    if (submitted && this._adaptiveProfiles) {
+      const adaptive = this._fpsWatchdog.sample({
+        frameMs: performance.now() - renderStartedAt,
+        gpuMs: Number(
+          this._lastRecordedPassStats?.totalGpuMs ||
+          this._lastRecordedPassStats?.cpuSubmitMs ||
+          0,
+        ),
+      });
+      if (adaptive.profile !== this._adaptiveProfile) {
+        this.setRenderProfile(adaptive.profile, 'fps-watchdog');
+      }
+    }
     this._frameIndex++;
     if ((this._frameIndex % 60) === 0 &&
         this._runtimeHealthPublishQueued !== true) {
@@ -7584,6 +7807,8 @@ export class CasimirD3D12Renderer {
         presentationBackend: this._presentationBackend,
         renderMode: this._renderMode,
         scenePassTier: this._scenePassTier,
+        adaptiveProfile: this._adaptiveProfile,
+        fpsWatchdog: this.getFpsWatchdogState(),
         flickerAnomalyCount: this._flickerAnomalyCount,
         dryRun: this._dryRunValidation,
         dryRunPending: this._dryRunPending
@@ -7658,6 +7883,13 @@ export class CasimirD3D12Renderer {
           scissorTest: this._scissorTest,
         },
         cubeCameraFallbackReason: this._cubeCameraFallbackReason || '',
+        nativeRenderTargetCopyCount:
+          Number(this._stats.nativeRenderTargetCopyCount || 0),
+        cubeCameraFacesSubmitted:
+          Number(this._stats.cubeCameraFacesSubmitted || 0),
+        frameUniformSlotCount: this._frameUniformSlots?.length || 0,
+        offscreenFrameBufferCount:
+          this._offscreenFrameBuffers?.length || 0,
       legacyLightsCompensated: false,
         gpuParticleSystemCount: 0,
         gpuParticleCount: 0,
@@ -7719,6 +7951,8 @@ export class CasimirD3D12Renderer {
       presentationBackend: this._presentationBackend,
       renderMode: this._renderMode,
       scenePassTier: this._scenePassTier,
+        adaptiveProfile: this._adaptiveProfile,
+        fpsWatchdog: this.getFpsWatchdogState(),
       flickerAnomalyCount: this._flickerAnomalyCount,
       dryRun: this._dryRunValidation,
       dryRunPending: this._dryRunPending
@@ -7822,6 +8056,13 @@ export class CasimirD3D12Renderer {
         scissorTest: this._scissorTest,
       },
       cubeCameraFallbackReason: this._cubeCameraFallbackReason || '',
+        nativeRenderTargetCopyCount:
+          Number(this._stats.nativeRenderTargetCopyCount || 0),
+        cubeCameraFacesSubmitted:
+          Number(this._stats.cubeCameraFacesSubmitted || 0),
+        frameUniformSlotCount: this._frameUniformSlots?.length || 0,
+        offscreenFrameBufferCount:
+          Number(this._offscreenFrameBuffers?.length || 0),
       legacyLightsCompensated:
         this._stats.legacyLightsCompensated === true,
       gpuParticleSystemCount:
@@ -7938,7 +8179,7 @@ export class CasimirD3D12Renderer {
       this._bridge?.dispose();
       this._destroyTargets();
       for (const resource of [
-        this._frameUniformBuffer,
+        ...this._frameUniformSlots,
         this._dynamicFrameUniformBuffer,
         this._visibleArgsBuffer,
         this._visibleDoubleArgsBuffer,
@@ -7953,6 +8194,7 @@ export class CasimirD3D12Renderer {
         this._indirectCountBuffer,
         this._motionDiagnosticsBuffer,
         this._gbufferPipeline,
+      this._cubeFaceCopyPipeline,
         this._gbufferPipelineDouble,
         this._decalPipeline,
         this._transparentPipeline,

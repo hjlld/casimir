@@ -11,7 +11,13 @@ import {
 } from './material_flags.mjs';
 import { StandardTextureUploadCache } from './texture_upload_cache.mjs';
 import { UnsupportedFeatureRegistry } from './unsupported_feature_registry.mjs';
-import { ThreeDialectExtractor } from './three_dialect_extractor.mjs';
+import {
+  ThreeDialectExtractor,
+  materialFamily,
+} from './three_dialect_extractor.mjs';
+import {
+  createReversedZOrthographicProjection,
+} from './three_parity.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -88,6 +94,39 @@ function isPhongMaterial(material) {
     material?.isMeshPhongNodeMaterial === true;
 }
 
+function isToonMaterial(material) {
+  return materialFamily(material) === 'MeshToonMaterial';
+}
+
+function isMatcapMaterial(material) {
+  return materialFamily(material) === 'MeshMatcapMaterial';
+}
+
+function isNormalViewMaterial(material) {
+  return materialFamily(material) === 'MeshNormalMaterial';
+}
+
+function isDepthViewMaterial(material) {
+  return materialFamily(material) === 'MeshDepthMaterial';
+}
+
+function isDistanceViewMaterial(material) {
+  return materialFamily(material) === 'MeshDistanceMaterial';
+}
+
+function isShadowOnlyMaterial(material) {
+  return materialFamily(material) === 'ShadowMaterial';
+}
+
+function isUnlitMaterial(material) {
+  return isBasicMaterial(material) ||
+    isMatcapMaterial(material) ||
+    isNormalViewMaterial(material) ||
+    isDepthViewMaterial(material) ||
+    isDistanceViewMaterial(material) ||
+    isShadowOnlyMaterial(material);
+}
+
 function deriveMaterialFlags(material, automaticFlags = 0) {
   const explicit = explicitFlagConfig(material);
   if (explicit) return Number(explicit.flags) >>> 0;
@@ -95,7 +134,7 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   if (material?.side === 2 || material?.transparent === true) {
     flags |= MATERIAL_FLAG.DOUBLE_SIDED;
   }
-  if (isBasicMaterial(material)) {
+  if (isUnlitMaterial(material)) {
     flags |= MATERIAL_FLAG.UNLIT;
   }
   if (material?.vertexColors === true) {
@@ -387,11 +426,18 @@ function attributeComponent(attribute, index, component, fallback = 0) {
 
 function objectFeatureType(object) {
   if (!object) return 'Object3D';
+  if (object.isClippingGroup === true ||
+      object.type === 'ClippingGroup') {
+    return 'ClippingGroup';
+  }
+  if (object.isLOD === true) return 'LOD';
+  if (object.isBatchedMesh === true) return 'BatchedMesh';
   if (object.isInstancedMesh === true) return 'InstancedMesh';
   if (object.isSkinnedMesh === true) return 'SkinnedMesh';
   if (object.isMesh === true) return 'Mesh';
   if (object.isPoints === true) return 'Points';
   if (object.isLineSegments === true) return 'LineSegments';
+  if (object.isLineLoop === true) return 'LineLoop';
   if (object.isLine === true) return 'Line';
   if (object.isSprite === true) return 'Sprite';
   return String(object.type || 'Object3D');
@@ -401,11 +447,7 @@ function materialFeatureType(material) {
   if (!material) return '';
   if (material.isRawShaderMaterial === true) return 'RawShaderMaterial';
   if (material.isShaderMaterial === true) return 'ShaderMaterial';
-  for (const name of TIER_A_MATERIALS) {
-    const flag = `is${name}`;
-    if (material[flag] === true) return name;
-  }
-  return String(material.type || 'UnknownMaterial');
+  return materialFamily(material);
 }
 
 function isRenderableObject(object) {
@@ -1122,25 +1164,9 @@ function reversedProjection(camera, width, height, jitterPxX = 0, jitterPxY = 0)
   const near = Math.max(1e-4, finite(camera.near, 0.1));
   const far = Math.max(near + 1e-3, finite(camera.far, 1000));
   if (camera?.isOrthographicCamera === true) {
-    const zoom = Math.max(1e-4, finite(camera.zoom, 1));
-    const left = finite(camera.left, -1);
-    const right = Math.max(left + 1e-4, finite(camera.right, 1));
-    const bottom = finite(camera.bottom, -1);
-    const top = Math.max(bottom + 1e-4, finite(camera.top, 1));
-    const out = new Float32Array(16);
-    const widthUnits = right - left;
-    const heightUnits = top - bottom;
-    out[0] = 2 * zoom / widthUnits;
-    out[5] = 2 * zoom / heightUnits;
-    out[10] = 2 / (far - near);
-    out[12] =
-      -(right + left) * zoom / widthUnits +
-      2 * jitterPxX / Math.max(1, width);
-    out[13] =
-      -(top + bottom) * zoom / heightUnits -
-      2 * jitterPxY / Math.max(1, height);
-    out[14] = (far + near) / (far - near);
-    out[15] = 1;
+    const out = createReversedZOrthographicProjection(camera);
+    out[12] += 2 * jitterPxX / Math.max(1, width);
+    out[13] -= 2 * jitterPxY / Math.max(1, height);
     return out;
   }
   const fov = Math.max(1e-3, finite(camera.fov, 50) * Math.PI / 180);
@@ -1254,6 +1280,8 @@ export class SceneSyncBridge {
     this._jitterEnabled = options.jitter !== false;
     this.legacyLightCompensation = 1;
     this._rayTracingEnabled = true;
+    this.clippingPlanes = [];
+    this.localClippingEnabled = false;
     this._unsupported = new UnsupportedFeatureRegistry(
       options.onUnsupportedFeature,
     );
@@ -2664,10 +2692,13 @@ export class SceneSyncBridge {
               ),
             ),
           )
-          : finite(material.roughness, 0.5);
+          : isToonMaterial(material)
+            ? 0.85
+            : finite(material.roughness, 0.5);
       const mappedMetalness =
         isLambertMaterial(material) ||
-          isPhongMaterial(material)
+          isPhongMaterial(material) ||
+          isUnlitMaterial(material)
           ? 0
           : finite(material.metalness);
       materialView.setFloat32(offset + 32, mappedRoughness, true);
@@ -2684,7 +2715,7 @@ export class SceneSyncBridge {
         ? textureUpload.flags
         : 0;
       let flags = deriveMaterialFlags(material, automaticFlags);
-      if (isBasicMaterial(material)) {
+      if (isUnlitMaterial(material)) {
         flags |= MATERIAL_FLAG.UNLIT;
       }
       if (material.vertexColors === true) {
@@ -2755,7 +2786,7 @@ export class SceneSyncBridge {
         this._textureUploader.resolveEnvironmentTexture(material.envMap);
       let extFlags = 0;
       if (hasUvTransform) extFlags |= EXT_FLAG.HAS_UV_TRANSFORM;
-      if (isBasicMaterial(material)) extFlags |= EXT_FLAG.UNLIT;
+      if (isUnlitMaterial(material)) extFlags |= EXT_FLAG.UNLIT;
       if (material.vertexColors === true) extFlags |= EXT_FLAG.HAS_VERTEX_COLORS;
       if (clearcoat > 0.01) extFlags |= EXT_FLAG.CLEARCOAT;
       if (material.clearcoatNormalMap) {
@@ -2765,6 +2796,16 @@ export class SceneSyncBridge {
       if (isPhysicalMaterial(material)) extFlags |= EXT_FLAG.PHYSICAL;
       if (isLambertMaterial(material)) extFlags |= EXT_FLAG.LAMBERT;
       if (isPhongMaterial(material)) extFlags |= EXT_FLAG.PHONG;
+      if (isToonMaterial(material)) extFlags |= EXT_FLAG.TOON;
+      if (isMatcapMaterial(material)) extFlags |= EXT_FLAG.MATCAP;
+      if (isNormalViewMaterial(material)) extFlags |= EXT_FLAG.NORMAL_VIEW;
+      if (isDepthViewMaterial(material)) extFlags |= EXT_FLAG.DEPTH_VIEW;
+      if (isDistanceViewMaterial(material)) extFlags |= EXT_FLAG.DISTANCE_VIEW;
+      if (isShadowOnlyMaterial(material)) extFlags |= EXT_FLAG.SHADOW_ONLY;
+      if (Array.isArray(material.clippingPlanes) &&
+          material.clippingPlanes.length > 0) {
+        extFlags |= EXT_FLAG.CLIPPING;
+      }
       let materialEnvFlags = 0;
       if (materialEnvUpload) {
         materialEnvFlags |= 1;
@@ -3682,6 +3723,8 @@ export class SceneSyncBridge {
     const lights = [];
     const ambientLights = [];
     const hemisphereLights = [];
+    const lightProbes = [];
+    const clippingGroups = [];
     const entries = [];
     const alphaParticles = [];
     const additiveParticles = [];
@@ -3689,6 +3732,7 @@ export class SceneSyncBridge {
     const gpuParticleSystems = [];
     let spriteCount = 0;
     const activeDynamicObjects = new Set();
+    const lodExcludedObjects = new WeakSet();
     const previousTrackingKeys = new Set(
       (this._lastFrame?.entries ?? []).map((entry) => entry.trackingKey),
     );
@@ -3963,7 +4007,56 @@ export class SceneSyncBridge {
     };
     const collect = (object) => {
       if (!object || object.visible === false) return;
+      if (lodExcludedObjects.has(object)) return;
       if (object.isCasimirMeshletAsset) return;
+      if (object.isLOD === true) {
+        let selectedLevel = typeof object.getCurrentLevel === 'function'
+          ? Math.trunc(Number(object.getCurrentLevel()))
+          : -1;
+        const levels = Array.isArray(object.levels) ? object.levels : [];
+        if (selectedLevel < 0) {
+          const cameraPosition = new Float32Array(3);
+          const cameraWorld = matrixElements(camera?.matrixWorld);
+          cameraPosition.set([
+            cameraWorld[12],
+            cameraWorld[13],
+            cameraWorld[14],
+          ]);
+          const world = matrixElements(object.matrixWorld);
+          const dx = world[12] - cameraPosition[0];
+          const dy = world[13] - cameraPosition[1];
+          const dz = world[14] - cameraPosition[2];
+          const distance = Math.hypot(dx, dy, dz);
+          selectedLevel = 0;
+          for (let level = 0; level < levels.length; level++) {
+            if (distance >= finite(levels[level]?.distance, Infinity)) {
+              selectedLevel = level;
+            }
+          }
+        }
+        selectedLevel = Math.max(0, Math.min(
+          Math.max(0, object.children.length - 1),
+          selectedLevel,
+        ));
+        const excludeSubtree = (root) => {
+          if (!root) return;
+          lodExcludedObjects.add(root);
+          for (const child of root.children ?? []) excludeSubtree(child);
+        };
+        for (let index = 0; index < object.children.length; index++) {
+          if (index !== selectedLevel) excludeSubtree(object.children[index]);
+        }
+        rememberDynamic(object);
+        return;
+      }
+      if (object.isClippingGroup === true ||
+          object.type === 'ClippingGroup') {
+        if (Array.isArray(object.clippingPlanes) &&
+            object.clippingPlanes.length > 0) {
+          clippingGroups.push(object);
+        }
+        return;
+      }
       if (isRenderableObject(object)) {
         const objectType = objectFeatureType(object);
         if (!TIER_A_NODES.has(objectType)) {
@@ -3986,6 +4079,7 @@ export class SceneSyncBridge {
       if (object.isLight) {
         if (object.isAmbientLight) ambientLights.push(object);
         else if (object.isHemisphereLight) hemisphereLights.push(object);
+        else if (object.isLightProbe === true) lightProbes.push(object);
         else lights.push(object);
         dynamicObjects.push(object);
         return;
@@ -4004,6 +4098,56 @@ export class SceneSyncBridge {
       }
       if ((!object.isMesh && object.isSkinnedMesh !== true) ||
           !object.geometry) return;
+      if (object.isBatchedMesh === true &&
+          typeof object.getGeometryAt === 'function' &&
+          typeof object.getMatrixAt === 'function') {
+        const objectWorld = matrixElements(object.matrixWorld);
+        const count = Math.max(
+          0,
+          Math.trunc(finite(
+            object.instanceCount,
+            finite(object.maxInstanceCount, object.count),
+          )),
+        );
+        const matrix = new Float32Array(16);
+        const world = new Float32Array(16);
+        for (let instanceId = 0; instanceId < count; instanceId++) {
+          if (typeof object.getVisibleAt === 'function' &&
+              object.getVisibleAt(instanceId) === false) {
+            continue;
+          }
+          const geometryId = typeof object.getGeometryIdAt === 'function'
+            ? object.getGeometryIdAt(instanceId)
+            : instanceId;
+          const geometry = object.getGeometryAt(geometryId);
+          if (!geometry || object.getMatrixAt(instanceId, matrix) === false) {
+            continue;
+          }
+          multiplyColumnMajorInto(
+            world,
+            0,
+            objectWorld,
+            0,
+            matrix,
+            0,
+          );
+          addEntry({
+            object,
+            geometry,
+            material: Array.isArray(object.material)
+              ? object.material[0]
+              : object.material,
+            world,
+            sourceInstanceIndex: instanceId,
+            instanceColor: encodeInstanceColor(
+              object.instanceColor,
+              instanceId,
+            ),
+          });
+        }
+        rememberDynamic(object);
+        return;
+      }
       const materialArray = Array.isArray(object.material)
         ? object.material
         : null;
@@ -4237,6 +4381,19 @@ export class SceneSyncBridge {
         ambientColor[component] += color[component] * intensity;
       }
     }
+    for (const probe of lightProbes) {
+      const sh = Array.isArray(probe.sh) ? probe.sh : [];
+      const dc = sh[0];
+      const intensity = Math.max(0, finite(probe.intensity, 1));
+      for (let component = 0; component < 3; component++) {
+        const value = component === 0
+          ? finite(dc?.r)
+          : component === 1
+            ? finite(dc?.g)
+            : finite(dc?.b);
+        ambientColor[component] += Math.max(0, value) * intensity;
+      }
+    }
     const hemiSkyColor = [0, 0, 0];
     const hemiGroundColor = [0, 0, 0];
     let hemiIntensity = 0;
@@ -4279,7 +4436,19 @@ export class SceneSyncBridge {
     );
     const environment = {
       ambientColor,
-      ambientLightCount: ambientLights.length,
+      ambientLightCount: ambientLights.length + lightProbes.length,
+      lightProbeCount: lightProbes.length,
+      clippingPlaneCount: clippingGroups.reduce(
+        (sum, group) => sum + group.clippingPlanes.length,
+        0,
+      ),
+      clippingPlanes: [
+        ...clippingGroups.flatMap((group) => group.clippingPlanes),
+        ...entries.flatMap((entry) =>
+          Array.isArray(entry.material?.clippingPlanes)
+            ? entry.material.clippingPlanes
+            : []),
+      ],
       hemiSkyColor,
       hemiGroundColor,
       hemiIntensity,
@@ -4375,6 +4544,8 @@ export class SceneSyncBridge {
       lights,
       environment,
       lightCount: lights.length,
+      lightProbeCount: lightProbes.length,
+      clippingGroupCount: clippingGroups.length,
       instanceCount: entries.length,
       instancedInstanceCount: entries.filter(
         (entry) => entry.sourceInstanceIndex >= 0,
