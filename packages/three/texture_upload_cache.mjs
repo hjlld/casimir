@@ -2,6 +2,7 @@ import {
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
 import { getCubeUvReadback } from './environment_texture_cache.mjs';
+import { extractMaterialTextures } from './three_dialect_extractor.mjs';
 
 const NORMAL_RGB_ROUGHNESS_A = 2;
 const METALLIC_AO_RGBA = 1;
@@ -1801,15 +1802,16 @@ export class StandardTextureUploadCache {
     const explicit = explicitTextureConfig(material);
     if (explicit) return { explicit, automatic: false };
 
-    const base = this._rgba(material.map, true);
-    const emissive = this._rgba(material.emissiveMap, true);
+    const dialectTextures = extractMaterialTextures(material);
+    const base = this._rgba(dialectTextures.map, true);
+    const emissive = this._rgba(dialectTextures.emissiveMap, true);
     const normal = this._normalRoughness(
-      material.normalMap,
-      material.roughnessMap,
+      dialectTextures.normalMap,
+      dialectTextures.roughnessMap,
     );
     const metallic = this._metallicAo(
-      material.metalnessMap,
-      material.aoMap,
+      dialectTextures.metalnessMap,
+      dialectTextures.aoMap,
     );
     let flags = 0;
     if (base) flags |= 1 << 10;

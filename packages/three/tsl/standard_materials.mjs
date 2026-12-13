@@ -493,7 +493,16 @@ function meshletColor(meshletId) {
   );
 }
 
-function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
+function decodeNormal(
+  normalRough,
+  worldPosition,
+  uv,
+  worldNormal,
+  worldTangent,
+  normalScale,
+  flags,
+  frontFace,
+) {
   const nxRaw = normalRough.r.mul(2).sub(1);
   const nx = select(
     isNormalXFlip(flags),
@@ -534,10 +543,50 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
     ),
   );
   return hlslFn(
-    `float3 CasimirApplyTangentNormal(float3 normal, float4 tangent, float3 value) {
+    `float3 CasimirPerturbNormal2Arb(
+    float3 worldPosition,
+    float3 surfNorm,
+    float2 uv,
+    float3 mapN,
+    float2 normalScale,
+    bool isFrontFace) {
+  float3 q0 = ddx(worldPosition);
+  float3 q1 = ddy(worldPosition);
+  float2 st0 = ddx(uv);
+  float2 st1 = ddy(uv);
+  float3 n = normalize(surfNorm);
+  float3 q1perp = cross(q1, n);
+  float3 q0perp = cross(n, q0);
+  float3 t = q1perp * st0.x + q0perp * st1.x;
+  float3 b = q1perp * st0.y + q0perp * st1.y;
+  if (!isFrontFace) {
+    t = -t;
+    b = -b;
+  }
+  float determinant = max(dot(t, t), dot(b, b));
+  float scale = determinant > 1.0e-20 ? rsqrt(determinant) : 0.0;
+  return normalize(
+      t * (mapN.x * normalScale.x * scale) +
+      b * (mapN.y * normalScale.y * scale) +
+      n * mapN.z);
+}
+
+float3 CasimirApplyTangentNormal(
+    float3 worldPosition,
+    float3 normal,
+    float2 uv,
+    float4 tangent,
+    float3 value,
+    float2 normalScale,
+    bool frontFace) {
+  if (abs(tangent.w) <= 0.5) {
+    return CasimirPerturbNormal2Arb(
+        worldPosition, normal, uv, value, normalScale, frontFace);
+  }
   float3 n = normalize(normal);
+  value.xy *= normalScale;
   float3 t = tangent.xyz - n * dot(n, tangent.xyz);
-  if (length(t) < 1e-5) {
+  if (length(t) < 1.0e-5) {
     float3 axis = abs(n.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
     t = cross(axis, n);
   }
@@ -545,7 +594,15 @@ function decodeNormal(normalRough, worldNormal, worldTangent, flags) {
   float3 b = normalize(cross(n, t) * tangent.w);
   return normalize(t * value.x + b * value.y + n * value.z);
 }`,
-    [worldNormal, worldTangent, tangentNormal],
+    [
+      worldPosition,
+      worldNormal,
+      uv,
+      worldTangent,
+      tangentNormal,
+      normalScale,
+      frontFace,
+    ],
     'vec3',
     {
       name: 'CasimirApplyTangentNormal',
@@ -680,17 +737,16 @@ function materialCommon() {
   );
   const geometricNormal = frontFaceNormal(worldNormal, frontFace, flags);
   const geometricTangent = frontFaceTangent(worldTangent, frontFace, flags);
-  const scaledNormalTex = vec4(
-    normalTex.r.mul(normalScales.x),
-    normalTex.g.mul(normalScales.y),
-    normalTex.b,
-    normalTex.a,
-  );
+  const decodedNormalTex = normalTex;
   const worldNormalDecoded = decodeNormal(
-    scaledNormalTex,
+    decodedNormalTex,
+    worldPosition,
+    transformedUv,
     geometricNormal,
     geometricTangent,
+    normalScales.xy,
     flags,
+    frontFace,
   );
   const albedoWithEnvironment = unlitEnvironmentAlbedo(
     frameMaterialExtSrv,

@@ -19,6 +19,17 @@ export {
   THREE_HIJACK_MODES,
 } from './three_hijack_runtime.mjs';
 export {
+  ThreeDialectExtractor,
+  classifyThreeSupport,
+  extractMaterialTextures,
+  extractThreeCamera,
+  extractThreeMaterial,
+  materialFamily,
+  parseThreeRevision,
+  WEBGL_MIN_REVISION,
+  WEBGPU_MIN_REVISION,
+} from './three_dialect_extractor.mjs';
+export {
   getRuntimeHealth,
   publishRuntimeHealth,
 } from '../sdk/index.mjs';

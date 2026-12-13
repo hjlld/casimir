@@ -1,6 +1,7 @@
 import { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
 import { setCubeUvReadback } from './environment_texture_cache.mjs';
 import { UnsupportedFeatureRegistry } from './unsupported_feature_registry.mjs';
+import { ThreeDialectExtractor } from './three_dialect_extractor.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -720,6 +721,7 @@ export class ThreeHijackController {
     if (!this._window) {
       throw new Error('installThreeHijack requires a browser window');
     }
+    this._dialectExtractor = new ThreeDialectExtractor(this._window);
     this._options = {
       customShaderThreshold: Math.max(
         0,
@@ -889,7 +891,8 @@ export class ThreeHijackController {
       }
     } else if (mode !== 'off') {
       for (const entry of this._renderers.values()) {
-        entry.nativePassthrough = false;
+        entry.nativePassthrough =
+          entry.threeSupport?.supported === false;
       }
     }
     return this;
@@ -1011,6 +1014,7 @@ export class ThreeHijackController {
       id: nextRendererId++,
       renderer,
       rendererApi: rendererApi(renderer),
+      threeSupport: this._dialectExtractor.classifyRenderer(renderer),
       captureChannel,
       activeBackend: 'webgl-passthrough',
       eligibility: inspectSceneEligibility(null),
@@ -1088,6 +1092,12 @@ export class ThreeHijackController {
       hybridImportFailures: [],
       fallbackReported: false,
     };
+    if (entry.threeSupport.supported === false) {
+      entry.nativePassthrough = true;
+      entry.activeBackend = 'native-three-unsupported';
+      entry.fallbackReason = entry.threeSupport.code;
+      this._reportStableFallback(entry, entry.threeSupport.code);
+    }
     this._renderers.set(entry.id, entry);
     this._evaluateMultiCanvasSupport();
     this._updateNativeBudget();

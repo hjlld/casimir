@@ -11,6 +11,7 @@ import {
 } from './material_flags.mjs';
 import { StandardTextureUploadCache } from './texture_upload_cache.mjs';
 import { UnsupportedFeatureRegistry } from './unsupported_feature_registry.mjs';
+import { ThreeDialectExtractor } from './three_dialect_extractor.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -36,6 +37,14 @@ const TEXTURE_SRV_FIELDS = Object.freeze([
 const TIER_A_NODES = new Set(
   tierACapabilityManifest.supported?.nodes ?? [],
 );
+for (const directBridgeNode of [
+  'Points',
+  'Line',
+  'LineSegments',
+  'Sprite',
+]) {
+  TIER_A_NODES.add(directBridgeNode);
+}
 const TIER_A_MATERIALS = new Set(
   tierACapabilityManifest.supported?.materials ?? [],
 );
@@ -452,6 +461,59 @@ function numericPropertyHash(values, seed = 2166136261) {
   return hash >>> 0;
 }
 
+function hashNumericValue(hash, value) {
+  const number = Number(value);
+  const quantized = Number.isFinite(number)
+    ? Math.round(number * 1e6)
+    : -1;
+  hash ^= quantized;
+  return Math.imul(hash, 16777619);
+}
+
+function materialFastSignature(material) {
+  let hash = 2166136261;
+  hash = hashNumericValue(hash, material.color?.r);
+  hash = hashNumericValue(hash, material.color?.g);
+  hash = hashNumericValue(hash, material.color?.b);
+  hash = hashNumericValue(hash, material.emissive?.r);
+  hash = hashNumericValue(hash, material.emissive?.g);
+  hash = hashNumericValue(hash, material.emissive?.b);
+  hash = hashNumericValue(hash, material.emissiveIntensity);
+  hash = hashNumericValue(hash, material.roughness);
+  hash = hashNumericValue(hash, material.metalness);
+  hash = hashNumericValue(hash, material.clearcoat);
+  hash = hashNumericValue(hash, material.clearcoatRoughness);
+  hash = hashNumericValue(hash, material.transmission);
+  hash = hashNumericValue(hash, material.opacity);
+  hash = hashNumericValue(hash, material.alphaTest);
+  hash = hashNumericValue(hash, material.side);
+  hash = hashNumericValue(hash, material.vertexColors === true ? 1 : 0);
+  hash = hashNumericValue(hash, material.transparent === true ? 1 : 0);
+  hash = hashNumericValue(hash, material.depthWrite === false ? 0 : 1);
+  hash = hashNumericValue(hash, material.blending);
+  hash = hashNumericValue(hash, material.map?.version);
+  hash = hashNumericValue(hash, material.map?.offset?.x);
+  hash = hashNumericValue(hash, material.map?.offset?.y);
+  hash = hashNumericValue(hash, material.map?.repeat?.x);
+  hash = hashNumericValue(hash, material.map?.repeat?.y);
+  hash = hashNumericValue(hash, material.map?.center?.x);
+  hash = hashNumericValue(hash, material.map?.center?.y);
+  hash = hashNumericValue(hash, material.map?.rotation);
+  hash = hashNumericValue(hash, material.map?.matrixAutoUpdate === false ? 0 : 1);
+  hash = hashNumericValue(hash, material.normalMap?.version);
+  hash = hashNumericValue(hash, material.clearcoatNormalMap?.version);
+  hash = hashNumericValue(hash, material.roughnessMap?.version);
+  hash = hashNumericValue(hash, material.metalnessMap?.version);
+  hash = hashNumericValue(hash, material.aoMap?.version);
+  hash = hashNumericValue(hash, material.emissiveMap?.version);
+  hash = hashNumericValue(hash, material.envMap?.version);
+  hash = hashNumericValue(hash, material.normalScale?.x);
+  hash = hashNumericValue(hash, material.normalScale?.y);
+  hash = hashNumericValue(hash, material.clearcoatNormalScale?.x);
+  hash = hashNumericValue(hash, material.clearcoatNormalScale?.y);
+  return hash >>> 0;
+}
+
 function computeGeneratedNormals(geometry, position, vertexCount) {
   const normals = new Float32Array(vertexCount * 3);
   const source = geometry?.index?.array;
@@ -611,7 +673,10 @@ function computeGeneratedTangents(
     tangents[index * 4] = tx;
     tangents[index * 4 + 1] = ty;
     tangents[index * 4 + 2] = tz;
-    tangents[index * 4 + 3] = handedness;
+    // A zero handedness marks a generated tangent basis. The pixel shader then
+    // builds the cotangent frame from screen-space derivatives, avoiding
+    // vertex-level seam and sphere-pole handedness flips.
+    tangents[index * 4 + 3] = handedness * 0;
   }
   return {
     count: vertexCount,
@@ -1152,6 +1217,9 @@ function cameraFrame(
 export class SceneSyncBridge {
   constructor(gpuDevice = null, options = {}) {
     this.gpu = gpuDevice;
+    this._dialectExtractor = new ThreeDialectExtractor(
+      options.windowObject ?? globalThis.window ?? null,
+    );
     this._geometryCache = new WeakMap();
     this._groupGeometryCache = new WeakMap();
     this._materialCache = new WeakMap();
@@ -1245,6 +1313,8 @@ export class SceneSyncBridge {
     this._fastSyncEnvironment = null;
     this._instanceBytesScratch = null;
     this._instanceViewScratch = null;
+    this._transformOnlyFrames = 0;
+    this._transformOnlyFallbacks = 0;
     this._textureUploader = new StandardTextureUploadCache(gpuDevice, {
       onUnsupportedFeature: (signal) => this._unsupportedFeature(
         signal.featureKey,
@@ -3226,6 +3296,13 @@ export class SceneSyncBridge {
         previous.entries.length !== this._fastSyncObjects.length) {
       return null;
     }
+    if (this._flatSceneObjects.some((object) =>
+      object?.isCasimirGpuParticleSystem === true ||
+      object?.isPoints === true ||
+      object?.isLine === true ||
+      object?.isSprite === true)) {
+      return null;
+    }
     if (scene.environment !== this._fastSyncEnvironment.environment ||
         scene.background !== this._fastSyncEnvironment.background ||
         scene.fog != null) {
@@ -3265,37 +3342,8 @@ export class SceneSyncBridge {
         return null;
       }
       if (object.visible !== this._fastSyncVisibility[index] ||
-          numericPropertyHash([
-            material.color?.r,
-            material.color?.g,
-            material.color?.b,
-            material.emissive?.r,
-            material.emissive?.g,
-            material.emissive?.b,
-            material.emissiveIntensity,
-            material.roughness,
-            material.metalness,
-            material.clearcoat,
-            material.clearcoatRoughness,
-            material.transmission,
-            material.opacity,
-            material.alphaTest,
-            material.side,
-            material.transparent === true ? 1 : 0,
-            material.depthWrite === false ? 0 : 1,
-            material.blending,
-            material.map?.version,
-            material.normalMap?.version,
-            material.roughnessMap?.version,
-            material.metalnessMap?.version,
-            material.aoMap?.version,
-            material.emissiveMap?.version,
-            material.envMap?.version,
-            material.normalScale?.x,
-            material.normalScale?.y,
-            material.clearcoatNormalScale?.x,
-            material.clearcoatNormalScale?.y,
-          ]) !== this._fastSyncMaterialSignatures[index]) {
+          materialFastSignature(material) !==
+            this._fastSyncMaterialSignatures[index]) {
         return null;
       }
     }
@@ -3384,8 +3432,16 @@ export class SceneSyncBridge {
       cameraState: currentCamera,
       frameIndex: this._frameIndex,
       syncPhaseMs: { ...this._syncPhaseMs },
+      steadyFastPathActive: true,
+      transformOnlyFastPath: true,
+      transformOnlyFastPathRatio: this._transformOnlyFrames /
+        Math.max(
+          1,
+          this._transformOnlyFrames + this._transformOnlyFallbacks,
+        ),
     };
     this._lastFrame = frame;
+    this._transformOnlyFrames++;
     return frame;
   }
 
@@ -3428,11 +3484,9 @@ export class SceneSyncBridge {
     const entries = frame?.entries ?? [];
     const eligible =
       entries.length > 0 &&
-      entries.length <= 128 &&
       entries.every((entry) =>
         entry.sourceInstanceIndex < 0 &&
-        !entry.isDeformedMesh &&
-        !entry.material?.envMap,
+        !entry.isDeformedMesh,
       ) &&
       Number(frame.particleCount || 0) === 0 &&
       Number(frame.alphaParticleCount || 0) === 0 &&
@@ -3464,40 +3518,8 @@ export class SceneSyncBridge {
       entries.map((entry) => entry.object.geometry);
     this._fastSyncVisibility =
       entries.map((entry) => entry.object.visible);
-    this._fastSyncMaterialSignatures = entries.map((entry) => {
-      const material = entry.material;
-      return numericPropertyHash([
-        material.color?.r,
-        material.color?.g,
-        material.color?.b,
-        material.emissive?.r,
-        material.emissive?.g,
-        material.emissive?.b,
-        material.emissiveIntensity,
-        material.roughness,
-        material.metalness,
-        material.clearcoat,
-        material.clearcoatRoughness,
-        material.transmission,
-        material.opacity,
-        material.alphaTest,
-        material.side,
-        material.transparent === true ? 1 : 0,
-        material.depthWrite === false ? 0 : 1,
-        material.blending,
-        material.map?.version,
-        material.normalMap?.version,
-        material.roughnessMap?.version,
-        material.metalnessMap?.version,
-        material.aoMap?.version,
-        material.emissiveMap?.version,
-        material.envMap?.version,
-        material.normalScale?.x,
-        material.normalScale?.y,
-        material.clearcoatNormalScale?.x,
-        material.clearcoatNormalScale?.y,
-      ]);
-    });
+    this._fastSyncMaterialSignatures =
+      entries.map((entry) => materialFastSignature(entry.material));
     this._fastSyncLights = [...(frame.lights ?? [])];
     this._fastSyncLightSignatures = this._fastSyncLights.map((light) =>
       numericPropertyHash([
@@ -3542,6 +3564,7 @@ export class SceneSyncBridge {
     const syncStarted = performance.now();
     const width = Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280));
     const height = Math.max(1, Math.trunc(scene?._casimirHeight ?? 720));
+    const cameraDialect = this._dialectExtractor.extractCamera(camera);
     const directChildren = Array.isArray(scene?.children) ? scene.children : [];
     let structureSignature = this._flatSceneObjects.length;
     for (const object of this._flatSceneObjects) {
@@ -3588,6 +3611,7 @@ export class SceneSyncBridge {
       Math.max(1, Math.trunc(scene?._casimirHeight ?? 720)),
     );
     if (fastFrame) return fastFrame;
+    this._transformOnlyFallbacks++;
     const staticAssets = directChildren.filter(
       (object) => object?.visible !== false && object?.isCasimirMeshletAsset,
     );
@@ -4286,6 +4310,7 @@ export class SceneSyncBridge {
       this._jitterEnabled,
       this._previousUnjitteredViewProj,
     );
+    currentCamera.dialect = cameraDialect;
     this._syncPhaseMs.camera = performance.now() - cameraStarted;
     this._syncPhaseMs.total = performance.now() - syncStarted;
     currentCamera.prevStandardGlProjMatrix =
