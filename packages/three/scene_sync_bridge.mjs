@@ -2512,6 +2512,7 @@ export class SceneSyncBridge {
         materialEnvFlags |= 1;
         if (materialEnvUpload.isCube) materialEnvFlags |= 2;
         if (Number(material.envMap?.mapping) === 303) materialEnvFlags |= 4;
+        if (materialEnvUpload.cubeXFlip === true) materialEnvFlags |= 16;
         const combine = Math.max(
           0,
           Math.min(2, Math.trunc(finite(material.combine))),
@@ -2768,7 +2769,14 @@ export class SceneSyncBridge {
       lightView.setFloat32(offset + 16, direction[0], true);
       lightView.setFloat32(offset + 20, direction[1], true);
       lightView.setFloat32(offset + 24, direction[2], true);
-      lightView.setFloat32(offset + 28, Math.max(1e-4, finite(light.distance, 25)), true);
+      // Three.js uses distance === 0 for the standard physically-correct
+      // inverse-square light with no cutoff. Encoding that as 1e-4 made every
+      // un-ranged point/spot light fail the range test and emitted black direct
+      // lighting. Use a finite sentinel large enough to preserve falloff while
+      // keeping cluster bounds valid.
+      const authoredRange = finite(light.distance, 0);
+      const lightRange = authoredRange > 1e-4 ? authoredRange : 10000;
+      lightView.setFloat32(offset + 28, lightRange, true);
       lightView.setFloat32(offset + 32, finite(color.r, 1), true);
       lightView.setFloat32(offset + 36, finite(color.g, 1), true);
       lightView.setFloat32(offset + 40, finite(color.b, 1), true);
@@ -3690,6 +3698,8 @@ export class SceneSyncBridge {
       envMapSrv: environmentUpload?.srv ?? 0,
       bgMapIsCube: backgroundUpload?.isCube === true,
       envMapIsCube: environmentUpload?.isCube === true,
+      bgMapCubeXFlip: backgroundUpload?.cubeXFlip === true,
+      envMapCubeXFlip: environmentUpload?.cubeXFlip === true,
       bgIntensity: Math.max(0, finite(scene?.backgroundIntensity, 1)),
       envIntensity: Math.max(0, finite(scene?.environmentIntensity, 1)),
       envMapActive: !!environmentUpload,

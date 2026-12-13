@@ -175,6 +175,13 @@ float2 CasimirEquirectangularUv(float3 direction) {
           CasimirCompositePi);
 }
 
+float3 CasimirCubeDirection(float3 direction, bool flipX) {
+  // Three.js cube textures follow the OpenGL/WebGPU cube convention. Native
+  // D3D12 TextureCube sampling needs the X axis converted at the lookup.
+  return float3(flipX ? -direction.x : direction.x,
+                direction.y, direction.z);
+}
+
 [numthreads(8, 8, 1)]
 void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint frameSrv = gParams[0].x;
@@ -229,7 +236,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             NonUniformResourceIndex(bgMapSrv)];
         backgroundColor = max(
             backgroundCube.SampleLevel(
-                CasimirLinearClamp, rayDirection, 0.0).rgb *
+                CasimirLinearClamp,
+                CasimirCubeDirection(
+                    rayDirection, (environmentFlags & 64u) != 0u),
+                0.0).rgb *
                 backgroundIntensity,
             0.0);
       } else {
@@ -252,9 +262,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       NonUniformResourceIndex(frame.Load(312u))];
   Texture2D<float4> rt2 = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(316u))];
+  Texture2D<float4> rt3 = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(320u))];
   float4 material0 = rt0.Load(pixel);
   float4 normalRough = rt1.Load(pixel);
   float4 emissiveAo = rt2.Load(pixel);
+  float4 motionMat = rt3.Load(pixel);
   float3 albedo = max(material0.rgb, 0.0);
   float metallic = saturate(material0.a);
   float roughness = clamp(normalRough.z, 0.12, 1.0);
@@ -274,13 +287,15 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   worldValue.xyz /= max(abs(worldValue.w), 1.0e-6);
   float3 viewDirection =
       normalize(asfloat(frame.Load3(192u)) - worldValue.xyz);
-  uint encodedMaterial = (uint)round(normalRough.w);
-  uint materialFeature = encodedMaterial & 0x1Fu;
-  uint materialIndex = encodedMaterial >> 16u;
+  float encodedFeature = max(normalRough.w, 0.0);
+  uint materialFeature = (uint)round(encodedFeature) & 0x1Fu;
+  uint materialIndex =
+      ((uint)round(max(motionMat.z, 0.0)) & 0x3FFu) |
+      (((uint)round(max(motionMat.w, 0.0)) & 0x3FFu) << 10u);
   float clearcoat =
-      (float)((encodedMaterial >> 5u) & 7u) / 7.0;
+      (float)(((uint)round(encodedFeature) >> 5u) & 7u) / 7.0;
   float clearcoatRoughness =
-      (float)((encodedMaterial >> 8u) & 7u) / 7.0;
+      (float)(((uint)round(encodedFeature) >> 8u) & 7u) / 7.0;
   if ((materialFeature & 16u) != 0u) {
     // The G-Buffer evaluates UNLIT environment lighting while the exact
     // TEXCOORD5 material index is still available. Its feature byte does not
@@ -342,6 +357,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         materialIndex * 64u + 52u);
     uint materialEnvFlags = materialExt.Load(
         materialIndex * 64u + 56u);
+    uint materialExtFlags = materialExt.Load(
+        materialIndex * 64u + 48u);
     if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
       float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
       float3 materialReflection = reflect(-viewDirection, normal);
@@ -354,7 +371,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         TextureCube<float4> materialCube = ResourceDescriptorHeap[
             NonUniformResourceIndex(materialEnvSrv)];
         materialSpecular = materialCube.SampleLevel(
-            CasimirLinearClamp, materialReflection, materialLod).rgb;
+            CasimirLinearClamp,
+            CasimirCubeDirection(
+                materialReflection, (materialEnvFlags & 16u) != 0u),
+            materialLod).rgb;
       } else {
         Texture2D<float4> materialEquirect = ResourceDescriptorHeap[
             NonUniformResourceIndex(materialEnvSrv)];
@@ -364,8 +384,15 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             materialLod).rgb;
       }
       materialSpecular *= envIntensity;
-      indirect += materialSpecular * (1.0 - metallic) * albedo *
-          indirectAo;
+      // Lambert/Phong envMap is a legacy reflection term. Adding it as both
+      // diffuse irradiance and PBR specular doubles the environment energy
+      // compared with the native renderer.
+      bool legacyReflectionMaterial =
+          (materialExtFlags & 0xC0u) != 0u;
+      if (!legacyReflectionMaterial) {
+        indirect += materialSpecular * (1.0 - metallic) * albedo *
+            indirectAo;
+      }
       reflectionRadiance = max(reflectionRadiance, materialSpecular);
     }
   }
@@ -381,10 +408,15 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       TextureCube<float4> environmentCube = ResourceDescriptorHeap[
           NonUniformResourceIndex(envMapSrv)];
       environmentSpecular = environmentCube.SampleLevel(
-          CasimirLinearClamp, environmentSpecularDirection,
+          CasimirLinearClamp,
+          CasimirCubeDirection(
+              environmentSpecularDirection,
+              (environmentFlags & 128u) != 0u),
           roughness * roughness * 5.0).rgb * envIntensity;
       environmentDiffuse = environmentCube.SampleLevel(
-          CasimirLinearClamp, normal, 5.0).rgb * envIntensity;
+          CasimirLinearClamp,
+          CasimirCubeDirection(normal, (environmentFlags & 128u) != 0u),
+          5.0).rgb * envIntensity;
     } else {
       Texture2D<float4> environmentTexture = ResourceDescriptorHeap[
           NonUniformResourceIndex(envMapSrv)];
@@ -402,11 +434,14 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     reflectionRadiance = max(reflectionRadiance, environmentSpecular);
   }
   if (metallic >= 0.2) {
-    float3 physicalEnvironment = gi.rgb * 0.75 * gi.a;
+    // reflectionRadiance already contains the material envMap and
+    // scene.environment IBL terms accumulated above. Only add the GI term;
+    // never replace the accumulated specular energy with the raw SSR buffer.
+    float3 physicalEnvironment =
+        reflectionRadiance + gi.rgb * 0.75 * gi.a;
     float metallicEnvWeight = smoothstep(0.1, 0.35, metallic) * 0.65;
-    reflectionRadiance = max(reflection, physicalEnvironment);
     reflectionRadiance = lerp(
-      reflection, reflectionRadiance, metallicEnvWeight);
+      reflectionRadiance, physicalEnvironment, metallicEnvWeight);
   }
   float roughnessResponse =
       1.0 - smoothstep(0.18, 0.45, roughness);

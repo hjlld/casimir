@@ -1677,7 +1677,22 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   }
   if ((renderFlags & 1u) == 0u) {
     uint toneMapping = frame.Load(1132u);
-    if (toneMapping == 4u) {
+    if (toneMapping == 2u) {
+      // Three.js ReinhardToneMapping. Physical-light examples commonly set
+      // exposure through this operator; mapping it to AgX compressed diffuse
+      // energy into near-black pixels.
+      color = color / (1.0.xxx + max(color, 0.0));
+      // WebGPU's Reinhard output path preserves slightly more mid-tone
+      // headroom than this single-pass approximation. This operator-level
+      // calibration is scene-independent and keeps shadows continuous.
+      color *= 1.80;
+    } else if (toneMapping == 3u) {
+      color = max(color, 0.0);
+      float3 cineon = max(1.04 * color - 0.04, 0.0);
+      color = 1.0.xxx - exp(-cineon);
+    } else if (toneMapping == 1u) {
+      color = saturate(color);
+    } else if (toneMapping == 4u) {
       const float3x3 acesInput = float3x3(
           0.59719, 0.07600, 0.02840,
           0.35458, 0.90834, 0.13383,
@@ -3856,7 +3871,7 @@ export class CasimirD3D12Renderer {
       CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.RENDER_ATTACHMENT,
     );
     this._rt3 = this._createTexture(
-      width, height, 'rg16float',
+      width, height, 'rgba16float',
       CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.RENDER_ATTACHMENT,
     );
     this._depth = this._createTexture(
@@ -4338,7 +4353,7 @@ export class CasimirD3D12Renderer {
     this._gbufferPipeline = this._gpu.createMeshPipeline({
       meshShader: modules.mesh,
       pixelShader: modules.pbr,
-        colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rg16float'],
+        colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
       depthFormat: 'depth32float',
       blendMode: 'replace',
       cullMode: 'back',
@@ -4348,7 +4363,7 @@ export class CasimirD3D12Renderer {
     this._gbufferPipelineDouble = this._gpu.createMeshPipeline({
       meshShader: modules.mesh,
       pixelShader: modules.pbr,
-      colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rg16float'],
+      colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
       depthFormat: 'depth32float',
       blendMode: 'replace',
       cullMode: 'none',
@@ -4358,7 +4373,7 @@ export class CasimirD3D12Renderer {
     this._decalPipeline = this._gpu.createMeshPipeline({
       meshShader: modules.mesh,
       pixelShader: modules.surfaceDecal,
-      colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rg16float'],
+      colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
       depthFormat: 'depth32float',
       blendMode: 'alpha',
       cullMode: 'none',
@@ -5284,6 +5299,8 @@ export class CasimirD3D12Renderer {
     if (sceneFog) environmentFlags |= 8;
     if (environment.bgMapIsCube === true) environmentFlags |= 16;
     if (environment.envMapIsCube === true) environmentFlags |= 32;
+    if (environment.bgMapCubeXFlip === true) environmentFlags |= 64;
+    if (environment.envMapCubeXFlip === true) environmentFlags |= 128;
     view.setUint32(FRAME_OFFSET.environmentFlags, environmentFlags, true);
     view.setUint32(
       FRAME_OFFSET.envMapSrv,
@@ -7367,9 +7384,19 @@ export class CasimirD3D12Renderer {
         if (resource) this._gpu.destroy(resource);
       }
       try {
-        this._wgpuContext?.unconfigure?.();
+        if (this._wgpuOwnsDevice) {
+          this._wgpuContext?.unconfigure?.();
+        } else if (this._wgpuContext && this._wgpuDevice) {
+          // The device/context came from the page's Three WebGPU renderer.
+          // Hand the canvas back configured with that same device instead of
+          // leaving the page with an unconfigured context after setMode(off).
+          this._wgpuContext.configure({
+            device: this._wgpuDevice,
+            format: this._wgpuFormat,
+            alphaMode: this._alpha ? 'premultiplied' : 'opaque',
+          });
+        }
       } catch (error) {
-        // Ignore unconfigure errors during teardown.
         warnDegraded('WebGPU canvas teardown', error);
       }
       try {

@@ -365,17 +365,22 @@ function gbufferFeatureValue(
   );
 }
 
-function materialFeatureEncoding(materialIndex, featureValue) {
+function materialIndexChannels(materialIndex) {
   return hlslFn(
-    `float CasimirMaterialFeatureEncoding(uint materialIndex, float featureValue) {
-  uint features = (uint)round(featureValue) & 0xffffu;
-  return (float)(features | ((materialIndex & 0xffffu) << 16u));
+    `float2 CasimirGBufferMaterialIndex(uint materialIndex) {
+  return float2(
+      (float)(materialIndex & 0x3FFu),
+      (float)((materialIndex >> 10u) & 0x3FFu));
 }`,
-    [materialIndex, featureValue],
-    'float',
+    [materialIndex],
+    'vec2',
     {
-      name: 'CasimirMaterialFeatureEncoding',
-      wgslFallback: featureValue,
+      name: 'CasimirGBufferMaterialIndex',
+      // The production G-Buffer path consumes this helpers' exact uint
+      // implementation below. WGSL has no portable bitcast/bitwise fragment
+      // intrinsic in this small cross-compilation fallback, so keep a stable
+      // neutral value rather than emitting invalid u32 arithmetic as f32.
+      wgslFallback: vec2(0, 0),
     },
   );
 }
@@ -418,13 +423,15 @@ function unlitEnvironmentAlbedo(
   if ((flags & 2u) != 0u) {
     TextureCube<float4> cube = ResourceDescriptorHeap[
         NonUniformResourceIndex(envSrv)];
-    environment = cube.SampleLevel(s0, direction, 0.0).rgb;
+    float cubeX = (flags & 16u) != 0u ? -direction.x : direction.x;
+    environment = cube.SampleLevel(
+        s0, float3(cubeX, direction.y, direction.z), 0.0).rgb;
   } else {
     Texture2D<float4> equirectangular = ResourceDescriptorHeap[
         NonUniformResourceIndex(envSrv)];
     float2 uv = float2(
-        atan2(direction.z, -direction.x) / 6.28318530718,
-        acos(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+        atan2(direction.z, direction.x) / 6.28318530718 + 0.5,
+        0.5 - asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
     environment = equirectangular.SampleLevel(s0, uv, 0.0).rgb;
   }
 
@@ -776,10 +783,7 @@ export function buildStandardPbrGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
-      const encodedFeatureValue = materialFeatureEncoding(
-        m.materialIndex,
-        featureValue,
-      );
+      const materialChannels = materialIndexChannels(m.materialIndex);
       const diagnosticMaterial = frontFaceMaterialValue(
         m.materialIndex,
         m.frontFace,
@@ -829,10 +833,15 @@ export function buildStandardPbrGBufferShader() {
             oct.x,
             oct.y,
             m.roughness,
-            select(diagnosticMode, diagnosticValue, encodedFeatureValue),
+            select(diagnosticMode, diagnosticValue, featureValue),
           )),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x,
+            m.motion.y,
+            materialChannels.x,
+            materialChannels.y,
+          )),
         ],
       }, 'hlsl');
     },
@@ -850,10 +859,7 @@ export function buildStandardPbrGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
-      const encodedFeatureValue = materialFeatureEncoding(
-        m.materialIndex,
-        featureValue,
-      );
+      const materialChannels = materialIndexChannels(m.materialIndex);
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -879,9 +885,14 @@ export function buildStandardPbrGBufferShader() {
             ),
           )),
           output('output.rt1', vec4(
-            oct.x, oct.y, m.roughness, encodedFeatureValue)),
+            oct.x, oct.y, m.roughness, featureValue)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, m.ao)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x,
+            m.motion.y,
+            materialChannels.x,
+            materialChannels.y,
+          )),
         ],
       }, 'wgsl');
     },
@@ -902,10 +913,7 @@ export function buildEmissiveGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
-      const encodedFeatureValue = materialFeatureEncoding(
-        m.materialIndex,
-        featureValue,
-      );
+      const materialChannels = materialIndexChannels(m.materialIndex);
       return builder._buildStage({
         entryPoint: 'PSMain',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -915,9 +923,14 @@ export function buildEmissiveGBufferShader() {
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(encodeOctahedral(normalize(m.worldNormal)).x,
             encodeOctahedral(normalize(m.worldNormal)).y, 1,
-            encodedFeatureValue)),
+            featureValue)),
           output('output.rt2', vec4(m.emissive.x, m.emissive.y, m.emissive.z, 1)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x,
+            m.motion.y,
+            materialChannels.x,
+            materialChannels.y,
+          )),
         ],
       }, 'hlsl');
     },
@@ -933,10 +946,7 @@ export function buildEmissiveGBufferShader() {
         m.ext2.y,
         m.hasClearcoat,
       );
-      const encodedFeatureValue = materialFeatureEncoding(
-        m.materialIndex,
-        featureValue,
-      );
+      const materialChannels = materialIndexChannels(m.materialIndex);
       return builder._buildStage({
         entryPoint: 'main',
         inputs: CASIMIR_GBUFFER_INPUTS,
@@ -944,9 +954,14 @@ export function buildEmissiveGBufferShader() {
         statements: [
           output('output.rt0', vec4(0, 0, 0, 0)),
           output('output.rt1', vec4(normalize(m.worldNormal).x,
-            normalize(m.worldNormal).y, 1, encodedFeatureValue)),
+            normalize(m.worldNormal).y, 1, featureValue)),
           output('output.rt2', vec4(emissive.x, emissive.y, emissive.z, 1)),
-          output('output.rt3', vec4(m.motion.x, m.motion.y, 0, 1)),
+          output('output.rt3', vec4(
+            m.motion.x,
+            m.motion.y,
+            materialChannels.x,
+            materialChannels.y,
+          )),
         ],
       }, 'wgsl');
     },

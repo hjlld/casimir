@@ -556,6 +556,7 @@ function decodeCubeTextureFaces(texture, status = null) {
         bytesPerRow: width * 8,
         format: 'rgba16float',
         faceCount: 6,
+        cubeXFlip: true,
       };
     }
   }
@@ -606,6 +607,7 @@ function decodeCubeTextureFaces(texture, status = null) {
     bytesPerRow: width * 4,
     format: 'rgba8unorm',
     faceCount: 6,
+    cubeXFlip: false,
   };
 }
 
@@ -1294,7 +1296,6 @@ export class StandardTextureUploadCache {
       arrayLayers: faceCount,
       isCube: faceCount === 6,
       format,
-      isCube: faceCount === 6,
       version,
     };
     this._compressedRecords.set(texture, record);
@@ -1542,6 +1543,7 @@ export class StandardTextureUploadCache {
       arrayLayers: decoded.faceCount,
       format: decoded.format,
       isCube: true,
+      cubeXFlip: decoded.cubeXFlip === true,
       version,
     };
   }
@@ -1876,9 +1878,12 @@ export class StandardTextureUploadCache {
     if (!texture || this._disposed) return null;
     const external = texture.__casimirExternalEnvironment;
     if (external && (Number(external.srv) >>> 0) !== 0) {
-      this.stats.environmentUploads++;
-      this.stats.externalEnvironmentImports =
-        (this.stats.externalEnvironmentImports || 0) + 1;
+      if (external.uploadReported !== true) {
+        external.uploadReported = true;
+        this.stats.environmentUploads++;
+        this.stats.externalEnvironmentImports =
+          (this.stats.externalEnvironmentImports || 0) + 1;
+      }
       return {
         gpuTexture: external.gpuTexture ?? null,
         srv: Number(external.srv) >>> 0,

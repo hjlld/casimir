@@ -779,7 +779,17 @@ export class ThreeHijackController {
     if (!MODE_SET.has(mode)) {
       throw new TypeError(`Unsupported Three hijack mode: ${String(mode)}`);
     }
+    const previousMode = this._mode;
     this._mode = mode;
+    if (mode === 'off' && previousMode !== 'off') {
+      for (const entry of this._renderers.values()) {
+        this._restoreNativeRendererState(entry);
+      }
+    } else if (mode !== 'off') {
+      for (const entry of this._renderers.values()) {
+        entry.nativePassthrough = false;
+      }
+    }
     return this;
   }
 
@@ -901,6 +911,7 @@ export class ThreeHijackController {
       renderErrorCount: 0,
       renderErrors: [],
       frameCount: 0,
+      renderInvocation: 'render',
       inspectedFrame: -Infinity,
       lastScene: null,
       casimirRenderer: null,
@@ -942,6 +953,7 @@ export class ThreeHijackController {
       dryRunPassed: false,
       dryRunFailure: '',
       hotSwapSucceeded: false,
+      nativePassthrough: false,
       hotSwapFrame: -1,
       unsupportedSignals: [],
       frameStatsCache: null,
@@ -1246,10 +1258,17 @@ export class ThreeHijackController {
           entry,
           'renderAsync',
           function hijackedRenderAsync(scene, camera) {
-            const original = entry.originalMethods.get('renderAsync');
-            return Promise.resolve(
-              original.call(entry.renderer, scene, camera),
-            );
+            const controller =
+              entry.renderer.__casimirHijackController;
+            const previousInvocation = entry.renderInvocation;
+            entry.renderInvocation = 'async';
+            try {
+              return Promise.resolve(
+                controller._renderRenderer(entry, scene, camera),
+              );
+            } finally {
+              entry.renderInvocation = previousInvocation;
+            }
           },
         );
       }
@@ -1350,6 +1369,46 @@ export class ThreeHijackController {
     entry.hybridImports.clear();
   }
 
+  _releaseNativeCanvasState(entry) {
+    const renderer = entry.renderer;
+    try {
+      renderer.resetState?.();
+    } catch {}
+    const gl = renderer.getContext?.();
+    if (!gl || typeof gl.viewport !== 'function') return;
+    try {
+      gl.bindFramebuffer?.(gl.FRAMEBUFFER, null);
+      gl.disable?.(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      gl.colorMask?.(true, true, true, true);
+      gl.depthMask?.(true);
+      gl.enable?.(gl.DEPTH_TEST);
+      gl.depthFunc?.(gl.LEQUAL);
+      gl.enable?.(gl.CULL_FACE);
+      gl.cullFace?.(gl.BACK);
+      gl.frontFace?.(gl.CCW);
+      gl.disable?.(gl.BLEND);
+    } catch {}
+  }
+
+  _restoreNativeRendererState(entry) {
+    if (!entry || entry.disposed) return;
+    // Stop both presentation ownership and every imported Dawn/D3D12 handle
+    // before the next original renderer call. Releasing the renderer ensures a
+    // later auto/track1 transition performs a fresh warmup instead of reviving
+    // stale command-stream or texture state.
+    this._releaseHybridImports(entry);
+    entry.casimirRenderer?.discardPresentation?.();
+    this._releaseCasimirRenderer(entry);
+    this._releaseNativeCanvasState(entry);
+    entry.activeBackend = 'webgl-passthrough';
+    entry.fallbackReason = null;
+    entry.hotSwapSucceeded = false;
+    entry.hotSwapFrame = -1;
+    entry.dryRunPassed = false;
+    entry.dryRunFailure = '';
+  }
+
   _importWebGpuHybridEnvironments(entry, scene) {
     if (entry.rendererApi !== 'webgpu' || !scene) return 0;
     const gpu = globalThis.casimir?.gpu;
@@ -1385,7 +1444,16 @@ export class ThreeHijackController {
       }
       let imported = entry.hybridImports.get(texture);
       if (imported?.gpuTexture !== backendTexture) {
-        if (imported) this._releaseHybridImports(entry);
+        if (imported) {
+          if (imported.texture?.__casimirExternalEnvironment ===
+              imported.external) {
+            try {
+              delete imported.texture.__casimirExternalEnvironment;
+            } catch {}
+          }
+          gpu.destroy?.(imported.handle);
+          entry.hybridImports.delete(texture);
+        }
         const importId = `${entry.id}_${entry.hybridImports.size + 1}`;
         const label = `casimir:import:hybrid_${importId}`;
         try {
@@ -1424,13 +1492,12 @@ export class ThreeHijackController {
             ),
             arrayLayers,
             isCube: texture.isCubeTexture === true || arrayLayers === 6,
-            version: 0,
+            version: 1,
+            uploadReported: false,
           },
         };
         entry.hybridImports.set(texture, imported);
       }
-      imported.external.version =
-        (Number(imported.external.version) || 0) + 1;
       try {
         Object.defineProperty(
           texture,
@@ -1459,6 +1526,12 @@ export class ThreeHijackController {
   _renderRenderer(entry, scene, camera) {
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
+    if (entry.nativePassthrough === true) {
+      if (scene) entry.captureScene = scene;
+      if (camera) entry.captureCamera = camera;
+      entry.webglFrames++;
+      return originalRender.call(entry.renderer, scene, camera);
+    }
     if (scene) entry.captureScene = scene;
     if (camera) entry.captureCamera = camera;
     if (scene && entry.capturedScenes &&
@@ -1473,16 +1546,75 @@ export class ThreeHijackController {
     const renderTarget = typeof entry.renderer.getRenderTarget === 'function'
       ? entry.renderer.getRenderTarget()
       : null;
+    let viewport = null;
+    let scissor = null;
+    try {
+      viewport = entry.renderer.getViewport?.() || null;
+      scissor = entry.renderer.getScissor?.() || null;
+    } catch {}
+    const scissorTest = entry.renderer.getScissorTest?.() === true;
+    const drawingWidth = Number(entry.renderer.getContext?.().drawingBufferWidth ||
+      entry.renderer.domElement?.width || 0);
+    const drawingHeight = Number(entry.renderer.getContext?.().drawingBufferHeight ||
+      entry.renderer.domElement?.height || 0);
+    const compositeViewport = scissorTest ||
+      entry.renderer.autoClear === false ||
+      (viewport && (
+        viewport.x !== 0 ||
+        viewport.y !== 0 ||
+        viewport.width !== drawingWidth ||
+        viewport.height !== drawingHeight
+      )) ||
+      (scissor && (
+        scissor.x !== 0 ||
+        scissor.y !== 0 ||
+        scissor.width !== drawingWidth ||
+        scissor.height !== drawingHeight
+      ));
     if (this._mode === 'off') {
       return this._renderWebGl(entry, scene, camera, false);
     }
-    this._refreshEligibility(entry, scene);
     const currentEep = readEep(this._window);
     if (currentEep) {
       entry.eep = currentEep;
       entry.eepRoute = String(
         currentEep.routeDecision || 'pending_eep',
       );
+    }
+    if (entry.rendererApi === 'webgl' &&
+        currentEep?.routeDecision === 'hybrid_d3d12') {
+      if (compositeViewport) {
+        this._signalUnsupported(
+          entry,
+          'compositeViewport',
+          'Manual viewport/scissor or autoClear=false requires the native ' +
+            'compositor until CU_GPU render-pass regions are available.',
+          { objectType: 'WebGLRenderer' },
+        );
+        entry.activeBackend = 'webgl-h7-protected';
+        entry.fallbackReason = 'composite-viewport-native';
+      } else {
+        entry.activeBackend = 'webgl-h7-protected';
+        this._reportStableFallback(
+          entry,
+          'angle-shared-texture-unavailable',
+        );
+      }
+      entry.nativePassthrough = true;
+      return this._renderWebGl(entry, scene, camera, false);
+    }
+    this._refreshEligibility(entry, scene);
+    if (compositeViewport) {
+      this._signalUnsupported(
+        entry,
+        'compositeViewport',
+        'Manual viewport/scissor or autoClear=false requires the native ' +
+          'compositor until CU_GPU render-pass regions are available.',
+        { objectType: 'WebGLRenderer' },
+      );
+      entry.activeBackend = 'webgl-h7-protected';
+      entry.fallbackReason = 'composite-viewport-native';
+      return this._renderWebGl(entry, scene, camera, false);
     }
     if (renderTarget != null && entry.rendererApi === 'webgpu') {
       return this._renderWebGl(entry, scene, camera, false);
@@ -1563,7 +1695,7 @@ export class ThreeHijackController {
       entry.fallbackReason = 'hybrid-compositor-required';
       entry.eepRoute = 'hybrid_d3d12';
       this._reportStableFallback(entry, entry.fallbackReason);
-      return this._renderWebGl(entry, scene, camera, true);
+      return this._renderWebGl(entry, scene, camera, false);
     }
     if (this._mode !== 'off' && this._mode !== 'track1-only' &&
         !entry.initializedFallback) {
@@ -1611,7 +1743,7 @@ export class ThreeHijackController {
         entry,
         'angle-shared-texture-unavailable',
       );
-      return this._renderWebGl(entry, scene, camera, true);
+      return this._renderWebGl(entry, scene, camera, false);
     }
     if (!entry.baselineComplete) {
       entry.activeBackend = 'webgl-baseline';
@@ -1711,7 +1843,11 @@ export class ThreeHijackController {
   }
 
   _renderWebGl(entry, scene, camera, submitCamera) {
-    const originalRender = entry.originalMethods.get('render');
+    const invocation = entry.renderInvocation === 'async'
+      ? 'renderAsync'
+      : 'render';
+    const originalRender = entry.originalMethods.get(invocation) ||
+      entry.originalMethods.get('render');
     if (!entry.nativeWarmStarted && entry.casimirRenderer?.primeFrame) {
       entry.nativeWarmStarted = true;
       entry.nativeWarmUntil = performance.now() + 20000;
@@ -1725,7 +1861,9 @@ export class ThreeHijackController {
     if (submitCamera) entry.activeBackend = 'webgl-track1';
     entry.webglFrames++;
     const result = originalRender.call(entry.renderer, scene, camera);
-    if (submitCamera) submitTrack1Camera(this, entry, camera);
+    if (submitCamera && invocation === 'render') {
+      submitTrack1Camera(this, entry, camera);
+    }
     return result;
   }
 
