@@ -702,6 +702,7 @@ export interface CasimirD3D12RendererOptions {
   lightIntensityScale?: number;
   ambientFill?: number;
   autoPmremEnvironment?: boolean;
+  autoPmremCubeEnvironment?: boolean;
   fallbackRendererFactory?: (canvas: RenderCanvasLike | null) => ThreeRendererLike;
   onWarmupProgress?: (state: CasimirWarmupState) => void;
 }

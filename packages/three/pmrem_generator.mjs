@@ -15,7 +15,7 @@ const CUBE_FACE_COUNT = 6;
 const CUBE_UV_REFLECTION_MAPPING = 306;
 
 function createCubeTexture(gpu, extent) {
-  return gpu.createTexture({
+  const texture = gpu.createTexture({
     width: extent,
     height: extent,
     format: 'rgba16float',
@@ -26,9 +26,13 @@ function createCubeTexture(gpu, extent) {
       CASIMIR_TEXTURE_USAGE.SAMPLED |
       CASIMIR_TEXTURE_USAGE.STORAGE,
   });
+  texture.width = extent;
+  texture.height = extent;
+  texture.isCube = true;
+  return texture;
 }
 
-function createFacade(source, base, mips, irradiance, table) {
+function createFacade(sourceTexture, base, mips, irradiance, table) {
   const facade = {
     isTexture: true,
     isCubeTexture: true,
@@ -40,7 +44,7 @@ function createFacade(source, base, mips, irradiance, table) {
     version: 1,
     needsUpdate: false,
     image: [{ width: base.width, height: base.height }, ...Array(5)],
-    sourceTexture: source,
+    sourceTexture,
     dispose() {
       this.__casimirPmrem?.dispose?.();
     },
@@ -62,6 +66,7 @@ function createFacade(source, base, mips, irradiance, table) {
     mipLevels: mips.length,
     arrayLayers: CUBE_FACE_COUNT,
     isCube: true,
+    cubeXFlip: true,
     pmremTableSrv: table.srv,
     pmremFlags: 3,
     pmremVersion: facade.version,
@@ -81,9 +86,11 @@ export class CasimirPMREMGenerator {
     this._gpu = renderer._gpu;
     this._plan = createPmremDispatchPlan(options);
     this._cache = new WeakMap();
+    this._facadeCache = new Map();
     this._owned = new Set();
     this._pipelines = Object.create(null);
     this._probeRequestId = 1;
+    this._deferredJobs = [];
     this._disposed = false;
     this._stats = {
       generations: 0,
@@ -131,6 +138,55 @@ export class CasimirPMREMGenerator {
     );
   }
 
+  prepare() {
+    return !this._disposed && this._ensurePipelines();
+  }
+
+  advanceDeferredPrepass() {
+    if (this._disposed || this._deferredJobs.length === 0) return;
+    const ready = [];
+    this._deferredJobs = this._deferredJobs.filter((job) => {
+      if (this.renderer._frameIndex <= job.createdFrame) return true;
+      ready.push(job);
+      return false;
+    });
+    for (const job of ready) {
+      for (let mip = 1; mip < job.mips.length; mip++) {
+        const destination = job.mips[mip];
+        if (this._dispatch(
+          this._pipelines.ggx,
+          job.base,
+          destination,
+          {
+            faceSize: destination.width,
+            destinationMip: mip,
+            sampleCount: this._plan.ggxLods[mip].sampleCount,
+            flags: job.flags,
+          },
+        )) {
+          continue;
+        }
+        this._stats.failures++;
+      }
+      if (this._dispatch(
+        this._pipelines.irradiance,
+        job.base,
+        job.irradiance,
+        {
+          faceSize: job.irradiance.width,
+          sampleCount: this._plan.irradiance.sampleCount,
+          sourceMip: Math.max(0, PMREM_TABLE_MIP_COUNT - 2),
+          flags: job.flags,
+        },
+      )) {
+        this._stats.irradianceConvolutions++;
+      } else {
+        this._stats.failures++;
+      }
+      this._stats.cubemapPrefilters++;
+    }
+  }
+
   _dispatch(pipeline, source, destination, {
     faceSize,
     destinationMip = 0,
@@ -154,12 +210,13 @@ export class CasimirPMREMGenerator {
       Math.ceil(faceSize / 8),
       CUBE_FACE_COUNT,
     ];
-    return this._gpu.createCommandEncoder().dispatchCompute({
+    return this.renderer.enqueuePrepassOps([{
+      op: 'dispatchCompute',
       pipeline,
       uavs: [destination],
       workgroups,
       constants,
-    }).submit(true);
+    }]);
   }
 
   _sourceEquirectangular(texture) {
@@ -187,13 +244,19 @@ export class CasimirPMREMGenerator {
     if (!source?.srv || source.isCube) {
       return null;
     }
-    return this._generate(source, 'equirectangular', options);
+    return this._generate(source, 'equirectangular', {
+      ...options,
+      sourceTexture: equirectangular,
+    });
   }
 
   fromCubemap(cubemap, options = {}) {
     const source = this._sourceCubemap(cubemap);
     if (!source?.srv) return null;
-    return this._generate(source, 'cubemap', options);
+    return this._generate(source, 'cubemap', {
+      ...options,
+      sourceTexture: cubemap,
+    });
   }
 
   fromScene(scene, _sigma = 0, _near = 0.1, _far = 100, options = {}) {
@@ -232,23 +295,62 @@ export class CasimirPMREMGenerator {
     constants[2] = 32;
     constants[3] = source.cubeXFlip === true ? 1 : 0;
     constants[4] = source.isCube ? 0 : 1;
-    const submitted = this._gpu.createCommandEncoder()
-      .dispatchCompute({
+    const submitted = this.renderer.enqueuePrepassOps([
+      {
+        op: 'dispatchCompute',
         pipeline: this._pipelines.probe,
         workgroups: [4, 4, CUBE_FACE_COUNT],
         constants,
-      })
-      .readbackBuffer(buffer, {
+      },
+      {
+        op: 'readbackBuffer',
+        buffer,
         offsetBytes: 0,
         dataBytes: 16,
         requestId,
-      })
-      .submit(true);
+      },
+    ]);
     return {
       requestId,
       submitted,
       buffer,
     };
+  }
+
+  requestEquirectangularConversionProbe(texture, faceSize = 32) {
+    const source = this._sourceEquirectangular(texture);
+    if (!source?.srv || source.isCube || !this._ensurePipelines()) {
+      return null;
+    }
+    const extent = Math.max(8, Math.trunc(faceSize));
+    const destination = createCubeTexture(this._gpu, extent);
+    if (!destination?.handle) return null;
+    destination.uav = Number(
+      this._gpu.getDescriptorIndex(destination, 'uav'),
+    ) >>> 0;
+    destination.srv = Number(
+      this._gpu.getDescriptorIndex(destination, 'srv'),
+    ) >>> 0;
+    if (!this._dispatch(
+      this._pipelines.equirect,
+      source,
+      destination,
+      { faceSize: extent },
+    )) {
+      this._gpu.destroy?.(destination);
+      return null;
+    }
+    const request = this.requestProbe({
+      __casimirPmrem: {
+        probeSource: {
+          srv: destination.srv,
+          isCube: true,
+          cubeXFlip: false,
+        },
+      },
+    });
+    if (request) request.resourceToDispose = destination;
+    return request;
   }
 
   pollProbe(request) {
@@ -290,11 +392,12 @@ export class CasimirPMREMGenerator {
       Math.trunc(Number(options.cubeSize) || this._plan.cubeFaceSize),
     );
     const cacheKey = `${sourceKind}:${source.version}:${faceSize}`;
-    const cached = this._cache.get(source);
+    const cached = this._facadeCache.get(cacheKey);
     if (cached?.cacheKey === cacheKey) {
       this._stats.cacheHits++;
       return cached.facade;
     }
+    const sourceTexture = options.sourceTexture ?? source.probeSource ?? null;
     const owned = [];
     try {
       let base = null;
@@ -332,23 +435,8 @@ export class CasimirPMREMGenerator {
           this._gpu.getDescriptorIndex(destination, 'srv'),
         ) >>> 0;
         owned.push(destination);
-        const dispatched = this._dispatch(
-          this._pipelines.ggx,
-          base,
-          destination,
-          {
-            faceSize: extent,
-            destinationMip: mip,
-            sampleCount: this._plan.ggxLods[mip].sampleCount,
-            flags: source.cubeXFlip === true ? 1 : 0,
-          },
-        );
-        if (!dispatched) {
-          throw new Error(`pmrem-ggx-mip-${mip}-dispatch-failed`);
-        }
         mips.push(destination);
       }
-      this._stats.cubemapPrefilters++;
 
       const irradianceSize = Math.max(
         8,
@@ -368,22 +456,6 @@ export class CasimirPMREMGenerator {
         this._gpu.getDescriptorIndex(irradiance, 'srv'),
       ) >>> 0;
       owned.push(irradiance);
-      const irradianceDispatched = this._dispatch(
-        this._pipelines.irradiance,
-        base,
-        irradiance,
-        {
-          faceSize: irradianceSize,
-          sampleCount: this._plan.irradiance.sampleCount,
-          sourceMip: Math.max(0, PMREM_TABLE_MIP_COUNT - 2),
-          flags: source.cubeXFlip === true ? 1 : 0,
-        },
-      );
-      if (!irradianceDispatched) {
-        throw new Error('pmrem-irradiance-dispatch-failed');
-      }
-      this._stats.irradianceConvolutions++;
-
       const tableData = new Uint32Array(PMREM_TABLE_WORDS);
       for (let mip = 0; mip < PMREM_TABLE_MIP_COUNT; mip++) {
         tableData[mip] = Number(mips[mip].srv) >>> 0;
@@ -402,10 +474,16 @@ export class CasimirPMREMGenerator {
       ) >>> 0;
       owned.push(table);
 
-      const facade = createFacade(source, base, mips, irradiance, table);
+      const facade = createFacade(
+        sourceTexture,
+        base,
+        mips,
+        irradiance,
+        table,
+      );
       facade.__casimirPmrem.dispose = () => {
-        const current = this._cache.get(source);
-        if (current?.facade === facade) this._cache.delete(source);
+        const current = this._facadeCache.get(cacheKey);
+        if (current?.facade === facade) this._facadeCache.delete(cacheKey);
         for (const resource of owned) {
           if (!this._owns(resource)) continue;
           this._gpu.destroy?.(resource);
@@ -413,7 +491,14 @@ export class CasimirPMREMGenerator {
         }
       };
       for (const resource of owned) this._owned.add(resource);
-      this._cache.set(source, { cacheKey, facade });
+      this._deferredJobs.push({
+        base,
+        mips,
+        irradiance,
+        flags: source.cubeXFlip === true ? 1 : 0,
+        createdFrame: this.renderer._frameIndex,
+      });
+      this._facadeCache.set(cacheKey, { cacheKey, facade });
       this._stats.generations++;
       return facade;
     } catch {
@@ -434,7 +519,9 @@ export class CasimirPMREMGenerator {
       this._gpu.destroy?.(resource);
     }
     this._owned.clear();
+    this._deferredJobs = [];
     this._cache = new WeakMap();
+    this._facadeCache.clear();
     for (const pipeline of Object.values(this._pipelines)) {
       this._gpu.destroy?.(pipeline);
     }

@@ -322,7 +322,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float reflectionMiss = reflectionSample.a >= 999.0 ? 1.0 : 0.0;
   float3 restirDirect =
       directDenoised.Load(pixel).rgb * albedo / CasimirCompositePi;
-  float contactAo = saturate(ao * gi.a);
+  uint renderFlags = frame.Load(1128u);
+  bool rasterLightTier = (renderFlags & 8u) != 0u;
+  float giAo = rasterLightTier ? 1.0 : gi.a;
+  float contactAo = saturate(ao * giAo);
   float indirectAo = contactAo;
   float directContact = lerp(0.24, 1.0, contactAo);
   float specOcclusion = lerp(0.12, 1.0, gi.a);
@@ -355,6 +358,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 legacyReflection = 0.0;
   uint legacyCombine = 0u;
   float legacyReflectivity = 0.0;
+  bool legacyReflectionMaterial = false;
   uint materialExtSrv = frame.Load(1104u);
   if (materialExtSrv != 0u) {
     ByteAddressBuffer materialExt = ResourceDescriptorHeap[
@@ -373,7 +377,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       }
       // Lambert/Phong envMap is evaluated as Three.js' sharp legacy
       // reflection and must not inherit the PBR roughness response.
-      bool legacyReflectionMaterial =
+      legacyReflectionMaterial =
           (materialExtFlags & 0xC0u) != 0u;
       float materialLod =
           legacyReflectionMaterial ? 0.0 : roughness * roughness * 5.0;
@@ -502,9 +506,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           CasimirEquirectangularUv(reflectionDirection),
           clearcoatRoughness * 5.0).rgb * envIntensity;
     }
-    // Single-scattering GGX loses energy at high metallic values.
-    // Apply a bounded multiple-scattering compensation before compositing.
-    environmentSpecular *= 1.0 + metallic * 0.5;
     indirect += environmentDiffuse * (1.0 - metallic) * albedo *
         indirectAo;
     reflectionRadiance = lerp(
@@ -529,6 +530,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       1.0 - smoothstep(0.18, 0.45, roughness);
   float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
       lerp(roughnessResponse, 1.0, metallic) * specOcclusion;
+  if (legacyReflectionMaterial) {
+    // Legacy Lambert/Phong envMap uses Three.js envmap_fragment combine only.
+    reflectionContribution = 0.0;
+  }
   if (clearcoat > 0.01) {
     float clearcoatFresnel = 0.04 + 0.96 *
         pow(1.0 - nDotV, 5.0);

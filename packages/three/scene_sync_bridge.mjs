@@ -4263,9 +4263,14 @@ export class SceneSyncBridge {
     const backgroundTexture = scene?.background?.isTexture === true
       ? scene.background
       : null;
-    const environmentTexture = scene?.environment?.isTexture === true
-      ? scene.environment
-      : null;
+    const authoredEnvironmentTexture =
+      scene?.environment?.isTexture === true ? scene.environment : null;
+    const pmremEnvironment = scene?.__casimirPmremEnvironment;
+    const environmentTexture =
+      pmremEnvironment?.isTexture === true &&
+      pmremEnvironment.sourceTexture === authoredEnvironmentTexture
+        ? pmremEnvironment
+        : authoredEnvironmentTexture;
     const backgroundUpload = this._textureUploader.resolveEnvironmentTexture(
       backgroundTexture,
     );

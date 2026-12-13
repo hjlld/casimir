@@ -1698,6 +1698,17 @@ export class StandardTextureUploadCache {
 
   _rgba(texture, colorTexture = false) {
     if (!texture || this._disposed) return null;
+    const external = texture.__casimirExternalColor;
+    if (external && (Number(external.srv) >>> 0) !== 0) {
+      return {
+        gpuTexture: external.gpuTexture ?? null,
+        srv: Number(external.srv) >>> 0,
+        width: Math.max(1, Math.trunc(Number(external.width) || 1)),
+        height: Math.max(1, Math.trunc(Number(external.height) || 1)),
+        version: `external-color:${String(external.version || '')}`,
+        external: true,
+      };
+    }
     if (isKtx2Data(texture.image?.data ?? texture.source?.data?.data) &&
         (!texture.isCompressedTexture ||
          !COMPRESSED_FORMATS.has(Number(texture.format)))) {
@@ -1961,6 +1972,7 @@ export class StandardTextureUploadCache {
         mipLevels: Math.max(1, Math.trunc(Number(external.mipLevels) || 1)),
         arrayLayers: Math.max(1, Math.trunc(Number(external.arrayLayers) || 1)),
         isCube: external.isCube === true,
+        cubeXFlip: external.cubeXFlip === true,
         pmremTableSrv: Number(external.pmremTableSrv) >>> 0,
         pmremFlags: Number(external.pmremFlags) >>> 0,
         pmremVersion: Number(external.pmremVersion) >>> 0,
