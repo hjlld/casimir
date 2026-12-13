@@ -1,3 +1,5 @@
+import { extractThreeShaderProgram } from './shader_transpiler_bridge.mjs';
+
 const WEBGL_MIN_REVISION = 155;
 const WEBGPU_MIN_REVISION = 171;
 const MATERIAL_TEXTURE_FIELDS = Object.freeze([
@@ -328,8 +330,12 @@ export function extractThreeMaterial(material) {
   if (!isObject(material)) return null;
   const family = materialFamily(material);
   const textures = extractMaterialTextures(material);
+  const customShader = extractThreeShaderProgram(material, {
+    expandOnBeforeCompile: false,
+  });
   return {
     family,
+    customShader: customShader.detected ? customShader : null,
     nodeMaterial: family.endsWith('NodeMaterial') ||
       String(material.type || '').endsWith('NodeMaterial'),
     textures,

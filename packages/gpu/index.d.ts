@@ -557,10 +557,32 @@ export interface CasimirShaderCompileOptions {
   optimizationLevel?: 0 | 1 | 2 | 3;
 }
 
-/** Shader source descriptor. Provide exactly one of `hlsl` or `dxil`. */
+/**
+ * Security policy for GLSL/WGSL sources. Validation and robust-bounds
+ * clamping are mandatory and cannot be disabled.
+ */
+export interface CasimirShaderTranspileSecurity {
+  validateSyntaxAndTypes?: true;
+  enforceRobustBoundsClamping?: true;
+  rejectUnsafeExtensions?: boolean;
+  maxSourceBytes?: number;
+  maxLoopDepth?: number;
+}
+
+/** Shader source descriptor. Provide exactly one of `hlsl`, `source`, or `dxil`. */
 export interface CasimirShaderModuleDescriptor {
   /** UTF-8 HLSL source. */
   hlsl?: string;
+  /** UTF-8 GLSL ES 3.00 or WGSL source, transpiled in the GPU process. */
+  source?: string;
+  /** Source language for `source`. */
+  sourceLang?: 'glsl' | 'glsl-es-300' | 'wgsl';
+  /** Target language. F4 targets HLSL SM 6.6; SPIR-V/MSL are reserved for F5. */
+  targetLang?: 'hlsl-sm66' | 'spirv' | 'msl';
+  /** Source stage when `source` is used. */
+  stage?: 'vertex' | 'fragment' | 'pixel' | 'compute';
+  /** Mandatory validation and robust-buffer clamping policy. */
+  security?: CasimirShaderTranspileSecurity;
   /** Precompiled DXIL bytes. */
   dxil?: Uint8Array | ArrayBuffer;
   /** Entry point name. Defaults to `CSMain`. */

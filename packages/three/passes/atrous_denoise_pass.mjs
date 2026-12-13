@@ -371,7 +371,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       (1.0 - metallic) * albedo * indirectAo;
   if ((environmentFlags & 1u) != 0u) {
     hemisphereAmbient += asfloat(frame.Load3(992u)) *
-        (1.0 - metallic) * albedo * indirectAo;
+        (1.0 - metallic) * albedo * indirectAo / CasimirCompositePi;
   }
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;

@@ -2543,6 +2543,42 @@ export class CasimirD3D12Renderer {
 
   _ensureScenePmremEnvironment(scene) {
     if (!this._autoPmremEnvironment) return;
+    const promotion = this._pmremPendingPromotion;
+    if (promotion) {
+      promotion.checks = Number(promotion.checks || 0) + 1;
+      const generator = this._pmremGenerator;
+      if (!promotion.request && generator) {
+        promotion.request = generator.requestProbe(promotion.facade);
+      } else if (generator && promotion.request) {
+        const probe = generator.pollProbe(promotion.request);
+        if (probe) {
+          if (Number(probe.maxLuma) > 0.0001) {
+            scene.__casimirPmremEnvironment = promotion.facade.texture ??
+              promotion.facade;
+            this._bridge?.invalidateEnvironmentSync?.();
+            this._pmremFallbackReason = '';
+            this._pmremError = null;
+          } else {
+            this._pmremFallbackReason = 'pmrem-black-output';
+            this._pmremError = {
+              message: this._pmremFallbackReason,
+              probe,
+              generatorStats: generator.stats,
+            };
+          }
+          this._pmremPendingPromotion = null;
+        }
+      }
+      if (promotion.checks >= 90) {
+        this._pmremFallbackReason = 'pmrem-validation-timeout';
+        this._pmremError = {
+          message: this._pmremFallbackReason,
+          generatorStats: generator?.stats ?? null,
+        };
+        this._pmremPendingPromotion = null;
+      }
+      return;
+    }
     const pending = this._pmremPendingValidation;
     if (pending) {
       pending.checks = Number(pending.checks || 0) + 1;
@@ -2575,7 +2611,20 @@ export class CasimirD3D12Renderer {
     }
     const sourceUpload = this.resolveEnvironmentTexture(source);
     if (!sourceUpload?.srv) {
-      this._pmremFallbackReason = 'pmrem-source-upload-pending';
+      const uploadReason = String(
+        this._bridge?._textureUploader?.stats?.lastNegativeReason || '',
+      );
+      const stillProgressing = uploadReason === 'cube-upload-progress';
+      this._pmremFallbackReason = stillProgressing
+        ? 'pmrem-source-upload-progress'
+        : (uploadReason || 'pmrem-source-upload-pending');
+      if (!stillProgressing && uploadReason) {
+        this._pmremError = {
+          message: this._pmremFallbackReason,
+          generatorStats: this._pmremGenerator?.stats ?? null,
+        };
+        this._pendingPmremSource = null;
+      }
       return;
     }
     const sourceSignature = [
@@ -2607,12 +2656,16 @@ export class CasimirD3D12Renderer {
         pendingSource.pipelinesPrepared = true;
         pendingSource.pipelinesReadyFrame = this._frameIndex + 2;
         this._pmremFallbackReason = 'pmrem-pipeline-prewarm';
-        this._gpu.createCommandEncoder().submit(false);
         return;
       } catch (error) {
         this._pmremFallbackReason = String(
           error?.message || 'pmrem-pipeline-prepare-failed',
         );
+        this._pmremError = {
+          message: this._pmremFallbackReason,
+          generatorStats: this._pmremGenerator?.stats ?? null,
+        };
+        this._pendingPmremSource = null;
         return;
       }
     }
@@ -2636,8 +2689,6 @@ export class CasimirD3D12Renderer {
           };
           return;
         }
-        scene.__casimirPmremEnvironment = facade.texture ?? facade;
-        this._bridge?.invalidateEnvironmentSync?.();
         this._pendingPmremSource = null;
         this._pmremPendingValidation = {
           source,
@@ -2645,10 +2696,27 @@ export class CasimirD3D12Renderer {
           generator,
           checks: 0,
         };
-        this._pmremFallbackReason = '';
+        this._pmremPendingPromotion = {
+          source,
+          facade,
+          request: null,
+          checks: 0,
+        };
+        this._pmremFallbackReason = 'pmrem-validating-output';
         this._pmremError = null;
       } else {
-        this._pmremFallbackReason = 'pmrem-source-upload-pending';
+        const generatorFailure = String(
+          generator.stats?.lastFailure || '',
+        );
+        this._pmremFallbackReason = generatorFailure ||
+          (source.isCubeTexture === true
+            ? 'pmrem-cubemap-generation-failed'
+            : 'pmrem-equirectangular-generation-failed');
+        this._pmremError = {
+          message: this._pmremFallbackReason,
+          generatorStats: generator.stats,
+        };
+        this._pendingPmremSource = null;
       }
     } catch (error) {
       this._pmremFallbackReason = String(
@@ -2658,6 +2726,7 @@ export class CasimirD3D12Renderer {
         message: this._pmremFallbackReason,
         generatorStats: generator?.stats ?? null,
       };
+      this._pendingPmremSource = null;
     }
   }
 
@@ -7434,6 +7503,7 @@ export class CasimirD3D12Renderer {
     }
     if (this._renderTarget == null) this._presentShellFrame();
     if (!this._initialized) {
+      this._lastRenderOutcome = 'renderer-not-initialized';
       if (this._pendingPipelineModules) {
         if (performance.now() >= this._shaderCompileNotBefore) {
           this._createPipelinesFromModules(this._pendingPipelineModules);
@@ -7459,6 +7529,7 @@ export class CasimirD3D12Renderer {
       this._reportNativeDiagnostics();
     }
     if (this._resourceWarmup > 0) {
+      this._lastRenderOutcome = 'resource-warmup';
       this._resourceWarmup--;
       this._gpu.createCommandEncoder().submit(true);
       const warmupError = this._gpu.getLastError();
@@ -7475,6 +7546,7 @@ export class CasimirD3D12Renderer {
       return false;
     }
     if (this._targetWidth <= 0 || this._targetHeight <= 0) return false;
+    this._lastRenderOutcome = 'target-not-ready';
     this._pmremGenerator?.advanceDeferredPrepass?.();
     if (scene) {
       scene._casimirWidth = this._recordingRenderTarget?.width ||
@@ -7559,6 +7631,7 @@ export class CasimirD3D12Renderer {
        (tables.lineSegmentCount ?? 0) > 0 ||
        (tables.gpuParticleSystemCount ?? 0) > 0);
     if (!tables || (!hasMeshWork && !hasOverlayWork)) {
+      this._lastRenderOutcome = 'no-renderable-work';
       return this._gpu.createCommandEncoder().submit(true);
     }
     const dynamicTables = this._dynamicTables(frame);
@@ -7683,6 +7756,9 @@ export class CasimirD3D12Renderer {
       this._dlssResetHistory = false;
     }
     this._stats.submitResult = submitted === true;
+    this._lastRenderOutcome = submitted
+      ? 'submitted'
+      : 'native-submit-rejected';
     this._stats.binaryFastPath = this._useBinaryFastPath;
     this._stats.framesExecuted++;
     this._stats.visibleMeshlets =

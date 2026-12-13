@@ -384,6 +384,15 @@ function jsonArray(value) {
 }
 
 function makeMeshObject(geometry, material, name) {
+  if (material && typeof material === 'object') {
+    material.type = material.type || 'MeshStandardMaterial';
+    if (material.isMeshStandardMaterial == null &&
+        material.isMeshPhysicalMaterial == null &&
+        material.isMeshBasicMaterial == null &&
+        material.isShaderMaterial == null) {
+      material.isMeshStandardMaterial = true;
+    }
+  }
   const object = {
     name,
     type: 'Mesh',

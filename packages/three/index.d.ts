@@ -25,6 +25,103 @@ import type {
 import type { CasimirRuntimeHealth } from '../sdk/index.js';
 
 export type { CasimirRuntimeHealth } from '../sdk/index.js';
+
+export interface ShaderTranspilerSecurityOptions {
+  validateSyntaxAndTypes?: true;
+  enforceRobustBoundsClamping?: true;
+  rejectUnsafeExtensions?: boolean;
+  maxSourceBytes?: number;
+  maxLoopDepth?: number;
+}
+
+export interface ShaderTranspilerProgram {
+  material?: object;
+  materialKind: 'ShaderMaterial' | 'RawShaderMaterial' | 'ComputeNode';
+  sourceLang: 'glsl-es-300' | 'wgsl';
+  stage: 'vertex' | 'fragment' | 'compute';
+  entryPoint: string;
+  source: string;
+  uniforms: readonly {
+    name: string;
+    kind: string;
+    arrayLength: number;
+    texture: boolean;
+  }[];
+  sourceBytes: number;
+}
+
+export interface ShaderTranspilerDiagnostic {
+  ok: boolean;
+  status: string;
+  backendUsed: string;
+  cacheHit: boolean;
+  boundsClamped: boolean;
+  sourceSha256?: string;
+  cacheKey?: string;
+  elapsedUs: number;
+  message: string;
+}
+
+export interface ShaderTranspilerResult {
+  ok: boolean;
+  shader: ReturnType<CasimirNativeGpuDevice['createShaderModule']> | null;
+  frontendCacheHit?: boolean;
+  fallback?: 'browser-renderer';
+  diagnostics: ShaderTranspilerDiagnostic;
+}
+
+export interface ShaderTranspilerMaterialResult {
+  ok: boolean;
+  programs: readonly ShaderTranspilerResult[];
+  diagnostics: readonly string[];
+}
+
+export const SHADER_TRANSPILER_SECURITY: Readonly<{
+  validateSyntaxAndTypes: true;
+  enforceRobustBoundsClamping: true;
+  rejectUnsafeExtensions: true;
+  maxSourceBytes: 262144;
+  maxLoopDepth: 32;
+}>;
+
+export function normalizeShaderSecurityOptions(
+  options?: ShaderTranspilerSecurityOptions,
+): Readonly<ShaderTranspilerSecurityOptions & { errors: readonly string[] }>;
+
+export function extractThreeShaderProgram(
+  material: object,
+  options?: {
+    expandOnBeforeCompile?: boolean;
+    renderer?: object | null;
+  },
+): Readonly<{
+  detected: boolean;
+  programs: readonly ShaderTranspilerProgram[];
+  diagnostics: readonly string[];
+}>;
+
+export class ShaderTranspilerBridge {
+  constructor(
+    gpuDevice: CasimirNativeGpuDevice,
+    options?: { renderer?: object | null },
+  );
+  readonly diagnostics: readonly ShaderTranspilerDiagnostic[];
+  submit(program: ShaderTranspilerProgram): Promise<ShaderTranspilerResult>;
+  submitMaterial(
+    material: object,
+    options?: {
+      expandOnBeforeCompile?: boolean;
+      renderer?: object | null;
+    },
+  ): Promise<ShaderTranspilerMaterialResult>;
+  getMaterialPrograms(material: object): ShaderTranspilerMaterialResult | null;
+}
+
+export function createShaderTranspilerBridge(
+  gpuDevice: CasimirNativeGpuDevice,
+  options?: { renderer?: object | null },
+): ShaderTranspilerBridge;
+
 export declare function publishRuntimeHealth(
   patch?: Partial<CasimirRuntimeHealth>,
 ): CasimirRuntimeHealth;

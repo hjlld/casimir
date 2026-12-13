@@ -54,7 +54,7 @@ function createFacade(sourceTexture, base, mips, irradiance, table) {
     format: 'rgba16float',
     mipCount: mips.length,
     irradianceFaceSize: irradiance.width,
-    flags: source.cubeXFlip === true ? 1 : 0,
+    flags: sourceTexture?.cubeXFlip === true ? 1 : 0,
     table,
     probeSource: base,
   };
@@ -100,6 +100,7 @@ export class CasimirPMREMGenerator {
       irradianceConvolutions: 0,
       runtimeDxcCompiles: 0,
       failures: 0,
+      lastFailure: '',
     };
     Object.defineProperty(this, 'stats', {
       enumerable: true,
@@ -385,6 +386,7 @@ export class CasimirPMREMGenerator {
   _generate(source, sourceKind, options) {
     if (this._disposed || !this._ensurePipelines()) {
       this._stats.failures++;
+      this._stats.lastFailure = 'pmrem-pipeline-unavailable';
       return null;
     }
     const faceSize = Math.max(
@@ -501,8 +503,11 @@ export class CasimirPMREMGenerator {
       this._facadeCache.set(cacheKey, { cacheKey, facade });
       this._stats.generations++;
       return facade;
-    } catch {
+    } catch (error) {
       this._stats.failures++;
+      this._stats.lastFailure = String(
+        error?.message || 'pmrem-generation-failed',
+      );
       for (const resource of owned) this._gpu.destroy?.(resource);
       return null;
     }

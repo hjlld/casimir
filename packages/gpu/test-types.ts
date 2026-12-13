@@ -119,6 +119,19 @@ const pixelShader = gpu.createShaderModule({
   entryPoint: 'PSMain',
   target: 'ps_6_6',
 });
+const transpiledGlsl = gpu.createShaderModule({
+  source: 'void main(){ gl_Position = vec4(0.0); }',
+  sourceLang: 'glsl-es-300',
+  targetLang: 'hlsl-sm66',
+  stage: 'vertex',
+  entryPoint: 'main',
+  security: {
+    validateSyntaxAndTypes: true,
+    enforceRobustBoundsClamping: true,
+    maxSourceBytes: 262144,
+    maxLoopDepth: 32,
+  },
+});
 const meshPipeline = gpu.createMeshPipeline({
   meshShader,
   pixelShader,

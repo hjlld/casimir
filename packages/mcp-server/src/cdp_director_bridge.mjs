@@ -501,15 +501,34 @@ export class CdpDirectorBridge {
         analysis.uniqueQuantizedColors < 16
       )) {
         await this.connection.evaluate(`(async () => {
-          const renderer = window.__casimirDirector?.renderer ||
-            window.__casimirRenderer;
-          const before = Number(renderer?.getStats?.().framesExecuted || 0);
+          const stage = window.__casimirDirector;
+          const renderer = stage?.renderer || window.__casimirRenderer;
+          const progress = () => ({
+            framesExecuted: Number(
+              renderer?.getStats?.().framesExecuted || 0,
+            ),
+            frameIndex: Number(renderer?._frameIndex || 0),
+          });
+          const before = progress();
           const deadline = performance.now() + 5000;
-          while (Number(renderer?.getStats?.().framesExecuted || 0) <
-                 before + 3) {
+          let renders = 0;
+          while (progress().framesExecuted <
+                   before.framesExecuted + 3 &&
+                 progress().frameIndex < before.frameIndex + 3) {
             if (performance.now() >= deadline) {
-              throw new Error('Preview refresh frames did not complete');
+              throw new Error(
+                'Preview refresh frames did not complete: ' +
+                JSON.stringify({
+                  before,
+                  current: progress(),
+                  lastRenderOutcome:
+                    renderer?._lastRenderOutcome || '',
+                }),
+              );
             }
+            stage?.scene && stage?.camera &&
+              renderer?.render(stage.scene, stage.camera);
+            renders++;
             await new Promise((resolve) => requestAnimationFrame(resolve));
           }
           await new Promise((resolve) =>
@@ -523,11 +542,34 @@ export class CdpDirectorBridge {
       if (analysis.lumaStddev < 8 ||
           analysis.nonBlackRatio < 0.05 ||
           analysis.uniqueQuantizedColors < 16) {
+        const renderState = await this.connection.evaluate(`(() => {
+          const stage = window.__casimirDirector;
+          const renderer = stage?.renderer || window.__casimirRenderer;
+          const stats = renderer?.getStats?.() || {};
+          return {
+            isNative: renderer?.isNative === true,
+            frameIndex: Number(renderer?._frameIndex || 0),
+            framesExecuted: Number(stats.framesExecuted || 0),
+            renderInstanceCount: Number(stats.renderInstanceCount || 0),
+            visibleMeshlets: Number(stats.visibleMeshlets || 0),
+            lastRenderOutcome: renderer?._lastRenderOutcome || '',
+            targetWidth: Number(renderer?._targetWidth || 0),
+            targetHeight: Number(renderer?._targetHeight || 0),
+            outputWidth: Number(stats.outputWidth || 0),
+            outputHeight: Number(stats.outputHeight || 0),
+            materialBindings: (stats.materialBindings || []).slice(0, 8),
+            errorSeq: Number(stats.errorSeq || 0),
+            submitResult: stats.submitResult,
+          };
+        })()`, 10000).catch((error) => ({
+          diagnosticError: String(error?.message || error),
+        }));
         throw new Error(
           'capture_window returned a flat preview: ' +
           `lumaStddev=${analysis.lumaStddev.toFixed(3)}, ` +
           `nonBlackRatio=${analysis.nonBlackRatio.toFixed(3)}, ` +
-          `uniqueQuantizedColors=${analysis.uniqueQuantizedColors}`,
+          `uniqueQuantizedColors=${analysis.uniqueQuantizedColors}, ` +
+          `renderState=${JSON.stringify(renderState)}`,
         );
       }
       const dimensions = pngDimensions(pngBuffer);
@@ -632,20 +674,113 @@ export class CdpDirectorBridge {
         const stage = window.__casimirDirector;
         const renderer = stage.renderer;
         const stats = () => renderer?.getStats?.() || {};
+        const progress = () => ({
+          framesExecuted: Number(stats().framesExecuted || 0),
+          frameIndex: Number(renderer?._frameIndex || 0),
+          nativeRenderTargetCopies: Number(
+            stats().nativeRenderTargetCopyCount || 0,
+          ),
+        });
         const previous = [];
         for (let frame = 0; frame < 6; frame++) {
-          const before = Number(stats().framesExecuted || 0);
+          const before = progress();
+          const sceneProbe = [];
+          stage.scene?.traverse?.((object) => {
+            if (sceneProbe.length >= 24) return;
+            const material = Array.isArray(object?.material)
+              ? object.material[0]
+              : object?.material;
+            if (object?.isMesh || object?.isCasimirMeshletAsset ||
+                material) {
+              sceneProbe.push({
+                type: String(object?.type || ''),
+                visible: object?.visible !== false,
+                hasGeometry: object?.geometry != null,
+                isMeshletAsset: object?.isCasimirMeshletAsset === true,
+                materialType: String(
+                  material?.type || material?.constructor?.name || '',
+                ),
+                hasPosition:
+                  material != null &&
+                  object?.geometry?.attributes?.position != null,
+              });
+            }
+          });
+          let forcedRenderError = '';
+          try {
+            renderer.render(stage.scene, stage.camera);
+          } catch (error) {
+            forcedRenderError = String(error?.stack || error);
+          }
+          const afterForcedRender = progress();
+          if (forcedRenderError) {
+            throw new Error(
+              'Native renderer preview render failed: ' + forcedRenderError,
+            );
+          }
+          if (afterForcedRender.framesExecuted >
+                before.framesExecuted ||
+              afterForcedRender.frameIndex > before.frameIndex ||
+              afterForcedRender.nativeRenderTargetCopies >
+                before.nativeRenderTargetCopies) {
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            );
+            previous.push(progress());
+            continue;
+          }
           const deadline = performance.now() + 5000;
-          while (Number(stats().framesExecuted || 0) <= before) {
+          while (true) {
+            const current = progress();
+            if (current.framesExecuted > before.framesExecuted ||
+                current.frameIndex > before.frameIndex ||
+                current.nativeRenderTargetCopies >
+                  before.nativeRenderTargetCopies) {
+              break;
+            }
             if (performance.now() >= deadline) {
-              throw new Error('Native renderer frame did not advance');
+              throw new Error(
+                'Native renderer frame did not advance: ' +
+                JSON.stringify({
+                  before,
+                  current,
+                  isNative: renderer?.isNative === true,
+                  initialized: renderer?._initialized === true,
+                  resourceWarmup: Number(renderer?._resourceWarmup || 0),
+                  targetWidth: Number(renderer?._targetWidth || 0),
+                  targetHeight: Number(renderer?._targetHeight || 0),
+                  pendingPipelineModules:
+                    renderer?._pendingPipelineModules != null,
+                  lastRenderOutcome:
+                    renderer?._lastRenderOutcome || '',
+                  stageEntityCount: Number(stage?.entityCount || 0),
+                  frameEntries: Number(
+                    renderer?._bridge?._lastFrame?.entries?.length || 0,
+                  ),
+                  renderInstanceCount: Number(
+                    stats().renderInstanceCount || 0,
+                  ),
+                  unsupportedSignals: (
+                    renderer?._bridge?._unsupported?.signals || []
+                  ).slice(0, 12),
+                  sceneProbe,
+                  pauseLiveRender:
+                    window.__casimirPauseLiveRender === true,
+                  visibility: document.visibilityState,
+                  submitResult: stats().submitResult,
+                  errorSeq: stats().errorSeq,
+                  fallbackReason:
+                    stats().renderTargetState?.fallbackReason || '',
+                  warmup: renderer?.getWarmupState?.() || null,
+                }),
+              );
             }
             await new Promise((resolve) => requestAnimationFrame(resolve));
           }
           await new Promise((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(resolve)),
           );
-          previous.push(Number(stats().framesExecuted || 0));
+          previous.push(progress());
         }
         return {
           frames: previous,

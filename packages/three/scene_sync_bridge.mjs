@@ -16,6 +16,10 @@ import {
   materialFamily,
 } from './three_dialect_extractor.mjs';
 import {
+  createShaderTranspilerBridge,
+  extractThreeShaderProgram,
+} from './shader_transpiler_bridge.mjs';
+import {
   createReversedZOrthographicProjection,
 } from './three_parity.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
@@ -1261,6 +1265,12 @@ export class SceneSyncBridge {
     this._dialectExtractor = new ThreeDialectExtractor(
       options.windowObject ?? globalThis.window ?? null,
     );
+    this._shaderTranspilerBridge = createShaderTranspilerBridge(
+      gpuDevice,
+      { renderer: options.renderer ?? null },
+    );
+    this._customShaderSubmissions = new WeakSet();
+    this._shaderTranspileTelemetry = [];
     this._geometryCache = new WeakMap();
     this._groupGeometryCache = new WeakMap();
     this._materialCache = new WeakMap();
@@ -1377,6 +1387,43 @@ export class SceneSyncBridge {
 
   get silentDropCount() {
     return 0;
+  }
+
+  get shaderTranspileDiagnostics() {
+    return [
+      ...this._shaderTranspileTelemetry,
+      ...this._shaderTranspilerBridge.diagnostics,
+    ];
+  }
+
+  _submitCustomShaderPrograms(material) {
+    if (!material || this._customShaderSubmissions.has(material)) return;
+    const extracted = extractThreeShaderProgram(material);
+    if (!extracted.detected) return;
+    this._customShaderSubmissions.add(material);
+    this._shaderTranspileTelemetry.push(Object.freeze({
+      status: 'queued',
+      programs: extracted.programs.map((program) => ({
+        materialKind: program.materialKind,
+        sourceLang: program.sourceLang,
+        stage: program.stage,
+        sourceBytes: program.sourceBytes,
+      })),
+      diagnostics: [...extracted.diagnostics],
+    }));
+    this._shaderTranspilerBridge.submitMaterial(material, {
+      expandOnBeforeCompile: true,
+    }).then((result) => {
+      this._shaderTranspileTelemetry.push(Object.freeze({
+        status: result.ok ? 'native-transpile-queued' : 'safe-fallback',
+        result,
+      }));
+    }).catch((error) => {
+      this._shaderTranspileTelemetry.push(Object.freeze({
+        status: 'safe-fallback',
+        message: String(error?.message || error),
+      }));
+    });
   }
 
   _unsupportedFeature(featureKey, detail, extra = {}) {
@@ -3760,6 +3807,29 @@ export class SceneSyncBridge {
         return;
       }
       const materialType = materialFeatureType(material);
+      const customShader = extractThreeShaderProgram(material, {
+        expandOnBeforeCompile: false,
+      });
+      if (customShader.detected) {
+        this._submitCustomShaderPrograms(material);
+        this._unsupportedFeature(
+          materialType || 'CustomShaderMaterial',
+          'Custom shader was routed to the secure transpiler bridge; '
+            + 'the standard scene pipeline remains on its explicit safe fallback',
+          {
+            objectType: objectFeatureType(object),
+            materialType,
+            transpiler: {
+              programs: customShader.programs.map((program) => ({
+                sourceLang: program.sourceLang,
+                stage: program.stage,
+                sourceBytes: program.sourceBytes,
+              })),
+            },
+          },
+        );
+        return;
+      }
       if (!TIER_A_MATERIALS.has(materialType)) {
         this._unsupportedFeature(
           materialType || 'UnknownMaterial',
