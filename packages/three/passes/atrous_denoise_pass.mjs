@@ -382,17 +382,27 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
   float3 f0 = lerp(0.04.xxx, albedo, metallic);
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);
+  uint envMapSrv = frame.Load(1112u);
+  bool hasEnvironmentRadiance = envMapSrv != 0u;
   uint layer2Flags = frame.Load(1256u);
   bool layer2Rtao = (layer2Flags & (1u << 0u)) != 0u;
   bool layer2Gi = (layer2Flags & (1u << 1u)) != 0u;
   bool layer2Reflections = (layer2Flags & (1u << 2u)) != 0u;
-  float2 dfg = CasimirCompositeDfg(frame, roughness, nDotV);
-  float3 totalScatDielectric = CasimirCompositeMultiscattering(
-      0.04.xxx, 1.0, dfg);
-  float3 totalScatMetallic = CasimirCompositeMultiscattering(
-      albedo, 1.0, dfg);
-  float3 totalScattering = lerp(
-      totalScatDielectric, totalScatMetallic, metallic);
+  // DFG and the IBL multiple-scattering compensation only affect image
+  // radiance when an environment source is actually present. The direct-light
+  // path has its own DFG compensation in PBR_COMMON_HLSL.
+  float3 totalScatDielectric = 0.0;
+  float3 totalScattering = 0.0;
+  float2 dfg = 0.0;
+  if (hasEnvironmentRadiance) {
+    dfg = CasimirCompositeDfg(frame, roughness, nDotV);
+    totalScatDielectric = CasimirCompositeMultiscattering(
+        0.04.xxx, 1.0, dfg);
+    float3 totalScatMetallic = CasimirCompositeMultiscattering(
+        albedo, 1.0, dfg);
+    totalScattering = lerp(
+        totalScatDielectric, totalScatMetallic, metallic);
+  }
   float3 diffuseAlbedo = albedo * (1.0 - metallic);
   float diffuseOcclusion = CasimirCompositeMultiBounceOcclusion(
       layer2Rtao ? ao : 1.0, diffuseAlbedo);
@@ -445,6 +455,17 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     uint materialExtFlags = materialExt.Load(
         materialIndex * 64u + 48u);
     if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
+      const bool needsLateScattering = !hasEnvironmentRadiance;
+      hasEnvironmentRadiance = true;
+      if (needsLateScattering) {
+        dfg = CasimirCompositeDfg(frame, roughness, nDotV);
+        totalScatDielectric = CasimirCompositeMultiscattering(
+            0.04.xxx, 1.0, dfg);
+        float3 totalScatMetallic = CasimirCompositeMultiscattering(
+            albedo, 1.0, dfg);
+        totalScattering = lerp(
+            totalScatDielectric, totalScatMetallic, metallic);
+      }
       float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
       float3 materialReflection = reflect(
           -viewDirection, legacyWorldNormal);
@@ -531,7 +552,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       }
     }
   }
-  uint envMapSrv = frame.Load(1112u);
   if (envMapSrv != 0u) {
     float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
     float3 reflectionDirection = reflect(-viewDirection, normal);
@@ -666,7 +686,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       ? 0.0
       : indirectSpecular;
   float3 color = directTotal + indirectDiffuse + reflectionContribution;
-  if (clearcoat > 0.01) {
+  if (clearcoat > 0.01 && hasEnvironmentRadiance) {
     float2 clearcoatDfg = CasimirCompositeDfg(
         frame, clearcoatRoughness, nDotV);
     float clearcoatEnv =

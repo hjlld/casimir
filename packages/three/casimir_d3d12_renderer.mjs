@@ -110,6 +110,62 @@ const LAYER2_FLAG = Object.freeze({
   dlssRr: 1 << 7,
 });
 const ZERO_INDIRECT_ARGS = new Uint32Array([0, 1, 1, 0]);
+const CUBE_FACE_COUNT = 6;
+const CUBE_FACE_MASK_ALL = (1 << CUBE_FACE_COUNT) - 1;
+
+function transformColumnMajorPoint(matrix, x, y, z) {
+  return [
+    matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
+    matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
+    matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
+  ];
+}
+
+function maxWorldScale(matrix) {
+  return Math.max(
+    Math.hypot(matrix[0], matrix[1], matrix[2]),
+    Math.hypot(matrix[4], matrix[5], matrix[6]),
+    Math.hypot(matrix[8], matrix[9], matrix[10]),
+  );
+}
+
+function extractReversedZFrustumPlanes(viewProjection) {
+  const row = (index) => [
+    Number(viewProjection[index] || 0),
+    Number(viewProjection[4 + index] || 0),
+    Number(viewProjection[8 + index] || 0),
+    Number(viewProjection[12 + index] || 0),
+  ];
+  const r0 = row(0);
+  const r1 = row(1);
+  const r2 = row(2);
+  const r3 = row(3);
+  const combine = (left, right, leftScale, rightScale) =>
+    left.map((value, index) =>
+      leftScale * value + rightScale * right[index]);
+  return [
+    combine(r3, r0, 1, 1),
+    combine(r3, r0, 1, -1),
+    combine(r3, r1, 1, 1),
+    combine(r3, r1, 1, -1),
+    combine(r3, r2, 0, 1),
+    combine(r3, r2, 1, -1),
+  ];
+}
+
+function sphereIntersectsPlanes(center, radius, planes) {
+  for (const plane of planes) {
+    const normalLength = Math.hypot(plane[0], plane[1], plane[2]);
+    const distance =
+      plane[0] * center[0] +
+      plane[1] * center[1] +
+      plane[2] * center[2] +
+      plane[3];
+    if (distance < -radius * normalLength) return false;
+  }
+  return true;
+}
+
 const DIAGNOSTICS_VERSION = 1;
 const DIAGNOSTICS_HISTORY_LIMIT = 100;
 const physicsDiagnosticErrors = [];
@@ -638,6 +694,140 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       (threadId.xy * sourceSize) / size,
       sourceSize - 1u);
   destination[threadId.xy] = source.Load(int3(sourcePixel, 0));
+}
+`;
+
+const BATCH_MESH_UPDATE_HLSL = String.raw`
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+
+static const uint kBatchInstanceStride = 240u;
+
+float4x4 CasimirLoadMatrix(ByteAddressBuffer data, uint offset) {
+  return float4x4(
+      asfloat(data.Load4(offset + 0u)),
+      asfloat(data.Load4(offset + 16u)),
+      asfloat(data.Load4(offset + 32u)),
+      asfloat(data.Load4(offset + 48u)));
+}
+
+float4x4 CasimirMultiplyColumns(float4x4 a, float4x4 b) {
+  float4 c0 = a[0] * b[0].x + a[1] * b[0].y +
+      a[2] * b[0].z + a[3] * b[0].w;
+  float4 c1 = a[0] * b[1].x + a[1] * b[1].y +
+      a[2] * b[1].z + a[3] * b[1].w;
+  float4 c2 = a[0] * b[2].x + a[1] * b[2].y +
+      a[2] * b[2].z + a[3] * b[2].w;
+  float4 c3 = a[0] * b[3].x + a[1] * b[3].y +
+      a[2] * b[3].z + a[3] * b[3].w;
+  return float4x4(c0, c1, c2, c3);
+}
+
+float4x4 CasimirInverse(float4x4 value) {
+  float4x4 cofactor;
+  [unroll] for (uint row = 0u; row < 4u; row++) {
+    [unroll] for (uint column = 0u; column < 4u; column++) {
+      uint rows[3];
+      uint columns[3];
+      uint rowSlot = 0u;
+      uint columnSlot = 0u;
+      [unroll] for (uint axis = 0u; axis < 4u; axis++) {
+        if (axis != row) rows[rowSlot++] = axis;
+        if (axis != column) columns[columnSlot++] = axis;
+      }
+      float minor =
+          value[rows[0]][columns[0]] *
+              (value[rows[1]][columns[1]] *
+                   value[rows[2]][columns[2]] -
+               value[rows[1]][columns[2]] *
+                   value[rows[2]][columns[1]]) -
+          value[rows[0]][columns[1]] *
+              (value[rows[1]][columns[0]] *
+                   value[rows[2]][columns[2]] -
+               value[rows[1]][columns[2]] *
+                   value[rows[2]][columns[0]]) +
+          value[rows[0]][columns[2]] *
+              (value[rows[1]][columns[0]] *
+                   value[rows[2]][columns[1]] -
+               value[rows[1]][columns[1]] *
+                   value[rows[2]][columns[0]]);
+      cofactor[row][column] =
+          ((row + column) & 1u) == 0u ? minor : -minor;
+    }
+  }
+  float determinant =
+      value[0][0] * cofactor[0][0] +
+      value[0][1] * cofactor[0][1] +
+      value[0][2] * cofactor[0][2] +
+      value[0][3] * cofactor[0][3];
+  if (abs(determinant) < 1.0e-8) {
+    return float4x4(
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0);
+  }
+  return transpose(cofactor) / determinant;
+}
+
+uint CasimirPackRgba8(float4 color) {
+  uint4 value = (uint4)round(saturate(color) * 255.0);
+  return value.x | (value.y << 8u) | (value.z << 16u) | (value.w << 24u);
+}
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 threadId : SV_DispatchThreadID) {
+  uint instanceUav = gParams[0].x;
+  uint instanceColorUav = gParams[0].y;
+  uint matrixSrv = gParams[0].z;
+  uint metaSrv = gParams[0].w;
+  uint worldSrv = gParams[1].x;
+  uint colorSrv = gParams[1].y;
+  uint count = gParams[1].z;
+  if (threadId.x >= count) return;
+
+  ByteAddressBuffer meta = ResourceDescriptorHeap[
+      NonUniformResourceIndex(metaSrv)];
+  ByteAddressBuffer matrices = ResourceDescriptorHeap[
+      NonUniformResourceIndex(matrixSrv)];
+  ByteAddressBuffer worlds = ResourceDescriptorHeap[
+      NonUniformResourceIndex(worldSrv)];
+  RWByteAddressBuffer instances = ResourceDescriptorHeap[
+      NonUniformResourceIndex(instanceUav)];
+  uint2 mapping = meta.Load2(threadId.x * 8u);
+  uint instanceIndex = mapping.x;
+  uint batchInstanceId = mapping.y;
+  uint instanceOffset = instanceIndex * kBatchInstanceStride;
+  float4 previous0 = asfloat(instances.Load4(instanceOffset + 0u));
+  float4 previous1 = asfloat(instances.Load4(instanceOffset + 16u));
+  float4 previous2 = asfloat(instances.Load4(instanceOffset + 32u));
+  float4 previous3 = asfloat(instances.Load4(instanceOffset + 48u));
+  float4x4 objectWorld = CasimirLoadMatrix(worlds, 0u);
+  float4x4 batchMatrix = CasimirLoadMatrix(
+      matrices, batchInstanceId * 64u);
+  float4x4 world = CasimirMultiplyColumns(objectWorld, batchMatrix);
+  float4x4 inverseNormal = transpose(CasimirInverse(world));
+
+  instances.Store4(instanceOffset + 0u, asuint(world[0]));
+  instances.Store4(instanceOffset + 16u, asuint(world[1]));
+  instances.Store4(instanceOffset + 32u, asuint(world[2]));
+  instances.Store4(instanceOffset + 48u, asuint(world[3]));
+  instances.Store4(instanceOffset + 64u, asuint(inverseNormal[0]));
+  instances.Store4(instanceOffset + 80u, asuint(inverseNormal[1]));
+  instances.Store4(instanceOffset + 96u, asuint(inverseNormal[2]));
+  instances.Store4(instanceOffset + 112u, asuint(inverseNormal[3]));
+  instances.Store4(instanceOffset + 176u, asuint(previous0));
+  instances.Store4(instanceOffset + 192u, asuint(previous1));
+  instances.Store4(instanceOffset + 208u, asuint(previous2));
+  instances.Store4(instanceOffset + 224u, asuint(previous3));
+
+  if (colorSrv != 0u && instanceColorUav != 0u) {
+    ByteAddressBuffer colors = ResourceDescriptorHeap[
+        NonUniformResourceIndex(colorSrv)];
+    RWByteAddressBuffer instanceColors = ResourceDescriptorHeap[
+        NonUniformResourceIndex(instanceColorUav)];
+    float4 color = asfloat(colors.Load4(batchInstanceId * 16u));
+    instanceColors.Store(instanceIndex * 4u, CasimirPackRgba8(color));
+  }
 }
 `;
 
@@ -2527,7 +2717,19 @@ export class CasimirD3D12Renderer {
       morphInfluenceUploads: 0,
       morphIdleSkips: 0,
       skinningDispatches: 0,
+      deformationPassCount: 0,
+      deformationConsumerViewCount: 0,
       blasRefits: 0,
+      clusteredLightDispatchCount: 0,
+      clusteredLightFastPathSkipCount: 0,
+      cubeCameraDxrBypassCount: 0,
+      cubeFaceMaskTestedPairCount: 0,
+      cubeFaceMaskVisiblePairCount: 0,
+      cubeFaceMaskCulledPairCount: 0,
+      cubeFaceMaskEmptyFaceCount: 0,
+      batchedMeshCount: 0,
+      batchedMeshGpuInstanceCount: 0,
+      batchMeshUpdateDispatchCount: 0,
       dynamicDrawCount: 0,
       tlasInstanceCount: 0,
       staticTlasInstanceCount: 0,
@@ -2587,6 +2789,7 @@ export class CasimirD3D12Renderer {
     this._directPairFramesRemaining = 0;
     this._directLastHardEdgePairCount = 0;
     this._motionDiagnosticsBuffer = null;
+    this._batchMeshUpdatePipeline = null;
     this._motionDiagnosticsUav = 0;
     this._motionDiagnosticsRequestId =
       (Date.now() ^ (globalThis.performance?.now?.() ?? 0)) >>> 0;
@@ -2909,6 +3112,7 @@ export class CasimirD3D12Renderer {
         current.mipTable,
         ...(current.mipCubes ?? []),
         current.visiblePairs,
+        ...(current.faceVisiblePairs ?? []).map((entry) => entry?.buffer),
       ]) {
         if (resource) this._gpu.destroy(resource);
       }
@@ -3016,6 +3220,8 @@ export class CasimirD3D12Renderer {
       visiblePairs: null,
       visiblePairsSrv: 0,
       visiblePairCount: -1,
+      faceVisiblePairs: [],
+      lastFaceMaskCounts: [0, 0, 0, 0, 0, 0],
       version: 0,
     };
     this._dynamicCubeCapture = capture;
@@ -3054,6 +3260,12 @@ export class CasimirD3D12Renderer {
     const update = this._pendingCubeCameraUpdate;
     if (!update) return 0;
     this._pendingCubeCameraUpdate = null;
+    if (this._layer2.dxrReflections) {
+      this._cubeCameraFallbackReason = 'dxr-reflections-active';
+      this._stats.cubeCameraDxrBypassCount =
+        Number(this._stats.cubeCameraDxrBypassCount || 0) + 1;
+      return 0;
+    }
     if (!this._cubeForwardPipeline?.handle ||
         !this._cubeSkyPipeline?.handle ||
         !this._cubeFaceCopyPipeline?.handle ||
@@ -3088,40 +3300,22 @@ export class CasimirD3D12Renderer {
       this._cubeCameraFallbackReason = 'native-cube-camera-empty-scene';
       return 0;
     }
-    const pairBytes = new Uint8Array(16 + pairs.length * 4);
-    new Uint32Array(pairBytes.buffer, 16).set(pairs);
-    if (capture.visiblePairCount !== pairs.length ||
-        !capture.visiblePairs) {
-      if (capture.visiblePairs) this._gpu.destroy(capture.visiblePairs);
-      capture.visiblePairs = this._gpu.createBuffer({
-        size: pairBytes.byteLength,
-        usage:
-          CASIMIR_GPU_USAGE.STORAGE |
-          CASIMIR_GPU_USAGE.COPY_DST,
-        data: pairBytes,
-      });
-      capture.visiblePairsSrv = capture.visiblePairs?.handle
-        ? Number(this._gpu.getDescriptorIndex(
-          capture.visiblePairs,
-          'srv',
-        )) >>> 0
-        : 0;
-      capture.visiblePairCount = pairs.length;
-    } else {
-      this._gpu.writeBuffer(capture.visiblePairs, 0, pairBytes);
-    }
-    if (!capture.visiblePairsSrv) {
-      this._cubeCameraFallbackReason =
-        'native-cube-camera-visible-table-unavailable';
-      return 0;
-    }
     const frameSlots = this._offscreenFrameBuffers?.slice(1, 7) ?? [];
     if (frameSlots.length !== 6) {
       this._cubeCameraFallbackReason = 'native-cube-camera-frame-slots';
       return 0;
     }
-    const drawCount = Math.min(pairs.length / 2, tables.drawCount);
-    for (let face = 0; face < 6; face++) {
+    const pairCount = Math.max(0, Math.trunc(pairs.length / 2));
+    const tableDrawCount = Math.max(
+      0,
+      Math.trunc(Number(tables.drawCount) || 0),
+    );
+    const drawCount = tableDrawCount > 0
+      ? Math.min(pairCount, tableDrawCount)
+      : pairCount;
+    const faceStates = [];
+    const facePlanes = [];
+    for (let face = 0; face < CUBE_FACE_COUNT; face++) {
       const camera = update.faces[face];
       camera?.updateMatrixWorld?.(true);
       const cameraState = this._bridge.buildCameraState(
@@ -3130,9 +3324,158 @@ export class CasimirD3D12Renderer {
         capture.size,
       );
       cameraState.prevViewProj = cameraState.unjitteredViewProj;
-      cameraState.prevUnjitteredViewProj = cameraState.unjitteredViewProj;
+      cameraState.prevUnjitteredViewProj =
+        cameraState.unjitteredViewProj;
       cameraState.prevStandardGlProjMatrix =
         cameraState.standardGlProjMatrix;
+      faceStates.push(cameraState);
+      facePlanes.push(
+        extractReversedZFrustumPlanes(
+          cameraState.unjitteredViewProj,
+        ),
+      );
+    }
+
+    const faceLists = capture.faceVisiblePairs;
+    for (let face = 0; face < CUBE_FACE_COUNT; face++) {
+      if (!faceLists[face]) {
+        faceLists[face] = {
+          pairs: [],
+          buffer: null,
+          srv: 0,
+          capacity: 0,
+          scratch: null,
+          snapshot: null,
+        };
+      }
+      faceLists[face].pairs.length = 0;
+    }
+    const meshletBounds =
+      tables.meshletBounds ??
+      this._bridge?._combinedGeometry?.meshletBounds;
+    const frameEntries = tables.entries?.length
+      ? tables.entries
+      : tables.meshletAsset?.sceneTables?.instances ??
+        this._lastFrame?.meshletAsset?.sceneTables?.instances ??
+        [];
+    for (let drawIndex = 0; drawIndex < drawCount; drawIndex++) {
+      const pairOffset = drawIndex * 2;
+      const instanceIndex = Number(pairs[pairOffset]) >>> 0;
+      const meshletIndex = Number(pairs[pairOffset + 1]) >>> 0;
+      const entry = frameEntries[instanceIndex];
+      const boundOffset = meshletIndex * 4;
+      const hasBound = meshletBounds?.length >= boundOffset + 4;
+      const centerLocal = hasBound
+        ? [
+            meshletBounds[boundOffset],
+            meshletBounds[boundOffset + 1],
+            meshletBounds[boundOffset + 2],
+          ]
+        : [0, 0, 0];
+      const centerWorld = entry?.world
+        ? transformColumnMajorPoint(
+        entry.world,
+        centerLocal[0],
+        centerLocal[1],
+        centerLocal[2],
+      )
+        : centerLocal;
+      const radius = hasBound && entry?.world
+        ? Math.max(0, meshletBounds[boundOffset + 3]) *
+          maxWorldScale(entry.world)
+        : Number.POSITIVE_INFINITY;
+      let faceMask = hasBound && entry?.world
+        ? 0
+        : CUBE_FACE_MASK_ALL;
+      if (faceMask === 0) {
+        for (let face = 0; face < CUBE_FACE_COUNT; face++) {
+          if (sphereIntersectsPlanes(
+            centerWorld,
+            radius,
+            facePlanes[face],
+          )) {
+            faceMask |= 1 << face;
+          }
+        }
+      }
+      for (let face = 0; face < CUBE_FACE_COUNT; face++) {
+        if ((faceMask & (1 << face)) === 0) continue;
+        faceLists[face].pairs.push(instanceIndex, meshletIndex);
+      }
+    }
+
+    let testedPairCount = 0;
+    let visiblePairCount = 0;
+    let emptyFaceCount = 0;
+    for (let face = 0; face < CUBE_FACE_COUNT; face++) {
+      const table = faceLists[face];
+      const pairCount = table.pairs.length / 2;
+      testedPairCount += drawCount;
+      visiblePairCount += pairCount;
+      if (pairCount === 0) emptyFaceCount++;
+      const requiredBytes =
+        16 + table.pairs.length * Uint32Array.BYTES_PER_ELEMENT;
+      if (!table.buffer || table.capacity < requiredBytes) {
+        if (table.buffer) this._gpu.destroy(table.buffer);
+        table.capacity = Math.max(
+          16,
+          1 << Math.ceil(Math.log2(Math.max(16, requiredBytes))),
+        );
+        table.buffer = this._gpu.createBuffer({
+          size: table.capacity,
+          usage:
+            CASIMIR_GPU_USAGE.STORAGE |
+            CASIMIR_GPU_USAGE.COPY_DST,
+          data: new Uint8Array(table.capacity),
+        });
+        table.scratch = new Uint8Array(table.capacity);
+        table.srv = table.buffer?.handle
+          ? Number(this._gpu.getDescriptorIndex(
+            table.buffer,
+            'srv',
+          )) >>> 0
+          : 0;
+        table.snapshot = null;
+      }
+      if (!table.srv) {
+        this._cubeCameraFallbackReason =
+          'native-cube-face-mask-table-unavailable';
+        return 0;
+      }
+      const pairsChanged = !table.snapshot ||
+        table.snapshot.length !== table.pairs.length ||
+        table.pairs.some(
+          (value, index) => table.snapshot[index] !== value,
+        );
+      if (pairsChanged && table.pairs.length > 0) {
+        new Uint32Array(
+          table.scratch.buffer,
+          table.scratch.byteOffset + 16,
+          table.pairs.length,
+        ).set(table.pairs);
+        this._gpu.writeBuffer(
+          table.buffer,
+          0,
+          table.scratch.subarray(0, requiredBytes),
+        );
+        table.snapshot = Uint32Array.from(table.pairs);
+      }
+      capture.lastFaceMaskCounts[face] = pairCount;
+    }
+    this._stats.cubeFaceMaskTestedPairCount =
+      Number(this._stats.cubeFaceMaskTestedPairCount || 0) +
+      testedPairCount;
+    this._stats.cubeFaceMaskVisiblePairCount =
+      Number(this._stats.cubeFaceMaskVisiblePairCount || 0) +
+      visiblePairCount;
+    this._stats.cubeFaceMaskCulledPairCount =
+      Number(this._stats.cubeFaceMaskCulledPairCount || 0) +
+      testedPairCount - visiblePairCount;
+    this._stats.cubeFaceMaskEmptyFaceCount =
+      Number(this._stats.cubeFaceMaskEmptyFaceCount || 0) +
+      emptyFaceCount;
+    for (let face = 0; face < 6; face++) {
+      const cameraState = faceStates[face];
       const encoded = this._buildFrameUniform(
         { ...update.frame, cameraState },
         tables,
@@ -3169,21 +3512,29 @@ export class CasimirD3D12Renderer {
       };
       const geometry = {
         pipeline: this._cubeForwardPipeline,
-        workgroups: [Math.max(1, Math.ceil(drawCount)), 1, 1],
+        workgroups: [
+          Math.max(1, Math.ceil(faceLists[face].pairs.length / 2)),
+          1,
+          1,
+        ],
         constants: new Uint32Array([
           frameSrv,
-          capture.visiblePairsSrv,
-          drawCount,
+          faceLists[face].srv,
+          faceLists[face].pairs.length / 2,
           0,
         ]),
       };
       if (binary) {
         this._writer.dispatchMesh(sky);
-        this._writer.dispatchMesh(geometry);
+        if (faceLists[face].pairs.length > 0) {
+          this._writer.dispatchMesh(geometry);
+        }
         this._writer.endRenderPass();
       } else {
         encoder.dispatchMesh(sky);
-        encoder.dispatchMesh(geometry);
+        if (faceLists[face].pairs.length > 0) {
+          encoder.dispatchMesh(geometry);
+        }
         encoder.endRenderPass();
       }
       const copy = {
@@ -4756,18 +5107,34 @@ export class CasimirD3D12Renderer {
     if (!settings || typeof settings !== 'object') {
       return { ...this._layer2 };
     }
+    const explicit = settings.layer2 &&
+      typeof settings.layer2 === 'object'
+      ? settings.layer2
+      : settings;
     return this.setLayer2({
-      rtao: settings.ao === 'dxr',
-      restirGi: settings.gi === 'dxr' || settings.gi === 'ssgi',
-      dxrReflections:
-        settings.reflections === 'dxr' ||
-        settings.reflections === 'ssr',
-      superResolution:
-        settings.upscaler === 'dlss' ||
-        settings.upscaler === 'fsr' ||
-        (settings.dlssRr != null && settings.dlssRr !== 'off'),
-      dlssRr:
-        settings.dlssRr != null && settings.dlssRr !== 'off',
+      dxrReflections: explicit.dxrReflections != null
+        ? explicit.dxrReflections === true
+        : settings.reflections === 'dxr' ||
+          settings.reflections === 'ssr',
+      dxrShadows: explicit.dxrShadows === true,
+      restirGi: explicit.restirGi != null
+        ? explicit.restirGi === true
+        : settings.gi === 'dxr' || settings.gi === 'ssgi',
+      rtao: explicit.rtao != null
+        ? explicit.rtao === true
+        : settings.ao === 'dxr',
+      volumetric: explicit.volumetric === true,
+      extraBloom: explicit.extraBloom === true,
+      superResolution: explicit.superResolution != null
+        ? explicit.superResolution === true
+        : settings.upscaler === 'dlss' ||
+          settings.upscaler === 'fsr' ||
+          (settings.dlssRr != null && settings.dlssRr !== 'off'),
+      dlssRr: explicit.dlssRrEnabled != null
+        ? explicit.dlssRrEnabled === true
+        : explicit.dlssRr != null
+          ? explicit.dlssRr === true
+          : settings.dlssRr != null && settings.dlssRr !== 'off',
     });
   }
 
@@ -4783,6 +5150,15 @@ export class CasimirD3D12Renderer {
       settings.reflections,
       settings.upscaler,
       settings.dlssRr,
+      settings.dxrReflections,
+      settings.dxrShadows,
+      settings.restirGi,
+      settings.rtao,
+      settings.volumetric,
+      settings.extraBloom,
+      settings.superResolution,
+      settings.dlssRrEnabled,
+      settings.layer2,
     ]);
     if (signature === this._lastGraphicsSettingsSignature) return;
     this._lastGraphicsSettingsSignature = signature;
@@ -4794,7 +5170,15 @@ export class CasimirD3D12Renderer {
       settings.reflections === 'ssr' ||
       settings.upscaler === 'dlss' ||
       settings.upscaler === 'fsr' ||
-      (settings.dlssRr != null && settings.dlssRr !== 'off');
+      (settings.dlssRr != null && settings.dlssRr !== 'off') ||
+      settings.dxrReflections === true ||
+      settings.dxrShadows === true ||
+      settings.restirGi === true ||
+      settings.rtao === true ||
+      settings.volumetric === true ||
+      settings.extraBloom === true ||
+      settings.superResolution === true ||
+      settings.dlssRrEnabled === true;
     if (!requestsLayer2 && !this._hostLayer2Managed) return;
     this._hostLayer2Managed = requestsLayer2;
     this.applyGraphicsSettings(settings);
@@ -5795,6 +6179,12 @@ export class CasimirD3D12Renderer {
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      batchMeshUpdate: this._gpu.createShaderModule({
+        hlsl: BATCH_MESH_UPDATE_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       cubeFaceCopy: this._gpu.createShaderModule({
         hlsl: CUBE_FACE_COPY_HLSL,
         entryPoint: 'CSMain',
@@ -6050,6 +6440,10 @@ export class CasimirD3D12Renderer {
       shader: modules.targetCopy,
       bindless: true,
     });
+    this._batchMeshUpdatePipeline = this._gpu.createComputePipeline({
+      shader: modules.batchMeshUpdate,
+      bindless: true,
+    });
     this._cubeFaceCopyPipeline = this._gpu.createComputePipeline({
       shader: modules.cubeFaceCopy,
       bindless: true,
@@ -6147,6 +6541,7 @@ export class CasimirD3D12Renderer {
       this._lightingPipeline,
       this._atrousPipeline,
       this._compositePipeline,
+      this._batchMeshUpdatePipeline,
       this._lightClusterPipeline,
       this._skinningPipeline,
       this._directStatsPipeline,
@@ -6793,7 +7188,9 @@ export class CasimirD3D12Renderer {
     );
     view.setUint32(
       FRAME_OFFSET.lightClusterSrv,
-      this._lightClusterSrv,
+      Number(frame?.lightCount || 0) > 8
+        ? this._lightClusterSrv
+        : 0,
       true,
     );
     view.setUint32(
@@ -7171,7 +7568,8 @@ export class CasimirD3D12Renderer {
         else encoder.readbackBuffer(descriptor.buffer, descriptor);
       }
     }
-    this._recordDynamicCubeCameraPrepass(encoder, binary, frame);
+    // CubeCamera consumes the unified deformation output below, after the
+    // current-frame skinning/morph compute stage has completed.
     const captureMotionDiagnostics =
       this._motionDiagnosticsCapturePending === true &&
       !!this._motionDiagnosticsBuffer;
@@ -7185,6 +7583,10 @@ export class CasimirD3D12Renderer {
     this._lastRecordedPassStats = {
       skinnedMeshCount: Number(frame?.skinnedMeshCount || 0),
       skinningDispatches: 0,
+      deformationPassCount: 0,
+      deformationConsumerViewCount: 0,
+      batchMeshUpdateDispatchCount: 0,
+      batchMeshGpuInstanceCount: 0,
       blasRefits: 0,
       dynamicDrawCount: Number(dynamic?.drawCount || 0),
       tlasInstanceCount: Number(mergedRayTracing?.tlasInstanceCount || 0),
@@ -7200,6 +7602,8 @@ export class CasimirD3D12Renderer {
         Number(mergedRayTracing?.mergedTlasHandle || 0),
       staticTlasHandle:
         Number(mergedRayTracing?.staticTlasHandle || 0),
+      clusteredLightDispatchCount: 0,
+      clusteredLightFastPathSkipCount: 0,
     };
     if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
@@ -7522,6 +7926,12 @@ export class CasimirD3D12Renderer {
       this._directDiagnosticsPending = false;
     };
     const skinningDispatches = frame?.skinningDispatches ?? [];
+    if (skinningDispatches.length > 0) {
+      this._lastRecordedPassStats.deformationPassCount = 1;
+      this._lastRecordedPassStats.deformationConsumerViewCount =
+        1 + (this._pendingCubeCameraUpdate ? CUBE_FACE_COUNT : 0) +
+        (Number(frame?.shadowViewCount || 0) > 0 ? 1 : 0);
+    }
     const skinningFrameSrv = dynamic?.frameSrv ?? this._frameSrv;
     const skinningInstanceSrv =
       frame?.tableState?.instanceSrv ?? 0;
@@ -7601,6 +8011,41 @@ export class CasimirD3D12Renderer {
     if (binary && skinningDispatches.length > 0) {
       this._writer.timestampMarker(10, 1, 'Skinning');
     }
+    const batchUpdates = frame?.tableState?.batchUpdates ?? [];
+    if (this._batchMeshUpdatePipeline?.handle) {
+      for (const update of batchUpdates) {
+        if (update.customSort || update.count <= 0) continue;
+        const state = update.state;
+        dispatchCompute(
+          this._batchMeshUpdatePipeline,
+          [
+            this._descriptorIndex(
+              frame.tableState.instanceBuffer,
+              'uav',
+            ),
+            this._descriptorIndex(
+              frame.tableState.instanceColorBuffer,
+              'uav',
+            ),
+            state.matrixSrv,
+            state.metaSrv,
+            state.objectWorldSrv,
+            state.colorSrv || 0,
+            update.count,
+            0,
+          ],
+          [Math.max(1, Math.ceil(update.count / 64)), 1, 1],
+          [
+            frame.tableState.instanceBuffer,
+            frame.tableState.instanceColorBuffer,
+          ].filter(Boolean),
+        );
+        this._lastRecordedPassStats.batchMeshUpdateDispatchCount++;
+        this._lastRecordedPassStats.batchMeshGpuInstanceCount +=
+          update.count;
+      }
+    }
+    this._recordDynamicCubeCameraPrepass(encoder, binary, frame);
     const tlasUpdate = mergedRayTracing?.tlasUpdate ?? frame?.tlasUpdate;
     if (tlasUpdate) {
       if (binary) {
@@ -7636,14 +8081,17 @@ export class CasimirD3D12Renderer {
         ],
       );
     }
-    if (binary) this._writer.timestampMarker(2, 0, 'LightCluster');
-    dispatchCompute(
-      this._lightClusterPipeline,
-      [this._frameSrv, this._lightClusterUav],
-      [Math.ceil(16 / 8), Math.ceil(9 / 8), 24],
-      [this._lightClusterBuffer],
-    );
-    if (binary) this._writer.timestampMarker(2, 1, 'LightCluster');
+    if (Number(frame?.lightCount || 0) > 8) {
+      if (binary) this._writer.timestampMarker(2, 0, 'LightCluster');
+      dispatchCompute(
+        this._lightClusterPipeline,
+        [this._frameSrv, this._lightClusterUav],
+        [Math.ceil(16 / 8), Math.ceil(9 / 8), 24],
+        [this._lightClusterBuffer],
+      );
+      this._lastRecordedPassStats.clusteredLightDispatchCount++;
+      if (binary) this._writer.timestampMarker(2, 1, 'LightCluster');
+    }
     if (binary) {
       this._writer.timestampMarker(1, 0, 'GBuffer');
       this._writer.beginRenderPass({
@@ -8841,6 +9289,10 @@ export class CasimirD3D12Renderer {
       frame.morphInfluenceUploads || 0;
     this._stats.morphIdleSkips = frame.morphIdleSkips || 0;
     this._stats.renderInstanceCount = frame.instanceCount || 0;
+    this._stats.lightCount = frame.lightCount || 0;
+    this._stats.batchedMeshCount = frame.batchedMeshCount || 0;
+    this._stats.batchedMeshGpuInstanceCount =
+      frame.batchedMeshGpuInstanceCount || 0;
     this._stats.instancedInstanceCount =
       frame.instancedInstanceCount || 0;
     this._stats.materialGroupInstanceCount =
@@ -8889,6 +9341,27 @@ export class CasimirD3D12Renderer {
     if (submitted) {
       this._stats.skinningDispatches +=
         this._lastRecordedPassStats?.skinningDispatches || 0;
+      this._stats.deformationPassCount =
+        Number(this._stats.deformationPassCount || 0) +
+        Number(this._lastRecordedPassStats?.deformationPassCount || 0);
+      this._stats.deformationConsumerViewCount =
+        Number(this._lastRecordedPassStats?.deformationConsumerViewCount || 0);
+      this._stats.clusteredLightDispatchCount =
+        Number(this._stats.clusteredLightDispatchCount || 0) +
+        Number(
+          this._lastRecordedPassStats?.clusteredLightDispatchCount || 0,
+        );
+      if (Number(frame?.lightCount || 0) <= 8) {
+        this._stats.clusteredLightFastPathSkipCount =
+          Number(this._stats.clusteredLightFastPathSkipCount || 0) + 1;
+      }
+      this._stats.batchMeshUpdateDispatchCount =
+        Number(this._stats.batchMeshUpdateDispatchCount || 0) +
+        Number(
+          this._lastRecordedPassStats?.batchMeshUpdateDispatchCount || 0,
+        );
+      this._stats.batchMeshGpuInstanceCount =
+        Number(this._lastRecordedPassStats?.batchMeshGpuInstanceCount || 0);
       this._stats.blasRefits +=
         this._lastRecordedPassStats?.blasRefits || 0;
     }
@@ -8960,6 +9433,11 @@ export class CasimirD3D12Renderer {
         morphInfluenceUploads: 0,
         morphIdleSkips: 0,
         skinningDispatches: 0,
+        deformationPassCount: 0,
+        deformationConsumerViewCount: 0,
+        batchedMeshCount: 0,
+        batchedMeshGpuInstanceCount: 0,
+        batchMeshUpdateDispatchCount: 0,
         blasRefits: 0,
         dynamicDrawCount: 0,
         tlasInstanceCount: 0,
@@ -9027,8 +9505,32 @@ export class CasimirD3D12Renderer {
           Number(this._cubeCameraPrepassCount || 0),
         cubeCameraPrepassInvocationCount:
           Number(this._cubeCameraPrepassInvocationCount || 0),
+        cubeCameraDxrBypassCount:
+          Number(this._stats.cubeCameraDxrBypassCount || 0),
+        cubeFaceMaskTestedPairCount:
+          Number(this._stats.cubeFaceMaskTestedPairCount || 0),
+        cubeFaceMaskVisiblePairCount:
+          Number(this._stats.cubeFaceMaskVisiblePairCount || 0),
+        cubeFaceMaskCulledPairCount:
+          Number(this._stats.cubeFaceMaskCulledPairCount || 0),
+        cubeFaceMaskEmptyFaceCount:
+          Number(this._stats.cubeFaceMaskEmptyFaceCount || 0),
+        cubeFaceMaskLastCounts: [
+          ...(this._dynamicCubeCapture?.lastFaceMaskCounts ??
+            [0, 0, 0, 0, 0, 0]),
+        ],
+        clusteredLightDispatchCount:
+          Number(this._stats.clusteredLightDispatchCount || 0),
+        clusteredLightFastPathSkipCount:
+          Number(this._stats.clusteredLightFastPathSkipCount || 0),
+        lightCount: Number(this._stats.lightCount || 0),
         cubeCameraDrawEntryCount:
           Number(this._lastFrame?.drawEntries?.length || 0),
+        batchedMeshCount: Number(this._stats.batchedMeshCount || 0),
+        batchedMeshGpuInstanceCount:
+          Number(this._stats.batchedMeshGpuInstanceCount || 0),
+        batchMeshUpdateDispatchCount:
+          Number(this._stats.batchMeshUpdateDispatchCount || 0),
         frameUniformSlotCount: this._frameUniformSlots?.length || 0,
         offscreenFrameBufferCount:
           this._offscreenFrameBuffers?.length || 0,
@@ -9131,6 +9633,9 @@ export class CasimirD3D12Renderer {
       materialBindings: this._stats.materialBindings || [],
       gbufferFeatureFlags: this._stats.gbufferFeatureFlags || [],
       skinningDispatches: this._stats.skinningDispatches,
+      deformationPassCount: this._stats.deformationPassCount,
+      deformationConsumerViewCount:
+        this._stats.deformationConsumerViewCount,
       blasRefits: this._stats.blasRefits,
       blasUpdateEnabledGeometryCount:
         this._stats.blasUpdateEnabledGeometryCount || 0,
@@ -9213,6 +9718,30 @@ export class CasimirD3D12Renderer {
           Number(this._cubeCameraRequestCount || 0),
         cubeCameraPrepassCount:
           Number(this._cubeCameraPrepassCount || 0),
+        cubeCameraDxrBypassCount:
+          Number(this._stats.cubeCameraDxrBypassCount || 0),
+        cubeFaceMaskTestedPairCount:
+          Number(this._stats.cubeFaceMaskTestedPairCount || 0),
+        cubeFaceMaskVisiblePairCount:
+          Number(this._stats.cubeFaceMaskVisiblePairCount || 0),
+        cubeFaceMaskCulledPairCount:
+          Number(this._stats.cubeFaceMaskCulledPairCount || 0),
+        cubeFaceMaskEmptyFaceCount:
+          Number(this._stats.cubeFaceMaskEmptyFaceCount || 0),
+        cubeFaceMaskLastCounts: [
+          ...(this._dynamicCubeCapture?.lastFaceMaskCounts ??
+            [0, 0, 0, 0, 0, 0]),
+        ],
+        clusteredLightDispatchCount:
+          Number(this._stats.clusteredLightDispatchCount || 0),
+        clusteredLightFastPathSkipCount:
+          Number(this._stats.clusteredLightFastPathSkipCount || 0),
+        lightCount: Number(this._stats.lightCount || 0),
+        batchedMeshCount: Number(this._stats.batchedMeshCount || 0),
+        batchedMeshGpuInstanceCount:
+          Number(this._stats.batchedMeshGpuInstanceCount || 0),
+        batchMeshUpdateDispatchCount:
+          Number(this._stats.batchMeshUpdateDispatchCount || 0),
         frameUniformSlotCount: this._frameUniformSlots?.length || 0,
         offscreenFrameBufferCount:
           Number(this._offscreenFrameBuffers?.length || 0),
@@ -9343,6 +9872,8 @@ export class CasimirD3D12Renderer {
           this._dynamicCubeCapture.mipTable,
           ...(this._dynamicCubeCapture.mipCubes ?? []),
           this._dynamicCubeCapture.visiblePairs,
+          ...(this._dynamicCubeCapture.faceVisiblePairs ?? [])
+            .map((entry) => entry?.buffer),
         ]) {
           if (resource) this._gpu.destroy(resource);
         }
@@ -9374,6 +9905,7 @@ export class CasimirD3D12Renderer {
         this._particleAlphaPipeline,
         this._particleAdditivePipeline,
         this._linePipeline,
+        this._batchMeshUpdatePipeline,
         this._gpuParticleSimPipeline,
         this._cullPipeline,
         this._skinningPipeline,

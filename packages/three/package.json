@@ -22,6 +22,10 @@
       "types": "./index.d.ts",
       "default": "./casimir_d3d12_renderer.mjs"
     },
+    "./batched-mesh": {
+      "types": "./batched_mesh.d.ts",
+      "default": "./batched_mesh.mjs"
+    },
     "./bridge": {
       "types": "./index.d.ts",
       "default": "./scene_sync_bridge.mjs"
@@ -41,6 +45,7 @@
   },
   "files": [
     "*.mjs",
+    "batched_mesh.d.ts",
     "tier_a_capability_manifest.json",
     "index.d.ts",
     "passes/*.mjs",
