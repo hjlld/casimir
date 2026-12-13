@@ -2857,7 +2857,10 @@ export class SceneSyncBridge {
       if (materialEnvUpload) {
         materialEnvFlags |= 1;
         if (materialEnvUpload.isCube) materialEnvFlags |= 2;
-        if (Number(material.envMap?.mapping) === 303) materialEnvFlags |= 4;
+        const envMapping = Number(material.envMap?.mapping);
+        if (envMapping === 302 || envMapping === 304) {
+          materialEnvFlags |= 4;
+        }
         if (materialEnvUpload.cubeXFlip === true) materialEnvFlags |= 16;
         const combine = Math.max(
           0,
@@ -4446,7 +4449,8 @@ export class SceneSyncBridge {
     const ambientColor = [0, 0, 0];
     for (const light of ambientLights) {
       const color = colorTriplet(light.color);
-      const intensity = Math.max(0, finite(light.intensity, 1));
+      const intensity = Math.max(0, finite(light.intensity, 1)) *
+        Math.max(0, finite(this.legacyLightCompensation, 1));
       for (let component = 0; component < 3; component++) {
         ambientColor[component] += color[component] * intensity;
       }
@@ -4468,7 +4472,8 @@ export class SceneSyncBridge {
     const hemiGroundColor = [0, 0, 0];
     let hemiIntensity = 0;
     for (const light of hemisphereLights) {
-      const intensity = Math.max(0, finite(light.intensity, 1));
+      const intensity = Math.max(0, finite(light.intensity, 1)) *
+        Math.max(0, finite(this.legacyLightCompensation, 1));
       const sky = colorTriplet(light.color);
       const ground = colorTriplet(light.groundColor, [0.1, 0.1, 0.1]);
       hemiIntensity += intensity;

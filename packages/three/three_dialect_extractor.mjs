@@ -276,7 +276,11 @@ export function materialFamily(material) {
   if (!isObject(material)) return 'UnknownMaterial';
   if (material.isRawShaderMaterial === true) return 'RawShaderMaterial';
   if (material.isShaderMaterial === true) return 'ShaderMaterial';
-  const declared = String(material.type || '');
+  const declared = String(
+    material.type ||
+    material.constructor?.name ||
+    '',
+  );
   if (declared === 'ShaderMaterial' &&
       material.isShaderMaterial !== true) {
     return declared;

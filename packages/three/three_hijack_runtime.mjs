@@ -473,7 +473,12 @@ function isFullscreenPostScene(scene) {
   return meshCount === 1 && fullscreenQuad;
 }
 
-function inspectSceneEligibility(scene, previous = null, force = false) {
+function inspectSceneEligibility(
+  scene,
+  previous = null,
+  force = false,
+  nativeCubeCameraSupported = false,
+) {
   if (!scene || typeof scene.traverse !== 'function') {
     return Object.freeze({
       revision: (previous?.revision || 0) + 1,
@@ -517,11 +522,13 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
         Number(texture?.mapping) !== 306 &&
         texture?.name !== 'PMREM.cubeUv') {
       dynamicCubeCameraCount++;
-      addUnsupported(
-        'WebGLCubeRenderTarget',
-        'Dynamic cube render-target textures require the H7 hybrid compositor',
-        'SceneEnvironment',
-      );
+      if (!nativeCubeCameraSupported) {
+        addUnsupported(
+          'WebGLCubeRenderTarget',
+          'Dynamic cube render-target textures require the H7 hybrid compositor',
+          'SceneEnvironment',
+        );
+      }
     }
   }
   scene.traverse((object) => {
@@ -529,11 +536,13 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
     sceneNodeCount++;
     if (object.isCubeCamera === true) {
       dynamicCubeCameraCount++;
-      addUnsupported(
-        'CubeCamera',
-        'Dynamic CubeCamera updates require the H7 hybrid compositor',
-        'CubeCamera',
-      );
+      if (!nativeCubeCameraSupported) {
+        addUnsupported(
+          'CubeCamera',
+          'Dynamic CubeCamera updates require the H7 hybrid compositor',
+          'CubeCamera',
+        );
+      }
     }
     if (object.visible === false || !isRenderableObject(object)) return;
     const objectType = runtimeObjectType(object);
@@ -585,11 +594,13 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
             Number(texture?.mapping) !== 306 &&
             texture?.name !== 'PMREM.cubeUv') {
           dynamicCubeCameraCount++;
-          addUnsupported(
-            'WebGLCubeRenderTarget',
-            'Dynamic cube render-target textures require the H7 hybrid compositor',
-            objectType,
-          );
+          if (!nativeCubeCameraSupported) {
+            addUnsupported(
+              'WebGLCubeRenderTarget',
+              'Dynamic cube render-target textures require the H7 hybrid compositor',
+              objectType,
+            );
+          }
         }
       }
       const supportedMaterial = TIER_A_MATERIALS.has(materialType);
@@ -2273,7 +2284,12 @@ export class ThreeHijackController {
         this._options.reinspectEveryFrames;
     if (!shouldInspect) return;
     const previous = this._eligibilityCache.get(scene) || null;
-    const eligibility = inspectSceneEligibility(scene, previous, true);
+    const eligibility = inspectSceneEligibility(
+      scene,
+      previous,
+      true,
+      entry.casimirRenderer?.nativeCubeCameraSupported === true,
+    );
     const frozen = Object.freeze({
       ...eligibility,
       inspectedAtFrame: entry.frameCount,

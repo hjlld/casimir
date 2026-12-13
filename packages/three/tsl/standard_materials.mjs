@@ -811,28 +811,28 @@ function materialCommon() {
   const regularAlbedoTex = bindlessTexture(
     baseColorSrv,
     transformedUv,
-    { sampler: 'aniso16', fallback: vec4(1, 1, 1, 1) },
+    { sampler: 'linearWrap', fallback: vec4(1, 1, 1, 1) },
   );
   const matcapSample = bindlessTexture(
     baseColorSrv,
     matcapUv(worldNormal, worldPosition),
-    { sampler: 'aniso16', fallback: vec4(1, 1, 1, 1) },
+    { sampler: 'linearWrap', fallback: vec4(1, 1, 1, 1) },
   );
   const albedoTex = select(matcap, matcapSample, regularAlbedoTex);
   const normalTex = bindlessTexture(
     normalRoughSrv,
     transformedUv,
-    { sampler: 'aniso16', fallback: vec4(0.5, 0.5, 1, 0.5) },
+    { sampler: 'linearWrap', fallback: vec4(0.5, 0.5, 1, 0.5) },
   );
   const metallicTex = bindlessTexture(
     metallicAoSrv,
     transformedUv,
-    { sampler: 'aniso16', fallback: vec4(1, 0, 1, 1) },
+    { sampler: 'linearWrap', fallback: vec4(1, 0, 1, 1) },
   );
   const emissiveTex = bindlessTexture(
     emissiveSrv,
     transformedUv,
-    { sampler: 'aniso16', fallback: vec4(0, 0, 0, 1) },
+    { sampler: 'linearWrap', fallback: vec4(0, 0, 0, 1) },
   );
   const albedo = group0.mul(albedoTex).mul(
     vec4(instanceColor.x, instanceColor.y, instanceColor.z, 1),
