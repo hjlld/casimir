@@ -950,12 +950,12 @@ export class ThreeHijackController {
         entry.warmupReady = warmup?.phase === 'ready';
         this._reportWarmup(entry);
       });
+      entry.casimirRenderer.setPixelRatio(
+        Math.max(0.1, asFiniteNumber(entry.renderer.getPixelRatio?.(), 1)),
+      );
       entry.casimirRenderer.setSize(
         Math.max(1, Math.trunc(canvas?.clientWidth || width)),
         Math.max(1, Math.trunc(canvas?.clientHeight || height)),
-      );
-      entry.casimirRenderer.setPixelRatio(
-        Math.max(0.1, asFiniteNumber(entry.renderer.getPixelRatio?.(), 1)),
       );
       entry.clearColorTarget = {
         r: 0,

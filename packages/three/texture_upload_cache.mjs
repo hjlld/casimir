@@ -134,7 +134,7 @@ function compressedMips(texture) {
   const candidates = Array.isArray(texture?.mipmaps)
     ? texture.mipmaps
     : [image];
-  return candidates
+  const mips = candidates
     .filter((mip) => mip && mip.data)
     .map((mip, level) => ({
       level,
@@ -148,6 +148,92 @@ function compressedMips(texture) {
         Math.trunc(Number(mip.height) || (Number(image?.height) || 1) >> level),
       ),
     }));
+  if (mips.length || !Array.isArray(image)) return mips;
+  const levelCount = Math.min(
+    ...image.map((face) =>
+      Array.isArray(face?.mipmaps) ? face.mipmaps.length : 0),
+  );
+  if (!Number.isFinite(levelCount) || levelCount <= 0) return [];
+  const cubeMips = [];
+  for (let level = 0; level < levelCount; level++) {
+    const faces = image.map((face) => mipFaceData(
+      face.mipmaps[level]?.data,
+      0,
+      1,
+    ));
+    if (faces.some((face) => !face)) return [];
+    cubeMips.push({
+      level,
+      data: faces,
+      width: Math.max(
+        1,
+        Math.trunc(Number(image[0]?.mipmaps[level]?.width) || 1),
+      ),
+      height: Math.max(
+        1,
+        Math.trunc(Number(image[0]?.mipmaps[level]?.height) || 1),
+      ),
+    });
+  }
+  return cubeMips;
+}
+
+function uncompressedCompressedMips(texture) {
+  const mips = compressedMips(texture);
+  if (mips.length) return mips;
+  const image = texture?.image;
+  if (Array.isArray(image)) {
+    const levelCount = Math.min(
+      ...image.map((face) =>
+        Array.isArray(face?.mipmaps) ? face.mipmaps.length : 0),
+    );
+    if (levelCount > 0) {
+      const cubeMips = [];
+      for (let level = 0; level < levelCount; level++) {
+        const faceMips = image.map((face) => face.mipmaps[level]);
+        const faces = faceMips.map((mip) => byteView(mip?.data));
+        if (faces.some((face) => !face)) return [];
+        cubeMips.push({
+          level,
+          data: faces,
+          width: Math.max(
+            1,
+            Math.trunc(Number(faceMips[0]?.width) || 1),
+          ),
+          height: Math.max(
+            1,
+            Math.trunc(Number(faceMips[0]?.height) || 1),
+          ),
+        });
+      }
+      return cubeMips;
+    }
+    const faces = image.map((face) => byteView(face?.data));
+    if (faces.length > 0 && faces.every(Boolean)) {
+      return [{
+        level: 0,
+        data: faces,
+        width: Math.max(
+          1,
+          Math.trunc(Number(image[0]?.width) || 1),
+        ),
+        height: Math.max(
+          1,
+          Math.trunc(Number(image[0]?.height) || 1),
+        ),
+      }];
+    }
+  }
+  const bytes = byteView(image?.data);
+  if (bytes) {
+    return [{
+      level: 0,
+      data: bytes,
+      width: Math.max(1, Math.trunc(Number(image?.width) || 1)),
+      height: Math.max(1, Math.trunc(Number(image?.height) || 1)),
+    }];
+  }
+  return [];
 }
 
 function mipFaceData(data, face, faceCount) {
@@ -444,6 +530,30 @@ function decodeCubeTextureFaces(texture, status = null) {
       texture.image.length !== 6) {
     if (status) status.reason = 'cube-face-array-unavailable';
     return null;
+  }
+  const dataFaces = texture.image.map((face) =>
+    face?.isDataTexture === true && face.image?.data
+      ? decodeEnvironmentTexture(face)
+      : null);
+  if (dataFaces.every((face) => face?.rgba16f)) {
+    const width = dataFaces[0].width;
+    const height = dataFaces[0].height;
+    if (dataFaces.every((face) =>
+      face.width === width && face.height === height)) {
+      const texelCount = width * height;
+      const rgba16f = new Uint16Array(texelCount * 4 * 6);
+      for (let face = 0; face < 6; face++) {
+        rgba16f.set(dataFaces[face].rgba16f, face * texelCount * 4);
+      }
+      return {
+        width,
+        height,
+        rgba16f,
+        bytesPerRow: width * 8,
+        format: 'rgba16float',
+        faceCount: 6,
+      };
+    }
   }
   const faces = texture.image.map((image, index) => {
     if (!isDrawableImageSource(image)) {
@@ -1070,6 +1180,121 @@ export class StandardTextureUploadCache {
     return null;
   }
 
+  _uncompressedCompressedTexture(texture, version) {
+    const mips = uncompressedCompressedMips(texture);
+    if (!mips.length) {
+      this._markNegative(
+        texture,
+        version,
+        'pending',
+        'rgba-compressed-mips-unavailable',
+      );
+      return null;
+    }
+    const previous = this._compressedRecords.get(texture);
+    if (previous?.version === version && previous.gpuTexture) {
+      this.stats.cacheHits++;
+      return previous;
+    }
+    const negative = this._negative(texture, version);
+    if (negative) {
+      this.stats.negativeCacheHits++;
+      return null;
+    }
+    const format = shouldLinearizeColor(texture)
+      ? 'rgba8unorm-srgb'
+      : 'rgba8unorm';
+    const faceCount = texture.isCubeTexture === true
+      ? 6
+      : Math.max(
+        1,
+        Math.trunc(
+          Number(texture.image?.depth) ||
+          (Array.isArray(texture.image) ? texture.image.length : 1),
+        ),
+      );
+    const base = mips[0];
+    this.stats.lastCompressedFormat = format;
+    const gpuTexture = this.gpu.createTexture({
+      width: base.width,
+      height: base.height,
+      format,
+      mipLevels: mips.length,
+      arrayLayers: faceCount,
+      usage:
+        CASIMIR_TEXTURE_USAGE.SAMPLED |
+        CASIMIR_TEXTURE_USAGE.COPY_DST,
+    });
+    if (!gpuTexture?.handle) {
+      this._markNegative(
+        texture,
+        version,
+        'failed',
+        `rgba-compressed-texture-allocation-failed:${format}`,
+      );
+      this.stats.failedUploads++;
+      return null;
+    }
+    for (const mip of mips) {
+      for (let face = 0; face < faceCount; face++) {
+        const bytes = byteView(mipFaceData(mip.data, face, faceCount));
+        if (!bytes) {
+          this.gpu.destroy?.(gpuTexture);
+          this._markNegative(
+            texture,
+            version,
+            'failed',
+            `rgba-compressed-face-${face}-data-unavailable`,
+          );
+          return null;
+        }
+        const written = this.gpu.writeTexture(
+          gpuTexture,
+          {
+            width: mip.width,
+            height: mip.height,
+            bytesPerRow: mip.width * 4,
+            mipLevel: mip.level,
+            arrayLayer: face,
+          },
+          bytes,
+        );
+        if (!written) {
+          this.gpu.destroy?.(gpuTexture);
+          this._markNegative(
+            texture,
+            version,
+            'failed',
+            `rgba-compressed-mip-${mip.level}-face-${face}-upload-failed`,
+          );
+          this.stats.failedUploads++;
+          return null;
+        }
+      }
+    }
+    this._clearNegative(texture);
+    this._ownedTextures.add(gpuTexture);
+    if (previous?.gpuTexture) {
+      this.gpu.destroy?.(previous.gpuTexture);
+      this._ownedTextures.delete(previous.gpuTexture);
+      this.stats.replacedTextures++;
+    }
+    const record = {
+      gpuTexture,
+      srv: Number(this.gpu.getDescriptorIndex(gpuTexture, 'srv')) >>> 0,
+      width: base.width,
+      height: base.height,
+      mipLevels: mips.length,
+      arrayLayers: faceCount,
+      format,
+      isCube: faceCount === 6,
+      version,
+    };
+    this._compressedRecords.set(texture, record);
+    this.stats.uploads++;
+    return record;
+  }
+
   _compressed(texture) {
     if (!texture || this._disposed ||
         !(texture.isCompressedTexture === true ||
@@ -1077,6 +1302,13 @@ export class StandardTextureUploadCache {
       return null;
     }
     this._watchLoad(texture);
+    if (Number(texture.format) === 1023 &&
+        Number(texture.type) === 1009) {
+      return this._uncompressedCompressedTexture(
+        texture,
+        `rgba-compressed:${textureVersion(texture)}:${texture.colorSpace || ''}`,
+      );
+    }
     const format = compressedFormat(texture);
     if (!format) {
       if (DECODED_COMPRESSED_FORMATS.has(Number(texture.format))) {

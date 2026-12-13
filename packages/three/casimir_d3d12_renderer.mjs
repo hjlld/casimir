@@ -1533,6 +1533,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float4 bloomParams = asfloat(frame.Load4(372u));
   float3 color = lighting.Load(int3(sourcePixel, 0)).rgb;
   uint environmentFlags = frame.Load(1052u);
+  uint renderFlags = frame.Load(1128u);
   uint debugView = frame.Load(256u);
   uint canvasY = ((frame.Load(328u) & 1u) != 0u)
       ? (outputSize.y - 1u - threadId.y)
@@ -1579,17 +1580,19 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       int2(0, 0), int2(volumeSize) - 1);
   float2 volumeFraction = frac(volumeCoordinate);
   float4 volume = 0.0;
-  volume += volumetric.Load(int3(volumeBase, 0)) *
-      (1.0 - volumeFraction.x) * (1.0 - volumeFraction.y);
-  volume += volumetric.Load(int3(min(volumeBase + int2(1, 0),
-      (int2)volumeSize - 1), 0)) *
-      volumeFraction.x * (1.0 - volumeFraction.y);
-  volume += volumetric.Load(int3(min(volumeBase + int2(0, 1),
-      (int2)volumeSize - 1), 0)) *
-      (1.0 - volumeFraction.x) * volumeFraction.y;
-  volume += volumetric.Load(int3(min(volumeBase + int2(1, 1),
-      (int2)volumeSize - 1), 0)) *
-      volumeFraction.x * volumeFraction.y;
+  if ((renderFlags & 16u) != 0u) {
+    volume += volumetric.Load(int3(volumeBase, 0)) *
+        (1.0 - volumeFraction.x) * (1.0 - volumeFraction.y);
+    volume += volumetric.Load(int3(min(volumeBase + int2(1, 0),
+        (int2)volumeSize - 1), 0)) *
+        volumeFraction.x * (1.0 - volumeFraction.y);
+    volume += volumetric.Load(int3(min(volumeBase + int2(0, 1),
+        (int2)volumeSize - 1), 0)) *
+        (1.0 - volumeFraction.x) * volumeFraction.y;
+    volume += volumetric.Load(int3(min(volumeBase + int2(1, 1),
+        (int2)volumeSize - 1), 0)) *
+        volumeFraction.x * volumeFraction.y;
+  }
   color += volume.rgb;
   uint2 bloomSize = max(asuint(frame.Load2(872u)), 1u);
   float2 bloomCoordinate =
@@ -1599,17 +1602,19 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       int2(0, 0), int2(bloomSize) - 1);
   float2 bloomFraction = frac(bloomCoordinate);
   float4 bloomValue = 0.0;
-  bloomValue += bloomHalf.Load(int3(bloomBase, 0)) *
-      (1.0 - bloomFraction.x) * (1.0 - bloomFraction.y);
-  bloomValue += bloomHalf.Load(int3(min(bloomBase + int2(1, 0),
-      (int2)bloomSize - 1), 0)) *
-      bloomFraction.x * (1.0 - bloomFraction.y);
-  bloomValue += bloomHalf.Load(int3(min(bloomBase + int2(0, 1),
-      (int2)bloomSize - 1), 0)) *
-      (1.0 - bloomFraction.x) * bloomFraction.y;
-  bloomValue += bloomHalf.Load(int3(min(bloomBase + int2(1, 1),
-      (int2)bloomSize - 1), 0)) *
-      bloomFraction.x * bloomFraction.y;
+  if ((renderFlags & 32u) != 0u && bloomParams.y > 0.0) {
+    bloomValue += bloomHalf.Load(int3(bloomBase, 0)) *
+        (1.0 - bloomFraction.x) * (1.0 - bloomFraction.y);
+    bloomValue += bloomHalf.Load(int3(min(bloomBase + int2(1, 0),
+        (int2)bloomSize - 1), 0)) *
+        bloomFraction.x * (1.0 - bloomFraction.y);
+    bloomValue += bloomHalf.Load(int3(min(bloomBase + int2(0, 1),
+        (int2)bloomSize - 1), 0)) *
+        (1.0 - bloomFraction.x) * bloomFraction.y;
+    bloomValue += bloomHalf.Load(int3(min(bloomBase + int2(1, 1),
+        (int2)bloomSize - 1), 0)) *
+        bloomFraction.x * bloomFraction.y;
+  }
   color += bloomValue.rgb * bloomParams.y;
   color *= max(asfloat(frame.Load(260u)), 0.001) *
       exp2(8.0 - asfloat(frame.Load(388u)));
@@ -1670,9 +1675,28 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     color = lerp(
         color, asfloat(frame.Load3(1056u)), saturate(fogFactor));
   }
-  uint renderFlags = frame.Load(1128u);
   if ((renderFlags & 1u) == 0u) {
-    color = CasimirAgxToneMap(color);
+    uint toneMapping = frame.Load(1132u);
+    if (toneMapping == 4u) {
+      const float3x3 acesInput = float3x3(
+          0.59719, 0.07600, 0.02840,
+          0.35458, 0.90834, 0.13383,
+          0.04823, 0.01566, 0.83777);
+      const float3x3 acesOutput = float3x3(
+          1.60475, -0.10208, -0.00327,
+          -0.53108, 1.10813, -0.07276,
+          -0.07367, -0.00605, 1.07602);
+      color *= 1.0 / 0.6;
+      color = mul(color, acesInput);
+      float3 acesA =
+          color * (color + 0.0245786) - 0.000090537;
+      float3 acesB =
+          color * (0.983729 * color + 0.4329510) + 0.238081;
+      color = mul(acesA / acesB, acesOutput);
+      color = saturate(color);
+    } else {
+      color = CasimirAgxToneMap(color);
+    }
   }
   if ((renderFlags & 2u) == 0u) {
     color = CasimirLinearToSrgbPost(color);
@@ -1837,6 +1861,8 @@ export class CasimirD3D12Renderer {
       radius: 1.0,
       knee: 0.5,
     };
+    this._bloomExplicitlyConfigured = false;
+    this._bloomActiveThisFrame = true;
     this._colorGrading = {
       lift: [0, 0, 0],
       gamma: [1, 1, 1],
@@ -2702,8 +2728,19 @@ export class CasimirD3D12Renderer {
   setSize(width, height) {
     const nextWidth = Math.max(1, Math.trunc(width));
     const nextHeight = Math.max(1, Math.trunc(height));
+    const expectedOutputWidth = Math.max(
+      1,
+      Math.floor(nextWidth * this._pixelRatio),
+    );
+    const expectedOutputHeight = Math.max(
+      1,
+      Math.floor(nextHeight * this._pixelRatio),
+    );
     if (this.isNative && this._initialized &&
-        this._width === nextWidth && this._height === nextHeight) {
+        this._width === nextWidth &&
+        this._height === nextHeight &&
+        this._outputWidth === expectedOutputWidth &&
+        this._outputHeight === expectedOutputHeight) {
       return;
     }
     this._width = nextWidth;
@@ -2715,11 +2752,35 @@ export class CasimirD3D12Renderer {
       this._createNativeResources(true);
     }
     this.resetHistory();
+    if (this.isNative) {
+      this._flickerAnomalyCount = 0;
+      this._lastPresentTargetW = 0;
+      this._lastPresentTargetH = 0;
+    }
   }
 
   setPixelRatio(value) {
-    this._pixelRatio = Math.max(0.1, Number(value) || 1);
-    if (!this.isNative) this._fallback?.setPixelRatio?.(this._pixelRatio);
+    const nextRatio = Math.max(0.1, Number(value) || 1);
+    if (nextRatio === this._pixelRatio) return;
+    this._pixelRatio = nextRatio;
+    if (!this.isNative) {
+      this._fallback?.setPixelRatio?.(this._pixelRatio);
+      return;
+    }
+    if (!this._initialized) return;
+    const expectedOutputWidth =
+      Math.max(1, Math.floor(this._width * this._pixelRatio));
+    const expectedOutputHeight =
+      Math.max(1, Math.floor(this._height * this._pixelRatio));
+    if (expectedOutputWidth !== this._outputWidth ||
+        expectedOutputHeight !== this._outputHeight) {
+      this._destroyTargets();
+      this._createNativeResources(true);
+      this.resetHistory();
+      this._flickerAnomalyCount = 0;
+      this._lastPresentTargetW = 0;
+      this._lastPresentTargetH = 0;
+    }
   }
 
   setRenderMode(mode) {
@@ -3449,13 +3510,15 @@ export class CasimirD3D12Renderer {
         ? false
         : this._configuredVolumetric;
       this._enablePostProcessing = tier === 'raster_light'
-        ? false
+        ? true
         : this._configuredPostProcessing;
       this._enableSurfaceDecals = tier === 'raster_light'
         ? false
         : this._configuredSurfaceDecals;
       this.resetHistory();
     }
+    this._bloomActiveThisFrame = this._bloom.enabled &&
+      (tier !== 'raster_light' || this._bloomExplicitlyConfigured);
     return tier;
   }
 
@@ -3466,6 +3529,13 @@ export class CasimirD3D12Renderer {
 
   setBloom(config = {}) {
     if (config && typeof config === 'object') {
+      if (typeof config.enabled === 'boolean' ||
+          Object.hasOwn(config, 'threshold') ||
+          Object.hasOwn(config, 'strength') ||
+          Object.hasOwn(config, 'radius') ||
+          Object.hasOwn(config, 'knee')) {
+        this._bloomExplicitlyConfigured = true;
+      }
       if (typeof config.enabled === 'boolean') {
         this._bloom.enabled = config.enabled;
       }
@@ -3488,6 +3558,9 @@ export class CasimirD3D12Renderer {
         Math.min(2, finite(config.knee, this._bloom.knee)),
       );
     }
+    this._bloomActiveThisFrame = this._bloom.enabled &&
+      (this._scenePassTier !== 'raster_light' ||
+       this._bloomExplicitlyConfigured);
     this._postProcess.bloomThreshold = this._bloom.threshold;
     this._postProcess.bloomStrength =
       this._bloom.enabled ? this._bloom.strength : 0;
@@ -3497,6 +3570,10 @@ export class CasimirD3D12Renderer {
   setPostProcess(config = {}) {
     const finite = (value, fallback) =>
       Number.isFinite(Number(value)) ? Number(value) : fallback;
+    if (Object.hasOwn(config, 'bloomThreshold') ||
+        Object.hasOwn(config, 'bloomStrength')) {
+      this._bloomExplicitlyConfigured = true;
+    }
     this._postProcess.bloomThreshold = Math.max(
       0,
       finite(config.bloomThreshold, this._postProcess.bloomThreshold),
@@ -3508,6 +3585,9 @@ export class CasimirD3D12Renderer {
     this._bloom.threshold = this._postProcess.bloomThreshold;
     this._bloom.strength = this._postProcess.bloomStrength;
     this._bloom.enabled = this._bloom.strength > 0;
+    this._bloomActiveThisFrame = this._bloom.enabled &&
+      (this._scenePassTier !== 'raster_light' ||
+       this._bloomExplicitlyConfigured);
     this._postProcess.bloomLevels = Math.max(
       1,
       Math.min(5, Math.trunc(finite(config.bloomLevels, this._postProcess.bloomLevels))),
@@ -5095,7 +5175,9 @@ export class CasimirD3D12Renderer {
     view.setUint32(FRAME_OFFSET.bloomSize + 4, this._bloomHeight, true);
     writeFloatArray([
       this._postProcess.bloomThreshold,
-      this._postProcess.bloomStrength,
+      this._bloomActiveThisFrame
+        ? this._postProcess.bloomStrength
+        : 0,
       this._postProcess.bloomLevels,
       this._postProcess.vignette,
     ], FRAME_OFFSET.postParams);
@@ -5103,7 +5185,7 @@ export class CasimirD3D12Renderer {
     view.setFloat32(FRAME_OFFSET.bloomRadius, this._bloom.radius, true);
     view.setUint32(
       FRAME_OFFSET.bloomFlags,
-      this._bloom.enabled ? 1 : 0,
+      this._bloomActiveThisFrame ? 1 : 0,
       true,
     );
     view.setFloat32(FRAME_OFFSET.exposureEv100, this._exposureEv100, true);
@@ -5182,6 +5264,8 @@ export class CasimirD3D12Renderer {
     if (this._outputColorSpace === 'srgb-linear') renderFlags |= 2;
     if (this._alpha) renderFlags |= 4;
     if (this._scenePassTier === 'raster_light') renderFlags |= 8;
+    if (this._enableVolumetric) renderFlags |= 16;
+    if (this._bloomActiveThisFrame) renderFlags |= 32;
     view.setUint32(FRAME_OFFSET.renderFlags, renderFlags, true);
     view.setUint32(FRAME_OFFSET.toneMapping, this._toneMapping, true);
     view.setUint32(
@@ -5357,9 +5441,7 @@ export class CasimirD3D12Renderer {
     };
     const dispatchDryRunValidation = () => {
       if (!this._dryRunThisFrame || !this._dryRunRequestId) return;
-      const source = this._enablePostProcessing
-        ? this._canvasTarget
-        : this._lightingOut;
+      const source = this._canvasTarget;
       const descriptor = {
         pipeline: this._dryRunPipeline,
         workgroups: [
@@ -6092,14 +6174,13 @@ export class CasimirD3D12Renderer {
         });
         dispatchVolumetricSmooth();
         releaseTransient(this._volumetricTexture);
-        if (!this._enablePostProcessing) {
-          releaseTransient(this._volumetricSmoothTexture);
-        }
       }
       this._writer.timestampMarker(7, 1, 'Volumetric_Fog');
       this._writer.timestampMarker(8, 0, 'Bloom_PostAgX');
       if (this._enablePostProcessing) {
-        if (this._bloom.enabled && !rawDebugOutput) dispatchBloom();
+        if (this._bloomActiveThisFrame && !rawDebugOutput) {
+          dispatchBloom();
+        }
         this._writer.dispatchCompute({
           pipeline: this._postOutputPipeline,
           workgroups: [
@@ -6112,18 +6193,18 @@ export class CasimirD3D12Renderer {
             ? [this._recordTarget, this._canvasTarget]
             : [this._canvasTarget],
         });
-        if (this._bloom.enabled && !rawDebugOutput) {
+        if (this._bloomActiveThisFrame && !rawDebugOutput) {
           releaseTransient(this._bloomUpsample0);
         }
-        releaseTransient(this._volumetricSmoothTexture);
+        if (this._enableVolumetric && !rawDebugOutput) {
+          releaseTransient(this._volumetricSmoothTexture);
+        }
       }
       this._writer.timestampMarker(8, 1, 'Bloom_PostAgX');
       dispatchDryRunValidation();
       if (!this._dryRunThisFrame) {
         this._writer.compositeToCanvas({
-          source: this._enablePostProcessing
-            ? this._canvasTarget
-            : this._lightingOut,
+          source: this._canvasTarget,
           mode: 'replace',
           opacity: 1,
         });
@@ -6458,12 +6539,11 @@ export class CasimirD3D12Renderer {
       });
       dispatchVolumetricSmooth();
       releaseTransient(this._volumetricTexture);
-      if (!this._enablePostProcessing) {
-        releaseTransient(this._volumetricSmoothTexture);
-      }
     }
     if (this._enablePostProcessing) {
-      if (this._bloom.enabled && !rawDebugOutput) dispatchBloom();
+      if (this._bloomActiveThisFrame && !rawDebugOutput) {
+        dispatchBloom();
+      }
       encoder.dispatchCompute({
         pipeline: this._postOutputPipeline,
         workgroups: [
@@ -6476,17 +6556,17 @@ export class CasimirD3D12Renderer {
           ? [this._recordTarget, this._canvasTarget]
           : [this._canvasTarget],
       });
-      if (this._bloom.enabled && !rawDebugOutput) {
+      if (this._bloomActiveThisFrame && !rawDebugOutput) {
         releaseTransient(this._bloomUpsample0);
       }
-      releaseTransient(this._volumetricSmoothTexture);
+      if (this._enableVolumetric && !rawDebugOutput) {
+        releaseTransient(this._volumetricSmoothTexture);
+      }
     }
     dispatchDryRunValidation();
     if (!this._dryRunThisFrame) {
       encoder.compositeToCanvas({
-        source: this._enablePostProcessing
-          ? this._canvasTarget
-          : this._lightingOut,
+        source: this._canvasTarget,
         mode: 'replace',
         opacity: 1,
       });
@@ -6950,6 +7030,11 @@ export class CasimirD3D12Renderer {
         gpuParticleCpuBytesUploadedPerFrame: 0,
         width: this._width,
         height: this._height,
+        outputWidth: this._outputWidth || 0,
+        outputHeight: this._outputHeight || 0,
+        targetWidth: this._targetWidth || this._width,
+        targetHeight: this._targetHeight || this._height,
+        pixelRatio: this._pixelRatio,
         shaderCache: {
           dxilHits: 0,
           dxilMisses: 0,
@@ -7092,6 +7177,11 @@ export class CasimirD3D12Renderer {
       nativeFps: Number(passTimings?.nativeFps || 0),
       width: this._targetWidth || this._width,
       height: this._targetHeight || this._height,
+      outputWidth: this._outputWidth,
+      outputHeight: this._outputHeight,
+      targetWidth: this._targetWidth,
+      targetHeight: this._targetHeight,
+      pixelRatio: this._pixelRatio,
       adapter,
       shaderCache: {
         dxilHits: Number(adapter?.dxilCacheHits || 0),

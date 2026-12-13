@@ -86,7 +86,7 @@ Usage bits are `STORAGE=1`, `INDEX=2`, `VERTEX=4`, `RT_BUILD=8`, `COPY_DST=16`,
 
 `createTexture({ width, height, format, usage, mipLevels, arrayLayers })`
 
-Formats are `rgba8unorm`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`,
+Formats are `rgba8unorm`, `rgba8unorm-srgb`, `rgba16float`, `r32float`, `rg16float`, `bgra8unorm`,
 `r32uint`, `rg32uint`, `r8uint`, `depth32float`, `bc1-unorm`,
 `bc1-unorm-srgb`, `bc3-unorm`, `bc3-unorm-srgb`, `bc4-unorm`,
 `bc5-unorm`, `bc6h-uf16`, `bc7-unorm`, and `bc7-unorm-srgb`.

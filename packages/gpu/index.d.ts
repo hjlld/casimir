@@ -157,6 +157,7 @@ export type CasimirBindableResource =
 /** Texture formats understood by the Tier 1 contract. */
 export type CasimirTextureFormat =
   | 'rgba8unorm'
+  | 'rgba8unorm-srgb'
   | 'rgba16float'
   | 'r32float'
   | 'rg16float'
