@@ -160,38 +160,36 @@ void PMREM_EQUIRECT_TO_CUBE_CS(uint3 threadId : SV_DispatchThreadID) {
 }
 
 [numthreads(8, 8, 1)]
-void PMREM_GGX_PREFILTER_CS(uint3 threadId : SV_DispatchThreadID) {
+void PMREM_GGX_PREFILTER_CS(
+    uint3 threadId : SV_DispatchThreadID,
+    uint3 groupThreadId : SV_GroupThreadID) {
   const uint faceSize = gParams[0].x;
   const uint destinationMip = gParams[0].y;
   const uint sampleCount = max(gParams[0].z, 1u);
   const uint sourceMip = gParams[0].w;
   const bool flipX = (gParams[1].z & 1u) != 0u;
-  if (threadId.x >= faceSize || threadId.y >= faceSize ||
-      threadId.z >= 6u) {
-    return;
-  }
   TextureCube<float4> source =
       ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].x)];
   RWTexture2DArray<float4> destination =
       ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].y)];
+  for (uint face = 0u; face < 6u; ++face) {
+    const float2 ldsUv = (float2(groupThreadId.xy) + 0.5) / 8.0;
+    CasimirPmremLds[face][groupThreadId.y][groupThreadId.x] =
+        CasimirPmremCubeLookup(
+            source,
+            CasimirPmremFaceDirection(face, ldsUv),
+            0.0,
+            flipX);
+  }
+  GroupMemoryBarrierWithGroupSync();
+  if (threadId.x >= faceSize || threadId.y >= faceSize ||
+      threadId.z >= 6u) {
+    return;
+  }
   const float2 uv =
       (float2(threadId.xy) + 0.5) / max(float(faceSize), 1.0);
   const float3 normal = CasimirPmremFaceDirection(threadId.z, uv);
   const float roughness = min(float(destinationMip) * 0.2, 1.0);
-  const uint localFace = threadId.z % 6u;
-  const float2 ldsUv =
-      (float2(threadId.xy & 7u) + 0.5) / 8.0;
-  const float3 ldsDirection =
-      CasimirPmremFaceDirection(localFace, ldsUv);
-  if (destinationMip >= 3u) {
-    CasimirPmremLds[localFace][threadId.y & 7u][threadId.x & 7u] =
-        CasimirPmremCubeLookup(
-            source,
-            ldsDirection,
-            float(min(sourceMip + 2u, 5u)),
-            flipX);
-  }
-  if (destinationMip >= 3u) GroupMemoryBarrierWithGroupSync();
   if (destinationMip == 0u) {
     destination[threadId] = float4(
         CasimirPmremCubeLookup(source, normal, float(sourceMip), flipX),
@@ -257,32 +255,34 @@ void PMREM_GGX_PREFILTER_CS(uint3 threadId : SV_DispatchThreadID) {
 }
 
 [numthreads(8, 8, 1)]
-void PMREM_IRRADIANCE_CS(uint3 threadId : SV_DispatchThreadID) {
+void PMREM_IRRADIANCE_CS(
+    uint3 threadId : SV_DispatchThreadID,
+    uint3 groupThreadId : SV_GroupThreadID) {
   const uint faceSize = gParams[0].x;
-  const uint sampleCount = max(gParams[0].y, 1u);
+  const uint sampleCount = max(gParams[0].z, 1u);
   const uint sourceMip = gParams[0].w;
   const bool flipX = (gParams[1].z & 1u) != 0u;
-  if (threadId.x >= faceSize || threadId.y >= faceSize ||
-      threadId.z >= 6u) {
-    return;
-  }
   TextureCube<float4> source =
       ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].x)];
   RWTexture2DArray<float4> destination =
       ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].y)];
+  for (uint face = 0u; face < 6u; ++face) {
+    const float2 ldsUv = (float2(groupThreadId.xy) + 0.5) / 8.0;
+    CasimirPmremLds[face][groupThreadId.y][groupThreadId.x] =
+        CasimirPmremCubeLookup(
+            source,
+            CasimirPmremFaceDirection(face, ldsUv),
+            0.0,
+            flipX);
+  }
+  GroupMemoryBarrierWithGroupSync();
+  if (threadId.x >= faceSize || threadId.y >= faceSize ||
+      threadId.z >= 6u) {
+    return;
+  }
   const float2 uv =
       (float2(threadId.xy) + 0.5) / max(float(faceSize), 1.0);
   const float3 normal = CasimirPmremFaceDirection(threadId.z, uv);
-  const uint localFace = threadId.z % 6u;
-  const float2 ldsUv =
-      (float2(threadId.xy & 7u) + 0.5) / 8.0;
-  CasimirPmremLds[localFace][threadId.y & 7u][threadId.x & 7u] =
-      CasimirPmremCubeLookup(
-          source,
-          CasimirPmremFaceDirection(localFace, ldsUv),
-          float(min(sourceMip + 2u, 5u)),
-          flipX);
-  GroupMemoryBarrierWithGroupSync();
   float3 tangent;
   float3 bitangent;
   CasimirPmremTangentBasis(normal, tangent, bitangent);

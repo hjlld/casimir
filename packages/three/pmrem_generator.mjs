@@ -56,7 +56,9 @@ function createFacade(sourceTexture, base, mips, irradiance, table) {
     irradianceFaceSize: irradiance.width,
     flags: sourceTexture?.cubeXFlip === true ? 1 : 0,
     table,
-    probeSource: base,
+    probeSource: irradiance,
+    probeSources: Object.freeze({ base, irradiance }),
+    probeReady: false,
   };
   facade.__casimirExternalEnvironment = {
     gpuTexture: base.gpuTexture,
@@ -184,6 +186,9 @@ export class CasimirPMREMGenerator {
         },
       )) {
         this._stats.irradianceConvolutions++;
+        if (job.facade?.__casimirPmrem) {
+          job.facade.__casimirPmrem.probeReady = true;
+        }
       } else {
         this._stats.failures++;
       }
@@ -497,6 +502,7 @@ export class CasimirPMREMGenerator {
       };
       for (const resource of owned) this._owned.add(resource);
       this._deferredJobs.push({
+        facade,
         base,
         mips,
         irradiance,

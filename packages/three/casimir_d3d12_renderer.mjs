@@ -3659,7 +3659,9 @@ export class CasimirD3D12Renderer {
     if (promotion) {
       promotion.checks = Number(promotion.checks || 0) + 1;
       const generator = this._pmremGenerator;
-      if (!promotion.request && generator) {
+      const probeReady =
+        promotion.facade?.__casimirPmrem?.probeReady === true;
+      if (!promotion.request && generator && probeReady) {
         promotion.request = generator.requestProbe(promotion.facade);
       } else if (generator && promotion.request) {
         const probe = generator.pollProbe(promotion.request);
