@@ -16,6 +16,7 @@ const COMPRESSED_FORMATS = new Map([
   [36285, 'bc5'],
   [36492, 'bc6h'],
   [36494, 'bc7'],
+  [36495, 'bc7'],
 ]);
 const COMPRESSED_BLOCK_BYTES = Object.freeze({
   bc1: 8,
@@ -26,6 +27,55 @@ const COMPRESSED_BLOCK_BYTES = Object.freeze({
   bc6h: 16,
   bc7: 16,
 });
+const DECODED_COMPRESSED_FORMATS = new Set([
+  36196,
+  37488,
+  37489,
+  37490,
+  37491,
+  37492,
+  37496,
+  37808,
+  37809,
+  37810,
+  37811,
+  37812,
+  37813,
+  37814,
+  37815,
+  37816,
+  37817,
+  37818,
+  37819,
+  37820,
+  37821,
+]);
+const DECODED_COMPRESSED_BLOCK_LAYOUT = new Map([
+  [36196, [4, 4, 8]],
+  [37488, [4, 4, 8]],
+  [37489, [4, 4, 8]],
+  [37490, [4, 4, 16]],
+  [37491, [4, 4, 16]],
+  [37492, [4, 4, 8]],
+  [37496, [4, 4, 16]],
+  [37808, [4, 4, 16]],
+  [37809, [5, 4, 16]],
+  [37810, [5, 5, 16]],
+  [37811, [6, 5, 16]],
+  [37812, [6, 6, 16]],
+  [37813, [8, 5, 16]],
+  [37814, [8, 6, 16]],
+  [37815, [8, 8, 16]],
+  [37816, [10, 5, 16]],
+  [37817, [10, 6, 16]],
+  [37818, [10, 8, 16]],
+  [37819, [10, 10, 16]],
+  [37820, [12, 10, 16]],
+  [37821, [12, 12, 16]],
+]);
+const KTX2_MAGIC = Object.freeze([
+  0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb,
+]);
 const SRGB_TO_LINEAR_U8 = Uint8Array.from(
   { length: 256 },
   (_, value) => {
@@ -70,11 +120,13 @@ function textureVersion(...textures) {
 function compressedFormat(texture) {
   const base = COMPRESSED_FORMATS.get(Number(texture?.format));
   if (!base) return '';
-  if (base === 'bc4' || base === 'bc5' || base === 'bc6h') return base;
+  if (base === 'bc4' || base === 'bc5' || base === 'bc6h') {
+    return base === 'bc6h' ? 'bc6h-uf16' : `${base}-unorm`;
+  }
   const srgb = String(texture.colorSpace ?? '') === 'srgb' ||
     Number(Object.getOwnPropertyDescriptor(texture, 'encoding')?.value) ===
       LEGACY_SRGB_ENCODING;
-  return srgb ? `${base}-srgb` : base;
+  return srgb ? `${base}-unorm-srgb` : `${base}-unorm`;
 }
 
 function compressedMips(texture) {
@@ -110,6 +162,12 @@ function byteView(value) {
   }
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   return null;
+}
+
+function isKtx2Data(value) {
+  const bytes = byteView(value);
+  if (!bytes || bytes.byteLength < KTX2_MAGIC.length) return false;
+  return KTX2_MAGIC.every((byte, index) => bytes[index] === byte);
 }
 
 function explicitTextureConfig(material) {
@@ -224,6 +282,21 @@ function sourceIsReady(source) {
   }
   return (Number(source.width) || Number(source.naturalWidth) || 0) > 0 &&
     (Number(source.height) || Number(source.naturalHeight) || 0) > 0;
+}
+
+function isDrawableImageSource(source) {
+  if (!source || typeof source !== 'object') return false;
+  const candidates = [
+    globalThis.HTMLImageElement,
+    globalThis.HTMLCanvasElement,
+    globalThis.HTMLVideoElement,
+    globalThis.ImageBitmap,
+    globalThis.OffscreenCanvas,
+    globalThis.SVGImageElement,
+    globalThis.VideoFrame,
+  ];
+  return candidates.some((Constructor) =>
+    typeof Constructor === 'function' && source instanceof Constructor);
 }
 
 function pixelsFromImageSource(texture) {
@@ -366,16 +439,38 @@ function decodeEnvironmentTexture(texture) {
   };
 }
 
-function decodeCubeTextureFaces(texture) {
+function decodeCubeTextureFaces(texture, status = null) {
   if (texture?.isCubeTexture !== true || !Array.isArray(texture.image) ||
       texture.image.length !== 6) {
+    if (status) status.reason = 'cube-face-array-unavailable';
     return null;
   }
-  const faces = texture.image.map((image) => pixelsFromImageSource({ image }));
-  if (faces.some((face) => !face)) return null;
+  const faces = texture.image.map((image, index) => {
+    if (!isDrawableImageSource(image)) {
+      if (status) {
+        status.reason = `cube-face-${index}-not-drawable`;
+      }
+      return null;
+    }
+    try {
+      return pixelsFromImageSource({ image });
+    } catch (error) {
+      if (status) {
+        status.reason = `cube-face-${index}-decode-${error?.name || 'error'}`;
+      }
+      return null;
+    }
+  });
+  if (faces.some((face) => !face)) {
+    if (status && !status.reason) {
+      status.reason = 'cube-face-pixels-unavailable';
+    }
+    return null;
+  }
   const width = faces[0].width;
   const height = faces[0].height;
   if (faces.some((face) => face.width !== width || face.height !== height)) {
+    if (status) status.reason = 'cube-face-dimension-mismatch';
     return null;
   }
   const texelCount = width * height;
@@ -630,8 +725,9 @@ export class StandardTextureUploadCache {
     this._negativeRecords = new WeakMap();
     this._compressedRecords = new WeakMap();
     this._cubeUploads = new WeakMap();
+    this._rawTranscodes = new WeakMap();
     this._ownedTextures = new Set();
-    this._loadObservers = new WeakSet();
+    this._loadObservers = new WeakMap();
     this._reportedFailures = new WeakSet();
     this._disposed = false;
     this.stats = {
@@ -644,6 +740,8 @@ export class StandardTextureUploadCache {
       disposedTextures: 0,
       environmentUploads: 0,
       compressedUploads: 0,
+      transcodedUploads: 0,
+      cTranscodedUploads: 0,
       negativeCacheHits: 0,
       failedSources: 0,
     };
@@ -654,19 +752,54 @@ export class StandardTextureUploadCache {
   }
 
   _watchLoad(texture) {
-    if (!texture || this._loadObservers.has(texture)) return;
-    this._loadObservers.add(texture);
-    const sources = [texture.image, texture.source?.data];
+    if (!texture) return;
+    let observed = this._loadObservers.get(texture);
+    if (!observed) {
+      observed = new Set();
+      this._loadObservers.set(texture, observed);
+    }
+    const roots = [texture.image, texture.source?.data];
+    const sources = [];
+    for (const root of roots) {
+      if (Array.isArray(root)) sources.push(...root);
+      else if (root) sources.push(root);
+    }
     for (const source of sources) {
       if (!source || typeof source.addEventListener !== 'function') continue;
-      const update = () => {
+      if (observed.has(source)) continue;
+      observed.add(source);
+      const update = (succeeded = true) => {
+        this._clearNegative(texture);
         const bump = typeof texture.version === 'number' ? texture.version : 0;
         try {
           texture.version = bump + 1;
         } catch {}
+        if (!succeeded) {
+          try {
+            this._onUnsupportedFeature?.({
+              featureKey: 'TextureSourceFailure',
+              detail: 'async texture image load failed',
+              textureUuid: String(texture.uuid || ''),
+              textureVersion: bump + 1,
+            });
+          } catch {}
+        }
       };
-      source.addEventListener('load', update, { once: true });
-      source.addEventListener('decode', update, { once: true });
+      source.addEventListener('load', () => update(true), { once: true });
+      source.addEventListener(
+        'decode',
+        () => update(true),
+        { once: true },
+      );
+      source.addEventListener(
+        'error',
+        () => update(false),
+        { once: true },
+      );
+      if (source.complete === true &&
+          (Number(source.naturalWidth) || Number(source.width) || 0) > 0) {
+        update(true);
+      }
     }
   }
 
@@ -676,13 +809,23 @@ export class StandardTextureUploadCache {
   }
 
   _markNegative(texture, version, status, reason) {
+    const previous = this._negativeRecords.get(texture);
+    if (previous?.status === 'pending' && status !== 'pending') {
+      this.stats.pendingSources = Math.max(
+        0,
+        this.stats.pendingSources - 1,
+      );
+    }
     this._negativeRecords.set(texture, {
       version,
       status,
       reason: String(reason || status),
     });
+    this.stats.lastNegativeReason = String(reason || status);
     if (status === 'failed') this.stats.failedSources++;
-    else this.stats.pendingSources++;
+    else if (previous?.status !== 'pending') {
+      this.stats.pendingSources++;
+    }
     if (status === 'failed' && texture &&
         !this._reportedFailures.has(texture)) {
       this._reportedFailures.add(texture);
@@ -698,7 +841,233 @@ export class StandardTextureUploadCache {
   }
 
   _clearNegative(texture) {
+    const previous = this._negativeRecords.get(texture);
+    if (previous?.status === 'pending') {
+      this.stats.pendingSources = Math.max(
+        0,
+        this.stats.pendingSources - 1,
+      );
+    }
     this._negativeRecords.delete(texture);
+  }
+
+  _transcoded(texture) {
+    if (!texture || this._disposed ||
+        typeof this.gpu?.transcodeAndUploadCompressedTexture !== 'function') {
+      return null;
+    }
+    const source = texture.image?.data ?? texture.source?.data?.data;
+    if (!isKtx2Data(source)) return null;
+    const version = `ktx2:${textureVersion(texture)}`;
+    let record = this._rawTranscodes.get(texture);
+    if (record?.version !== version) {
+      const resource =
+        this.gpu.transcodeAndUploadCompressedTexture(source);
+      if (!resource?.handle) {
+        this._markNegative(
+          texture,
+          version,
+          'failed',
+          'native-compressed-transcoder-rejected',
+        );
+        return null;
+      }
+      record = {
+        version,
+        resource,
+        width: 0,
+        height: 0,
+        mipLevels: 0,
+        arrayLayers: 1,
+        format: '',
+        isCube: false,
+      };
+      this._rawTranscodes.set(texture, record);
+    }
+    if (record.gpuTexture) return record;
+    const state = this.gpu.getCompressedTextureState(record.resource);
+    if (state?.ready === true) {
+      const uploaded = {
+        ...record,
+        gpuTexture: record.resource,
+        srv: Number(
+          this.gpu.getDescriptorIndex(record.resource, 'srv'),
+        ) >>> 0,
+        width: Number(state.width) || 0,
+        height: Number(state.height) || 0,
+        mipLevels: Number(state.mipLevels) || 1,
+        arrayLayers: Number(state.arrayLayers) || 1,
+        format: String(state.format || ''),
+        isCube: state.isCube === true,
+      };
+      this._rawTranscodes.set(texture, uploaded);
+      this._clearNegative(texture);
+      this.stats.uploads++;
+      this.stats.compressedUploads++;
+      this.stats.transcodedUploads++;
+      this.stats.cTranscodedUploads++;
+      return uploaded;
+    }
+    if (state?.failed === true) {
+      this._markNegative(
+        texture,
+        version,
+        'failed',
+        String(state.error || 'native-compressed-transcode-failed'),
+      );
+      return null;
+    }
+    this._markNegative(
+      texture,
+      version,
+      'pending',
+      'native-compressed-transcode-pending',
+    );
+    return null;
+  }
+
+  _decodedCompressed(texture) {
+    if (!texture || this._disposed ||
+        typeof this.gpu?.decodeAndUploadCompressedTexture !== 'function') {
+      return null;
+    }
+    const sourceFormat = Number(texture.format) || 0;
+    if (!DECODED_COMPRESSED_FORMATS.has(sourceFormat)) return null;
+    const mips = compressedMips(texture);
+    if (!mips.length) {
+      this._markNegative(
+        texture,
+        textureVersion(texture),
+        'pending',
+        'compressed-mips-unavailable',
+      );
+      return null;
+    }
+    const faceCount = texture.isCubeTexture === true
+      ? 6
+      : Math.max(
+        1,
+        Math.trunc(
+          Number(texture.image?.depth) ||
+          (Array.isArray(texture.image) ? texture.image.length : 1),
+        ),
+      );
+    const version =
+      `decoded:${textureVersion(texture)}:${sourceFormat}:${faceCount}`;
+    let record = this._rawTranscodes.get(texture);
+    if (record?.version !== version) {
+      const levels = [];
+      const blockLayout = DECODED_COMPRESSED_BLOCK_LAYOUT.get(sourceFormat);
+      const arrayTexture = texture.isArrayTexture === true;
+      for (const mip of mips) {
+        for (let face = 0; face < faceCount; face++) {
+          let sourceData = mipFaceData(mip.data, face, faceCount);
+          if (arrayTexture && blockLayout &&
+              !Array.isArray(mip.data) && faceCount > 1) {
+            const [blockWidth, blockHeight, blockBytes] = blockLayout;
+            const layerBytes =
+              Math.ceil(mip.width / blockWidth) *
+              Math.ceil(mip.height / blockHeight) *
+              blockBytes;
+            const bytes = byteView(mip.data);
+            sourceData = bytes?.subarray(
+              face * layerBytes,
+              (face + 1) * layerBytes,
+            );
+          }
+          const data = byteView(sourceData);
+          if (!data) continue;
+          levels.push({
+            mipLevel: mip.level,
+            arrayLayer: face,
+            width: mip.width,
+            height: mip.height,
+            data,
+          });
+        }
+      }
+      if (!levels.length) {
+        this._markNegative(
+          texture,
+          version,
+          'failed',
+          'compressed-block-levels-unavailable',
+        );
+        return null;
+      }
+      const resource = this.gpu.decodeAndUploadCompressedTexture({
+        sourceFormat,
+        width: Math.max(1, Math.trunc(Number(texture.image?.width) || mips[0].width)),
+        height: Math.max(1, Math.trunc(Number(texture.image?.height) || mips[0].height)),
+        mipLevels: mips.length,
+        arrayLayers: faceCount,
+        isCube: texture.isCubeTexture === true,
+        srgb: String(texture.colorSpace ?? '') === 'srgb' ||
+          Number(Object.getOwnPropertyDescriptor(texture, 'encoding')?.value) ===
+            LEGACY_SRGB_ENCODING,
+        levels,
+      });
+      if (!resource?.handle) {
+        this._markNegative(
+          texture,
+          version,
+          'failed',
+          'native-compressed-block-decoder-rejected',
+        );
+        return null;
+      }
+      record = {
+        version,
+        resource,
+        width: 0,
+        height: 0,
+        mipLevels: 0,
+        arrayLayers: 1,
+        format: '',
+        isCube: false,
+      };
+      this._rawTranscodes.set(texture, record);
+    }
+    if (record.gpuTexture) return record;
+    const state = this.gpu.getCompressedTextureState(record.resource);
+    if (state?.ready === true) {
+      const uploaded = {
+        ...record,
+        gpuTexture: record.resource,
+        srv: Number(
+          this.gpu.getDescriptorIndex(record.resource, 'srv'),
+        ) >>> 0,
+        width: Number(state.width) || 0,
+        height: Number(state.height) || 0,
+        mipLevels: Number(state.mipLevels) || 1,
+        arrayLayers: Number(state.arrayLayers) || 1,
+        format: String(state.format || 'rgba8unorm'),
+        isCube: state.isCube === true,
+      };
+      this._rawTranscodes.set(texture, uploaded);
+      this._clearNegative(texture);
+      this.stats.uploads++;
+      this.stats.compressedUploads++;
+      this.stats.transcodedUploads++;
+      this.stats.cTranscodedUploads++;
+      return uploaded;
+    }
+    if (state?.failed === true) {
+      this._markNegative(
+        texture,
+        version,
+        'failed',
+        String(state.error || 'native-compressed-block-decode-failed'),
+      );
+      return null;
+    }
+    this._markNegative(
+      texture,
+      version,
+      'pending',
+      'native-compressed-block-decode-pending',
+    );
+    return null;
   }
 
   _compressed(texture) {
@@ -710,6 +1079,9 @@ export class StandardTextureUploadCache {
     this._watchLoad(texture);
     const format = compressedFormat(texture);
     if (!format) {
+      if (DECODED_COMPRESSED_FORMATS.has(Number(texture.format))) {
+        return this._decodedCompressed(texture);
+      }
       this._markNegative(
         texture,
         textureVersion(texture),
@@ -749,6 +1121,8 @@ export class StandardTextureUploadCache {
         ),
       );
     const base = mips[0];
+    this.stats.lastCompressedFormat =
+      `${typeof format}:${String(format)}`;
     const gpuTexture = this.gpu.createTexture({
       width: base.width,
       height: base.height,
@@ -764,7 +1138,7 @@ export class StandardTextureUploadCache {
         texture,
         version,
         'failed',
-        'compressed-texture-allocation-failed',
+        `compressed-texture-allocation-failed:${String(format)}:${typeof format}:native-${Number(texture.format)}`,
       );
       this.stats.failedUploads++;
       return null;
@@ -917,6 +1291,7 @@ export class StandardTextureUploadCache {
       }
     }
     this._cubeUploads.delete(texture);
+    this.stats.uploads++;
     return {
       gpuTexture: target,
       srv: Number(this.gpu.getDescriptorIndex(target, 'srv')) >>> 0,
@@ -1011,8 +1386,14 @@ export class StandardTextureUploadCache {
 
   _rgba(texture, colorTexture = false) {
     if (!texture || this._disposed) return null;
+    if (isKtx2Data(texture.image?.data ?? texture.source?.data?.data) &&
+        (!texture.isCompressedTexture ||
+         !COMPRESSED_FORMATS.has(Number(texture.format)))) {
+      return this._transcoded(texture);
+    }
     const compressed = this._compressed(texture);
     if (compressed) return compressed;
+    if (texture.isCompressedTexture === true) return null;
     this._watchLoad(texture);
     let records = this._textureRecords.get(texture);
     if (!records) {
@@ -1252,11 +1633,17 @@ export class StandardTextureUploadCache {
   resolveEnvironmentTexture(texture) {
     if (!texture || this._disposed) return null;
     this._watchLoad(texture);
+    if (isKtx2Data(texture.image?.data ?? texture.source?.data?.data) &&
+        (!texture.isCompressedTexture ||
+         !COMPRESSED_FORMATS.has(Number(texture.format)))) {
+      return this._transcoded(texture);
+    }
     const compressed = this._compressed(texture);
     if (compressed) {
       this.stats.environmentUploads++;
       return { ...compressed, environment: true };
     }
+    if (texture.isCompressedTexture === true) return null;
     const previous = this._environmentRecords.get(texture);
     const version = `environment:${textureVersion(texture)}`;
     if (previous?.version === version && previous.gpuTexture) {
@@ -1264,11 +1651,12 @@ export class StandardTextureUploadCache {
       return previous;
     }
     const negative = this._negative(texture, version);
-    if (negative) {
+    if (negative && negative.reason !== 'cube-upload-progress') {
       this.stats.negativeCacheHits++;
       return null;
     }
-    const decodedFaces = decodeCubeTextureFaces(texture);
+    const cubeStatus = {};
+    const decodedFaces = decodeCubeTextureFaces(texture, cubeStatus);
     if (decodedFaces) {
       const uploaded = this._uploadCubePixels(
         texture,
@@ -1300,7 +1688,9 @@ export class StandardTextureUploadCache {
         texture,
         version,
         decodeStatus.failed ? 'failed' : 'pending',
-        decodeStatus.reason || 'environment-decode-unavailable',
+        decodeStatus.reason ||
+          cubeStatus.reason ||
+          'environment-decode-unavailable',
       );
       return null;
     }

@@ -2004,6 +2004,8 @@ export class CasimirD3D12Renderer {
       textureUploads: 0,
       textureCacheHits: 0,
       texturePendingSources: 0,
+      compressedUploads: 0,
+      cTranscodedUploads: 0,
       textureUploadStats: {},
       particleCount: 0,
       alphaParticleCount: 0,
@@ -2275,8 +2277,11 @@ export class CasimirD3D12Renderer {
           readback.status !== 1 ||
           readback.requestId !== this._dryRunPending.requestId ||
           Number(readback.dataBytes) < 16) {
-        if (this._dryRunPending.pollCount >= 2) {
+        const now = performance.now();
+        const primeAt = Number(this._dryRunPending.nextPrimeAt || 0);
+        if (this._dryRunPending.pollCount >= 2 && now >= primeAt) {
           this.primeFrame();
+          this._dryRunPending.nextPrimeAt = now + 16;
         }
         return { passed: false, reason: 'dry-run-pending', pending: true };
       }
@@ -2330,7 +2335,10 @@ export class CasimirD3D12Renderer {
       };
       return this._dryRunValidation;
     }
-    this._dryRunPending = { requestId };
+    this._dryRunPending = {
+      requestId,
+      nextPrimeAt: performance.now() + 16,
+    };
     this._dryRunRequestId = 0;
     return { passed: false, reason: 'dry-run-pending', pending: true };
   }
@@ -2692,8 +2700,14 @@ export class CasimirD3D12Renderer {
   }
 
   setSize(width, height) {
-    this._width = Math.max(1, Math.trunc(width));
-    this._height = Math.max(1, Math.trunc(height));
+    const nextWidth = Math.max(1, Math.trunc(width));
+    const nextHeight = Math.max(1, Math.trunc(height));
+    if (this.isNative && this._initialized &&
+        this._width === nextWidth && this._height === nextHeight) {
+      return;
+    }
+    this._width = nextWidth;
+    this._height = nextHeight;
     if (!this.isNative) {
       this._fallback?.setSize?.(this._width, this._height);
     } else if (this._initialized) {
@@ -6814,6 +6828,8 @@ export class CasimirD3D12Renderer {
     this._stats.textureCacheHits = frame.textureCacheHits || 0;
     this._stats.texturePendingSources =
       frame.texturePendingSources || 0;
+    this._stats.compressedUploads = frame.compressedUploads || 0;
+    this._stats.cTranscodedUploads = frame.cTranscodedUploads || 0;
     this._stats.textureInPlaceUpdates =
       frame.textureInPlaceUpdates || 0;
     this._stats.textureUploadStats = frame.textureUploadStats || {};
@@ -6910,6 +6926,8 @@ export class CasimirD3D12Renderer {
         textureUploads: 0,
         textureCacheHits: 0,
         texturePendingSources: 0,
+        compressedUploads: 0,
+        cTranscodedUploads: 0,
         particleCount: 0,
         alphaParticleCount: 0,
         additiveParticleCount: 0,
@@ -7035,7 +7053,16 @@ export class CasimirD3D12Renderer {
       textureUploads: this._stats.textureUploads || 0,
       textureCacheHits: this._stats.textureCacheHits || 0,
       texturePendingSources: this._stats.texturePendingSources || 0,
-      textureUploadStats: this._stats.textureUploadStats || {},
+      compressedUploads:
+        this._bridge?._textureUploader?.stats?.compressedUploads ||
+        this._stats.compressedUploads || 0,
+      cTranscodedUploads:
+        this._bridge?._textureUploader?.stats?.cTranscodedUploads ||
+        this._stats.cTranscodedUploads || 0,
+      textureUploadStats: {
+        ...(this._bridge?._textureUploader?.stats ||
+          this._stats.textureUploadStats || {}),
+      },
       particleCount: this._stats.particleCount || 0,
       alphaParticleCount: this._stats.alphaParticleCount || 0,
       additiveParticleCount: this._stats.additiveParticleCount || 0,

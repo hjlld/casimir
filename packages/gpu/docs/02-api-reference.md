@@ -39,6 +39,9 @@ corresponding `apiSupport` entry is true.
 | `createBuffer(desc)` | buffer resource | Size, usage, and optional initial bytes |
 | `writeBuffer(buffer, offset, data)` | `boolean` | CPU upload to an existing buffer |
 | `createTexture(desc?)` | texture resource | Canvas-sized textures use width/height 0 |
+| `transcodeAndUploadCompressedTexture(data)` | texture resource | Native asynchronous KTX2/BasisU to BCn |
+| `decodeAndUploadCompressedTexture(desc)` | texture resource | Native asynchronous ETC2/EAC and ASTC decode |
+| `getCompressedTextureState(texture)` | state record | Poll native compressed texture readiness |
 | `createTransientTexture(desc)` | texture resource | Explicit alias group and pass lifetime |
 | `getMemoryStats()` | memory statistics | Transient, committed texture, and DXGI memory |
 | `getPassTimings()` | pass timing snapshot or `null` | Latest completed hardware-timestamped native passes |
@@ -93,8 +96,8 @@ Texture usage bits are `SAMPLED=1`, `STORAGE=2`, `RENDER_ATTACHMENT=4`,
 
 `writeTexture` accepts `mipLevel`, `arrayLayer`, `originX`, `originY`, `width`,
 `height`, and an optional `bytesPerRow`. Compressed formats use 4x4-aligned
-origins; full-size 2x2 and 1x1 tail mips are valid. The texture must include
-`COPY_DST` usage.
+origins for partial writes; a complete mip level is valid at every tail size.
+The texture must include `COPY_DST` usage.
 `depth32float` cannot be a storage texture, and `r8uint` is required for
 shading-rate images.
 
@@ -109,7 +112,25 @@ Texture loads require `COPY_DST`, a non-empty destination rectangle, and valid m
 When `bytesPerRow` is 0, compressed rows are interpreted as compact
 `ceil(width / 4) * blockBytes` rows and can use DirectStorage texture-region
 transfer. A non-zero value selects an explicitly pitched source. All BC formats
-support full-size 2x2 and 1x1 tail mips.
+support complete mip levels whose final dimensions are smaller than one block.
+
+## Native compressed textures
+
+`transcodeAndUploadCompressedTexture(data)` accepts an `ArrayBuffer` or typed
+array containing KTX2/BasisU bytes. The native worker queue transcodes all mips,
+faces, and layers to DX12 BC1, BC3, BC4, BC5, or BC7 without an intermediate
+RGBA texture.
+
+`decodeAndUploadCompressedTexture({ sourceFormat, width, height, mipLevels,
+arrayLayers, isCube, srgb, levels })` accepts Three.js ETC2/EAC or ASTC block
+constants. `levels` contains `{ mipLevel, arrayLayer, width, height, data }`
+entries. ASTC 4x4 through 12x12 and ETC2 RGB/RGBA, EAC R11/RG11, and signed
+R11/RG11 are decoded by C++ worker threads and uploaded as RGBA8.
+
+Both methods return a texture resource immediately.
+`getCompressedTextureState(texture)` returns
+`{ valid, ready, failed, width, height, mipLevels, arrayLayers, isCube, format,
+error }` and is safe to poll from an animation loop.
 
 ## GPU pass timings
 

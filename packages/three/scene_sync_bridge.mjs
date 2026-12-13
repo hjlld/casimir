@@ -3423,6 +3423,69 @@ export class SceneSyncBridge {
       const cachedInstances = isInstanced
         ? this._instanceObjectCache.get(object)
         : null;
+      const structuralMaterial = materialArray?.[0] ?? object.material;
+      if (isInstanced &&
+          cachedInstances?.entries?.length &&
+          cachedInstances.objectWorld &&
+          matrixEqual(cachedInstances.objectWorld, objectWorld) &&
+          cachedInstances.instanceCount === instanceCount &&
+          cachedInstances.geometry === baseGeometry &&
+          cachedInstances.material === structuralMaterial &&
+          cachedInstances.groupCount === (groups?.length || 0)) {
+        const world = new Float32Array(16);
+        const colorVersion = Number(object.instanceColor?.version) || 0;
+        const updateColors =
+          cachedInstances.colorVersion !== colorVersion;
+        for (const entry of cachedInstances.entries) {
+          const sourceIndex = Math.max(
+            0,
+            Number(entry.sourceInstanceIndex) || 0,
+          );
+          multiplyColumnMajorInto(
+            world,
+            0,
+            objectWorld,
+            0,
+            instanceMatrices,
+            sourceIndex * 16,
+          );
+          const changed = !matrixEqual(entry.world, world);
+          if (changed) {
+            entry.prevModelMatrix.set(entry.world);
+            const linearUnchanged =
+              entry.world[0] === world[0] &&
+              entry.world[1] === world[1] &&
+              entry.world[2] === world[2] &&
+              entry.world[4] === world[4] &&
+              entry.world[5] === world[5] &&
+              entry.world[6] === world[6] &&
+              entry.world[8] === world[8] &&
+              entry.world[9] === world[9] &&
+              entry.world[10] === world[10];
+            entry.world.set(world);
+            entry.changed = true;
+            if (!linearUnchanged) {
+              entry.inverseTranspose.set(
+                transposeColumnMajor(
+                  invertColumnMajor(entry.world),
+                  true,
+                ),
+              );
+            }
+          } else {
+            entry.changed = false;
+          }
+          if (updateColors) {
+            entry.instanceColor = encodeInstanceColor(
+              object.instanceColor,
+              sourceIndex,
+            );
+          }
+        }
+        cachedInstances.colorVersion = colorVersion;
+        rememberDynamic(object);
+        return;
+      }
       if (cachedInstances?.key === instanceCacheKey) {
         for (const cached of cachedInstances.items) {
           addEntry({
@@ -3435,6 +3498,7 @@ export class SceneSyncBridge {
         }
         return;
       }
+      const entryStart = entries.length;
       const preparedInstances = [];
       for (let sourceInstanceIndex = 0;
            sourceInstanceIndex < instanceCount;
@@ -3517,6 +3581,13 @@ export class SceneSyncBridge {
         this._instanceObjectCache.set(object, {
           key: instanceCacheKey,
           items: preparedInstances,
+          entries: entries.slice(entryStart),
+          objectWorld: new Float32Array(objectWorld),
+          instanceCount,
+          geometry: baseGeometry,
+          material: structuralMaterial,
+          groupCount: groups?.length || 0,
+          colorVersion: Number(object.instanceColor?.version) || 0,
         });
       }
     };
@@ -3686,6 +3757,9 @@ export class SceneSyncBridge {
       textureUploads: this._textureUploader.stats.uploads,
       textureCacheHits: this._textureUploader.stats.cacheHits,
       texturePendingSources: this._textureUploader.stats.pendingSources,
+      compressedUploads: this._textureUploader.stats.compressedUploads,
+      cTranscodedUploads:
+        this._textureUploader.stats.cTranscodedUploads,
       textureInPlaceUpdates: this._textureUploader.stats.inPlaceUpdates,
       ownedAutoTextureCount: this._textureUploader.ownedAutoTextureCount,
       particleCount: tableState?.particleCount ?? 0,

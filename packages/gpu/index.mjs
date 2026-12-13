@@ -253,7 +253,16 @@ export function requestCasimirGpuDevice() {
 
     getDescriptorIndex(handle, viewType = 'srv') {
       if (!raw || typeof raw.getDescriptorIndex !== 'function') return 0;
-      return raw.getDescriptorIndex(unwrap(handle), viewType === 'uav' ? 'uav' : 'srv');
+      const nativeHandle = unwrap(handle);
+      if (!nativeHandle) {
+        throw new Error(
+          `getDescriptorIndex received an empty resource handle (${viewType})`,
+        );
+      }
+      return raw.getDescriptorIndex(
+        nativeHandle,
+        viewType === 'uav' ? 'uav' : 'srv',
+      );
     },
 
     pushErrorScope(filter = 'validation') {
@@ -402,6 +411,35 @@ export function requestCasimirGpuDevice() {
       const h = raw && typeof raw.createTransientTexture === 'function'
         ? raw.createTransientTexture(desc) : 0;
       return makeResource(raw, 'texture', h);
+    },
+
+    transcodeAndUploadCompressedTexture(data) {
+      const h = raw &&
+        typeof raw.transcodeAndUploadCompressedTexture === 'function'
+        ? raw.transcodeAndUploadCompressedTexture(data)
+        : 0;
+      return makeResource(raw, 'texture', h);
+    },
+
+    decodeAndUploadCompressedTexture(descriptor = {}) {
+      const h = raw &&
+        typeof raw.decodeAndUploadCompressedTexture === 'function'
+        ? raw.decodeAndUploadCompressedTexture(descriptor)
+        : 0;
+      return makeResource(raw, 'texture', h);
+    },
+
+    getCompressedTextureState(texture) {
+      if (!raw ||
+          typeof raw.getCompressedTextureState !== 'function') {
+        return {
+          valid: false,
+          ready: false,
+          failed: true,
+          error: 'native compressed transcoder unavailable',
+        };
+      }
+      return raw.getCompressedTextureState(unwrap(texture));
     },
 
     getMemoryStats() {

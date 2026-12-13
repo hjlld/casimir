@@ -1181,6 +1181,51 @@ export interface CasimirNativeGpuDevice {
    * const hdr = gpu.createTexture({ width: 0, height: 0, format: 'rgba16float' });
    */
   createTexture(desc?: CasimirTextureDescriptor): CasimirTextureResource;
+
+  /**
+   * Queues raw KTX2/BasisU bytes for native background transcoding to BCn.
+   * Poll `getCompressedTextureState()` until the returned texture is ready.
+   */
+  transcodeAndUploadCompressedTexture(
+    data: ArrayBuffer | ArrayBufferView,
+  ): CasimirTextureResource;
+
+  /**
+   * Queues ETC2/EAC or ASTC blocks for native background RGBA8 decoding.
+   * Each level view describes one mip and array layer.
+   */
+  decodeAndUploadCompressedTexture(descriptor: {
+    sourceFormat: number;
+    width: number;
+    height: number;
+    mipLevels: number;
+    arrayLayers: number;
+    isCube: boolean;
+    srgb: boolean;
+    levels: Array<{
+      mipLevel: number;
+      arrayLayer: number;
+      width: number;
+      height: number;
+      data: ArrayBuffer | ArrayBufferView;
+    }>;
+  }): CasimirTextureResource;
+
+  /**
+   * Returns asynchronous native compressed texture readiness and metadata.
+   */
+  getCompressedTextureState(texture: CasimirTextureResource | number): {
+    valid: boolean;
+    ready: boolean;
+    failed: boolean;
+    width?: number;
+    height?: number;
+    mipLevels?: number;
+    arrayLayers?: number;
+    isCube?: boolean;
+    format?: string;
+    error?: string;
+  };
   /** Creates a texture with explicit alias-group and lifetime metadata. */
   createTransientTexture(desc: CasimirTransientTextureDescriptor): CasimirTextureResource;
   /** Returns transient-pool and DXGI video-memory accounting. */

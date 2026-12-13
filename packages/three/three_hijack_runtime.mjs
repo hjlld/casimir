@@ -811,6 +811,7 @@ export class ThreeHijackController {
       nativeWarmUntil: 0,
       captureScene: null,
       captureCamera: null,
+      capturedScenes: [],
       legacyLightsFlag: false,
       legacyProbe: new Map(),
       pmremCache: new WeakMap(),
@@ -1174,6 +1175,11 @@ export class ThreeHijackController {
     if (!originalRender || entry.disposed) return undefined;
     if (scene) entry.captureScene = scene;
     if (camera) entry.captureCamera = camera;
+    if (scene && entry.capturedScenes &&
+        !entry.capturedScenes.includes(scene) &&
+        entry.capturedScenes.length < 64) {
+      entry.capturedScenes.push(scene);
+    }
     entry.frameCount++;
     entry.frameStatsCache = null;
     entry.frameStatsCacheFrame = -1;
