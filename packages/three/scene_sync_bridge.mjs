@@ -531,9 +531,18 @@ function environmentSourceSignature(texture) {
   const image = texture?.image;
   const sources = Array.isArray(image) ? image : [image];
   if (!sources.length || sources.some((source) => !source)) return '';
-  return sources.map((source) => String(
+  const sourceIds = sources.map((source) => String(
     source?.currentSrc || source?.src || source?.uuid || '',
-  )).join('|');
+  ).trim());
+  if (sourceIds.some((sourceId) => sourceId.length === 0)) return '';
+  return [
+    ...sourceIds,
+    `format:${String(texture?.format ?? '')}`,
+    `colorSpace:${String(texture?.colorSpace ?? '')}`,
+    `flipY:${texture?.flipY === true ? 1 : 0}`,
+    `premultiplyAlpha:${texture?.premultiplyAlpha === true ? 1 : 0}`,
+    `generateMipmaps:${texture?.generateMipmaps === true ? 1 : 0}`,
+  ].join('|');
 }
 
 function materialFastSignature(material) {

@@ -1,5 +1,6 @@
 export const PBR_COMMON_HLSL = String.raw`
 static const float CasimirPi = 3.14159265359;
+SamplerState CasimirLinearClamp : register(s0);
 
 struct CasimirLight {
   float3 position;
@@ -174,12 +175,6 @@ float CasimirSmithGGX(float nDotV, float roughness) {
   return max(2.0 * nDotV / max(nDotV + root, 1.0e-5), 1.0e-5);
 }
 
-float CasimirMultiScatterCompensation(float nDotV, float nDotL, float roughness) {
-  float grazing = pow(saturate(1.0 - nDotV), 5.0) +
-                  pow(saturate(1.0 - nDotL), 5.0);
-  return 1.0 + roughness * roughness * grazing * 0.55;
-}
-
 float CasimirHorizonSpecularOcclusion(
     float3 normal,
     float3 viewDirection,
@@ -190,6 +185,27 @@ float CasimirHorizonSpecularOcclusion(
   return saturate((occlusion - 1.0) * rcp(max(1.0e-4, 1.0 - ao)) + 1.0);
 }
 
+float3 CasimirDirectMultiScattering(
+    ByteAddressBuffer frame,
+    float roughness,
+    float nDotV,
+    float3 f0) {
+  uint dfgSrv = frame.Load(1252u);
+  float2 dfg = 0.0;
+  if (dfgSrv != 0u) {
+    Texture2D<float4> dfgLut =
+        ResourceDescriptorHeap[NonUniformResourceIndex(dfgSrv)];
+    dfg = max(
+        dfgLut.SampleLevel(
+            CasimirLinearClamp,
+            float2(saturate(roughness), saturate(nDotV)),
+            0.0).rg,
+        0.0);
+  }
+  float ess = max(dfg.x + dfg.y, 1.0e-4);
+  return 1.0 + f0 * (rcp(ess) - 1.0);
+}
+
 float CasimirExplicitWrapNdl(const float nDotLRaw) {
   const float wrap = 0.35;
   return saturate((nDotLRaw + wrap) / (1.0 + wrap)) /
@@ -197,6 +213,7 @@ float CasimirExplicitWrapNdl(const float nDotLRaw) {
 }
 
 float3 CasimirEvaluateDirectLightEx(
+    ByteAddressBuffer frame,
     CasimirLight light,
     float3 worldPosition,
     float3 normal,
@@ -206,7 +223,8 @@ float3 CasimirEvaluateDirectLightEx(
     float roughness,
     float3 f0,
     float intensityScale,
-    uint featureFlags) {
+    uint featureFlags,
+    float3 multiScatteringCompensation) {
   float3 toLight;
   float distanceToLight;
   float attenuation = CasimirLightAttenuation(
@@ -224,13 +242,18 @@ float3 CasimirEvaluateDirectLightEx(
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);
   float nDotH = saturate(dot(normal, h));
   float hDotV = saturate(dot(h, viewDirection));
-  float d = CasimirDistributionGGX(nDotH, roughness);
-  float vis = CasimirSmithGGX(nDotV, roughness) *
-              CasimirSmithGGX(nDotL, roughness) /
-              max(4.0 * nDotV * nDotL, 1.0e-5);
+  const float punctualRoughness = max(roughness, 0.045);
+  const float alpha = punctualRoughness * punctualRoughness;
+  const float alphaSquared = alpha * alpha;
+  const float oneMinusAlphaSquared = 1.0 - alphaSquared;
+  float d = CasimirDistributionGGX(nDotH, punctualRoughness);
+  float gv = nDotL * sqrt(
+      max(alphaSquared + oneMinusAlphaSquared * nDotV * nDotV, 0.0));
+  float gl = nDotV * sqrt(
+      max(alphaSquared + oneMinusAlphaSquared * nDotL * nDotL, 0.0));
+  float vis = 0.5 / max(gv + gl, 1.0e-5);
   float3 f = f0 + (1.0 - f0) * pow(1.0 - hDotV, 5.0);
-  float3 specular = d * vis * f * CasimirMultiScatterCompensation(
-      nDotV, nDotL, roughness);
+  float3 specular = d * vis * f * multiScatteringCompensation;
   specular = min(specular, 10.0.xxx);
   float3 kd = (1.0 - f) * (1.0 - metallic);
   float3 radiance = light.color * light.intensity * intensityScale;
@@ -250,6 +273,7 @@ float3 CasimirEvaluateDirectLightEx(
 }
 
 float3 CasimirEvaluateDirectLight(
+    ByteAddressBuffer frame,
     CasimirLight light,
     float3 worldPosition,
     float3 normal,
@@ -259,8 +283,13 @@ float3 CasimirEvaluateDirectLight(
     float roughness,
     float3 f0,
     float intensityScale) {
+  float3 compensation = CasimirDirectMultiScattering(
+      frame,
+      roughness,
+      saturate(dot(normal, viewDirection)),
+      f0);
   return CasimirEvaluateDirectLightEx(
-      light, worldPosition, normal, viewDirection, albedo, metallic,
-      roughness, f0, intensityScale, 0u);
+      frame, light, worldPosition, normal, viewDirection, albedo, metallic,
+      roughness, f0, intensityScale, 0u, compensation);
 }
 `;

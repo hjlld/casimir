@@ -190,6 +190,56 @@ float CasimirCompositeHorizon(
   return saturate((occlusion - 1.0) / max(1.0e-4, 1.0 - ao) + 1.0);
 }
 
+float2 CasimirCompositeDfg(
+    ByteAddressBuffer frame,
+    float roughness,
+    float nDotV) {
+  uint dfgLutSrv = frame.Load(1252u);
+  if (dfgLutSrv == 0u) return 0.0;
+  Texture2D<float4> dfgLut = ResourceDescriptorHeap[
+      NonUniformResourceIndex(dfgLutSrv)];
+  return max(
+      dfgLut.SampleLevel(
+          CasimirLinearClamp,
+          float2(saturate(roughness), saturate(nDotV)),
+          0.0).rg,
+      0.0);
+}
+
+float3 CasimirCompositeMultiscattering(
+    float3 f0,
+    float f90,
+    float2 dfg) {
+  float ess = max(dfg.x + dfg.y, 1.0e-4);
+  float ems = max(1.0 - ess, 0.0);
+  float3 fssEss = f0 * dfg.x + f90 * dfg.y;
+  float3 favg = f0 + (1.0 - f0) * (1.0 / 21.0);
+  float3 fms = fssEss * favg /
+      max(1.0 - ems * favg, 1.0e-4);
+  return fssEss + fms * ems;
+}
+
+float3 CasimirCompositeMultiBounceOcclusion(
+    float visibility,
+    float3 albedo) {
+  float3 a = albedo * 2.0404 - 0.3324;
+  float3 b = albedo * -4.7951 + 0.6417;
+  float3 c = albedo * 2.7552 + 0.6903;
+  return max(
+      ((visibility * a + b) * visibility + c) * visibility,
+      visibility);
+}
+
+float CasimirCompositeFrostbiteOcclusion(
+    float nDotV,
+    float roughness,
+    float ambientOcclusion) {
+  float horizon = saturate(nDotV + ambientOcclusion);
+  float occlusion = pow(horizon, exp2(-16.0 * roughness - 1.0));
+  return saturate(
+      ambientOcclusion - occlusion + 1.0);
+}
+
 float2 CasimirEquirectangularUv(float3 direction) {
   return float2(
       atan2(direction.z, direction.x) / (2.0 * CasimirCompositePi) + 0.5,
@@ -332,51 +382,52 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
   float3 f0 = lerp(0.04.xxx, albedo, metallic);
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);
-  const float ambientFill =
-      clamp(asfloat(frame.Load(268u)), 0.0, 0.5);
-  float3 fresnel = f0 + (max(
-      float3(1.0 - roughness, 1.0 - roughness, 1.0 - roughness), f0) - f0) *
-      pow(1.0 - nDotV, 5.0);
-  float horizon = CasimirCompositeHorizon(
-      normal, viewDirection, roughness, ao);
+  uint layer2Flags = frame.Load(1256u);
+  bool layer2Rtao = (layer2Flags & (1u << 0u)) != 0u;
+  bool layer2Gi = (layer2Flags & (1u << 1u)) != 0u;
+  bool layer2Reflections = (layer2Flags & (1u << 2u)) != 0u;
+  float2 dfg = CasimirCompositeDfg(frame, roughness, nDotV);
+  float3 totalScatDielectric = CasimirCompositeMultiscattering(
+      0.04.xxx, 1.0, dfg);
+  float3 totalScatMetallic = CasimirCompositeMultiscattering(
+      albedo, 1.0, dfg);
+  float3 totalScattering = lerp(
+      totalScatDielectric, totalScatMetallic, metallic);
+  float3 diffuseAlbedo = albedo * (1.0 - metallic);
+  float diffuseOcclusion = CasimirCompositeMultiBounceOcclusion(
+      layer2Rtao ? ao : 1.0, diffuseAlbedo);
+  float specularAmbientOcclusion = layer2Rtao
+      ? CasimirCompositeFrostbiteOcclusion(nDotV, roughness, ao)
+      : 1.0;
+  float3 specularColorBlended = lerp(0.04.xxx, albedo, metallic);
+  float3 specularOcclusion = CasimirCompositeMultiBounceOcclusion(
+      specularAmbientOcclusion, specularColorBlended);
   float4 gi = giDenoised.Load(pixel);
   float4 reflectionSample = reflectionDenoised.Load(pixel);
-  float3 reflection = reflectionSample.rgb;
-  float reflectionMiss = reflectionSample.a >= 999.0 ? 1.0 : 0.0;
-  float3 restirDirect =
-      directDenoised.Load(pixel).rgb * albedo / CasimirCompositePi;
+  float giCoverage = layer2Gi ? saturate(gi.a) : 0.0;
+  float reflectionCoverage = layer2Reflections
+      ? saturate(reflectionSample.a)
+      : 0.0;
   uint renderFlags = frame.Load(1128u);
-  bool rasterLightTier = (renderFlags & 8u) != 0u;
-  float giAo = rasterLightTier ? 1.0 : gi.a;
-  float contactAo = saturate(ao * giAo);
-  float indirectAo = contactAo;
-  float directContact = lerp(0.24, 1.0, contactAo);
-  float specOcclusion = lerp(0.12, 1.0, giAo);
-  float3 directTotal = (directValue.rgb + restirDirect) * directContact;
+  float3 directTotal = directValue.rgb;
   float hemiT = saturate(normal.y * 0.5 + 0.5);
-  float3 hemiEnv = lerp(
-      float3(0.11, 0.09, 0.075),
-      float3(0.16, 0.18, 0.21),
-      hemiT);
   uint environmentFlags = frame.Load(1052u);
-  float hemiIntensity = 1.0;
+  float3 hemisphereAmbient = 0.0;
   if ((environmentFlags & 2u) != 0u) {
-    hemiEnv = lerp(
+    float3 hemiEnv = lerp(
         asfloat(frame.Load3(1016u)),
         asfloat(frame.Load3(1004u)),
         hemiT);
-    hemiIntensity = max(asfloat(frame.Load(1028u)), 0.0);
+    float hemiIntensity = max(asfloat(frame.Load(1028u)), 0.0);
+    hemisphereAmbient = hemiEnv * hemiIntensity * diffuseAlbedo;
   }
-  float3 hemisphereAmbient =
-      hemiEnv * ambientFill * hemiIntensity * 0.15 *
-      (1.0 - metallic) * albedo * indirectAo;
   if ((environmentFlags & 1u) != 0u) {
     hemisphereAmbient += asfloat(frame.Load3(992u)) *
-        (1.0 - metallic) * albedo * indirectAo / CasimirCompositePi;
+        diffuseAlbedo;
   }
-  float3 indirect =
-      gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
-  float3 reflectionRadiance = reflection;
+  hemisphereAmbient *= diffuseOcclusion;
+  float3 environmentDiffuseRadiance = 0.0;
+  float3 environmentSpecularRadiance = 0.0;
   float3 clearcoatRadiance = 0.0;
   float3 legacyReflection = 0.0;
   uint legacyCombine = 0u;
@@ -473,9 +524,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             (float)((materialEnvFlags >> 8u) & 255u) / 255.0;
         legacyReflection = materialSpecular;
       } else {
-        indirect += materialSpecular * (1.0 - metallic) * albedo *
-            indirectAo;
-        reflectionRadiance = max(reflectionRadiance, materialSpecular);
+        environmentSpecularRadiance =
+            max(environmentSpecularRadiance, materialSpecular);
+        environmentDiffuseRadiance =
+            max(environmentDiffuseRadiance, materialSpecular);
       }
     }
   }
@@ -484,7 +536,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
     float3 reflectionDirection = reflect(-viewDirection, normal);
     float3 environmentSpecularDirection = normalize(
-        lerp(reflectionDirection, normal, roughness * roughness));
+        lerp(
+            reflectionDirection,
+            normal,
+            pow(roughness, 4.0)));
     float3 environmentSpecular;
     float3 environmentDiffuse;
     float3 environmentClearcoat = 0.0;
@@ -500,22 +555,47 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       uint irradianceSrv = envMapSrv;
       uint clearcoatSrv = envMapSrv;
       if (hasPmremTable) {
-        uint specularMip = min(
-            (uint)round(saturate(roughness) * 5.0), 5u);
+        const float maxPmremLod = 5.0;
+        float specularMip = maxPmremLod * saturate(roughness) *
+            (2.0 - saturate(roughness));
+        uint specularMipLow = min((uint)floor(specularMip), 5u);
+        uint specularMipHigh = min(specularMipLow + 1u, 5u);
+        float specularMipBlend = frac(specularMip);
         uint clearcoatMip = min(
             (uint)round(saturate(clearcoatRoughness) * 5.0), 5u);
-        prefilteredSrv = pmremTable.Load(specularMip * 4u);
+        prefilteredSrv = pmremTable.Load(specularMipLow * 4u);
+        uint prefilteredHighSrv = pmremTable.Load(specularMipHigh * 4u);
         clearcoatSrv = pmremTable.Load(clearcoatMip * 4u);
         irradianceSrv = pmremTable.Load(24u);
+        TextureCube<float4> prefilteredLowCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(prefilteredSrv)];
+        TextureCube<float4> prefilteredHighCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(prefilteredHighSrv)];
+        float3 lowSpecular = prefilteredLowCube.SampleLevel(
+            CasimirLinearClamp,
+            CasimirCubeDirection(
+                environmentSpecularDirection,
+                (environmentFlags & 128u) != 0u),
+            0.0).rgb;
+        float3 highSpecular = prefilteredHighCube.SampleLevel(
+            CasimirLinearClamp,
+            CasimirCubeDirection(
+                environmentSpecularDirection,
+                (environmentFlags & 128u) != 0u),
+            0.0).rgb;
+        environmentSpecular =
+            lerp(lowSpecular, highSpecular, specularMipBlend) *
+            envIntensity;
+      } else {
+        TextureCube<float4> prefilteredCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(prefilteredSrv)];
+        environmentSpecular = prefilteredCube.SampleLevel(
+            CasimirLinearClamp,
+            CasimirCubeDirection(
+                environmentSpecularDirection,
+                (environmentFlags & 128u) != 0u),
+            roughness * 5.0).rgb * envIntensity;
       }
-      TextureCube<float4> prefilteredCube = ResourceDescriptorHeap[
-          NonUniformResourceIndex(prefilteredSrv)];
-      environmentSpecular = prefilteredCube.SampleLevel(
-          CasimirLinearClamp,
-          CasimirCubeDirection(
-              environmentSpecularDirection,
-              (environmentFlags & 128u) != 0u),
-          hasPmremTable ? 0.0 : roughness * 5.0).rgb * envIntensity;
       if (hasPmremTable) {
         TextureCube<float4> irradianceCube = ResourceDescriptorHeap[
             NonUniformResourceIndex(irradianceSrv)];
@@ -560,45 +640,42 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           CasimirEquirectangularUv(reflectionDirection),
           clearcoatRoughness * 5.0).rgb * envIntensity;
     }
-    indirect += environmentDiffuse * (1.0 - metallic) * albedo *
-        indirectAo;
-    reflectionRadiance = lerp(
-        max(reflectionRadiance, environmentSpecular),
-        environmentSpecular,
-        reflectionMiss);
+    environmentDiffuseRadiance = environmentDiffuse;
+    environmentSpecularRadiance = environmentSpecular;
     if (clearcoat > 0.01) {
       clearcoatRadiance = max(clearcoatRadiance, environmentClearcoat);
     }
   }
-  if (metallic >= 0.2) {
-    // reflectionRadiance already contains the material envMap and
-    // scene.environment IBL terms accumulated above. Only add the GI term;
-    // never replace the accumulated specular energy with the raw SSR buffer.
-    float3 physicalEnvironment =
-        reflectionRadiance + gi.rgb * 0.75 * gi.a;
-    float metallicEnvWeight = smoothstep(0.1, 0.35, metallic) * 0.65;
-    reflectionRadiance = lerp(
-      reflectionRadiance, physicalEnvironment, metallicEnvWeight);
+  float3 iblDiffuse = environmentDiffuseRadiance;
+  if (layer2Gi) {
+    iblDiffuse = iblDiffuse * (1.0 - giCoverage) + gi.rgb;
   }
-  float roughnessResponse =
-      1.0 - smoothstep(0.18, 0.45, roughness);
-  float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
-      lerp(hasPmremTable ? 1.0 : roughnessResponse, 1.0, metallic) *
-      specOcclusion;
-  if (legacyReflectionMaterial) {
-    // Legacy Lambert/Phong envMap uses Three.js envmap_fragment combine only.
-    reflectionContribution = 0.0;
+  float3 diffuseIrradiance =
+      hemisphereAmbient + iblDiffuse * diffuseOcclusion;
+  float3 indirectDiffuse = diffuseIrradiance * diffuseAlbedo *
+      (1.0 - totalScatDielectric);
+  float3 specRadiance = environmentSpecularRadiance;
+  if (layer2Reflections) {
+    specRadiance =
+        specRadiance * (1.0 - reflectionCoverage) +
+        reflectionSample.rgb;
   }
+  float3 indirectSpecular = specRadiance * totalScattering *
+      specularOcclusion;
+  float3 reflectionContribution = legacyReflectionMaterial
+      ? 0.0
+      : indirectSpecular;
+  float3 color = directTotal + indirectDiffuse + reflectionContribution;
   if (clearcoat > 0.01) {
+    float2 clearcoatDfg = CasimirCompositeDfg(
+        frame, clearcoatRoughness, nDotV);
+    float clearcoatEnv =
+        0.04 * clearcoatDfg.x + clearcoatDfg.y;
     float clearcoatFresnel = 0.04 + 0.96 *
         pow(1.0 - nDotV, 5.0);
-    float clearcoatResponse = hasPmremTable
-        ? 1.0
-        : 1.0 - smoothstep(0.08, 0.55, clearcoatRoughness);
-    reflectionContribution += clearcoatRadiance * clearcoat *
-        clearcoatFresnel * clearcoatResponse;
+    color = color * (1.0 - clearcoat * clearcoatFresnel) +
+        clearcoatRadiance * clearcoatEnv * clearcoat;
   }
-  float3 color = directTotal + indirect + reflectionContribution;
   if (legacyReflectivity > 0.0) {
     float legacyWeight = saturate(legacyReflectivity);
     if (legacyCombine < 1u) {
@@ -611,15 +688,17 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   }
   if (debugView == 7u) color = directTotal;
   if (debugView == 8u) {
-    color = directTotal + indirect;
+    color = directTotal + indirectDiffuse;
   }
   if (debugView == 9u) {
-    color = directTotal + indirect + reflectionContribution;
+    color = directTotal + indirectDiffuse + reflectionContribution;
   }
-  if (debugView == 10u) color = indirect;
+  if (debugView == 10u) color = indirectDiffuse;
   if (debugView == 11u) color = hemisphereAmbient;
   if (debugView == 12u) {
-    color = gi.rgb * (1.0 - metallic) * albedo * indirectAo;
+    color = layer2Gi
+        ? gi.rgb * diffuseAlbedo * (1.0 - totalScatDielectric)
+        : 0.0;
   }
   color += emissiveAo.rgb;
   output[threadId.xy] = float4(color, 1.0);

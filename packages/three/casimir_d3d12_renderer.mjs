@@ -39,6 +39,7 @@ import { DUAL_KAWASE_BLOOM_HLSL } from './passes/bloom_pass.mjs';
 import { GPU_PARTICLE_SIM_HLSL } from './passes/gpu_particle_pass.mjs';
 import { CasimirPMREMGenerator } from './pmrem_generator.mjs';
 import { materialFamily } from './three_dialect_extractor.mjs';
+import { createDfgLutBytes } from './dfg_lut_data.mjs';
 import {
   CasimirFpsWatchdog,
   PROFILE_CONFIG,
@@ -87,6 +88,27 @@ const DEBUG_VIEWS = Object.freeze({
 });
 
 const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
+const ENHANCE_TIERS = new Set(['baseline_d3d12', 'enhanced']);
+const LAYER2_DEFAULTS = Object.freeze({
+  dxrReflections: false,
+  dxrShadows: false,
+  restirGi: false,
+  rtao: false,
+  volumetric: false,
+  extraBloom: false,
+  superResolution: false,
+  dlssRr: false,
+});
+const LAYER2_FLAG = Object.freeze({
+  rtao: 1 << 0,
+  restirGi: 1 << 1,
+  dxrReflections: 1 << 2,
+  dxrShadows: 1 << 3,
+  volumetric: 1 << 4,
+  extraBloom: 1 << 5,
+  superResolution: 1 << 6,
+  dlssRr: 1 << 7,
+});
 const ZERO_INDIRECT_ARGS = new Uint32Array([0, 1, 1, 0]);
 const DIAGNOSTICS_VERSION = 1;
 const DIAGNOSTICS_HISTORY_LIMIT = 100;
@@ -189,6 +211,28 @@ function warnDegraded(operation, error) {
     `[Casimir/fallback] ${operation}: ${error?.message || error}`,
     { operation, error },
   );
+}
+
+function normalizeEnhanceTier(value) {
+  return ENHANCE_TIERS.has(value) ? value : 'baseline_d3d12';
+}
+
+function normalizeLayer2(value = {}) {
+  const source = value && typeof value === 'object' ? value : {};
+  return Object.freeze(Object.fromEntries(
+    Object.entries(LAYER2_DEFAULTS).map(([key, fallback]) => [
+      key,
+      typeof source[key] === 'boolean' ? source[key] : fallback,
+    ]),
+  ));
+}
+
+function layer2Bits(layer2) {
+  let bits = 0;
+  for (const [key, bit] of Object.entries(LAYER2_FLAG)) {
+    if (layer2?.[key] === true) bits |= bit;
+  }
+  return bits >>> 0;
 }
 
 const DIRECT_STATS_MAGIC = 0x44534749;
@@ -342,6 +386,8 @@ const FRAME_OFFSET = Object.freeze({
   environmentPmremFlags: 1148,
   clippingPlaneCount: 1152,
   clippingPlanes: 1156,
+  dfgLutSrv: 1252,
+  layer2Flags: 1256,
 });
 const FRAME_UNIFORM_BYTES = 2048;
 const FRAME_UNIFORM_SLOT_COUNT = 8;
@@ -1258,6 +1304,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   }
 
   float3 f0 = lerp(0.04.xxx, albedo, metallic);
+  float3 directMultiScattering = CasimirDirectMultiScattering(
+      frame, roughness, saturate(dot(normal, viewDirection)), f0);
   uint lightCount = frame.Load(240u);
   float intensityScale = asfloat(frame.Load(264u));
   uint tlasSrv = frame.Load(272u);
@@ -1289,10 +1337,13 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     }
   }
   float directReservoirWeight = 0.0;
-  uint selectedLight = CasimirReSTIRSampleLight(
-      frame, threadId.xy, worldPosition, normal, viewDirection, albedo,
-      metallic, roughness, f0, lightCount, intensityScale,
-      directReservoirWeight, rayMask);
+  uint selectedLight = 0u;
+  if (!rasterLight) {
+    selectedLight = CasimirReSTIRSampleLight(
+        frame, threadId.xy, worldPosition, normal, viewDirection, albedo,
+        metallic, roughness, f0, lightCount, intensityScale,
+        directReservoirWeight, rayMask);
+  }
   float randomShadow = frac(CasimirHash(float3(threadId.xy,
       (float)frame.Load(488u))).z + 0.37);
   float3 mainDirect = 0.0;
@@ -1304,8 +1355,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             directTlasSrv, mainLight, worldPosition, normal,
             randomShadow, rayMask);
     mainDirect = CasimirEvaluateDirectLightEx(
-        mainLight, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale, featureFlags) *
+        frame, mainLight, worldPosition, normal, viewDirection, albedo,
+        metallic, roughness, f0, intensityScale, featureFlags,
+        directMultiScattering) *
         mainVisibility;
   }
 
@@ -1381,8 +1433,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       }
     }
     float3 localContribution = CasimirEvaluateDirectLightEx(
-        light, worldPosition, normal, viewDirection, albedo,
-        metallic, roughness, f0, intensityScale, featureFlags);
+        frame, light, worldPosition, normal, viewDirection, albedo,
+        metallic, roughness, f0, intensityScale, featureFlags,
+        directMultiScattering);
     deterministicLocalUnshadowed += localContribution;
     deterministicLocalDirect += localContribution * visibility;
   }
@@ -1497,8 +1550,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         CasimirLight recoveryLight =
             CasimirLoadLight(lights, recoveryIndex);
         float3 recoveryContribution = CasimirEvaluateDirectLightEx(
-            recoveryLight, worldPosition, normal, viewDirection, albedo,
-            metallic, roughness, f0, intensityScale, featureFlags);
+            frame, recoveryLight, worldPosition, normal, viewDirection, albedo,
+            metallic, roughness, f0, intensityScale, featureFlags,
+            directMultiScattering);
         if (dot(recoveryContribution, float3(0.2126, 0.7152, 0.0722)) <
             0.002) {
           continue;
@@ -2238,7 +2292,28 @@ export class CasimirD3D12Renderer {
     this._debugView = Object.hasOwn(DEBUG_VIEWS, options.debugView)
       ? options.debugView
       : 'final';
-    this._giMode = options.giMode ?? 'auto';
+    this._enhanceTier = normalizeEnhanceTier(options.enhanceTier);
+    const explicitLayer2 = options.layer2 != null;
+    const layer2 = { ...normalizeLayer2(options.layer2) };
+    if (!explicitLayer2) {
+      if (options.enableVolumetric === true) layer2.volumetric = true;
+      if (options.enablePostProcessing === true &&
+          options.enableBloom === true) {
+        layer2.extraBloom = true;
+      }
+      if (options.upscaler === 'dlss_rr' || options.upscaler === 'fsr3' ||
+          options.upscaler === 'auto') {
+        layer2.superResolution = options.upscaler !== 'off';
+      }
+      if (options.enableDlssRayReconstruction === true) {
+        layer2.superResolution = true;
+        layer2.dlssRr = true;
+      }
+    }
+    this._layer2 = normalizeLayer2(layer2);
+    this._giMode = options.giMode ?? (
+      this._layer2.restirGi ? 'auto' : 'off'
+    );
     this._exposure = Number.isFinite(options.exposure) ? options.exposure : 1.15;
     this._clearColor = [0.012, 0.020, 0.035];
     this._clearColorExplicit = false;
@@ -2265,20 +2340,20 @@ export class CasimirD3D12Renderer {
       : 0.08;
     this._postProcess = {
       bloomThreshold: 1.0,
-      bloomStrength: 0.075,
+      bloomStrength: this._layer2.extraBloom ? 0.075 : 0,
       bloomLevels: 4,
       vignette: 0.12,
       filmGrain: 0.008,
     };
     this._bloom = {
-      enabled: true,
+      enabled: this._layer2.extraBloom,
       threshold: 1.0,
       strength: 0.075,
       radius: 1.0,
       knee: 0.5,
     };
     this._bloomExplicitlyConfigured = false;
-    this._bloomActiveThisFrame = true;
+    this._bloomActiveThisFrame = this._layer2.extraBloom;
     this._colorGrading = {
       lift: [0, 0, 0],
       gamma: [1, 1, 1],
@@ -2307,7 +2382,7 @@ export class CasimirD3D12Renderer {
     this._dustClockOriginMs =
       globalThis.performance?.now?.() ?? Date.now();
     this._useBinaryFastPath = options.useBinaryFastPath !== false;
-    this._enableVolumetric = options.enableVolumetric !== false;
+    this._enableVolumetric = this._layer2.volumetric;
     this._configuredVolumetric = this._enableVolumetric;
     this._scenePassTier = 'full';
     this._enablePostProcessing = options.enablePostProcessing !== false;
@@ -2322,13 +2397,18 @@ export class CasimirD3D12Renderer {
       submit: 0,
     };
     this._enableDlssRayReconstruction =
-      options.enableDlssRayReconstruction !== false;
+      this._layer2.dlssRr && this._layer2.superResolution;
     this._dlssMode = Number.isInteger(Number(options.dlssMode))
       ? Math.max(1, Math.min(4, Number(options.dlssMode)))
       : 1;
-    this._upscaler = ['auto', 'dlss_rr', 'fsr3', 'off'].includes(options.upscaler)
+    const requestedUpscaler = ['auto', 'dlss_rr', 'fsr3', 'off'].includes(
+      options.upscaler,
+    )
       ? options.upscaler
-      : 'auto';
+      : (this._layer2.superResolution ? 'auto' : 'off');
+    this._upscaler = this._layer2.superResolution
+      ? requestedUpscaler
+      : 'off';
     this._upscalerQuality = UPSCALER_QUALITY_VALUES.includes(
       options.upscalerQuality,
     )
@@ -2407,6 +2487,8 @@ export class CasimirD3D12Renderer {
     this._initialized = false;
     this._pendingPipelineModules = null;
     this._resourceWarmup = 0;
+    this._lastGraphicsSettingsSignature = '';
+    this._hostLayer2Managed = false;
     this._warmupListener =
       typeof options.onWarmupProgress === 'function'
         ? options.onWarmupProgress
@@ -4664,10 +4746,115 @@ export class CasimirD3D12Renderer {
     this._applyEnhanceLevel();
   }
 
+  setEnhanceTier(tier) {
+    this._enhanceTier = normalizeEnhanceTier(tier);
+    this.resetHistory();
+    return this._enhanceTier;
+  }
+
+  applyGraphicsSettings(settings = {}) {
+    if (!settings || typeof settings !== 'object') {
+      return { ...this._layer2 };
+    }
+    return this.setLayer2({
+      rtao: settings.ao === 'dxr',
+      restirGi: settings.gi === 'dxr' || settings.gi === 'ssgi',
+      dxrReflections:
+        settings.reflections === 'dxr' ||
+        settings.reflections === 'ssr',
+      superResolution:
+        settings.upscaler === 'dlss' ||
+        settings.upscaler === 'fsr' ||
+        (settings.dlssRr != null && settings.dlssRr !== 'off'),
+      dlssRr:
+        settings.dlssRr != null && settings.dlssRr !== 'off',
+    });
+  }
+
+  _refreshLayer2FromHost() {
+    if (!this.isNative || typeof this._host.getGraphicsSettings !== 'function') {
+      return;
+    }
+    const settings = this._host.getGraphicsSettings();
+    if (!settings || typeof settings !== 'object') return;
+    const signature = JSON.stringify([
+      settings.ao,
+      settings.gi,
+      settings.reflections,
+      settings.upscaler,
+      settings.dlssRr,
+    ]);
+    if (signature === this._lastGraphicsSettingsSignature) return;
+    this._lastGraphicsSettingsSignature = signature;
+    const requestsLayer2 =
+      settings.ao === 'dxr' ||
+      settings.gi === 'dxr' ||
+      settings.gi === 'ssgi' ||
+      settings.reflections === 'dxr' ||
+      settings.reflections === 'ssr' ||
+      settings.upscaler === 'dlss' ||
+      settings.upscaler === 'fsr' ||
+      (settings.dlssRr != null && settings.dlssRr !== 'off');
+    if (!requestsLayer2 && !this._hostLayer2Managed) return;
+    this._hostLayer2Managed = requestsLayer2;
+    this.applyGraphicsSettings(settings);
+  }
+
+  setLayer2(layer2 = {}) {
+    this._layer2 = normalizeLayer2({
+      ...this._layer2,
+      ...(layer2 && typeof layer2 === 'object' ? layer2 : {}),
+    });
+    this._enhanceTier =
+      layer2Bits(this._layer2) === 0 ? 'baseline_d3d12' : 'enhanced';
+    this._configuredVolumetric = this._layer2.volumetric;
+    this._enableVolumetric = this._layer2.volumetric;
+    this._enableDlssRayReconstruction =
+      this._layer2.dlssRr && this._layer2.superResolution;
+    this._dlssRrAvailable =
+      this.isNative && this._enableDlssRayReconstruction;
+    if (!this._layer2.superResolution) {
+      this._upscaler = 'off';
+    } else if (this._upscaler === 'off') {
+      this._upscaler = 'auto';
+    }
+    if (!this._bloomExplicitlyConfigured) {
+      this._bloom.enabled = this._layer2.extraBloom;
+      this._postProcess.bloomStrength =
+        this._layer2.extraBloom ? this._bloom.strength : 0;
+    }
+    this._bloomActiveThisFrame = this._bloom.enabled;
+    this._scenePassTierScene = null;
+    this._scenePassTierFrame = -Infinity;
+    if (this._bridge) {
+      this._bridge._rayTracingEnabled =
+        this._layer2.restirGi ||
+        this._layer2.dxrReflections ||
+        this._layer2.rtao ||
+        this._layer2.dxrShadows;
+      this._bridge._jitterEnabled = this._upscaler !== 'off';
+    }
+    this.resetHistory();
+    return { ...this._layer2 };
+  }
+
   setUpscaler(mode, quality = this._upscalerQuality) {
-    this._upscaler = ['auto', 'dlss_rr', 'fsr3', 'off'].includes(mode)
+    const nextUpscaler = ['auto', 'dlss_rr', 'fsr3', 'off'].includes(mode)
       ? mode
       : 'auto';
+    if (nextUpscaler !== 'off' && !this._layer2.superResolution) {
+      this._layer2 = normalizeLayer2({
+        ...this._layer2,
+        superResolution: true,
+        dlssRr: this._layer2.dlssRr || nextUpscaler === 'dlss_rr',
+      });
+      this._enhanceTier = 'enhanced';
+    }
+    this._upscaler = nextUpscaler;
+    this._enableDlssRayReconstruction =
+      this._layer2.dlssRr && this._layer2.superResolution;
+    this._dlssRrAvailable =
+      this.isNative && this._enableDlssRayReconstruction;
     this._upscalerQuality = UPSCALER_QUALITY_VALUES.includes(quality)
       ? quality
       : 'auto';
@@ -4742,12 +4929,23 @@ export class CasimirD3D12Renderer {
   }
 
   _resolveScenePassTier(scene) {
+    const layer2RayTracing =
+      this._layer2.restirGi ||
+      this._layer2.dxrReflections ||
+      this._layer2.rtao ||
+      this._layer2.dxrShadows;
+    const sceneRequestsRayTracing =
+      scene?.userData?.casimirRayTracing === true ||
+      this._giMode === 'custom' ||
+      typeof this._customGiPass === 'function';
     if (this._forcedScenePassTier) {
-      this._scenePassTier = this._forcedScenePassTier;
+      this._scenePassTier = layer2RayTracing || sceneRequestsRayTracing
+        ? this._forcedScenePassTier
+        : 'raster_light';
       this._scenePassTierScene = scene;
       this._scenePassTierFrame = this._frameIndex;
       this._bloomActiveThisFrame = this._bloom.enabled &&
-        (this._forcedScenePassTier !== 'raster_light' ||
+        (this._scenePassTier !== 'raster_light' ||
          this._bloomExplicitlyConfigured);
       return this._scenePassTier;
     }
@@ -4809,16 +5007,15 @@ export class CasimirD3D12Renderer {
         }
       });
     }
-    explicitRayTracing =
-      scene?.userData?.casimirRayTracing === true ||
-      this._giMode === 'custom' ||
-      typeof this._customGiPass === 'function';
+    explicitRayTracing = sceneRequestsRayTracing;
     if (!renderableCount || !semanticMaterialCount) {
       supportedRasterScene = false;
     }
-    let tier = 'full';
-    if (supportedRasterScene &&
-        !explicitRayTracing &&
+    let tier = 'raster_light';
+    if (supportedRasterScene && layer2RayTracing) {
+      tier = 'full';
+    } else if (supportedRasterScene &&
+        explicitRayTracing &&
         renderableCount <= 512 &&
         lightCount <= 4) {
       tier = hasShadowCastingLight ? 'raster_dxr' : 'raster_light';
@@ -4861,7 +5058,13 @@ export class CasimirD3D12Renderer {
         },
       ].slice(-32);
     }
-    this._forcedScenePassTier = config.scenePassTier;
+    const layer2RayTracing =
+      this._layer2.restirGi ||
+      this._layer2.dxrReflections ||
+      this._layer2.rtao ||
+      this._layer2.dxrShadows;
+    this._forcedScenePassTier =
+      layer2RayTracing ? config.scenePassTier : 'raster_light';
     this._enableVolumetric =
       config.volumetric && this._configuredVolumetric;
     this._enablePostProcessing = this._configuredPostProcessing;
@@ -4871,7 +5074,7 @@ export class CasimirD3D12Renderer {
     this._scenePassTierScene = null;
     this._scenePassTierFrame = -Infinity;
     if (this._bridge) {
-      this._bridge._rayTracingEnabled = profile !== 'A';
+      this._bridge._rayTracingEnabled = layer2RayTracing;
     }
     this.resetHistory();
     return profile;
@@ -5066,6 +5269,55 @@ export class CasimirD3D12Renderer {
     return this._recordTarget ?? null;
   }
 
+  _ensureDfgLutTexture() {
+    if (!this.isNative || this._dfgLutTexture) {
+      return this._dfgLutTexture;
+    }
+    const bytes = createDfgLutBytes(globalThis);
+    if (bytes.byteLength !== 16 * 16 * 2 * 2) {
+      throw new Error(
+        `DFG LUT payload must be 1024 bytes, got ${bytes.byteLength}`,
+      );
+    }
+    const texture = this._gpu.createTexture({
+      width: 16,
+      height: 16,
+      format: 'rg16float',
+      mipLevels: 1,
+      arrayLayers: 1,
+      usage: CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.COPY_DST,
+    });
+    if (!texture?.handle) {
+      throw new Error('DFG LUT texture allocation failed');
+    }
+    const uploaded = this._gpu.writeTexture(
+      texture,
+      {
+        width: 16,
+        height: 16,
+        bytesPerRow: 16 * 4,
+      },
+      bytes,
+    );
+    if (!uploaded) {
+      this._gpu.destroy?.(texture);
+      throw new Error('DFG LUT texture upload failed');
+    }
+    texture.width = 16;
+    texture.height = 16;
+    this._dfgLutBytes = bytes;
+    this._dfgLutTexture = texture;
+    this._dfgLutSrv = Number(
+      this._gpu.getDescriptorIndex(texture, 'srv'),
+    ) >>> 0;
+    if (!this._dfgLutSrv) {
+      this._gpu.destroy?.(texture);
+      this._dfgLutTexture = null;
+      throw new Error('DFG LUT SRV allocation failed');
+    }
+    return texture;
+  }
+
   _createTexture(width, height, format, usage) {
     return this._gpu.createTexture({
       width,
@@ -5143,6 +5395,7 @@ export class CasimirD3D12Renderer {
 
   _createNativeResources(targetsOnly = false) {
     this._gpu.clearLastError?.();
+    this._ensureDfgLutTexture();
     const outputWidth = Math.max(1, Math.floor(this._width * this._pixelRatio));
     const outputHeight = Math.max(1, Math.floor(this._height * this._pixelRatio));
     this._resolvedUpscalerQuality =
@@ -6801,6 +7054,12 @@ export class CasimirD3D12Renderer {
         Number(plane?.constant) || 0,
       ], FRAME_OFFSET.clippingPlanes + index * 16);
     }
+    view.setUint32(FRAME_OFFSET.dfgLutSrv, this._dfgLutSrv || 0, true);
+    view.setUint32(
+      FRAME_OFFSET.layer2Flags,
+      layer2Bits(this._layer2),
+      true,
+    );
     void diCurrentBuffer;
     void diPreviousBuffer;
     return {
@@ -8341,11 +8600,17 @@ export class CasimirD3D12Renderer {
         this._targetHeight;
       this._ensureScenePmremEnvironment(scene);
     }
+    if ((this._frameIndex % 30) === 0) {
+      this._refreshLayer2FromHost();
+    }
     const profileStart = performance.now();
     this._resolveScenePassTier(scene);
     if (this._bridge) {
       this._bridge._rayTracingEnabled =
-        this._scenePassTier !== 'raster_light';
+        this._layer2.restirGi ||
+        this._layer2.dxrReflections ||
+        this._layer2.rtao ||
+        this._layer2.dxrShadows;
     }
     const frame = this._bridge.sync(scene, camera);
     const profileAfterSync = performance.now();
@@ -8721,6 +8986,9 @@ export class CasimirD3D12Renderer {
         spriteCount: 0,
         lineSegmentCount: 0,
         bloomEnabled: this._bloom.enabled,
+        enhanceTier: this._enhanceTier,
+        layer2: { ...this._layer2 },
+        layer2Flags: layer2Bits(this._layer2),
         bloomPassMs: 0,
         textureInPlaceUpdates: 0,
         ownedAutoTextureCount: 0,
@@ -8904,6 +9172,9 @@ export class CasimirD3D12Renderer {
       spriteCount: this._stats.spriteCount || 0,
       lineSegmentCount: this._stats.lineSegmentCount || 0,
       bloomEnabled: this._bloom.enabled,
+      enhanceTier: this._enhanceTier,
+      layer2: { ...this._layer2 },
+      layer2Flags: layer2Bits(this._layer2),
       bloomPassMs,
       textureInPlaceUpdates: this._stats.textureInPlaceUpdates || 0,
       ownedAutoTextureCount: this._stats.ownedAutoTextureCount || 0,
@@ -9078,6 +9349,7 @@ export class CasimirD3D12Renderer {
         this._dynamicCubeCapture = null;
       }
       for (const resource of [
+        this._dfgLutTexture,
         ...this._frameUniformSlots,
         this._dynamicFrameUniformBuffer,
         this._visibleArgsBuffer,
@@ -9119,6 +9391,9 @@ export class CasimirD3D12Renderer {
       ]) {
         if (resource) this._gpu.destroy(resource);
       }
+      this._dfgLutTexture = null;
+      this._dfgLutSrv = 0;
+      this._dfgLutBytes = null;
       try {
         if (this._wgpuOwnsDevice) {
           this._wgpuContext?.unconfigure?.();

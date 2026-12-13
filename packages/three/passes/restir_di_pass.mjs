@@ -79,7 +79,7 @@ uint CasimirReSTIRSampleLight(
         candidateLight, worldPosition, candidateLightDirection,
         candidateDistance);
     candidateWeight *= CasimirLuminance(CasimirEvaluateDirectLight(
-        candidateLight, worldPosition, normal, viewDirection, albedo,
+        frame, candidateLight, worldPosition, normal, viewDirection, albedo,
         metallic, roughness, f0, intensityScale));
     candidateWeight = min(candidateWeight, 1.0e6);
     totalWeight += candidateWeight;

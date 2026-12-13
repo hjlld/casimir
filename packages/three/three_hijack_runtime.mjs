@@ -772,6 +772,30 @@ export class ThreeHijackController {
       casimirRendererOptions: isObject(options.casimirRendererOptions)
         ? { ...options.casimirRendererOptions }
         : {},
+      detectedObjects: isObject(options.detectedObjects)
+        ? {
+          cubeCameras: Array.isArray(options.detectedObjects.cubeCameras)
+            ? options.detectedObjects.cubeCameras.slice(0, 64)
+            : [],
+          pmremGenerators:
+            Array.isArray(options.detectedObjects.pmremGenerators)
+              ? options.detectedObjects.pmremGenerators.slice(0, 64)
+              : [],
+          effectComposers:
+            Array.isArray(options.detectedObjects.effectComposers)
+              ? options.detectedObjects.effectComposers.slice(0, 64)
+              : [],
+          renderPipelines:
+            Array.isArray(options.detectedObjects.renderPipelines)
+              ? options.detectedObjects.renderPipelines.slice(0, 64)
+              : [],
+        }
+        : {
+          cubeCameras: [],
+          pmremGenerators: [],
+          effectComposers: [],
+          renderPipelines: [],
+        },
       captureChannels: (
         Array.from(new Set(
           (Array.isArray(options.captureChannels)
@@ -803,6 +827,7 @@ export class ThreeHijackController {
     this._contextCanvases = new Set();
     this._contextGate = null;
     this._cubeCameraPatches = [];
+    this._ledgerCubeCameras = new WeakSet();
     this._multiCanvasBypass = false;
     this._isThreeHijackController = true;
   }
@@ -854,7 +879,35 @@ export class ThreeHijackController {
     if (this._options.captureChannels.includes('window-three')) {
       this._installWindowThreeChannel();
     }
+    this.adoptDetectedObjects(this._options.detectedObjects);
     return this;
+  }
+
+  adoptDetectedObjects(objects = {}) {
+    const entry = [...this._renderers.values()]
+      .filter((candidate) => !candidate.disposed)
+      .sort((left, right) =>
+        Number(right.nativeBudgetAllowed) -
+          Number(left.nativeBudgetAllowed) ||
+        scenePixelArea(right.renderer) - scenePixelArea(left.renderer),
+      )[0];
+    if (!entry) return 0;
+    let adopted = 0;
+    for (const cubeCamera of objects?.cubeCameras ?? []) {
+      if (!cubeCamera ||
+          (cubeCamera.isCubeCamera !== true &&
+           cubeCamera.type !== 'CubeCamera')) {
+        continue;
+      }
+      if (!this._ledgerCubeCameras.has(cubeCamera)) {
+        this._ledgerCubeCameras.add(cubeCamera);
+      }
+      this._patchCubeCameraPrototype(entry, cubeCamera);
+      entry.detectedCubeCameras.add(cubeCamera);
+      entry.pendingLedgerCubeCapture = true;
+      adopted++;
+    }
+    return adopted;
   }
 
   _installCanvasContextGate() {
@@ -986,6 +1039,8 @@ export class ThreeHijackController {
         steadyFastPathActive: entry.steadyFastPathActive,
         hybridImportCount: entry.hybridImports.size,
         hybridImportFailures: entry.hybridImportFailures,
+        detectedCubeCameraCount: entry.detectedCubeCameras.size,
+        pendingLedgerCubeCapture: entry.pendingLedgerCubeCapture === true,
         renderPhaseMs: { ...entry.renderPhaseMs },
         silentDropCount: 0,
         unsupportedSignals: [...entry.unsupportedSignals],
@@ -1029,6 +1084,35 @@ export class ThreeHijackController {
         ...this._options.casimirRendererOptions,
         ...partialOptions.casimirRendererOptions,
       };
+      for (const entry of this._renderers.values()) {
+        const rendererOptions = this._options.casimirRendererOptions;
+        entry.casimirRenderer?.setEnhanceTier?.(
+          rendererOptions.enhanceTier,
+        );
+        if (isObject(rendererOptions.layer2)) {
+          entry.casimirRenderer?.setLayer2?.(rendererOptions.layer2);
+        }
+      }
+    }
+    if (isObject(partialOptions.detectedObjects)) {
+      this._options.detectedObjects = {
+        cubeCameras: Array.isArray(partialOptions.detectedObjects.cubeCameras)
+          ? partialOptions.detectedObjects.cubeCameras.slice(0, 64)
+          : this._options.detectedObjects.cubeCameras,
+        pmremGenerators:
+          Array.isArray(partialOptions.detectedObjects.pmremGenerators)
+            ? partialOptions.detectedObjects.pmremGenerators.slice(0, 64)
+            : this._options.detectedObjects.pmremGenerators,
+        effectComposers:
+          Array.isArray(partialOptions.detectedObjects.effectComposers)
+            ? partialOptions.detectedObjects.effectComposers.slice(0, 64)
+            : this._options.detectedObjects.effectComposers,
+        renderPipelines:
+          Array.isArray(partialOptions.detectedObjects.renderPipelines)
+            ? partialOptions.detectedObjects.renderPipelines.slice(0, 64)
+            : this._options.detectedObjects.renderPipelines,
+      };
+      this.adoptDetectedObjects(this._options.detectedObjects);
     }
     for (const entry of this._renderers.values()) {
       entry.inspectedFrame = -Infinity;
@@ -1104,6 +1188,8 @@ export class ThreeHijackController {
       captureScene: null,
       captureCamera: null,
       capturedScenes: [],
+      detectedCubeCameras: new Set(),
+      pendingLedgerCubeCapture: false,
       legacyLightsFlag: false,
       legacyProbe: new Map(),
       pmremCache: new WeakMap(),
@@ -1148,6 +1234,7 @@ export class ThreeHijackController {
         rendererCount: this._renderers.size,
       }));
     } catch {}
+    this.adoptDetectedObjects(this._options.detectedObjects);
     return entry;
   }
 
@@ -1876,10 +1963,20 @@ export class ThreeHijackController {
   _renderRenderer(entry, scene, camera) {
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
-    const cubeCamera = camera?.parent?.isCubeCamera === true ||
-        camera?.parent?.type === 'CubeCamera'
-      ? camera.parent
-      : null;
+    const ledgerCube = [...entry.detectedCubeCameras]
+      .find((candidate) =>
+        candidate === camera ||
+        candidate?.parent === camera ||
+        Array.isArray(candidate?.children) &&
+          candidate.children.includes(camera));
+    const cubeCamera =
+      camera?.isCubeCamera === true ||
+      camera?.type === 'CubeCamera'
+        ? camera
+        : (camera?.parent?.isCubeCamera === true ||
+            camera?.parent?.type === 'CubeCamera'
+            ? camera.parent
+            : ledgerCube);
     if (cubeCamera && this._mode !== 'off') {
       this._patchCubeCameraPrototype(entry, cubeCamera);
       if (entry.casimirRenderer) {
@@ -1900,6 +1997,24 @@ export class ThreeHijackController {
         }
         if (face > 0 && face < 6) return undefined;
       }
+    }
+    if (!cubeCamera &&
+        entry.pendingLedgerCubeCapture === true &&
+        entry.initialized &&
+        scene &&
+        entry.casimirRenderer?.nativeCubeCameraSupported === true) {
+      let pending = false;
+      for (const detectedCamera of entry.detectedCubeCameras) {
+        this._patchCubeCameraPrototype(entry, detectedCamera);
+        if (!entry.casimirRenderer.requestCubeCameraUpdate(
+          entry.renderer,
+          scene,
+          detectedCamera,
+        )) {
+          pending = true;
+        }
+      }
+      entry.pendingLedgerCubeCapture = pending;
     }
     if (entry.nativePassthrough === true) {
       if (scene) entry.captureScene = scene;

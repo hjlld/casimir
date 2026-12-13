@@ -8,6 +8,7 @@ cbuffer CasimirPmremParams : register(b0) {
 SamplerState CasimirPmremLinearClamp : register(s0);
 
 static const float CasimirPmremPi = 3.14159265359;
+groupshared float3 CasimirPmremLds[6][8][8];
 
 float2 CasimirPmremFaceUv(uint face, float3 direction) {
   float2 uv;
@@ -52,6 +53,41 @@ float3 CasimirPmremCubeLookup(
       CasimirPmremLinearClamp,
       float3(flipX ? -direction.x : direction.x, direction.y, direction.z),
       mip).rgb;
+}
+
+float3 CasimirPmremLdsLookup(float3 direction) {
+  float3 d = normalize(direction);
+  float3 a = abs(d);
+  uint face;
+  float2 uv;
+  if (a.x >= a.y && a.x >= a.z) {
+    if (d.x >= 0.0) {
+      face = 0u;
+      uv = float2(-d.z, -d.y) / max(a.x, 1.0e-6);
+    } else {
+      face = 1u;
+      uv = float2(d.z, -d.y) / max(a.x, 1.0e-6);
+    }
+  } else if (a.y >= a.z) {
+    if (d.y >= 0.0) {
+      face = 2u;
+      uv = float2(d.x, d.z) / max(a.y, 1.0e-6);
+    } else {
+      face = 3u;
+      uv = float2(d.x, -d.z) / max(a.y, 1.0e-6);
+    }
+  } else {
+    if (d.z >= 0.0) {
+      face = 4u;
+      uv = float2(d.x, -d.y) / max(a.z, 1.0e-6);
+    } else {
+      face = 5u;
+      uv = float2(-d.x, -d.y) / max(a.z, 1.0e-6);
+    }
+  }
+  uint x = min((uint)floor(saturate(uv.x * 0.5 + 0.5) * 8.0), 7u);
+  uint y = min((uint)floor(saturate(uv.y * 0.5 + 0.5) * 8.0), 7u);
+  return CasimirPmremLds[face][y][x];
 }
 
 float CasimirPmremRadicalInverse(uint bits) {
@@ -142,9 +178,58 @@ void PMREM_GGX_PREFILTER_CS(uint3 threadId : SV_DispatchThreadID) {
       (float2(threadId.xy) + 0.5) / max(float(faceSize), 1.0);
   const float3 normal = CasimirPmremFaceDirection(threadId.z, uv);
   const float roughness = min(float(destinationMip) * 0.2, 1.0);
+  const uint localFace = threadId.z % 6u;
+  const float2 ldsUv =
+      (float2(threadId.xy & 7u) + 0.5) / 8.0;
+  const float3 ldsDirection =
+      CasimirPmremFaceDirection(localFace, ldsUv);
+  if (destinationMip >= 3u) {
+    CasimirPmremLds[localFace][threadId.y & 7u][threadId.x & 7u] =
+        CasimirPmremCubeLookup(
+            source,
+            ldsDirection,
+            float(min(sourceMip + 2u, 5u)),
+            flipX);
+  }
+  if (destinationMip >= 3u) GroupMemoryBarrierWithGroupSync();
   if (destinationMip == 0u) {
     destination[threadId] = float4(
         CasimirPmremCubeLookup(source, normal, float(sourceMip), flipX),
+        1.0);
+    return;
+  }
+  if (destinationMip >= 3u) {
+    const float alpha = roughness * roughness;
+    const float alpha2 = alpha * alpha;
+    float3 roughAccumulated = 0.0;
+    float roughWeightSum = 0.0;
+    for (uint face = 0u; face < 3u; ++face) {
+      for (uint y = 0u; y < 8u; ++y) {
+        for (uint x = 0u; x < 8u; ++x) {
+          float2 faceUv =
+              (float2(x, y) + 0.5) * (2.0 / 8.0) - 1.0;
+          float3 texelDirection =
+              face == 0u
+                  ? float3(1.0, faceUv)
+                  : (face == 1u
+                      ? float3(faceUv.x, 1.0, faceUv.y)
+                      : float3(faceUv, 1.0));
+          float invDistance = rsqrt(dot(faceUv, faceUv) + 1.0);
+          float nDotL = dot(normal, texelDirection);
+          if (nDotL < 0.0) texelDirection = -texelDirection;
+          nDotL = abs(nDotL) * invDistance;
+          float d = alpha2 + 1.0 +
+              (alpha2 - 1.0) * nDotL;
+          float weight = nDotL * invDistance * invDistance *
+              invDistance / max(d * d, 1.0e-6);
+          roughAccumulated +=
+              CasimirPmremLdsLookup(texelDirection) * weight;
+          roughWeightSum += weight;
+        }
+      }
+    }
+    destination[threadId] = float4(
+        roughAccumulated / max(roughWeightSum, 1.0e-6),
         1.0);
     return;
   }
@@ -188,6 +273,16 @@ void PMREM_IRRADIANCE_CS(uint3 threadId : SV_DispatchThreadID) {
   const float2 uv =
       (float2(threadId.xy) + 0.5) / max(float(faceSize), 1.0);
   const float3 normal = CasimirPmremFaceDirection(threadId.z, uv);
+  const uint localFace = threadId.z % 6u;
+  const float2 ldsUv =
+      (float2(threadId.xy & 7u) + 0.5) / 8.0;
+  CasimirPmremLds[localFace][threadId.y & 7u][threadId.x & 7u] =
+      CasimirPmremCubeLookup(
+          source,
+          CasimirPmremFaceDirection(localFace, ldsUv),
+          float(min(sourceMip + 2u, 5u)),
+          flipX);
+  GroupMemoryBarrierWithGroupSync();
   float3 tangent;
   float3 bitangent;
   CasimirPmremTangentBasis(normal, tangent, bitangent);
@@ -202,8 +297,7 @@ void PMREM_IRRADIANCE_CS(uint3 threadId : SV_DispatchThreadID) {
         tangent * (cos(phi) * sinTheta) +
         bitangent * (sin(phi) * sinTheta) +
         normal * cosTheta);
-    accumulated += CasimirPmremCubeLookup(
-        source, direction, float(sourceMip), flipX);
+    accumulated += CasimirPmremLdsLookup(direction);
   }
   destination[threadId] = float4(
       accumulated / max(float(sampleCount), 1.0),
