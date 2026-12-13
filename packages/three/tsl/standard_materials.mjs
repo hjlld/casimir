@@ -1133,10 +1133,15 @@ export function buildGlassForwardShader() {
       const physicalFresnel = iorF0.add(
         float(1).sub(iorF0).mul(float(1).sub(facing).pow(5)),
       );
+      const tracedGlassReflection = select(
+        hit,
+        reflection.rgb.max(0),
+        baseGlassColor,
+      );
       const glassColor = mix(
         baseGlassColor,
         baseGlassColor.mul(float(1).sub(transmission.mul(0.55)))
-          .add(reflection.rgb.mul(transmission)),
+          .add(tracedGlassReflection.mul(transmission)),
         transmission,
       );
       const physicalAlpha = saturate(

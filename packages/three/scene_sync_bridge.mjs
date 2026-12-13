@@ -4287,6 +4287,12 @@ export class SceneSyncBridge {
       envMapIsCube: environmentUpload?.isCube === true,
       bgMapCubeXFlip: backgroundUpload?.cubeXFlip === true,
       envMapCubeXFlip: environmentUpload?.cubeXFlip === true,
+      environmentPmremTableSrv:
+        Number(environmentUpload?.pmremTableSrv) >>> 0,
+      environmentPmremFlags:
+        Number(environmentUpload?.pmremFlags) >>> 0,
+      environmentPmremVersion:
+        Number(environmentUpload?.pmremVersion) >>> 0,
       backgroundExternalSignature:
         externalEnvironmentSignature(backgroundTexture),
       environmentExternalSignature:

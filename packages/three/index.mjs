@@ -12,6 +12,13 @@ export {
 export { DirectStorageLoader } from './direct_storage_loader.mjs';
 export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
 export { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
+export { CasimirPMREMGenerator } from './pmrem_generator.mjs';
+export {
+  PMREM_HLSL,
+  PMREM_CUBE_FACE_COUNT,
+  PMREM_ROUGHNESS_LODS,
+  createPmremDispatchPlan,
+} from './passes/pmrem_compute_pass.mjs';
 export {
   installThreeHijack,
   ThreeHijackController,

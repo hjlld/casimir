@@ -2610,6 +2610,80 @@ export class ThreeHijackController {
         });
       } catch {}
     }
+    const OriginalPMREM = namespace.PMREMGenerator;
+    if (typeof OriginalPMREM === 'function') {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        namespace,
+        'PMREMGenerator',
+      );
+      try {
+        const WrappedPMREM = function CasimirHijackedPMREMGenerator(
+          ...args
+        ) {
+          if (!new.target) {
+            throw new TypeError(
+              "Class constructor PMREMGenerator cannot be invoked " +
+              "without 'new'",
+            );
+          }
+          const instance = Reflect.construct(OriginalPMREM, args, new.target);
+          const sourceRenderer = instance._renderer ?? instance.renderer;
+          const entry = [...controller._renderers.values()].find(
+            (candidate) => candidate.renderer === sourceRenderer,
+          );
+          let nativeGenerator = null;
+          try {
+            nativeGenerator =
+              entry?.casimirRenderer?.createPmremGenerator?.() ?? null;
+          } catch {
+            nativeGenerator = null;
+          }
+          if (nativeGenerator) {
+            for (const method of [
+              'fromEquirectangular',
+              'fromCubemap',
+              'fromScene',
+            ]) {
+              if (typeof instance[method] !== 'function') continue;
+              const original = instance[method].bind(instance);
+              instance[method] = (...methodArgs) => {
+                const result = nativeGenerator[method](...methodArgs);
+                return result ?? original(...methodArgs);
+              };
+            }
+            const originalDispose =
+              typeof instance.dispose === 'function'
+                ? instance.dispose.bind(instance)
+                : null;
+            instance.dispose = () => {
+              nativeGenerator.dispose();
+              originalDispose?.();
+            };
+            instance.casimirNativePmrem = nativeGenerator;
+          }
+          return instance;
+        };
+        WrappedPMREM.prototype = OriginalPMREM.prototype;
+        Object.setPrototypeOf(WrappedPMREM, OriginalPMREM);
+        Object.defineProperty(WrappedPMREM, 'name', {
+          configurable: true,
+          value: OriginalPMREM.name || 'PMREMGenerator',
+        });
+        Object.defineProperty(namespace, 'PMREMGenerator', {
+          configurable: descriptor?.configurable ?? true,
+          enumerable: descriptor?.enumerable ?? false,
+          writable: descriptor?.writable ?? true,
+          value: WrappedPMREM,
+        });
+        patched.push({
+          namespace,
+          rendererName: 'PMREMGenerator',
+          Original: OriginalPMREM,
+          Wrapped: WrappedPMREM,
+          descriptor,
+        });
+      } catch {}
+    }
     if (patched.length === 0) return namespace;
     this._threeNamespaces.set(namespace, {
       namespace,

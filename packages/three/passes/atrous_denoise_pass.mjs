@@ -317,7 +317,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float horizon = CasimirCompositeHorizon(
       normal, viewDirection, roughness, ao);
   float4 gi = giDenoised.Load(pixel);
-  float3 reflection = reflectionDenoised.Load(pixel).rgb;
+  float4 reflectionSample = reflectionDenoised.Load(pixel);
+  float3 reflection = reflectionSample.rgb;
+  float reflectionMiss = reflectionSample.a >= 999.0 ? 1.0 : 0.0;
   float3 restirDirect =
       directDenoised.Load(pixel).rgb * albedo / CasimirCompositePi;
   float contactAo = saturate(ao * gi.a);
@@ -344,11 +346,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       (1.0 - metallic) * albedo * indirectAo;
   if ((environmentFlags & 1u) != 0u) {
     hemisphereAmbient += asfloat(frame.Load3(992u)) *
-        ambientFill * (1.0 - metallic) * albedo * indirectAo;
+        (1.0 - metallic) * albedo * indirectAo;
   }
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
   float3 reflectionRadiance = reflection;
+  float3 clearcoatRadiance = 0.0;
   float3 legacyReflection = 0.0;
   uint legacyCombine = 0u;
   float legacyReflectivity = 0.0;
@@ -383,6 +386,13 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             CasimirCubeDirection(
                 materialReflection, (materialEnvFlags & 16u) != 0u),
             materialLod).rgb;
+        if (clearcoat > 0.01) {
+          clearcoatRadiance = materialCube.SampleLevel(
+              CasimirLinearClamp,
+              CasimirCubeDirection(
+                  materialReflection, (materialEnvFlags & 16u) != 0u),
+              clearcoatRoughness * 5.0).rgb;
+        }
       } else {
         Texture2D<float4> materialEquirect = ResourceDescriptorHeap[
             NonUniformResourceIndex(materialEnvSrv)];
@@ -390,8 +400,15 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             CasimirLinearClamp,
             CasimirEquirectangularUv(materialReflection),
             materialLod).rgb;
+        if (clearcoat > 0.01) {
+          clearcoatRadiance = materialEquirect.SampleLevel(
+              CasimirLinearClamp,
+              CasimirEquirectangularUv(materialReflection),
+              clearcoatRoughness * 5.0).rgb;
+        }
       }
       materialSpecular *= envIntensity;
+      clearcoatRadiance *= envIntensity;
       if (legacyReflectionMaterial) {
         legacyCombine = (materialEnvFlags >> 3u) & 3u;
         legacyReflectivity =
@@ -412,34 +429,91 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         lerp(reflectionDirection, normal, roughness * roughness));
     float3 environmentSpecular;
     float3 environmentDiffuse;
+    float3 environmentClearcoat = 0.0;
+    uint environmentPmremTableSrv = frame.Load(1144u);
+    uint environmentPmremFlags = frame.Load(1148u);
     if ((environmentFlags & 32u) != 0u) {
       TextureCube<float4> environmentCube = ResourceDescriptorHeap[
           NonUniformResourceIndex(envMapSrv)];
-      environmentSpecular = environmentCube.SampleLevel(
+      bool hasPmremTable = environmentPmremTableSrv != 0u;
+      ByteAddressBuffer pmremTable = ResourceDescriptorHeap[
+          NonUniformResourceIndex(environmentPmremTableSrv)];
+      uint prefilteredSrv = envMapSrv;
+      uint irradianceSrv = envMapSrv;
+      uint clearcoatSrv = envMapSrv;
+      if (hasPmremTable) {
+        uint specularMip = min(
+            (uint)round(saturate(roughness) * 5.0), 5u);
+        uint clearcoatMip = min(
+            (uint)round(saturate(clearcoatRoughness) * 5.0), 5u);
+        prefilteredSrv = pmremTable.Load(specularMip * 4u);
+        clearcoatSrv = pmremTable.Load(clearcoatMip * 4u);
+        irradianceSrv = pmremTable.Load(24u);
+      }
+      TextureCube<float4> prefilteredCube = ResourceDescriptorHeap[
+          NonUniformResourceIndex(prefilteredSrv)];
+      environmentSpecular = prefilteredCube.SampleLevel(
           CasimirLinearClamp,
           CasimirCubeDirection(
               environmentSpecularDirection,
               (environmentFlags & 128u) != 0u),
-          roughness * roughness * 5.0).rgb * envIntensity;
-      environmentDiffuse = environmentCube.SampleLevel(
+          hasPmremTable ? 0.0 : roughness * 5.0).rgb * envIntensity;
+      if (hasPmremTable) {
+        TextureCube<float4> irradianceCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(irradianceSrv)];
+        environmentDiffuse = irradianceCube.SampleLevel(
+            CasimirLinearClamp,
+            CasimirCubeDirection(
+                normal, (environmentFlags & 128u) != 0u),
+            0.0).rgb * envIntensity;
+      } else {
+        environmentDiffuse = environmentCube.SampleLevel(
+            CasimirLinearClamp,
+            CasimirCubeDirection(normal, (environmentFlags & 128u) != 0u),
+            5.0).rgb * envIntensity;
+      }
+      environmentClearcoat = environmentCube.SampleLevel(
           CasimirLinearClamp,
-          CasimirCubeDirection(normal, (environmentFlags & 128u) != 0u),
-          5.0).rgb * envIntensity;
+          CasimirCubeDirection(
+              reflectionDirection, (environmentFlags & 128u) != 0u),
+          clearcoatRoughness * 5.0).rgb * envIntensity;
+      if (hasPmremTable) {
+        TextureCube<float4> clearcoatCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(clearcoatSrv)];
+        environmentClearcoat = clearcoatCube.SampleLevel(
+            CasimirLinearClamp,
+            CasimirCubeDirection(
+                reflectionDirection, (environmentFlags & 128u) != 0u),
+            0.0).rgb * envIntensity;
+      }
     } else {
       Texture2D<float4> environmentTexture = ResourceDescriptorHeap[
           NonUniformResourceIndex(envMapSrv)];
       environmentSpecular = environmentTexture.SampleLevel(
           CasimirLinearClamp,
           CasimirEquirectangularUv(environmentSpecularDirection),
-          0.0).rgb * envIntensity;
+          roughness * 5.0).rgb * envIntensity;
       environmentDiffuse = environmentTexture.SampleLevel(
           CasimirLinearClamp,
           CasimirEquirectangularUv(normal),
-          0.0).rgb * envIntensity;
+          5.0).rgb * envIntensity;
+      environmentClearcoat = environmentTexture.SampleLevel(
+          CasimirLinearClamp,
+          CasimirEquirectangularUv(reflectionDirection),
+          clearcoatRoughness * 5.0).rgb * envIntensity;
     }
+    // Single-scattering GGX loses energy at high metallic values.
+    // Apply a bounded multiple-scattering compensation before compositing.
+    environmentSpecular *= 1.0 + metallic * 0.5;
     indirect += environmentDiffuse * (1.0 - metallic) * albedo *
         indirectAo;
-    reflectionRadiance = max(reflectionRadiance, environmentSpecular);
+    reflectionRadiance = lerp(
+        max(reflectionRadiance, environmentSpecular),
+        environmentSpecular,
+        reflectionMiss);
+    if (clearcoat > 0.01) {
+      clearcoatRadiance = max(clearcoatRadiance, environmentClearcoat);
+    }
   }
   if (metallic >= 0.2) {
     // reflectionRadiance already contains the material envMap and
@@ -460,12 +534,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         pow(1.0 - nDotV, 5.0);
     float clearcoatResponse =
         1.0 - smoothstep(0.08, 0.55, clearcoatRoughness);
-    reflectionContribution += reflectionRadiance * clearcoat *
+    reflectionContribution += clearcoatRadiance * clearcoat *
         clearcoatFresnel * clearcoatResponse;
   }
   float3 color = directTotal + indirect + reflectionContribution;
   if (legacyReflectivity > 0.0) {
-    float legacyWeight = saturate(legacyReflectivity * (1.0 - metallic));
+    float legacyWeight = saturate(legacyReflectivity);
     if (legacyCombine < 1u) {
       color = lerp(color, color * legacyReflection, legacyWeight);
     } else if (legacyCombine < 2u) {

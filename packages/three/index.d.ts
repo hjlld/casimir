@@ -701,6 +701,7 @@ export interface CasimirD3D12RendererOptions {
   exposureEv100?: number;
   lightIntensityScale?: number;
   ambientFill?: number;
+  autoPmremEnvironment?: boolean;
   fallbackRendererFactory?: (canvas: RenderCanvasLike | null) => ThreeRendererLike;
   onWarmupProgress?: (state: CasimirWarmupState) => void;
 }
@@ -1520,6 +1521,8 @@ export class CasimirD3D12Renderer {
   readonly domElement: RenderCanvasLike | null;
   readonly isNative: boolean;
   readonly presentationBackend: CasimirPresentationBackend;
+  readonly nativeRenderTargetSupported: boolean;
+  readonly nativeCubeCameraSupported: boolean;
   readonly exposureEv100: number;
   toneMappingExposure: number;
   toneMapping: number;
@@ -1535,6 +1538,30 @@ export class CasimirD3D12Renderer {
   setSize(width: number, height: number): void;
   setPixelRatio(pixelRatio: number): void;
   setClearColor(color: ColorLike | number | string, alpha?: number): void;
+  setRenderTarget(
+    target?: {
+      width?: number;
+      height?: number;
+      texture?: object;
+    } | null,
+    activeCubeFace?: number,
+    activeMipmapLevel?: number,
+  ): this;
+  getRenderTarget(): object | null;
+  setViewport(x: number, y: number, width: number, height: number): this;
+  getViewport(target?: Record<string, number> | null):
+    readonly [number, number, number, number] | Record<string, number>;
+  setScissor(x: number, y: number, width: number, height: number): this;
+  getScissor(target?: Record<string, number> | null):
+    readonly [number, number, number, number] | Record<string, number>;
+  setScissorTest(enabled: boolean): this;
+  getScissorTest(): boolean;
+  requestCubeCameraUpdate(
+    renderer: ThreeRendererLike,
+    scene: ThreeSceneLike,
+    cubeCamera: object,
+  ): boolean;
+  createPmremGenerator(options?: CasimirPmremOptions): CasimirPMREMGenerator;
   setLegacyLightsCompensated(enabled: boolean): void;
   flushPresentation(): boolean;
   getClearColor(target?: ColorLike | null): ColorLike | readonly [number, number, number];
@@ -1579,6 +1606,55 @@ export class CasimirD3D12Renderer {
     } | null;
   getStats(): CasimirRendererStats;
   getRuntimeHealth(): CasimirRuntimeHealth;
+  dispose(): void;
+}
+
+export interface CasimirPmremOptions {
+  faceSize?: number;
+  irradianceFaceSize?: number;
+  ggxSampleCount?: number;
+  irradianceSampleCount?: number;
+  mipCount?: number;
+}
+
+export interface CasimirPmremStats {
+  readonly generations: number;
+  readonly cacheHits: number;
+  readonly equirectangularToCube: number;
+  readonly cubemapPrefilters: number;
+  readonly irradianceConvolutions: number;
+  readonly runtimeDxcCompiles: number;
+  readonly failures: number;
+}
+
+export interface CasimirPmremTexture {
+  isTexture: true;
+  isCubeTexture: true;
+  isPMREMTexture: true;
+  texture: CasimirPmremTexture;
+  readonly __casimirPmrem: Record<string, unknown>;
+  dispose(): void;
+}
+
+export class CasimirPMREMGenerator {
+  constructor(renderer: CasimirD3D12Renderer, options?: CasimirPmremOptions);
+  readonly renderer: CasimirD3D12Renderer;
+  readonly stats: CasimirPmremStats;
+  fromEquirectangular(
+    equirectangular: object,
+    options?: CasimirPmremOptions,
+  ): CasimirPmremTexture | null;
+  fromCubemap(
+    cubemap: object,
+    options?: CasimirPmremOptions,
+  ): CasimirPmremTexture | null;
+  fromScene(
+    scene: ThreeSceneLike,
+    sigma?: number,
+    near?: number,
+    far?: number,
+    options?: CasimirPmremOptions,
+  ): CasimirPmremTexture | null;
   dispose(): void;
 }
 

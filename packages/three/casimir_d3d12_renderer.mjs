@@ -37,6 +37,7 @@ import { PARTICLE_MS_HLSL } from './passes/particle_pass.mjs';
 import { LINE_MS_HLSL } from './passes/line_pass.mjs';
 import { DUAL_KAWASE_BLOOM_HLSL } from './passes/bloom_pass.mjs';
 import { GPU_PARTICLE_SIM_HLSL } from './passes/gpu_particle_pass.mjs';
+import { CasimirPMREMGenerator } from './pmrem_generator.mjs';
 
 const DRY_RUN_VALIDATOR_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
@@ -328,6 +329,8 @@ const FRAME_OFFSET = Object.freeze({
   toneMapping: 1132,
   outputColorSpace: 1136,
   outputAlpha: 1140,
+  environmentPmremTableSrv: 1144,
+  environmentPmremFlags: 1148,
 });
 
 const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
@@ -1833,6 +1836,14 @@ export class CasimirD3D12Renderer {
     this._width = Math.max(1, Math.trunc(options.width ?? this.domElement?.clientWidth ?? 1));
     this._height = Math.max(1, Math.trunc(options.height ?? this.domElement?.clientHeight ?? 1));
     this._pixelRatio = 1;
+    this._viewport = [0, 0, this._width, this._height];
+    this._scissor = [0, 0, this._width, this._height];
+    this._scissorTest = false;
+    this._renderTarget = null;
+    this._activeCubeFace = 0;
+    this._activeMipmapLevel = 0;
+    this._renderTargetFallbackReason = '';
+    this._cubeCameraFallbackReason = '';
     this._renderMode = options.renderMode === 'whitebox' ? 'whitebox' : 'pbr';
     this._debugView = Object.hasOwn(DEBUG_VIEWS, options.debugView)
       ? options.debugView
@@ -1976,6 +1987,7 @@ export class CasimirD3D12Renderer {
         ? options.presentationContext
         : 'auto';
     this._presentationBackend = this.isNative ? 'none' : 'fallback';
+    this._autoPmremEnvironment = options.autoPmremEnvironment === true;
     this._gl = null;
     this._wgpuAdapter = null;
     this._wgpuDevice = null;
@@ -2209,6 +2221,96 @@ export class CasimirD3D12Renderer {
     }
   }
 
+  get nativeRenderTargetSupported() {
+    return false;
+  }
+
+  get nativeCubeCameraSupported() {
+    return false;
+  }
+
+  setRenderTarget(target = null, activeCubeFace = 0,
+    activeMipmapLevel = 0) {
+    this._renderTarget = target ?? null;
+    this._activeCubeFace = Math.max(
+      0,
+      Math.trunc(Number(activeCubeFace) || 0),
+    );
+    this._activeMipmapLevel = Math.max(
+      0,
+      Math.trunc(Number(activeMipmapLevel) || 0),
+    );
+    this._renderTargetFallbackReason = target
+      ? 'native-render-target-pass-pending-f4-shader-translation'
+      : '';
+    return this;
+  }
+
+  getRenderTarget() {
+    return this._renderTarget;
+  }
+
+  setViewport(x, y, width, height) {
+    this._viewport = [
+      Math.trunc(Number(x) || 0),
+      Math.trunc(Number(y) || 0),
+      Math.max(1, Math.trunc(Number(width) || 1)),
+      Math.max(1, Math.trunc(Number(height) || 1)),
+    ];
+    return this;
+  }
+
+  getViewport(target = null) {
+    return target ? Object.assign(target, {
+      x: this._viewport[0],
+      y: this._viewport[1],
+      width: this._viewport[2],
+      height: this._viewport[3],
+    }) : [...this._viewport];
+  }
+
+  setScissor(x, y, width, height) {
+    this._scissor = [
+      Math.trunc(Number(x) || 0),
+      Math.trunc(Number(y) || 0),
+      Math.max(0, Math.trunc(Number(width) || 0)),
+      Math.max(0, Math.trunc(Number(height) || 0)),
+    ];
+    return this;
+  }
+
+  getScissor(target = null) {
+    return target ? Object.assign(target, {
+      x: this._scissor[0],
+      y: this._scissor[1],
+      width: this._scissor[2],
+      height: this._scissor[3],
+    }) : [...this._scissor];
+  }
+
+  setScissorTest(enabled) {
+    this._scissorTest = enabled === true;
+    return this;
+  }
+
+  getScissorTest() {
+    return this._scissorTest;
+  }
+
+  requestCubeCameraUpdate(renderer, scene, cubeCamera) {
+    this._lastCubeCameraRequest = {
+      renderer,
+      scene,
+      cubeCamera,
+      activeCubeFace: this._activeCubeFace,
+      activeMipmapLevel: this._activeMipmapLevel,
+      target: this._renderTarget,
+    };
+    this._cubeCameraFallbackReason =
+      'native-cube-camera-six-face-pass-pending';
+    return false;
+  }
+
   getClearColor(target = null) {
     if (target && typeof target === 'object') {
       if (typeof target.setRGB === 'function') {
@@ -2249,6 +2351,83 @@ export class CasimirD3D12Renderer {
 
   getLastFrame() {
     return this._bridge?._lastFrame ?? null;
+  }
+
+  resolveEnvironmentTexture(texture) {
+    return this._bridge?._textureUploader
+      ?.resolveEnvironmentTexture(texture) ?? null;
+  }
+
+  createPmremGenerator(options = {}) {
+    this._pmremGenerator ??= new CasimirPMREMGenerator(this, options);
+    return this._pmremGenerator;
+  }
+
+  _ensureScenePmremEnvironment(scene) {
+    if (!this._autoPmremEnvironment) return;
+    const pending = this._pmremPendingValidation;
+    if (pending) {
+      pending.checks = Number(pending.checks || 0) + 1;
+      const pmremError = this._gpu.getLastError?.();
+      if (Number(pmremError?.seq || 0) > pending.errorSeqBefore) {
+        scene.environment = pending.source;
+        this._pmremFallbackReason = 'pmrem-native-gpu-error';
+        this._pmremError = {
+          ...pmremError,
+          generatorStats: pending.generator?.stats ?? null,
+        };
+        this._pmremPendingValidation = null;
+      } else if (pending.checks >= 3) {
+        this._pmremPendingValidation = null;
+      }
+    }
+    const source = scene?.environment;
+    if (!source?.isTexture || source.isPMREMTexture === true) return;
+    if (source.isRenderTargetTexture === true ||
+        source.__webglFramebuffer != null) {
+      this._pmremFallbackReason = 'dynamic-render-target-pending-native-cube';
+      return;
+    }
+    let generator = null;
+    try {
+      generator = this.createPmremGenerator();
+      const errorSeqBefore = Number(
+        this._gpu.getLastError?.()?.seq || 0,
+      );
+      const facade = source.isCubeTexture === true
+        ? generator.fromCubemap(source)
+        : generator.fromEquirectangular(source);
+      if (facade?.isTexture) {
+        const pmremError = this._gpu.getLastError?.();
+        if (Number(pmremError?.seq || 0) > errorSeqBefore) {
+          this._pmremFallbackReason = 'pmrem-native-gpu-error';
+          this._pmremError = {
+            ...pmremError,
+            generatorStats: generator.stats,
+          };
+          return;
+        }
+        scene.environment = facade.texture ?? facade;
+        this._pmremPendingValidation = {
+          source,
+          errorSeqBefore,
+          generator,
+          checks: 0,
+        };
+        this._pmremFallbackReason = '';
+        this._pmremError = null;
+      } else {
+        this._pmremFallbackReason = 'pmrem-source-upload-pending';
+      }
+    } catch (error) {
+      this._pmremFallbackReason = String(
+        error?.message || 'pmrem-generation-failed',
+      );
+      this._pmremError = {
+        message: this._pmremFallbackReason,
+        generatorStats: generator?.stats ?? null,
+      };
+    }
   }
 
   cancelOffscreenDryRun(reason = 'dry-run-cancelled') {
@@ -2802,6 +2981,8 @@ export class CasimirD3D12Renderer {
     }
     this._width = nextWidth;
     this._height = nextHeight;
+    this._viewport = [0, 0, nextWidth, nextHeight];
+    this._scissor = [0, 0, nextWidth, nextHeight];
     if (!this.isNative) {
       this._fallback?.setSize?.(this._width, this._height);
     } else if (this._initialized) {
@@ -5335,6 +5516,16 @@ export class CasimirD3D12Renderer {
       environment.bgMapSrv ?? 0,
       true,
     );
+    view.setUint32(
+      FRAME_OFFSET.environmentPmremTableSrv,
+      environment.environmentPmremTableSrv ?? 0,
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.environmentPmremFlags,
+      environment.environmentPmremFlags ?? 0,
+      true,
+    );
     view.setFloat32(
       FRAME_OFFSET.envIntensity,
       Math.max(0, Number(environment.envIntensity) || 1),
@@ -6769,6 +6960,11 @@ export class CasimirD3D12Renderer {
       this._publishRuntimeHealth();
       return rendered;
     }
+    if (this._renderTarget != null) {
+      this._renderTargetFallbackReason =
+        'native-render-target-pass-pending-f4-shader-translation';
+      return false;
+    }
     this._presentShellFrame();
     if (!this._initialized) {
       if (this._pendingPipelineModules) {
@@ -6815,6 +7011,7 @@ export class CasimirD3D12Renderer {
     if (scene) {
       scene._casimirWidth = this._targetWidth;
       scene._casimirHeight = this._targetHeight;
+      this._ensureScenePmremEnvironment(scene);
     }
     const profileStart = performance.now();
     this._resolveScenePassTier(scene);
@@ -7186,6 +7383,17 @@ export class CasimirD3D12Renderer {
         uvTransformMaterialCount: 0,
         envMapActive: false,
         bgMapActive: false,
+        pmremFallbackReason: this._pmremFallbackReason || '',
+        pmremError: this._pmremError ?? null,
+        pmremStats: this._pmremGenerator?.stats ?? null,
+        renderTargetState: {
+          active: this._renderTarget != null,
+          fallbackReason: this._renderTargetFallbackReason || '',
+          viewport: [...this._viewport],
+          scissor: [...this._scissor],
+          scissorTest: this._scissorTest,
+        },
+        cubeCameraFallbackReason: this._cubeCameraFallbackReason || '',
       legacyLightsCompensated: false,
         gpuParticleSystemCount: 0,
         gpuParticleCount: 0,
@@ -7335,6 +7543,17 @@ export class CasimirD3D12Renderer {
         this._stats.uvTransformMaterialCount || 0,
       envMapActive: this._stats.envMapActive === true,
       bgMapActive: this._stats.bgMapActive === true,
+      pmremFallbackReason: this._pmremFallbackReason || '',
+      pmremError: this._pmremError ?? null,
+      pmremStats: this._pmremGenerator?.stats ?? null,
+      renderTargetState: {
+        active: this._renderTarget != null,
+        fallbackReason: this._renderTargetFallbackReason || '',
+        viewport: [...this._viewport],
+        scissor: [...this._scissor],
+        scissorTest: this._scissorTest,
+      },
+      cubeCameraFallbackReason: this._cubeCameraFallbackReason || '',
       legacyLightsCompensated:
         this._stats.legacyLightsCompensated === true,
       gpuParticleSystemCount:
