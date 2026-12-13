@@ -8,15 +8,16 @@ const METALLIC_AO_RGBA = 1;
 const LEGACY_SRGB_ENCODING = 3001;
 const CUBE_UV_REFLECTION_MAPPING = 306;
 const COMPRESSED_FORMATS = new Map([
-  [33776, 'bc1'],
-  [33777, 'bc1'],
-  [33778, 'bc2'],
-  [33779, 'bc3'],
-  [36283, 'bc4'],
-  [36285, 'bc5'],
-  [36492, 'bc6h'],
-  [36494, 'bc7'],
-  [36495, 'bc7'],
+  [33776, { base: 'bc1' }],
+  [33777, { base: 'bc1' }],
+  [33778, { base: 'bc2' }],
+  [33779, { base: 'bc3' }],
+  [36283, { base: 'bc4' }],
+  [36285, { base: 'bc5' }],
+  [36492, { base: 'bc7' }],
+  [36493, { base: 'bc7', srgb: true }],
+  [36494, { base: 'bc6h', fixed: 'bc6h-sf16' }],
+  [36495, { base: 'bc6h', fixed: 'bc6h-uf16' }],
 ]);
 const COMPRESSED_BLOCK_BYTES = Object.freeze({
   bc1: 8,
@@ -118,12 +119,15 @@ function textureVersion(...textures) {
 }
 
 function compressedFormat(texture) {
-  const base = COMPRESSED_FORMATS.get(Number(texture?.format));
-  if (!base) return '';
+  const descriptor = COMPRESSED_FORMATS.get(Number(texture?.format));
+  if (!descriptor) return '';
+  if (descriptor.fixed) return descriptor.fixed;
+  const base = descriptor.base;
   if (base === 'bc4' || base === 'bc5' || base === 'bc6h') {
     return base === 'bc6h' ? 'bc6h-uf16' : `${base}-unorm`;
   }
-  const srgb = String(texture.colorSpace ?? '') === 'srgb' ||
+  const srgb = descriptor.srgb === true ||
+    String(texture.colorSpace ?? '') === 'srgb' ||
     Number(Object.getOwnPropertyDescriptor(texture, 'encoding')?.value) ===
       LEGACY_SRGB_ENCODING;
   return srgb ? `${base}-unorm-srgb` : `${base}-unorm`;
@@ -854,6 +858,7 @@ export class StandardTextureUploadCache {
       cTranscodedUploads: 0,
       negativeCacheHits: 0,
       failedSources: 0,
+      compressedFormatCounts: Object.create(null),
     };
   }
 
@@ -1419,6 +1424,8 @@ export class StandardTextureUploadCache {
     this._ownedTextures.add(gpuTexture);
     this.stats.uploads++;
     this.stats.compressedUploads++;
+    this.stats.compressedFormatCounts[format] =
+      (this.stats.compressedFormatCounts[format] || 0) + 1;
     if (previous?.gpuTexture) {
       this.gpu.destroy?.(previous.gpuTexture);
       this._ownedTextures.delete(previous.gpuTexture);
@@ -1870,9 +1877,12 @@ export class StandardTextureUploadCache {
          !COMPRESSED_FORMATS.has(Number(texture.format)))) {
       return this._transcoded(texture);
     }
+    const uploadsBefore = this.stats.uploads;
     const compressed = this._compressed(texture);
     if (compressed) {
-      this.stats.environmentUploads++;
+      if (this.stats.uploads > uploadsBefore) {
+        this.stats.environmentUploads++;
+      }
       return { ...compressed, environment: true };
     }
     if (texture.isCompressedTexture === true) return null;

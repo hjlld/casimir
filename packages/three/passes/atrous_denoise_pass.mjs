@@ -281,7 +281,52 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float clearcoatRoughness =
       (float)((encodedMaterial >> 8u) & 7u) / 7.0;
   if ((materialFeature & 16u) != 0u) {
-    output[threadId.xy] = float4(albedo, 1.0);
+    float3 unlitColor = albedo;
+    uint materialExtSrv = frame.Load(1104u);
+    if (materialExtSrv != 0u) {
+      ByteAddressBuffer unlitMaterialExt = ResourceDescriptorHeap[
+          NonUniformResourceIndex(materialExtSrv)];
+      uint encodedMaterialIndex = (uint)round(normalRough.w) & 0x1Fu;
+      uint materialEnvSrv = unlitMaterialExt.Load(
+          encodedMaterialIndex * 64u + 52u);
+      uint materialEnvFlags = unlitMaterialExt.Load(
+          encodedMaterialIndex * 64u + 56u);
+      if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
+        float3 unlitReflection = reflect(-viewDirection, normal);
+        if ((materialEnvFlags & 4u) != 0u) {
+          unlitReflection = refract(-viewDirection, normal, 0.95);
+        }
+        float3 envColor;
+        if ((materialEnvFlags & 2u) != 0u) {
+          TextureCube<float4> unlitCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(materialEnvSrv)];
+          envColor = unlitCube.SampleLevel(
+              CasimirLinearClamp, unlitReflection, 0.0).rgb;
+        } else {
+          Texture2D<float4> unlitEquirect = ResourceDescriptorHeap[
+              NonUniformResourceIndex(materialEnvSrv)];
+          envColor = unlitEquirect.SampleLevel(
+              CasimirLinearClamp,
+              CasimirEquirectangularUv(unlitReflection),
+              0.0).rgb;
+        }
+        envColor *= max(asfloat(frame.Load(1120u)), 0.0);
+        float reflectivity =
+            (float)((materialEnvFlags >> 8u) & 255u) / 255.0;
+        uint combine = (materialEnvFlags >> 3u) & 3u;
+        if (combine == 1u) {
+          unlitColor = lerp(unlitColor, envColor, reflectivity);
+        } else if (combine == 2u) {
+          unlitColor += envColor * reflectivity;
+        } else {
+          unlitColor = lerp(
+              unlitColor,
+              unlitColor * envColor,
+              reflectivity);
+        }
+      }
+    }
+    output[threadId.xy] = float4(unlitColor, 1.0);
     return;
   }
   float ndvRaw;

@@ -1701,7 +1701,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   if ((renderFlags & 2u) == 0u) {
     color = CasimirLinearToSrgbPost(color);
   }
-  color = CasimirApplyGrade(color, frame, threadId.xy);
+  if (sceneDepth > 0.0) {
+    color = CasimirApplyGrade(color, frame, threadId.xy);
+  }
   float outputAlpha = sceneDepth > 0.0 || (renderFlags & 4u) == 0u
       ? 1.0
       : saturate(asfloat(frame.Load(1140u)));
@@ -1826,6 +1828,7 @@ export class CasimirD3D12Renderer {
     this._giMode = options.giMode ?? 'auto';
     this._exposure = Number.isFinite(options.exposure) ? options.exposure : 1.15;
     this._clearColor = [0.012, 0.020, 0.035];
+    this._clearColorExplicit = false;
     this._clearAlpha = 1;
     this._alpha = options.alpha === true;
     this._legacyLightsCompensated = false;
@@ -1949,6 +1952,11 @@ export class CasimirD3D12Renderer {
     this._lastTargetCanvasH = 0;
     this._lastPresentTargetW = 0;
     this._lastPresentTargetH = 0;
+    this._lastPresentViewportW = 0;
+    this._lastPresentViewportH = 0;
+    this._lastPresentClearColor = null;
+    this._lastPresentClearAlpha = NaN;
+    this._presentShellMs = 0;
     this._flickerAnomalyCount = 0;
     this._preferredPresentationContext =
       options.presentationContext === 'webgl2' ||
@@ -2033,6 +2041,7 @@ export class CasimirD3D12Renderer {
       compressedUploads: 0,
       cTranscodedUploads: 0,
       textureUploadStats: {},
+      presentShellMs: 0,
       particleCount: 0,
       alphaParticleCount: 0,
       additiveParticleCount: 0,
@@ -2178,6 +2187,7 @@ export class CasimirD3D12Renderer {
       ];
     };
     this._clearColor = readColor(color);
+    this._clearColorExplicit = true;
     if (Number.isFinite(Number(alpha))) {
       this._clearAlpha = Math.max(0, Math.min(1, Number(alpha)));
     }
@@ -2618,6 +2628,7 @@ export class CasimirD3D12Renderer {
   }
 
   _presentShellFrame() {
+    const presentStartedAt = performance.now();
     if (!this.domElement) return;
     const width = Math.max(1, Math.floor(this._width * this._pixelRatio));
     const height = Math.max(1, Math.floor(this._height * this._pixelRatio));
@@ -2654,6 +2665,7 @@ export class CasimirD3D12Renderer {
       });
       pass.end();
       this._wgpuDevice.queue.submit([ce.finish()]);
+      this._recordPresentShellTime(presentStartedAt);
       return;
     }
     if (
@@ -2665,59 +2677,38 @@ export class CasimirD3D12Renderer {
     }
     const gl = this._gl;
     if (gl) {
-      const previous = {
-        framebuffer: gl.getParameter(gl.FRAMEBUFFER_BINDING),
-        viewport: gl.getParameter(gl.VIEWPORT),
-        scissorTest: gl.isEnabled(gl.SCISSOR_TEST),
-        scissorBox: gl.getParameter(gl.SCISSOR_BOX),
-        clearColor: gl.getParameter(gl.COLOR_CLEAR_VALUE),
-        blend: gl.isEnabled(gl.BLEND),
-        depthTest: gl.isEnabled(gl.DEPTH_TEST),
-        program: gl.getParameter(gl.CURRENT_PROGRAM),
-        vertexArray: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
-        activeTexture: gl.getParameter(gl.ACTIVE_TEXTURE),
-      };
-      if (this.domElement.width !== width) this.domElement.width = width;
-      if (this.domElement.height !== height) this.domElement.height = height;
+      if (this._lastPresentViewportW !== width ||
+          this._lastPresentViewportH !== height) {
+        if (this.domElement.width !== width) this.domElement.width = width;
+        if (this.domElement.height !== height) this.domElement.height = height;
+        gl.viewport(0, 0, width, height);
+        gl.disable(gl.SCISSOR_TEST);
+        this._lastPresentViewportW = width;
+        this._lastPresentViewportH = height;
+      }
+      const clearAlpha = this._alpha ? this._clearAlpha : 1;
+      const previousClear = this._lastPresentClearColor;
+      if (!previousClear ||
+          previousClear[0] !== this._clearColor[0] ||
+          previousClear[1] !== this._clearColor[1] ||
+          previousClear[2] !== this._clearColor[2] ||
+          this._lastPresentClearAlpha !== clearAlpha) {
+        gl.clearColor(...this._clearColor, clearAlpha);
+        this._lastPresentClearColor = this._clearColor.slice();
+        this._lastPresentClearAlpha = clearAlpha;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.disable(gl.SCISSOR_TEST);
-      gl.viewport(0, 0, width, height);
-      gl.clearColor(
-        0.01,
-        0.015,
-        0.025,
-        this._alpha ? this._clearAlpha : 1,
-      );
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, previous.framebuffer);
-      gl.viewport(
-        previous.viewport[0],
-        previous.viewport[1],
-        previous.viewport[2],
-        previous.viewport[3],
-      );
-      gl.scissor(
-        previous.scissorBox[0],
-        previous.scissorBox[1],
-        previous.scissorBox[2],
-        previous.scissorBox[3],
-      );
-      if (previous.scissorTest) gl.enable(gl.SCISSOR_TEST);
-      else gl.disable(gl.SCISSOR_TEST);
-      gl.clearColor(
-        previous.clearColor[0],
-        previous.clearColor[1],
-        previous.clearColor[2],
-        previous.clearColor[3],
-      );
-      if (previous.blend) gl.enable(gl.BLEND);
-      else gl.disable(gl.BLEND);
-      if (previous.depthTest) gl.enable(gl.DEPTH_TEST);
-      else gl.disable(gl.DEPTH_TEST);
-      gl.useProgram(previous.program);
-      gl.bindVertexArray(previous.vertexArray);
-      gl.activeTexture(previous.activeTexture);
+      gl.clear(gl.COLOR_BUFFER_BIT);
     }
+    this._recordPresentShellTime(presentStartedAt);
+  }
+
+  _recordPresentShellTime(startedAt) {
+    const elapsed = performance.now() - startedAt;
+    this._presentShellMs = this._presentShellMs > 0
+      ? this._presentShellMs * 0.9 + elapsed * 0.1
+      : elapsed;
+    this._stats.presentShellMs = this._presentShellMs;
   }
 
   _applyEnhanceLevel() {
@@ -5232,7 +5223,8 @@ export class CasimirD3D12Renderer {
     if (Number(environment.hemisphereLightCount) > 0) environmentFlags |= 2;
     if (environment.backgroundConfigured ||
         environment.bgMapSrv ||
-        environment.backgroundColor) {
+        environment.backgroundColor ||
+        this._clearColorExplicit === true) {
       environmentFlags |= 4;
     }
     if (sceneFog) environmentFlags |= 8;
@@ -7148,6 +7140,7 @@ export class CasimirD3D12Renderer {
         ...(this._bridge?._textureUploader?.stats ||
           this._stats.textureUploadStats || {}),
       },
+      presentShellMs: this._presentShellMs || 0,
       particleCount: this._stats.particleCount || 0,
       alphaParticleCount: this._stats.alphaParticleCount || 0,
       additiveParticleCount: this._stats.additiveParticleCount || 0,

@@ -2492,6 +2492,16 @@ export class SceneSyncBridge {
         materialEnvFlags |= 1;
         if (materialEnvUpload.isCube) materialEnvFlags |= 2;
         if (Number(material.envMap?.mapping) === 303) materialEnvFlags |= 4;
+        const combine = Math.max(
+          0,
+          Math.min(2, Math.trunc(finite(material.combine))),
+        );
+        const reflectivity = Math.max(
+          0,
+          Math.min(1, finite(material.reflectivity, 1)),
+        );
+        materialEnvFlags |= combine << 3;
+        materialEnvFlags |= Math.round(reflectivity * 255) << 8;
       }
       if (extFlags || materialEnvUpload) hasMaterialExt = true;
       const extOffset = index * MATERIAL_STRIDE;

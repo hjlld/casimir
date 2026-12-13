@@ -377,6 +377,7 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
       supportedMaterialCount: 0,
       customShaderMaterialCount: 0,
       customOnBeforeCompileCount: 0,
+      dynamicCubeCameraCount: 0,
       unknownMaterialCount: 0,
       unsupportedRenderableCount: 0,
       unsupportedFeatures: [],
@@ -389,6 +390,7 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
   let supportedMaterialCount = 0;
   let customShaderMaterialCount = 0;
   let customOnBeforeCompileCount = 0;
+  let dynamicCubeCameraCount = 0;
   let unknownMaterialCount = 0;
   let unsupportedRenderableCount = 0;
   const unsupportedFeatures = new Map();
@@ -402,9 +404,31 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
       });
     }
   };
+  for (const texture of [scene.background, scene.environment]) {
+    if (texture?.isCubeTexture === true &&
+        texture?.isRenderTargetTexture === true &&
+        texture?.isPMREMTexture !== true &&
+        Number(texture?.mapping) !== 306 &&
+        texture?.name !== 'PMREM.cubeUv') {
+      dynamicCubeCameraCount++;
+      addUnsupported(
+        'WebGLCubeRenderTarget',
+        'Dynamic cube render-target textures require the H7 hybrid compositor',
+        'SceneEnvironment',
+      );
+    }
+  }
   scene.traverse((object) => {
     if (!object) return;
     sceneNodeCount++;
+    if (object.isCubeCamera === true) {
+      dynamicCubeCameraCount++;
+      addUnsupported(
+        'CubeCamera',
+        'Dynamic CubeCamera updates require the H7 hybrid compositor',
+        'CubeCamera',
+      );
+    }
     if (object.visible === false || !isRenderableObject(object)) return;
     const objectType = runtimeObjectType(object);
     const supportedObject = TIER_A_NODES.has(objectType);
@@ -439,6 +463,20 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
         );
       }
       const materialType = runtimeMaterialType(material);
+      for (const texture of [material.envMap, material.background]) {
+        if (texture?.isCubeTexture === true &&
+            texture?.isRenderTargetTexture === true &&
+            texture?.isPMREMTexture !== true &&
+            Number(texture?.mapping) !== 306 &&
+            texture?.name !== 'PMREM.cubeUv') {
+          dynamicCubeCameraCount++;
+          addUnsupported(
+            'WebGLCubeRenderTarget',
+            'Dynamic cube render-target textures require the H7 hybrid compositor',
+            objectType,
+          );
+        }
+      }
       const supportedMaterial = TIER_A_MATERIALS.has(materialType);
       if (supportedMaterial) supportedMaterialCount++;
       else {
@@ -459,6 +497,7 @@ function inspectSceneEligibility(scene, previous = null, force = false) {
     supportedMaterialCount,
     customShaderMaterialCount,
     customOnBeforeCompileCount,
+    dynamicCubeCameraCount,
     unknownMaterialCount,
     unsupportedRenderableCount,
     unsupportedFeatures: unsupportedFeatures.size,
@@ -1198,7 +1237,8 @@ export class ThreeHijackController {
       Number(entry.eligibility.unsupportedRenderableCount || 0) > 0 ||
       Number(entry.eligibility.unknownMaterialCount || 0) > 0 ||
       Number(entry.eligibility.customShaderMaterialCount || 0) > 0 ||
-      Number(entry.eligibility.customOnBeforeCompileCount || 0) > 0;
+      Number(entry.eligibility.customOnBeforeCompileCount || 0) > 0 ||
+      Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0;
     if (entry.casimirRenderer?._dryRunPending) {
       if (strictGateFailed) {
         entry.casimirRenderer.cancelOffscreenDryRun(
