@@ -582,6 +582,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   if (debugView == 9u) {
     color = directTotal + indirect + reflectionContribution;
   }
+  if (debugView == 10u) color = indirect;
+  if (debugView == 11u) color = hemisphereAmbient;
+  if (debugView == 12u) {
+    color = gi.rgb * (1.0 - metallic) * albedo * indirectAo;
+  }
   color += emissiveAo.rgb;
   output[threadId.xy] = float4(color, 1.0);
 }

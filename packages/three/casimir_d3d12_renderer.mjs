@@ -81,6 +81,9 @@ const DEBUG_VIEWS = Object.freeze({
   direct: 7,
   gi: 8,
   reflections: 9,
+  indirect: 10,
+  environmentAmbient: 11,
+  giIndirect: 12,
 });
 
 const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
@@ -1620,7 +1623,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     canvasTarget[uint2(threadId.x, canvasY)] = debugValue;
     return;
   }
-  if (debugView >= 7u && debugView <= 9u) {
+  if (debugView >= 7u && debugView <= 12u) {
     float diagnosticExposure = max(asfloat(frame.Load(260u)), 0.001) *
         exp2(8.0 - asfloat(frame.Load(388u)));
     color *= diagnosticExposure;

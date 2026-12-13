@@ -38,6 +38,134 @@ const H7_FEATURES = new Set(
 );
 let nextRendererId = 1;
 
+function installGpuTextureDestroyProbe(target = globalThis) {
+  let probe = target.__casimirGpuDestroyProbe;
+  if (!probe) {
+    probe = target.__casimirGpuDestroyProbe = {
+      active: false,
+      records: [],
+      prototypeWrapped: false,
+      stop() {
+        this.active = false;
+        if (this.prototypeWrapped && this.prototypeDestroy &&
+            this.prototypeDestroy.target.destroy ===
+              this.prototypeDestroy.wrapped) {
+          Object.defineProperty(this.prototypeDestroy.target, 'destroy', {
+            configurable: true,
+            writable: true,
+            value: this.prototypeDestroy.original,
+          });
+        }
+        return this.records;
+      },
+    };
+  }
+  if (probe.active === true && probe.prototypeWrapped === true) return true;
+  const prototype = target.GPUTexture?.prototype;
+  if (prototype && typeof prototype.destroy === 'function' &&
+      probe.prototypeWrapped !== true) {
+    const originalDestroy = prototype.destroy;
+    const wrappedDestroy = function casimirGpuDestroyProbe() {
+      if (probe.active === true) {
+        try {
+          probe.records.push({
+            source: 'GPUTexture.prototype.destroy',
+            label: String(this?.label || ''),
+            width: Number(this?.width || 0),
+            height: Number(this?.height || 0),
+            depthOrArrayLayers: Number(this?.depthOrArrayLayers || 1),
+            mipLevelCount: Number(this?.mipLevelCount || 1),
+            sampleCount: Number(this?.sampleCount || 1),
+            dimension: String(this?.dimension || ''),
+            format: String(this?.format || ''),
+            usage: Number(this?.usage || 0),
+            stack: String(new Error('GPUTexture.destroy').stack || ''),
+          });
+        } catch {}
+      }
+      return originalDestroy.apply(this, arguments);
+    };
+    try {
+      Object.defineProperty(prototype, 'destroy', {
+        configurable: true,
+        writable: true,
+        value: wrappedDestroy,
+      });
+      probe.prototypeWrapped = true;
+      probe.prototypeDestroy = {
+        target: prototype,
+        original: originalDestroy,
+        wrapped: wrappedDestroy,
+      };
+    } catch {}
+  }
+  probe.active = true;
+  return true;
+}
+
+function installBackendTextureDestroyProbe(renderer, target = globalThis) {
+  const textureUtils = renderer?.backend?.textureUtils;
+  if (!textureUtils || typeof textureUtils.destroyTexture !== 'function' ||
+      textureUtils.__casimirDestroyProbe === true) {
+    return false;
+  }
+  const probe = target.__casimirGpuDestroyProbe ||
+    (target.__casimirGpuDestroyProbe = {
+      active: false,
+      records: [],
+      stop() {
+        this.active = false;
+        return this.records;
+      },
+    });
+  const originalDestroy = textureUtils.destroyTexture;
+  textureUtils.__casimirDestroyProbe = true;
+  textureUtils.destroyTexture = function casimirBackendDestroyTexture(
+    texture, isDefaultTexture = false,
+  ) {
+    if (probe.active !== true) {
+      return originalDestroy.apply(this, arguments);
+    }
+    try {
+      const backend = this.backend;
+      const textureData = backend?.get?.(texture);
+      const msaaTextures = textureData?.msaaTexture
+        ? [textureData.msaaTexture]
+        : Array.from(textureData?.msaaTextures || []);
+      probe.records.push({
+        source: 'WebGPUTextureUtils.destroyTexture',
+        textureName: String(texture?.name || ''),
+        imageWidth: Number(texture?.image?.width || 0),
+        imageHeight: Number(texture?.image?.height || 0),
+        textureLabel: String(textureData?.texture?.label || ''),
+        textureWidth: Number(textureData?.texture?.width || 0),
+        textureHeight: Number(textureData?.texture?.height || 0),
+        textureFormat: String(textureData?.texture?.format || ''),
+        isDefaultTexture: isDefaultTexture === true,
+        msaaTextures: msaaTextures.map((value) => ({
+          label: String(value?.label || ''),
+          width: Number(value?.width || 0),
+          height: Number(value?.height || 0),
+          format: String(value?.format || ''),
+          sampleCount: Number(value?.sampleCount || 1),
+        })),
+        stack: String(new Error('WebGPUTextureUtils.destroyTexture').stack || ''),
+      });
+    } catch {}
+    return originalDestroy.apply(this, arguments);
+  };
+  return true;
+}
+
+Object.defineProperty(globalThis, '__casimirInstallGpuDestroyProbe', {
+  configurable: true,
+  value: () => installGpuTextureDestroyProbe(globalThis),
+});
+Object.defineProperty(globalThis, '__casimirTakeGpuDestroyStacks', {
+  configurable: true,
+  value: () => globalThis.__casimirGpuDestroyProbe?.stop?.() || null,
+});
+
 function isObject(value) {
   return value !== null && typeof value === 'object';
 }
@@ -1016,6 +1144,7 @@ export class ThreeHijackController {
       return null;
     }
     this._attachedRenderers.add(renderer);
+    installBackendTextureDestroyProbe(renderer, this._window);
     const originalMethods = new Map();
     const entry = {
       id: nextRendererId++,
@@ -1754,6 +1883,7 @@ export class ThreeHijackController {
   }
 
   _renderRenderer(entry, scene, camera) {
+    installBackendTextureDestroyProbe(entry.renderer, this._window);
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
     if (entry.nativePassthrough === true) {
