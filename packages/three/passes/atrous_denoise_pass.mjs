@@ -350,7 +350,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float contactAo = saturate(ao * giAo);
   float indirectAo = contactAo;
   float directContact = lerp(0.24, 1.0, contactAo);
-  float specOcclusion = lerp(0.12, 1.0, gi.a);
+  float specOcclusion = lerp(0.12, 1.0, giAo);
   float3 directTotal = (directValue.rgb + restirDirect) * directContact;
   float hemiT = saturate(normal.y * 0.5 + 0.5);
   float3 hemiEnv = lerp(
@@ -381,6 +381,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   uint legacyCombine = 0u;
   float legacyReflectivity = 0.0;
   bool legacyReflectionMaterial = false;
+  bool hasPmremTable = false;
   uint materialExtSrv = frame.Load(1104u);
   if (materialExtSrv != 0u) {
     ByteAddressBuffer materialExt = ResourceDescriptorHeap[
@@ -395,14 +396,21 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
       float3 materialReflection = reflect(-viewDirection, normal);
       if ((materialEnvFlags & 4u) != 0u) {
-        materialReflection = refract(-viewDirection, normal, 0.95);
+        float refractionRatio = clamp(
+            asfloat(materialExt.Load(materialIndex * 64u + 44u)),
+            0.01,
+            0.99);
+        materialReflection = refract(
+            -viewDirection, normal, refractionRatio);
       }
       // Lambert/Phong envMap is evaluated as Three.js' sharp legacy
       // reflection and must not inherit the PBR roughness response.
       legacyReflectionMaterial =
           (materialExtFlags & 0xC0u) != 0u;
       float materialLod =
-          legacyReflectionMaterial ? 0.0 : roughness * roughness * 5.0;
+          legacyReflectionMaterial || (materialEnvFlags & 64u) != 0u
+              ? 0.0
+              : roughness * roughness * 5.0;
       float3 materialSpecular;
       if ((materialEnvFlags & 2u) != 0u) {
         TextureCube<float4> materialCube = ResourceDescriptorHeap[
@@ -410,14 +418,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         materialSpecular = materialCube.SampleLevel(
             CasimirLinearClamp,
             CasimirCubeDirection(
-                materialReflection, (materialEnvFlags & 16u) != 0u),
+                materialReflection, (materialEnvFlags & 32u) != 0u),
             materialLod).rgb;
         if (clearcoat > 0.01) {
           clearcoatRadiance = materialCube.SampleLevel(
               CasimirLinearClamp,
               CasimirCubeDirection(
-                  materialReflection, (materialEnvFlags & 16u) != 0u),
-              clearcoatRoughness * 5.0).rgb;
+                  materialReflection, (materialEnvFlags & 32u) != 0u),
+              (materialEnvFlags & 64u) != 0u
+                  ? 0.0
+                  : clearcoatRoughness * 5.0).rgb;
         }
       } else {
         Texture2D<float4> materialEquirect = ResourceDescriptorHeap[
@@ -461,7 +471,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     if ((environmentFlags & 32u) != 0u) {
       TextureCube<float4> environmentCube = ResourceDescriptorHeap[
           NonUniformResourceIndex(envMapSrv)];
-      bool hasPmremTable = environmentPmremTableSrv != 0u;
+      hasPmremTable = environmentPmremTableSrv != 0u;
       ByteAddressBuffer pmremTable = ResourceDescriptorHeap[
           NonUniformResourceIndex(environmentPmremTableSrv)];
       uint prefilteredSrv = envMapSrv;
@@ -551,7 +561,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float roughnessResponse =
       1.0 - smoothstep(0.18, 0.45, roughness);
   float3 reflectionContribution = reflectionRadiance * fresnel * horizon *
-      lerp(roughnessResponse, 1.0, metallic) * specOcclusion;
+      lerp(hasPmremTable ? 1.0 : roughnessResponse, 1.0, metallic) *
+      specOcclusion;
   if (legacyReflectionMaterial) {
     // Legacy Lambert/Phong envMap uses Three.js envmap_fragment combine only.
     reflectionContribution = 0.0;
@@ -559,8 +570,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   if (clearcoat > 0.01) {
     float clearcoatFresnel = 0.04 + 0.96 *
         pow(1.0 - nDotV, 5.0);
-    float clearcoatResponse =
-        1.0 - smoothstep(0.08, 0.55, clearcoatRoughness);
+    float clearcoatResponse = hasPmremTable
+        ? 1.0
+        : 1.0 - smoothstep(0.08, 0.55, clearcoatRoughness);
     reflectionContribution += clearcoatRadiance * clearcoat *
         clearcoatFresnel * clearcoatResponse;
   }

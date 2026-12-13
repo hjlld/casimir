@@ -2126,6 +2126,7 @@ export class SceneSyncBridge {
       meshletTriSrv: this.gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
       drawCount: drawEntries.length / 2,
+      drawEntries,
       drawTableBuffer,
       vertexColorBuffer,
       vertexColorSrv: vertexColorBuffer
@@ -2853,6 +2854,15 @@ export class SceneSyncBridge {
           material.clippingPlanes.length > 0) {
         extFlags |= EXT_FLAG.CLIPPING;
       }
+      // Material environment bit layout. Keep this in sync with
+      // ATROUS_DENOISE_HLSL:
+      //   bit 0      (1u):   hasMaterialEnvMap
+      //   bit 1      (2u):   isCube
+      //   bit 2      (4u):   isRefraction
+      //   bits 3..4         legacyCombine (0=Multiply, 1=Mix, 2=Add)
+      //   bit 5      (32u):  cubeXFlip
+      //   bit 6      (64u):  native dynamic CubeCamera (use base mip)
+      //   bits 8..15        legacyReflectivity (0..255)
       let materialEnvFlags = 0;
       if (materialEnvUpload) {
         materialEnvFlags |= 1;
@@ -2861,7 +2871,10 @@ export class SceneSyncBridge {
         if (envMapping === 302 || envMapping === 304) {
           materialEnvFlags |= 4;
         }
-        if (materialEnvUpload.cubeXFlip === true) materialEnvFlags |= 16;
+        if (materialEnvUpload.cubeXFlip === true) materialEnvFlags |= 32;
+        if (materialEnvUpload.isDynamicCubeCamera === true) {
+          materialEnvFlags |= 64;
+        }
         const combine = Math.max(
           0,
           Math.min(2, Math.trunc(finite(material.combine))),
@@ -2886,7 +2899,17 @@ export class SceneSyncBridge {
       materialExtView.setFloat32(extOffset + 32, clearcoat, true);
       materialExtView.setFloat32(extOffset + 36, clearcoatRoughness, true);
       materialExtView.setFloat32(extOffset + 40, transmission, true);
-      materialExtView.setFloat32(extOffset + 44, ior, true);
+      // Physical materials use the IOR at +44. Legacy Lambert/Phong
+      // materials use the same slot for Three.js' refractionRatio.
+      const legacyRefractionRatio = Math.max(
+        0.01,
+        Math.min(0.99, finite(material.refractionRatio, 0.98)),
+      );
+      materialExtView.setFloat32(
+        extOffset + 44,
+        isPhysicalMaterial(material) ? ior : legacyRefractionRatio,
+        true,
+      );
       materialExtView.setUint32(extOffset + 48, extFlags >>> 0, true);
       materialExtView.setUint32(
         extOffset + 52,
@@ -4737,6 +4760,17 @@ export class SceneSyncBridge {
     if (this._combinedGeometry) {
       this._combinedGeometry.dynamicHistoryInitialized = false;
     }
+  }
+
+  buildCameraState(camera, width, height) {
+    return cameraFrame(
+      camera,
+      Math.max(1, Math.trunc(Number(width) || 1)),
+      Math.max(1, Math.trunc(Number(height) || 1)),
+      this._frameIndex,
+      false,
+      null,
+    );
   }
 
   dispose() {

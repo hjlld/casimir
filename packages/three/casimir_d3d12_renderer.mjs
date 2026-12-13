@@ -616,6 +616,312 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 }
 `;
 
+const CUBE_FACE_SKY_MS_HLSL = String.raw`
+struct CubeSkyVertex {
+  float4 position : SV_Position;
+  float2 clip : TEXCOORD0;
+};
+
+[outputtopology("triangle")]
+[numthreads(3, 1, 1)]
+void CubeSkyMSMain(
+    in uint3 groupId : SV_GroupID,
+    in uint3 groupThread : SV_GroupThreadID,
+    out vertices CubeSkyVertex vertices[3],
+    out indices uint3 triangles[1]) {
+  SetMeshOutputCounts(3, 1);
+  vertices[0].position = float4(-1.0, -1.0, 0.0, 1.0);
+  vertices[0].clip = float2(-1.0, -1.0);
+  vertices[1].position = float4(3.0, -1.0, 0.0, 1.0);
+  vertices[1].clip = float2(3.0, -1.0);
+  vertices[2].position = float4(-1.0, 3.0, 0.0, 1.0);
+  vertices[2].clip = float2(-1.0, 3.0);
+  triangles[0] = uint3(0u, 1u, 2u);
+}
+`;
+
+const CUBE_FACE_SKY_PS_HLSL = String.raw`
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+SamplerState CasimirCubeLinearClamp : register(s0);
+
+struct CubeSkyVertex {
+  float4 position : SV_Position;
+  float2 clip : TEXCOORD0;
+};
+
+float2 CasimirCubeEquirectUv(float3 direction) {
+  return float2(
+      atan2(direction.z, direction.x) / 6.28318530718 + 0.5,
+      0.5 + asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+}
+
+float4 CubeSkyPS(CubeSkyVertex input) : SV_Target0 {
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].x)];
+  float4 inv0 = asfloat(frame.Load4(880u));
+  float4 inv1 = asfloat(frame.Load4(896u));
+  float4 inv2 = asfloat(frame.Load4(912u));
+  float4 inv3 = asfloat(frame.Load4(928u));
+  float4 world = inv0 * input.clip.x + inv1 * input.clip.y +
+      inv2 * 0.0 + inv3;
+  float3 cameraPosition = asfloat(frame.Load3(192u));
+  float3 direction = normalize(world.xyz / max(abs(world.w), 1.0e-6) -
+      cameraPosition);
+  uint environmentFlags = frame.Load(1052u);
+  if ((environmentFlags & 4u) == 0u) {
+    return float4(max(asfloat(frame.Load3(1040u)), 0.0), 1.0);
+  }
+  float intensity = max(asfloat(frame.Load(1124u)), 0.0);
+  if ((environmentFlags & 16u) != 0u) {
+    TextureCube<float4> background = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(1116u))];
+    if ((environmentFlags & 64u) != 0u) direction.x = -direction.x;
+    return float4(background.SampleLevel(
+        CasimirCubeLinearClamp, direction, 0.0).rgb * intensity, 1.0);
+  }
+  uint backgroundSrv = frame.Load(1116u);
+  if (backgroundSrv != 0u) {
+    Texture2D<float4> background = ResourceDescriptorHeap[
+        NonUniformResourceIndex(backgroundSrv)];
+    return float4(background.SampleLevel(
+        CasimirCubeLinearClamp,
+        CasimirCubeEquirectUv(direction),
+        0.0).rgb * intensity, 1.0);
+  }
+  return float4(max(asfloat(frame.Load3(1040u)), 0.0), 1.0);
+}
+`;
+
+const CUBE_FACE_FORWARD_PS_HLSL = String.raw`
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+SamplerState CasimirCubeLinearClamp : register(s0);
+
+struct VertexOut {
+  float4 position : SV_Position;
+  float3 worldPosition : TEXCOORD0;
+  float3 worldNormal : TEXCOORD1;
+  float4 worldTangent : TEXCOORD2;
+  float2 uv0 : TEXCOORD3;
+  float2 motionVector : TEXCOORD4;
+  uint materialIndex : TEXCOORD5;
+  uint meshletId : TEXCOORD6;
+  uint instanceFlags : TEXCOORD7;
+  float4 instanceColor : TEXCOORD8;
+};
+
+float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
+  return float4x4(
+    asfloat(data.Load4(offset + 0u)),
+    asfloat(data.Load4(offset + 16u)),
+    asfloat(data.Load4(offset + 32u)),
+    asfloat(data.Load4(offset + 48u)));
+}
+
+${PBR_COMMON_HLSL}
+
+float3 CasimirCubeSampleEnvironment(
+    uint srv, float3 direction, float lod, bool cube) {
+  if (srv == 0u) return 0.0;
+  if (cube) {
+    TextureCube<float4> textureCube = ResourceDescriptorHeap[
+        NonUniformResourceIndex(srv)];
+    return textureCube.SampleLevel(
+        CasimirCubeLinearClamp, direction, lod).rgb;
+  }
+  Texture2D<float4> texture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(srv)];
+  float2 uv = float2(
+      atan2(direction.z, direction.x) / 6.28318530718 + 0.5,
+      0.5 + asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+  return texture.SampleLevel(CasimirCubeLinearClamp, uv, lod).rgb;
+}
+
+float3 CasimirCubeShade(
+    VertexOut input, bool frontFace) {
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].x)];
+  uint materialIndex = input.materialIndex;
+  uint materialExtSrv = frame.Load(1104u);
+  ByteAddressBuffer materials = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frame.Load(292u))];
+  uint offset = materialIndex * 64u;
+  float4 colorOpacity = asfloat(materials.Load4(offset));
+  float4 emissive = asfloat(materials.Load4(offset + 16u));
+  float4 roughMetalCut = asfloat(materials.Load4(offset + 32u));
+  uint materialFlags = materials.Load(offset + 44u);
+  uint baseSrv = materials.Load(offset + 48u);
+  uint normalSrv = materials.Load(offset + 52u);
+  uint metalAoSrv = materials.Load(offset + 56u);
+  uint emissiveSrv = materials.Load(offset + 60u);
+  uint extFlags = 0u;
+  float2 normalScale = 1.0.xx;
+  if (materialExtSrv != 0u) {
+    ByteAddressBuffer extensions = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    uint extOffset = materialIndex * 64u;
+    extFlags = extensions.Load(extOffset + 48u);
+    uint packedScales = extensions.Load(extOffset + 60u);
+    normalScale = float2(
+        (float)(packedScales & 255u),
+        (float)((packedScales >> 8u) & 255u)) / 63.75 - 2.0;
+  }
+  float2 uv = input.uv0;
+  if ((extFlags & 1u) != 0u && materialExtSrv != 0u) {
+    ByteAddressBuffer extensions = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    uint extOffset = materialIndex * 64u;
+    float4 transform0 = asfloat(extensions.Load4(extOffset));
+    float4 transform1 = asfloat(extensions.Load4(extOffset + 16u));
+    float2 scaled = uv - transform1.zw;
+    float2 rotated = float2(
+        transform1.x * scaled.x + transform1.y * scaled.y,
+        -transform1.y * scaled.x + transform1.x * scaled.y);
+    uv = rotated * transform0.xy + transform1.zw + transform0.zw;
+  }
+  Texture2D<float4> baseTexture = ResourceDescriptorHeap[
+      NonUniformResourceIndex(baseSrv)];
+  float4 baseSample = baseTexture.SampleLevel(
+      CasimirCubeLinearClamp, uv, 0.0);
+  float3 albedo = colorOpacity.rgb * baseSample.rgb *
+      input.instanceColor.rgb;
+  float alpha = colorOpacity.a * baseSample.a * input.instanceColor.a;
+  if (((materialFlags >> 2u) & 3u) == 1u &&
+      alpha < roughMetalCut.z) {
+    discard;
+  }
+  float roughness = saturate(roughMetalCut.x);
+  float metallic = saturate(roughMetalCut.y);
+  if ((materialFlags & 0x300u) == 0x200u) {
+    metallic = saturate((alpha - 0.5) * 2.0);
+    alpha = 1.0;
+  }
+  float ao = 1.0;
+  if (metalAoSrv != 0u) {
+    Texture2D<float4> metalAoTexture = ResourceDescriptorHeap[
+        NonUniformResourceIndex(metalAoSrv)];
+    float4 metalAo = metalAoTexture.SampleLevel(
+        CasimirCubeLinearClamp, uv, 0.0);
+    ao = saturate(metalAo.g);
+  }
+  float3 normal = normalize(input.worldNormal);
+  if ((materialFlags & 0xC0u) != 0u && normalSrv != 0u) {
+    Texture2D<float4> normalTexture = ResourceDescriptorHeap[
+        NonUniformResourceIndex(normalSrv)];
+    float4 normalRough = normalTexture.SampleLevel(
+        CasimirCubeLinearClamp, uv, 0.0);
+    float2 nxy = normalRough.rg * 2.0 - 1.0;
+    if ((materialFlags & 0x20u) != 0u) nxy.y = -nxy.y;
+    nxy *= normalScale;
+    float3 tangent = input.worldTangent.xyz -
+        normal * dot(normal, input.worldTangent.xyz);
+    if (length(tangent) < 1.0e-5) {
+      tangent = normalize(cross(
+          abs(normal.y) < 0.9 ? float3(0.0, 1.0, 0.0) :
+          float3(1.0, 0.0, 0.0), normal));
+    }
+    tangent = normalize(tangent);
+    float3 bitangent = normalize(
+        cross(normal, tangent) * input.worldTangent.w);
+    normal = normalize(tangent * nxy.x + bitangent * nxy.y +
+        normal * sqrt(saturate(1.0 - dot(nxy, nxy))));
+  }
+  float3 cameraPosition = asfloat(frame.Load3(192u));
+  float3 viewDirection = normalize(cameraPosition - input.worldPosition);
+  float nDotV = max(dot(normal, viewDirection), 1.0e-4);
+  float3 f0 = lerp(0.04.xxx, albedo, metallic);
+  float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);
+  float3 direct = 0.0;
+  uint lightCount = min(frame.Load(240u), 16u);
+  uint lightSrv = frame.Load(304u);
+  if (lightSrv != 0u) {
+    ByteAddressBuffer lights = ResourceDescriptorHeap[
+        NonUniformResourceIndex(lightSrv)];
+    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex) {
+      CasimirLight light = CasimirLoadLight(lights, lightIndex);
+      float3 toLight;
+      float distanceToLight;
+      float attenuation = CasimirLightAttenuation(
+          light, input.worldPosition, toLight, distanceToLight);
+      float nDotL = saturate(dot(normal, toLight));
+      if (attenuation <= 0.0 || nDotL <= 0.0) continue;
+      float3 halfway = normalize(toLight + viewDirection);
+      float distribution = CasimirDistributionGGX(
+          max(dot(normal, halfway), 0.0), roughness);
+      float3 specularFresnel = f0 + (1.0 - f0) *
+          pow(saturate(1.0 - max(dot(halfway, viewDirection), 0.0)), 5.0);
+      float3 diffuse = albedo * (1.0 - metallic) / CasimirPi;
+      float3 specular = distribution * specularFresnel /
+          max(4.0 * nDotV * nDotL, 1.0e-4);
+      direct += (diffuse + specular) * light.color *
+          light.intensity * attenuation * nDotL;
+    }
+  }
+  uint environmentFlags = frame.Load(1052u);
+  float3 hemiSky = asfloat(frame.Load3(1004u));
+  float3 hemiGround = asfloat(frame.Load3(1016u));
+  float3 hemisphere = lerp(
+      hemiGround, hemiSky, saturate(normal.y * 0.5 + 0.5)) *
+      max(asfloat(frame.Load(1028u)), 0.0);
+  float3 ambient = (hemisphere + asfloat(frame.Load3(992u))) *
+      albedo * (1.0 - metallic) * ao / CasimirPi;
+  float3 reflectionDirection = reflect(-viewDirection, normal);
+  float3 environment = 0.0;
+  uint envMapSrv = frame.Load(1112u);
+  uint bgMapSrv = frame.Load(1116u);
+  if (envMapSrv == 0u) envMapSrv = bgMapSrv;
+  if (envMapSrv != 0u) {
+    bool isCube = envMapSrv == bgMapSrv
+        ? (environmentFlags & 16u) != 0u
+        : (environmentFlags & 32u) != 0u;
+    environment = CasimirCubeSampleEnvironment(
+        envMapSrv, reflectionDirection, roughness * roughness * 5.0, isCube) *
+        max(asfloat(frame.Load(1120u)), 1.0);
+  }
+  float3 materialSpecular = 0.0;
+  if (materialExtSrv != 0u) {
+    ByteAddressBuffer extensions = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    uint extOffset = materialIndex * 64u;
+    uint materialEnvFlags = extensions.Load(extOffset + 56u);
+    uint materialEnvSrv = extensions.Load(extOffset + 52u);
+    if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
+      float3 materialDirection = reflectionDirection;
+      if ((materialEnvFlags & 4u) != 0u) {
+        float ratio = clamp(
+            asfloat(extensions.Load(extOffset + 44u)), 0.01, 0.99);
+        materialDirection = refract(-viewDirection, normal, ratio);
+      }
+      materialSpecular = CasimirCubeSampleEnvironment(
+          materialEnvSrv,
+          materialDirection,
+          (materialEnvFlags & 64u) != 0u ? 0.0 : roughness * roughness * 5.0,
+          (materialEnvFlags & 2u) != 0u) *
+          max(asfloat(frame.Load(1120u)), 0.0);
+    }
+  }
+  float3 reflection = (environment + materialSpecular) * fresnel * ao;
+  float3 emissiveSample = 1.0.xxx;
+  if (emissiveSrv != 0u) {
+    Texture2D<float4> emissiveTexture = ResourceDescriptorHeap[
+        NonUniformResourceIndex(emissiveSrv)];
+    emissiveSample = emissiveTexture.SampleLevel(
+        CasimirCubeLinearClamp, uv, 0.0).rgb;
+  }
+  float3 emissiveColor = emissive.rgb * emissiveSample *
+      max(emissive.a, 0.0);
+  if ((materialFlags & 0x20000u) != 0u || (extFlags & 2u) != 0u) {
+    return albedo + emissiveColor;
+  }
+  return direct + ambient + reflection + emissiveColor;
+}
+
+float4 CubeForwardPS(
+    VertexOut input,
+    bool frontFace : SV_IsFrontFace) : SV_Target0 {
+  return float4(CasimirCubeShade(input, frontFace), 1.0);
+}
+`;
+
 const CULL_COMPUTE_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
@@ -1887,6 +2193,9 @@ export class CasimirD3D12Renderer {
     this._adaptiveProfile = this._fpsWatchdog.profile;
     this._activeCubeFace = 0;
     this._activeMipmapLevel = 0;
+    this._dynamicCubeCapture = null;
+    this._pendingCubeCameraUpdate = null;
+    this._cubeCameraPrepassCount = 0;
     this._renderTargetFallbackReason = '';
     this._cubeCameraFallbackReason = '';
     this._renderMode = options.renderMode === 'whitebox' ? 'whitebox' : 'pbr';
@@ -2044,7 +2353,8 @@ export class CasimirD3D12Renderer {
     this._wgpuDevice = null;
     this._wgpuContext = null;
     this._wgpuFormat = 'bgra8unorm';
-    this._wgpuOwnsDevice = true;
+    this._externalWebgpuRenderer = options.externalWebgpuRenderer === true;
+    this._wgpuOwnsDevice = !this._externalWebgpuRenderer;
     this._suppliedWgpuDevice = options.webgpuDevice ?? null;
     this._suppliedWgpuContext = options.webgpuContext ?? null;
     this._suppliedWgpuFormat = options.webgpuFormat ?? null;
@@ -2445,39 +2755,283 @@ export class CasimirD3D12Renderer {
       target: this._renderTarget,
     };
     const target = cubeCamera?.renderTarget ?? this._renderTarget;
-    const faces = Array.isArray(cubeCamera?.children)
-      ? cubeCamera.children.slice(0, 6)
-      : [];
-    if (!this.nativeCubeCameraSupported ||
-        !target ||
-        faces.length !== 6) {
+    const faces = Array.isArray(cubeCamera?.children) ? cubeCamera.children : [];
+    if (!this.nativeCubeCameraSupported || !target || faces.length < 6 ||
+        !cubeCamera?.matrixWorld) {
       this._cubeCameraFallbackReason =
         'native-cube-camera-six-faces-unavailable';
       return false;
     }
-    const previousTarget = this._renderTarget;
-    const previousFace = this._activeCubeFace;
-    const previousMip = this._activeMipmapLevel;
-    const wasVisible = cubeCamera.visible;
-    let submittedFaces = 0;
-    try {
-      cubeCamera.visible = false;
-      for (let face = 0; face < 6; face++) {
-        this.setRenderTarget(target, face, 0);
-        if (this.render(scene, faces[face]) === true) submittedFaces++;
-      }
-      this._cubeCameraFallbackReason = submittedFaces === 6
-        ? ''
-        : 'native-cube-camera-partial-submit';
-      this._stats.cubeCameraFacesSubmitted =
-        Number(this._stats.cubeCameraFacesSubmitted || 0) + submittedFaces;
-      return submittedFaces === 6;
-    } finally {
-      cubeCamera.visible = wasVisible;
-      this._renderTarget = previousTarget;
-      this._activeCubeFace = previousFace;
-      this._activeMipmapLevel = previousMip;
+    cubeCamera.updateMatrixWorld(true);
+    for (let face = 0; face < 6; face++) {
+      faces[face]?.updateMatrixWorld?.(true);
     }
+    this._pendingCubeCameraUpdate = {
+      renderer,
+      scene,
+      cubeCamera,
+      target,
+      faces: faces.slice(0, 6),
+      frame: this._frameIndex,
+    };
+    this._cubeCameraFallbackReason = '';
+    return true;
+  }
+
+  _ensureDynamicCubeCaptureResources(size) {
+    size = Math.max(1, Math.trunc(Number(size) || 256));
+    const current = this._dynamicCubeCapture;
+    if (current?.size === size) return current;
+    if (current) {
+      for (const resource of [
+        current.color,
+        current.depth,
+        current.environment,
+        current.visiblePairs,
+      ]) {
+        if (resource) this._gpu.destroy(resource);
+      }
+    }
+    const color = this._gpu.createTexture({
+      width: size,
+      height: size,
+      format: 'rgba16float',
+      mipLevels: 1,
+      arrayLayers: 1,
+      usage:
+        CASIMIR_TEXTURE_USAGE.SAMPLED |
+        CASIMIR_TEXTURE_USAGE.STORAGE |
+        CASIMIR_TEXTURE_USAGE.RENDER_ATTACHMENT,
+    });
+    const depth = this._gpu.createTexture({
+      width: size,
+      height: size,
+      format: 'depth32float',
+      mipLevels: 1,
+      arrayLayers: 1,
+      usage:
+        CASIMIR_TEXTURE_USAGE.DEPTH_STENCIL |
+        CASIMIR_TEXTURE_USAGE.SAMPLED,
+    });
+    const environment = this._gpu.createTexture({
+      width: size,
+      height: size,
+      format: 'rgba16float',
+      mipLevels: 9,
+      arrayLayers: 6,
+      isCube: true,
+      usage:
+        CASIMIR_TEXTURE_USAGE.SAMPLED |
+        CASIMIR_TEXTURE_USAGE.STORAGE,
+    });
+    if (!color?.handle || !depth?.handle || !environment?.handle) {
+      for (const resource of [color, depth, environment]) {
+        if (resource) this._gpu.destroy(resource);
+      }
+      return null;
+    }
+    environment.width = size;
+    environment.height = size;
+    environment.isCube = true;
+    const capture = {
+      size,
+      color,
+      depth,
+      environment,
+      colorSrv: Number(this._gpu.getDescriptorIndex(color, 'srv')) >>> 0,
+      colorUav: Number(this._gpu.getDescriptorIndex(color, 'uav')) >>> 0,
+      environmentSrv:
+        Number(this._gpu.getDescriptorIndex(environment, 'srv')) >>> 0,
+      environmentUav:
+        Number(this._gpu.getDescriptorIndex(environment, 'uav')) >>> 0,
+      visiblePairs: null,
+      visiblePairsSrv: 0,
+      visiblePairCount: -1,
+      version: 0,
+    };
+    this._dynamicCubeCapture = capture;
+    return capture;
+  }
+
+  _bindDynamicCubeCameraTexture(update, capture) {
+    const texture = update.target?.texture;
+    if (!texture) return false;
+    const external = {
+      gpuTexture: capture.environment,
+      srv: capture.environmentSrv,
+      width: capture.size,
+      height: capture.size,
+      mipLevels: 9,
+      arrayLayers: 6,
+      isCube: true,
+      cubeXFlip: false,
+      isDynamicCubeCamera: true,
+      uploadReported: true,
+      environment: true,
+      version: `dynamic-cube:${capture.environmentSrv}:${capture.version}`,
+    };
+    texture.isTexture = true;
+    texture.isRenderTargetTexture = true;
+    texture.colorSpace = 'srgb-linear';
+    texture.__casimirExternalEnvironment = external;
+    texture.version = (Number(texture.version) || 0) + 1;
+    this._bridge?.invalidateEnvironmentSync?.();
+    return true;
+  }
+
+  _recordDynamicCubeCameraPrepass(encoder, binary, tables) {
+    const update = this._pendingCubeCameraUpdate;
+    if (!update) return 0;
+    this._pendingCubeCameraUpdate = null;
+    if (!this._cubeForwardPipeline?.handle ||
+        !this._cubeSkyPipeline?.handle ||
+        !this._cubeFaceCopyPipeline?.handle ||
+        !tables?.drawEntries?.length) {
+      this._cubeCameraFallbackReason = 'native-cube-camera-pipeline-unavailable';
+      return 0;
+    }
+    const size = Math.max(
+      1,
+      Math.trunc(
+        Number(update.target?.width) ||
+        Number(update.target?.texture?.image?.width) ||
+        256,
+      ),
+    );
+    const capture = this._ensureDynamicCubeCaptureResources(size);
+    if (!capture) {
+      this._cubeCameraFallbackReason = 'native-cube-camera-allocation-failed';
+      return 0;
+    }
+    const pairs = update.scene?._casimirCubeDrawEntries ??
+      tables.drawEntries;
+    if (!pairs?.length) {
+      this._cubeCameraFallbackReason = 'native-cube-camera-empty-scene';
+      return 0;
+    }
+    const pairBytes = new Uint8Array(16 + pairs.length * 4);
+    new Uint32Array(pairBytes.buffer, 16).set(pairs);
+    if (capture.visiblePairCount !== pairs.length ||
+        !capture.visiblePairs) {
+      if (capture.visiblePairs) this._gpu.destroy(capture.visiblePairs);
+      capture.visiblePairs = this._gpu.createBuffer({
+        size: pairBytes.byteLength,
+        usage:
+          CASIMIR_GPU_USAGE.STORAGE |
+          CASIMIR_GPU_USAGE.COPY_DST,
+        data: pairBytes,
+      });
+      capture.visiblePairsSrv = capture.visiblePairs?.handle
+        ? Number(this._gpu.getDescriptorIndex(
+          capture.visiblePairs,
+          'srv',
+        )) >>> 0
+        : 0;
+      capture.visiblePairCount = pairs.length;
+    } else {
+      this._gpu.writeBuffer(capture.visiblePairs, 0, pairBytes);
+    }
+    if (!capture.visiblePairsSrv) {
+      this._cubeCameraFallbackReason =
+        'native-cube-camera-visible-table-unavailable';
+      return 0;
+    }
+    const frameSlots = this._offscreenFrameBuffers?.slice(1, 7) ?? [];
+    if (frameSlots.length !== 6) {
+      this._cubeCameraFallbackReason = 'native-cube-camera-frame-slots';
+      return 0;
+    }
+    const drawCount = Math.min(pairs.length / 2, tables.drawCount);
+    for (let face = 0; face < 6; face++) {
+      const camera = update.faces[face];
+      camera?.updateMatrixWorld?.(true);
+      const cameraState = this._bridge.buildCameraState(
+        camera,
+        capture.size,
+        capture.size,
+      );
+      const encoded = this._buildFrameUniform(
+        { ...update.frame, cameraState },
+        tables,
+        null,
+        {
+          targetWidth: capture.size,
+          targetHeight: capture.size,
+          outputWidth: capture.size,
+          outputHeight: capture.size,
+        },
+      );
+      this._gpu.writeBuffer(frameSlots[face], 0, encoded.data);
+      const frameSrv = Number(
+        this._gpu.getDescriptorIndex(frameSlots[face], 'srv'),
+      ) >>> 0;
+      const descriptor = {
+        colors: [{
+          texture: capture.color,
+          loadOp: 'clear',
+          clear: [0, 0, 0, 1],
+        }],
+        depth: {
+          texture: capture.depth,
+          loadOp: 'clear',
+          clear: 0,
+        },
+      };
+      if (binary) this._writer.beginRenderPass(descriptor);
+      else encoder.beginRenderPass(descriptor);
+      const sky = {
+        pipeline: this._cubeSkyPipeline,
+        workgroups: [1, 1, 1],
+        constants: new Uint32Array([frameSrv, 0, 0, 0]),
+      };
+      const geometry = {
+        pipeline: this._cubeForwardPipeline,
+        workgroups: [Math.max(1, Math.ceil(drawCount)), 1, 1],
+        constants: new Uint32Array([
+          frameSrv,
+          capture.visiblePairsSrv,
+          drawCount,
+          0,
+        ]),
+      };
+      if (binary) {
+        this._writer.dispatchMesh(sky);
+        this._writer.dispatchMesh(geometry);
+        this._writer.endRenderPass();
+      } else {
+        encoder.dispatchMesh(sky);
+        encoder.dispatchMesh(geometry);
+        encoder.endRenderPass();
+      }
+      const copy = {
+        pipeline: this._cubeFaceCopyPipeline,
+        uavs: [capture.environment],
+        workgroups: [
+          Math.ceil(capture.size / 8),
+          Math.ceil(capture.size / 8),
+          1,
+        ],
+        constants: new Uint32Array([
+          capture.colorSrv,
+          capture.environmentUav,
+          capture.size,
+          capture.size,
+          capture.size,
+          capture.size,
+          0,
+          face,
+        ]),
+      };
+      if (binary) this._writer.dispatchCompute(copy);
+      else encoder.dispatchCompute(copy);
+    }
+    capture.version++;
+    this._bindDynamicCubeCameraTexture(update, capture);
+    this._cubeCameraFallbackReason = '';
+    this._cubeCameraPrepassCount++;
+    this._stats.cubeCameraFacesSubmitted =
+      Number(this._stats.cubeCameraFacesSubmitted || 0) + 6;
+    return 6;
   }
 
   getClearColor(target = null) {
@@ -3094,10 +3648,6 @@ export class CasimirD3D12Renderer {
         this._wgpuConfiguredWidth = 0;
         this._wgpuConfiguredHeight = 0;
         this._presentationBackend = 'webgpu';
-        this._configureWebGpuCanvas(
-          Math.max(1, Math.floor(this._width * this._pixelRatio)),
-          Math.max(1, Math.floor(this._height * this._pixelRatio)),
-        );
         this._setWarmupState({
           active: false,
           phase: 'ready',
@@ -3107,6 +3657,7 @@ export class CasimirD3D12Renderer {
         return this;
       }
       if (
+        !this._externalWebgpuRenderer &&
         this._preferredPresentationContext !== 'webgl2' &&
         this.domElement &&
         typeof this.domElement.getContext === 'function' &&
@@ -3149,6 +3700,22 @@ export class CasimirD3D12Renderer {
         }
       }
       if (
+        this._externalWebgpuRenderer &&
+        this._preferredPresentationContext !== 'webgl2'
+      ) {
+        // The page's THREE.WebGPURenderer owns presentation even if its
+        // backend device/context are not exposed yet. Native D3D12 output is
+        // composited without touching the page's GPUCanvasContext.
+        this._presentationBackend = 'webgpu';
+        this._setWarmupState({
+          active: false,
+          phase: 'ready',
+          completed: 5,
+          label: 'Ready',
+        });
+        return this;
+      }
+      if (
         this._presentationBackend === 'none' &&
         this._preferredPresentationContext !== 'webgpu'
       ) {
@@ -3165,6 +3732,12 @@ export class CasimirD3D12Renderer {
 
   _configureWebGpuCanvas(width, height) {
     if (!this._wgpuContext || !this._wgpuDevice || !this.domElement) return;
+    if (this._wgpuOwnsDevice === false) {
+      // THREE.WebGPURenderer owns this canvas configuration and its
+      // defaultRenderContext/MSAA attachments. Reconfiguring or resizing that
+      // context destroys those attachments underneath Three.
+      return;
+    }
     if (this.domElement.width !== width) this.domElement.width = width;
     if (this.domElement.height !== height) this.domElement.height = height;
     if (
@@ -3221,6 +3794,7 @@ export class CasimirD3D12Renderer {
       this._wgpuContext &&
       this._wgpuDevice
     ) {
+      if (this._wgpuOwnsDevice === false) return;
       this._configureWebGpuCanvas(width, height);
       const ce = this._wgpuDevice.createCommandEncoder();
       const pass = ce.beginRenderPass({
@@ -4832,6 +5406,24 @@ export class CasimirD3D12Renderer {
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      cubeSkyMesh: this._gpu.createShaderModule({
+        hlsl: CUBE_FACE_SKY_MS_HLSL,
+        entryPoint: 'CubeSkyMSMain',
+        target: 'ms_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      cubeSkyPixel: this._gpu.createShaderModule({
+        hlsl: CUBE_FACE_SKY_PS_HLSL,
+        entryPoint: 'CubeSkyPS',
+        target: 'ps_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      cubeForwardPixel: this._gpu.createShaderModule({
+        hlsl: CUBE_FACE_FORWARD_PS_HLSL,
+        entryPoint: 'CubeForwardPS',
+        target: 'ps_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       particleMesh: this._gpu.createShaderModule({
         hlsl: PARTICLE_MS_HLSL,
         entryPoint: 'MSMain',
@@ -5060,6 +5652,26 @@ export class CasimirD3D12Renderer {
     this._cubeFaceCopyPipeline = this._gpu.createComputePipeline({
       shader: modules.cubeFaceCopy,
       bindless: true,
+    });
+    this._cubeSkyPipeline = this._gpu.createMeshPipeline({
+      meshShader: modules.cubeSkyMesh,
+      pixelShader: modules.cubeSkyPixel,
+      colorFormats: ['rgba16float'],
+      depthFormat: 'depth32float',
+      blendMode: 'replace',
+      cullMode: 'none',
+      depthWrite: false,
+      depthCompare: 'always',
+    });
+    this._cubeForwardPipeline = this._gpu.createMeshPipeline({
+      meshShader: modules.mesh,
+      pixelShader: modules.cubeForwardPixel,
+      colorFormats: ['rgba16float'],
+      depthFormat: 'depth32float',
+      blendMode: 'replace',
+      cullMode: 'none',
+      depthWrite: true,
+      depthCompare: 'greater',
     });
     this._lightClusterPipeline = this._gpu.createComputePipeline({
       shader: modules.lightCluster,
@@ -5622,8 +6234,24 @@ export class CasimirD3D12Renderer {
     return views[view];
   }
 
-  _buildFrameUniform(frame, tables, mergedRayTracing = null) {
+  _buildFrameUniform(frame, tables, mergedRayTracing = null, sizeOverride = null) {
     const camera = frame.cameraState;
+    const targetWidth = Math.max(
+      1,
+      Math.trunc(Number(sizeOverride?.targetWidth) || this._targetWidth),
+    );
+    const targetHeight = Math.max(
+      1,
+      Math.trunc(Number(sizeOverride?.targetHeight) || this._targetHeight),
+    );
+    const outputWidth = Math.max(
+      1,
+      Math.trunc(Number(sizeOverride?.outputWidth) || this._outputWidth),
+    );
+    const outputHeight = Math.max(
+      1,
+      Math.trunc(Number(sizeOverride?.outputHeight) || this._outputHeight),
+    );
     const data = new ArrayBuffer(FRAME_UNIFORM_BYTES);
     const view = new DataView(data);
     const writeFloatArray = (values, offset) => {
@@ -5657,24 +6285,24 @@ export class CasimirD3D12Renderer {
       camera.prevStandardGlProjMatrix,
       FRAME_OFFSET.prevStandardGlProjMatrix,
     );
-    view.setUint32(FRAME_OFFSET.screenSize, this._targetWidth, true);
-    view.setUint32(FRAME_OFFSET.screenSize + 4, this._targetHeight, true);
-    view.setUint32(FRAME_OFFSET.outputSize, this._outputWidth, true);
-    view.setUint32(FRAME_OFFSET.outputSize + 4, this._outputHeight, true);
+    view.setUint32(FRAME_OFFSET.screenSize, targetWidth, true);
+    view.setUint32(FRAME_OFFSET.screenSize + 4, targetHeight, true);
+    view.setUint32(FRAME_OFFSET.outputSize, outputWidth, true);
+    view.setUint32(FRAME_OFFSET.outputSize + 4, outputHeight, true);
     view.setUint32(FRAME_OFFSET.volumeSize, this._volumeWidth ?? 0, true);
     view.setUint32(FRAME_OFFSET.volumeSize + 4, this._volumeHeight ?? 0, true);
     view.setUint32(
       FRAME_OFFSET.sourceSize,
-      this._useUpscalerThisFrame ? this._outputWidth : this._targetWidth,
+      this._useUpscalerThisFrame ? outputWidth : targetWidth,
       true,
     );
     view.setUint32(
       FRAME_OFFSET.sourceSize + 4,
-      this._useUpscalerThisFrame ? this._outputHeight : this._targetHeight,
+      this._useUpscalerThisFrame ? outputHeight : targetHeight,
       true,
     );
     writeFloatArray(
-      [1 / this._targetWidth, 1 / this._targetHeight],
+      [1 / targetWidth, 1 / targetHeight],
       FRAME_OFFSET.invScreenSize,
     );
     view.setUint32(
@@ -6132,6 +6760,7 @@ export class CasimirD3D12Renderer {
         else encoder.readbackBuffer(descriptor.buffer, descriptor);
       }
     }
+    this._recordDynamicCubeCameraPrepass(encoder, binary, frame);
     const captureMotionDiagnostics =
       this._motionDiagnosticsCapturePending === true &&
       !!this._motionDiagnosticsBuffer;
@@ -8257,6 +8886,17 @@ export class CasimirD3D12Renderer {
       // still a coherent teardown set.
       this._bridge?.dispose();
       this._destroyTargets();
+      if (this._dynamicCubeCapture) {
+        for (const resource of [
+          this._dynamicCubeCapture.color,
+          this._dynamicCubeCapture.depth,
+          this._dynamicCubeCapture.environment,
+          this._dynamicCubeCapture.visiblePairs,
+        ]) {
+          if (resource) this._gpu.destroy(resource);
+        }
+        this._dynamicCubeCapture = null;
+      }
       for (const resource of [
         ...this._frameUniformSlots,
         this._dynamicFrameUniformBuffer,
@@ -8273,7 +8913,9 @@ export class CasimirD3D12Renderer {
         this._indirectCountBuffer,
         this._motionDiagnosticsBuffer,
         this._gbufferPipeline,
-      this._cubeFaceCopyPipeline,
+        this._cubeFaceCopyPipeline,
+        this._cubeSkyPipeline,
+        this._cubeForwardPipeline,
         this._gbufferPipelineDouble,
         this._decalPipeline,
         this._transparentPipeline,
@@ -8300,15 +8942,6 @@ export class CasimirD3D12Renderer {
       try {
         if (this._wgpuOwnsDevice) {
           this._wgpuContext?.unconfigure?.();
-        } else if (this._wgpuContext && this._wgpuDevice) {
-          // The device/context came from the page's Three WebGPU renderer.
-          // Hand the canvas back configured with that same device instead of
-          // leaving the page with an unconfigured context after setMode(off).
-          this._wgpuContext.configure({
-            device: this._wgpuDevice,
-            format: this._wgpuFormat,
-            alphaMode: this._alpha ? 'premultiplied' : 'opaque',
-          });
         }
       } catch (error) {
         warnDegraded('WebGPU canvas teardown', error);

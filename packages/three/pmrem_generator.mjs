@@ -66,9 +66,12 @@ function createFacade(sourceTexture, base, mips, irradiance, table) {
     mipLevels: mips.length,
     arrayLayers: CUBE_FACE_COUNT,
     isCube: true,
-    cubeXFlip: true,
+    // PMREM_GGX_PREFILTER_CS and PMREM_IRRADIANCE_CS already consume the
+    // source cube with the one required X-axis conversion. Sampling their
+    // output must not apply that conversion a second time.
+    cubeXFlip: false,
     pmremTableSrv: table.srv,
-    pmremFlags: 3,
+    pmremFlags: 0,
     pmremVersion: facade.version,
     version: `pmrem:${base.srv}:${table.srv}`,
   };

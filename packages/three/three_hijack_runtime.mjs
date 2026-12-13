@@ -37,134 +37,24 @@ const H7_FEATURES = new Set(
     .map((feature) => feature.key),
 );
 let nextRendererId = 1;
+const observedWebGpuDevices = new WeakSet();
 
-function installGpuTextureDestroyProbe(target = globalThis) {
-  let probe = target.__casimirGpuDestroyProbe;
-  if (!probe) {
-    probe = target.__casimirGpuDestroyProbe = {
-      active: false,
-      records: [],
-      prototypeWrapped: false,
-      stop() {
-        this.active = false;
-        if (this.prototypeWrapped && this.prototypeDestroy &&
-            this.prototypeDestroy.target.destroy ===
-              this.prototypeDestroy.wrapped) {
-          Object.defineProperty(this.prototypeDestroy.target, 'destroy', {
-            configurable: true,
-            writable: true,
-            value: this.prototypeDestroy.original,
-          });
-        }
-        return this.records;
-      },
-    };
+function observeWebGpuDevice(device, target = globalThis) {
+  if (!device || typeof device.addEventListener !== 'function' ||
+      observedWebGpuDevices.has(device)) {
+    return;
   }
-  if (probe.active === true && probe.prototypeWrapped === true) return true;
-  const prototype = target.GPUTexture?.prototype;
-  if (prototype && typeof prototype.destroy === 'function' &&
-      probe.prototypeWrapped !== true) {
-    const originalDestroy = prototype.destroy;
-    const wrappedDestroy = function casimirGpuDestroyProbe() {
-      if (probe.active === true) {
-        try {
-          probe.records.push({
-            source: 'GPUTexture.prototype.destroy',
-            label: String(this?.label || ''),
-            width: Number(this?.width || 0),
-            height: Number(this?.height || 0),
-            depthOrArrayLayers: Number(this?.depthOrArrayLayers || 1),
-            mipLevelCount: Number(this?.mipLevelCount || 1),
-            sampleCount: Number(this?.sampleCount || 1),
-            dimension: String(this?.dimension || ''),
-            format: String(this?.format || ''),
-            usage: Number(this?.usage || 0),
-            stack: String(new Error('GPUTexture.destroy').stack || ''),
-          });
-        } catch {}
-      }
-      return originalDestroy.apply(this, arguments);
-    };
-    try {
-      Object.defineProperty(prototype, 'destroy', {
-        configurable: true,
-        writable: true,
-        value: wrappedDestroy,
-      });
-      probe.prototypeWrapped = true;
-      probe.prototypeDestroy = {
-        target: prototype,
-        original: originalDestroy,
-        wrapped: wrappedDestroy,
-      };
-    } catch {}
-  }
-  probe.active = true;
-  return true;
+  observedWebGpuDevices.add(device);
+  const errors = target.__casimirWebGpuUncapturedErrors ||
+    (target.__casimirWebGpuUncapturedErrors = []);
+  device.addEventListener('uncapturederror', (event) => {
+    errors.push(String(
+      event?.error?.message ||
+      event?.error ||
+      'WebGPU uncaptured validation error',
+    ));
+  });
 }
-
-function installBackendTextureDestroyProbe(renderer, target = globalThis) {
-  const textureUtils = renderer?.backend?.textureUtils;
-  if (!textureUtils || typeof textureUtils.destroyTexture !== 'function' ||
-      textureUtils.__casimirDestroyProbe === true) {
-    return false;
-  }
-  const probe = target.__casimirGpuDestroyProbe ||
-    (target.__casimirGpuDestroyProbe = {
-      active: false,
-      records: [],
-      stop() {
-        this.active = false;
-        return this.records;
-      },
-    });
-  const originalDestroy = textureUtils.destroyTexture;
-  textureUtils.__casimirDestroyProbe = true;
-  textureUtils.destroyTexture = function casimirBackendDestroyTexture(
-    texture, isDefaultTexture = false,
-  ) {
-    if (probe.active !== true) {
-      return originalDestroy.apply(this, arguments);
-    }
-    try {
-      const backend = this.backend;
-      const textureData = backend?.get?.(texture);
-      const msaaTextures = textureData?.msaaTexture
-        ? [textureData.msaaTexture]
-        : Array.from(textureData?.msaaTextures || []);
-      probe.records.push({
-        source: 'WebGPUTextureUtils.destroyTexture',
-        textureName: String(texture?.name || ''),
-        imageWidth: Number(texture?.image?.width || 0),
-        imageHeight: Number(texture?.image?.height || 0),
-        textureLabel: String(textureData?.texture?.label || ''),
-        textureWidth: Number(textureData?.texture?.width || 0),
-        textureHeight: Number(textureData?.texture?.height || 0),
-        textureFormat: String(textureData?.texture?.format || ''),
-        isDefaultTexture: isDefaultTexture === true,
-        msaaTextures: msaaTextures.map((value) => ({
-          label: String(value?.label || ''),
-          width: Number(value?.width || 0),
-          height: Number(value?.height || 0),
-          format: String(value?.format || ''),
-          sampleCount: Number(value?.sampleCount || 1),
-        })),
-        stack: String(new Error('WebGPUTextureUtils.destroyTexture').stack || ''),
-      });
-    } catch {}
-    return originalDestroy.apply(this, arguments);
-  };
-  return true;
-}
-
-Object.defineProperty(globalThis, '__casimirInstallGpuDestroyProbe', {
-  configurable: true,
-  value: () => installGpuTextureDestroyProbe(globalThis),
-});
-Object.defineProperty(globalThis, '__casimirTakeGpuDestroyStacks', {
-  configurable: true,
-  value: () => globalThis.__casimirGpuDestroyProbe?.stop?.() || null,
-});
 
 function isObject(value) {
   return value !== null && typeof value === 'object';
@@ -199,6 +89,7 @@ function webGpuRendererResources(renderer) {
     ? renderer.getContext()
     : null;
   if (!device || !context) return null;
+  observeWebGpuDevice(device);
   return {
     device,
     context,
@@ -902,6 +793,7 @@ export class ThreeHijackController {
     this._threeProperty = null;
     this._contextCanvases = new Set();
     this._contextGate = null;
+    this._cubeCameraPatches = [];
     this._multiCanvasBypass = false;
     this._isThreeHijackController = true;
   }
@@ -1144,7 +1036,6 @@ export class ThreeHijackController {
       return null;
     }
     this._attachedRenderers.add(renderer);
-    installBackendTextureDestroyProbe(renderer, this._window);
     const originalMethods = new Map();
     const entry = {
       id: nextRendererId++,
@@ -1183,6 +1074,7 @@ export class ThreeHijackController {
       cachedRenderTarget: null,
       renderTargetFace: 0,
       renderTargetMip: 0,
+      nativeCubeCaptureActive: false,
       cachedViewport: null,
       cachedScissor: null,
       cachedScissorTest: false,
@@ -1260,6 +1152,7 @@ export class ThreeHijackController {
     this._evaluateMultiCanvasSupport();
     this._updateNativeBudget();
     this._restoreCanvasContextGate();
+    this._restoreCubeCameraPatches();
     this._restoreWindowThreeChannel();
     this._restoreDevtoolsChannel();
     if (this._window.__casimirHijack === this) {
@@ -1345,6 +1238,7 @@ export class ThreeHijackController {
         webgpuDevice: wgpu?.device ?? null,
         webgpuContext: wgpu?.context ?? null,
         webgpuFormat: wgpu?.format ?? null,
+        externalWebgpuRenderer: entry.rendererApi === 'webgpu',
         alpha: contextAlpha === true,
         onUnsupportedFeature: (signal) => this._signalUnsupported(
           entry,
@@ -1573,6 +1467,23 @@ export class ThreeHijackController {
             0,
             Math.trunc(Number(mip) || 0),
           );
+          const cubeTarget = target?.isCubeRenderTarget === true ||
+            target?.isWebGLCubeRenderTarget === true ||
+            target?.texture?.isCubeTexture === true;
+          const controller = entry.renderer.__casimirHijackController;
+          if (target && cubeTarget &&
+              controller?._mode !== 'off' &&
+              entry.initialized &&
+              entry.casimirRenderer?.nativeCubeCameraSupported === true) {
+            entry.nativeCubeCaptureActive = true;
+            entry.cachedRenderTarget = null;
+            return undefined;
+          }
+          if (!target && entry.nativeCubeCaptureActive) {
+            entry.nativeCubeCaptureActive = false;
+            entry.cachedRenderTarget = null;
+            return undefined;
+          }
           const result = entry.originalMethods.get('setRenderTarget')
             .call(entry.renderer, target, face, mip);
           entry.cachedRenderTarget = target ?? null;
@@ -1641,6 +1552,67 @@ export class ThreeHijackController {
       value: this,
     });
     this._hookCanvasCapture(entry);
+  }
+
+  _patchCubeCameraPrototype(entry, cubeCamera) {
+    const prototype = cubeCamera && Object.getPrototypeOf(cubeCamera);
+    if (!prototype || typeof prototype.update !== 'function' ||
+        prototype.update.__casimirNativeCubeCamera === true) {
+      return;
+    }
+    const controller = this;
+    const originalUpdate = prototype.update;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'update');
+    const wrapped = function casimirNativeCubeCameraUpdate(
+      renderer, scene,
+    ) {
+      if (controller._mode !== 'off' &&
+          renderer === entry.renderer &&
+          entry.initialized &&
+          entry.casimirRenderer?.nativeCubeCameraSupported === true &&
+          entry.casimirRenderer.requestCubeCameraUpdate(
+            renderer,
+            scene,
+            this,
+          )) {
+        this.updateMatrixWorld?.(true);
+        return undefined;
+      }
+      return originalUpdate.call(this, renderer, scene);
+    };
+    wrapped.__casimirNativeCubeCamera = true;
+    try {
+      Object.defineProperty(prototype, 'update', {
+        configurable: true,
+        enumerable: descriptor?.enumerable ?? false,
+        writable: true,
+        value: wrapped,
+      });
+      this._cubeCameraPatches.push({
+        prototype,
+        descriptor,
+        original: originalUpdate,
+        wrapped,
+      });
+    } catch {}
+  }
+
+  _restoreCubeCameraPatches() {
+    for (const patch of this._cubeCameraPatches.reverse()) {
+      if (patch.prototype.update !== patch.wrapped) continue;
+      try {
+        if (patch.descriptor) {
+          Object.defineProperty(
+            patch.prototype,
+            'update',
+            patch.descriptor,
+          );
+        } else {
+          patch.prototype.update = patch.original;
+        }
+      } catch {}
+    }
+    this._cubeCameraPatches.length = 0;
   }
 
   _hookCanvasCapture(entry) {
@@ -1883,9 +1855,29 @@ export class ThreeHijackController {
   }
 
   _renderRenderer(entry, scene, camera) {
-    installBackendTextureDestroyProbe(entry.renderer, this._window);
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
+    const cubeCamera = camera?.parent?.isCubeCamera === true
+      ? camera.parent
+      : null;
+    if (cubeCamera && this._mode !== 'off') {
+      this._patchCubeCameraPrototype(entry, cubeCamera);
+      if (entry.initialized &&
+          entry.casimirRenderer?.nativeCubeCameraSupported === true) {
+        const face = Array.isArray(cubeCamera.children)
+          ? cubeCamera.children.indexOf(camera)
+          : -1;
+        if (face === 0 &&
+            entry.casimirRenderer.requestCubeCameraUpdate(
+              entry.renderer,
+              scene,
+              cubeCamera,
+            )) {
+          return undefined;
+        }
+        if (face > 0 && face < 6) return undefined;
+      }
+    }
     if (entry.nativePassthrough === true) {
       if (scene) entry.captureScene = scene;
       if (camera) entry.captureCamera = camera;
