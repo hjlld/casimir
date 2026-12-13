@@ -1668,6 +1668,10 @@ export class ThreeHijackController {
               1,
               Math.trunc(Number(backendTexture.height) || 1),
             ),
+            mipLevels: Math.max(
+              1,
+              Math.trunc(Number(backendTexture.mipLevelCount) || 1),
+            ),
             arrayLayers,
             isCube: texture.isCubeTexture === true || arrayLayers === 6,
             version: 1,
@@ -1675,6 +1679,7 @@ export class ThreeHijackController {
           },
         };
         entry.hybridImports.set(texture, imported);
+        entry.casimirRenderer?._bridge?.invalidateEnvironmentSync?.();
       }
       try {
         Object.defineProperty(
@@ -1723,6 +1728,7 @@ export class ThreeHijackController {
       entry.hotSwapSucceeded === true &&
       String(entry.activeBackend).startsWith('d3d12') &&
       entry.stateDirty !== true &&
+      entry.eepRoute !== 'hybrid_d3d12' &&
       this._mode !== 'off' &&
       this._mode !== 'track1-only' &&
       entry.fastPathScene === scene &&
@@ -2006,7 +2012,11 @@ export class ThreeHijackController {
     this._captureEnvironmentReadback(entry, scene);
     if (routeDecision === 'hybrid_d3d12' &&
         entry.rendererApi === 'webgpu') {
-      this._importWebGpuHybridEnvironments(entry, scene);
+      const importedEnvironments =
+        this._importWebGpuHybridEnvironments(entry, scene);
+      if (importedEnvironments > 0) {
+        entry.casimirRenderer?._bridge?.invalidateEnvironmentSync?.();
+      }
     }
     const phaseEnvironment = performance.now();
     nextRenderFrameInfo(entry.renderer);

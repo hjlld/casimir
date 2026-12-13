@@ -470,6 +470,17 @@ function hashNumericValue(hash, value) {
   return Math.imul(hash, 16777619);
 }
 
+function externalEnvironmentSignature(texture) {
+  const external = texture?.__casimirExternalEnvironment;
+  if (!external) return '';
+  return [
+    Number(external.srv) >>> 0,
+    Number(external.arrayLayers) || 1,
+    external.isCube === true ? 1 : 0,
+    String(external.version || ''),
+  ].join(':');
+}
+
 function materialFastSignature(material) {
   let hash = 2166136261;
   hash = hashNumericValue(hash, material.color?.r);
@@ -507,6 +518,10 @@ function materialFastSignature(material) {
   hash = hashNumericValue(hash, material.aoMap?.version);
   hash = hashNumericValue(hash, material.emissiveMap?.version);
   hash = hashNumericValue(hash, material.envMap?.version);
+  const envExternal = externalEnvironmentSignature(material.envMap);
+  for (let index = 0; index < envExternal.length; index++) {
+    hash = hashNumericValue(hash, envExternal.charCodeAt(index));
+  }
   hash = hashNumericValue(hash, material.normalScale?.x);
   hash = hashNumericValue(hash, material.normalScale?.y);
   hash = hashNumericValue(hash, material.clearcoatNormalScale?.x);
@@ -3309,6 +3324,13 @@ export class SceneSyncBridge {
       return null;
     }
     const environment = this._fastSyncEnvironment;
+    const externalSignature = [
+      externalEnvironmentSignature(scene.environment),
+      externalEnvironmentSignature(scene.background),
+    ].join('|');
+    if (externalSignature !== environment.externalSignature) {
+      return null;
+    }
     if (finite(scene.environmentIntensity, 1) !==
           environment.environmentIntensity ||
         finite(scene.backgroundIntensity, 1) !==
@@ -3541,6 +3563,10 @@ export class SceneSyncBridge {
     this._fastSyncEnvironment = {
       environment: scene.environment ?? null,
       background: scene.background ?? null,
+      externalSignature: [
+        externalEnvironmentSignature(scene.environment),
+        externalEnvironmentSignature(scene.background),
+      ].join('|'),
       environmentIntensity: finite(scene.environmentIntensity, 1),
       backgroundIntensity: finite(scene.backgroundIntensity, 1),
       colorSignature: numericPropertyHash([
@@ -4261,6 +4287,10 @@ export class SceneSyncBridge {
       envMapIsCube: environmentUpload?.isCube === true,
       bgMapCubeXFlip: backgroundUpload?.cubeXFlip === true,
       envMapCubeXFlip: environmentUpload?.cubeXFlip === true,
+      backgroundExternalSignature:
+        externalEnvironmentSignature(backgroundTexture),
+      environmentExternalSignature:
+        externalEnvironmentSignature(environmentTexture),
       bgIntensity: Math.max(0, finite(scene?.backgroundIntensity, 1)),
       envIntensity: Math.max(0, finite(scene?.environmentIntensity, 1)),
       envMapActive: !!environmentUpload,
@@ -4398,6 +4428,12 @@ export class SceneSyncBridge {
     this._lastFrame = frame;
     this._cacheFastSyncState(scene, frame);
     return frame;
+  }
+
+  invalidateEnvironmentSync() {
+    this._fastSyncEligible = false;
+    this._fastSyncEnvironment = null;
+    this._lastFrame = null;
   }
 
   commitFrame() {

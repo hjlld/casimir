@@ -349,7 +349,9 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 indirect =
       gi.rgb * (1.0 - metallic) * albedo * indirectAo + hemisphereAmbient;
   float3 reflectionRadiance = reflection;
-  float3 legacyContribution = 0.0;
+  float3 legacyReflection = 0.0;
+  uint legacyCombine = 0u;
+  float legacyReflectivity = 0.0;
   uint materialExtSrv = frame.Load(1104u);
   if (materialExtSrv != 0u) {
     ByteAddressBuffer materialExt = ResourceDescriptorHeap[
@@ -391,15 +393,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       }
       materialSpecular *= envIntensity;
       if (legacyReflectionMaterial) {
-        uint legacyCombine = (materialEnvFlags >> 3u) & 3u;
-        float legacyReflectivity =
+        legacyCombine = (materialEnvFlags >> 3u) & 3u;
+        legacyReflectivity =
             (float)((materialEnvFlags >> 8u) & 255u) / 255.0;
-        float3 legacyRadiance = materialSpecular;
-        if (legacyCombine < 1u) {
-          legacyRadiance *= albedo;
-        }
-        legacyContribution = legacyRadiance *
-            legacyReflectivity * (1.0 - metallic) * 0.55;
+        legacyReflection = materialSpecular;
       } else {
         indirect += materialSpecular * (1.0 - metallic) * albedo *
             indirectAo;
@@ -467,7 +464,16 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         clearcoatFresnel * clearcoatResponse;
   }
   float3 color = directTotal + indirect + reflectionContribution;
-  color += legacyContribution;
+  if (legacyReflectivity > 0.0) {
+    float legacyWeight = saturate(legacyReflectivity * (1.0 - metallic));
+    if (legacyCombine < 1u) {
+      color = lerp(color, color * legacyReflection, legacyWeight);
+    } else if (legacyCombine < 2u) {
+      color = lerp(color, legacyReflection, legacyWeight);
+    } else {
+      color += legacyReflection * legacyWeight;
+    }
+  }
   if (debugView == 7u) color = directTotal;
   if (debugView == 8u) {
     color = directTotal + indirect;

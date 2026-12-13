@@ -551,9 +551,9 @@ function decodeNormal(
     float2 normalScale,
     bool isFrontFace) {
   float3 q0 = ddx(worldPosition);
-  float3 q1 = ddy(worldPosition);
+  float3 q1 = -ddy(worldPosition);
   float2 st0 = ddx(uv);
-  float2 st1 = ddy(uv);
+  float2 st1 = -ddy(uv);
   float3 n = normalize(surfNorm);
   float3 q1perp = cross(q1, n);
   float3 q0perp = cross(n, q0);
@@ -564,11 +564,15 @@ function decodeNormal(
     b = -b;
   }
   float determinant = max(dot(t, t), dot(b, b));
-  float scale = determinant > 1.0e-20 ? rsqrt(determinant) : 0.0;
-  return normalize(
+  if (determinant <= 1.0e-20 || !isfinite(determinant)) {
+    return n;
+  }
+  float scale = rsqrt(determinant);
+  float3 perturbed = normalize(
       t * (mapN.x * normalScale.x * scale) +
       b * (mapN.y * normalScale.y * scale) +
       n * mapN.z);
+  return all(isfinite(perturbed)) ? perturbed : n;
 }
 
 float3 CasimirApplyTangentNormal(
@@ -578,7 +582,11 @@ float3 CasimirApplyTangentNormal(
     float4 tangent,
     float3 value,
     float2 normalScale,
-    bool frontFace) {
+    bool frontFace,
+    uint flags) {
+  if ((flags & 0xC0u) == 0u) {
+    return normalize(normal);
+  }
   if (abs(tangent.w) <= 0.5) {
     return CasimirPerturbNormal2Arb(
         worldPosition, normal, uv, value, normalScale, frontFace);
@@ -602,6 +610,7 @@ float3 CasimirApplyTangentNormal(
       tangentNormal,
       normalScale,
       frontFace,
+      flags,
     ],
     'vec3',
     {

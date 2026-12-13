@@ -608,7 +608,7 @@ function decodeCubeTextureFaces(texture, status = null) {
     bytesPerRow: width * 4,
     format: 'rgba8unorm',
     faceCount: 6,
-    cubeXFlip: false,
+    cubeXFlip: true,
   };
 }
 
@@ -783,6 +783,67 @@ function flipEnvironmentRows(width, height, values) {
     );
   }
   return flipped;
+}
+
+function buildCubeEnvironmentMips(decoded) {
+  const faceCount = Math.max(1, Math.trunc(Number(decoded.faceCount) || 1));
+  const format = String(decoded.format || 'rgba8unorm');
+  const halfFloat = format === 'rgba16float';
+  const firstMip = halfFloat
+    ? {
+      width: decoded.width,
+      height: decoded.height,
+      data: decoded.rgba16f,
+    }
+    : {
+      width: decoded.width,
+      height: decoded.height,
+      data: decoded.bytes,
+    };
+  if (faceCount !== 6 || !firstMip.data) return [firstMip];
+  const mips = [firstMip];
+  while (mips.at(-1).width > 1 || mips.at(-1).height > 1) {
+    const source = mips.at(-1);
+    const width = Math.max(1, source.width >> 1);
+    const height = Math.max(1, source.height >> 1);
+    const texelCount = width * height;
+    const output = halfFloat
+      ? new Uint16Array(texelCount * 4 * faceCount)
+      : new Uint8Array(texelCount * 4 * faceCount);
+    for (let face = 0; face < faceCount; face++) {
+      const sourceFace = face * source.width * source.height * 4;
+      const targetFace = face * texelCount * 4;
+      for (let y = 0; y < height; y++) {
+        const sourceY0 = Math.min(source.height - 1, y * 2);
+        const sourceY1 = Math.min(source.height - 1, y * 2 + 1);
+        for (let x = 0; x < width; x++) {
+          const sourceX0 = Math.min(source.width - 1, x * 2);
+          const sourceX1 = Math.min(source.width - 1, x * 2 + 1);
+          const target = targetFace + (y * width + x) * 4;
+          for (let component = 0; component < 4; component++) {
+            const sample = (sampleX, sampleY) => {
+              const offset = sourceFace +
+                (sampleY * source.width + sampleX) * 4 + component;
+              return halfFloat
+                ? halfToFloat(source.data[offset])
+                : source.data[offset];
+            };
+            const value = (
+              sample(sourceX0, sourceY0) +
+              sample(sourceX1, sourceY0) +
+              sample(sourceX0, sourceY1) +
+              sample(sourceX1, sourceY1)
+            ) * 0.25;
+            output[target + component] = halfFloat
+              ? floatToHalf(value)
+              : Math.round(value);
+          }
+        }
+      }
+    }
+    mips.push({ width, height, data: output });
+  }
+  return mips;
 }
 
 function packNormalRoughness(normal, roughness) {
@@ -1453,17 +1514,19 @@ export class StandardTextureUploadCache {
   _uploadCubePixels(texture, previous, decoded, version) {
     let state = this._cubeUploads.get(texture);
     if (!state || state.version !== version) {
+      const mips = buildCubeEnvironmentMips(decoded);
       const sameDimensions = previous?.gpuTexture &&
         previous.width === decoded.width &&
         previous.height === decoded.height &&
-        previous.arrayLayers === decoded.faceCount;
+        previous.arrayLayers === decoded.faceCount &&
+        previous.mipLevels === mips.length;
       const target = sameDimensions
         ? previous.gpuTexture
         : this.gpu.createTexture({
           width: decoded.width,
           height: decoded.height,
           format: decoded.format,
-          mipLevels: 1,
+          mipLevels: mips.length,
           arrayLayers: decoded.faceCount,
           isCube: decoded.faceCount === 6,
           usage:
@@ -1483,33 +1546,37 @@ export class StandardTextureUploadCache {
         target,
         sameDimensions,
         previous,
-        nextFace: 0,
+        mips,
+        writeCursor: 0,
       };
       this._cubeUploads.set(texture, state);
     }
     const target = state.target;
-    const faceBytes = decoded.width * decoded.height *
-      (decoded.format === 'rgba16float' ? 8 : 4);
-    const bytesView = decoded.bytes instanceof Uint8Array
-      ? decoded.bytes
-      : decoded.rgba16f;
-    const faceLimit = Math.min(
-      decoded.faceCount,
-      state.nextFace + 2,
+    const faceCount = decoded.faceCount;
+    const totalWrites = state.mips.length * faceCount;
+    const writeLimit = Math.min(
+      totalWrites,
+      state.writeCursor + 2,
     );
-    for (let face = state.nextFace; face < faceLimit; face++) {
+    for (; state.writeCursor < writeLimit; state.writeCursor++) {
+      const mipLevel = Math.floor(state.writeCursor / faceCount);
+      const face = state.writeCursor % faceCount;
+      const mip = state.mips[mipLevel];
+      const faceBytes = mip.width * mip.height *
+        (decoded.format === 'rgba16float' ? 8 : 4);
       const bytes = new Uint8Array(
-        bytesView.buffer,
-        bytesView.byteOffset + face * faceBytes,
+        mip.data.buffer,
+        mip.data.byteOffset + face * faceBytes,
         faceBytes,
       );
       const uploaded = this.gpu.writeTexture(
         target,
         {
-          width: decoded.width,
-          height: decoded.height,
-          bytesPerRow: decoded.bytesPerRow,
-          mipLevel: 0,
+          width: mip.width,
+          height: mip.height,
+          bytesPerRow: mip.width *
+            (decoded.format === 'rgba16float' ? 8 : 4),
+          mipLevel,
           arrayLayer: face,
         },
         bytes,
@@ -1523,9 +1590,8 @@ export class StandardTextureUploadCache {
           reason: `cube-environment-face-${face}-upload-failed`,
         };
       }
-      state.nextFace++;
     }
-    if (state.nextFace < decoded.faceCount) return null;
+    if (state.writeCursor < totalWrites) return null;
     if (!state.sameDimensions) {
       this._ownedTextures.add(target);
       if (state.previous?.gpuTexture) {
@@ -1541,6 +1607,7 @@ export class StandardTextureUploadCache {
       srv: Number(this.gpu.getDescriptorIndex(target, 'srv')) >>> 0,
       width: decoded.width,
       height: decoded.height,
+      mipLevels: state.mips.length,
       arrayLayers: decoded.faceCount,
       format: decoded.format,
       isCube: true,
@@ -1891,6 +1958,7 @@ export class StandardTextureUploadCache {
         srv: Number(external.srv) >>> 0,
         width: Math.max(1, Math.trunc(Number(external.width) || 1)),
         height: Math.max(1, Math.trunc(Number(external.height) || 1)),
+        mipLevels: Math.max(1, Math.trunc(Number(external.mipLevels) || 1)),
         arrayLayers: Math.max(1, Math.trunc(Number(external.arrayLayers) || 1)),
         isCube: external.isCube === true,
         external: true,
