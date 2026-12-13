@@ -309,6 +309,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   worldValue.xyz /= max(abs(worldValue.w), 1.0e-6);
   float3 viewDirection =
       normalize(asfloat(frame.Load3(192u)) - worldValue.xyz);
+  float3 legacyWorldNormal = normalize(normal);
   float encodedFeature = max(normalRough.w, 0.0);
   uint materialFeature = (uint)round(encodedFeature) & 0x1Fu;
   uint materialIndex =
@@ -394,14 +395,15 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         materialIndex * 64u + 48u);
     if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
       float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
-      float3 materialReflection = reflect(-viewDirection, normal);
+      float3 materialReflection = reflect(
+          -viewDirection, legacyWorldNormal);
       if ((materialEnvFlags & 4u) != 0u) {
         float refractionRatio = clamp(
             asfloat(materialExt.Load(materialIndex * 64u + 44u)),
             0.01,
             0.99);
         materialReflection = refract(
-            -viewDirection, normal, refractionRatio);
+            -viewDirection, legacyWorldNormal, refractionRatio);
       }
       // Lambert/Phong envMap is evaluated as Three.js' sharp legacy
       // reflection and must not inherit the PBR roughness response.
@@ -413,19 +415,39 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
               : roughness * roughness * 5.0;
       float3 materialSpecular;
       if ((materialEnvFlags & 2u) != 0u) {
+        uint dynamicMipTableSrv = (materialEnvFlags >> 16u) & 0xffffu;
+        uint materialCubeSrv = materialEnvSrv;
+        uint materialMip = (uint)round(saturate(materialLod) * 0.2);
+        if (dynamicMipTableSrv != 0u) {
+          ByteAddressBuffer dynamicMipTable = ResourceDescriptorHeap[
+              NonUniformResourceIndex(dynamicMipTableSrv)];
+          materialMip = min(
+              (uint)round(saturate(roughness) * 8.0), 8u);
+          materialCubeSrv = dynamicMipTable.Load(materialMip * 4u);
+        }
         TextureCube<float4> materialCube = ResourceDescriptorHeap[
-            NonUniformResourceIndex(materialEnvSrv)];
+            NonUniformResourceIndex(materialCubeSrv)];
         materialSpecular = materialCube.SampleLevel(
             CasimirLinearClamp,
             CasimirCubeDirection(
                 materialReflection, (materialEnvFlags & 32u) != 0u),
-            materialLod).rgb;
+            dynamicMipTableSrv != 0u ? 0.0 : materialLod).rgb;
         if (clearcoat > 0.01) {
-          clearcoatRadiance = materialCube.SampleLevel(
+          uint clearcoatCubeSrv = materialCubeSrv;
+          if (dynamicMipTableSrv != 0u) {
+            ByteAddressBuffer dynamicMipTable = ResourceDescriptorHeap[
+                NonUniformResourceIndex(dynamicMipTableSrv)];
+            uint clearcoatMip = min(
+                (uint)round(saturate(clearcoatRoughness) * 8.0), 8u);
+            clearcoatCubeSrv = dynamicMipTable.Load(clearcoatMip * 4u);
+          }
+          TextureCube<float4> clearcoatCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(clearcoatCubeSrv)];
+          clearcoatRadiance = clearcoatCube.SampleLevel(
               CasimirLinearClamp,
               CasimirCubeDirection(
                   materialReflection, (materialEnvFlags & 32u) != 0u),
-              (materialEnvFlags & 64u) != 0u
+              dynamicMipTableSrv != 0u
                   ? 0.0
                   : clearcoatRoughness * 5.0).rgb;
         }

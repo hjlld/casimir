@@ -897,6 +897,10 @@ export class StandardTextureUploadCache {
       typeof options.onUnsupportedFeature === 'function'
         ? options.onUnsupportedFeature
         : null;
+    this._onTextureReady =
+      typeof options.onTextureReady === 'function'
+        ? options.onTextureReady
+        : null;
     this._textureRecords = new WeakMap();
     this._packedRecords = new WeakMap();
     this._environmentRecords = new WeakMap();
@@ -953,6 +957,15 @@ export class StandardTextureUploadCache {
         try {
           texture.version = bump + 1;
         } catch {}
+        if (succeeded) {
+          try {
+            this._onTextureReady?.({
+              texture,
+              source,
+              version: bump + 1,
+            });
+          } catch {}
+        }
         if (!succeeded) {
           try {
             this._onUnsupportedFeature?.({
@@ -1974,6 +1987,7 @@ export class StandardTextureUploadCache {
     if (!texture || this._disposed) return null;
     const external = texture.__casimirExternalEnvironment;
     if (external && (Number(external.srv) >>> 0) !== 0) {
+      this._clearNegative(texture);
       if (external.uploadReported !== true) {
         external.uploadReported = true;
         this.stats.environmentUploads++;
@@ -1990,6 +2004,7 @@ export class StandardTextureUploadCache {
         isCube: external.isCube === true,
         cubeXFlip: external.cubeXFlip === true,
         pmremTableSrv: Number(external.pmremTableSrv) >>> 0,
+        materialMipTableSrv: Number(external.materialMipTableSrv) >>> 0,
         pmremFlags: Number(external.pmremFlags) >>> 0,
         pmremVersion: Number(external.pmremVersion) >>> 0,
         external: true,

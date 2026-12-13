@@ -527,6 +527,15 @@ function externalEnvironmentSignature(texture) {
   ].join(':');
 }
 
+function environmentSourceSignature(texture) {
+  const image = texture?.image;
+  const sources = Array.isArray(image) ? image : [image];
+  if (!sources.length || sources.some((source) => !source)) return '';
+  return sources.map((source) => String(
+    source?.currentSrc || source?.src || source?.uuid || '',
+  )).join('|');
+}
+
 function materialFastSignature(material) {
   let hash = 2166136261;
   hash = hashNumericValue(hash, material.color?.r);
@@ -1369,6 +1378,12 @@ export class SceneSyncBridge {
     this._transformOnlyFrames = 0;
     this._transformOnlyFallbacks = 0;
     this._textureUploader = new StandardTextureUploadCache(gpuDevice, {
+      onTextureReady: () => {
+        this._materialWriteSnapshot = null;
+        this._materialExtWriteSnapshot = null;
+        this._fastSyncEligible = false;
+        this._fastSyncEnvironment = null;
+      },
       onUnsupportedFeature: (signal) => this._unsupportedFeature(
         signal.featureKey,
         signal.detail,
@@ -2704,6 +2719,8 @@ export class SceneSyncBridge {
     const materialFlagsByIndex = new Map();
     let physicalMaterialCount = 0;
     let uvTransformMaterialCount = 0;
+    let environmentMaterialPendingCount = 0;
+    const materialEnvironmentUploads = new Map();
     let hasMaterialExt = false;
     for (const entry of entries) {
       const key = entry.material;
@@ -2830,8 +2847,43 @@ export class SceneSyncBridge {
         (encodeNormalScale(material.normalScale?.y) << 8) |
         (encodeNormalScale(material.clearcoatNormalScale?.x) << 16) |
         (encodeNormalScale(material.clearcoatNormalScale?.y) << 24);
-      const materialEnvUpload =
-        this._textureUploader.resolveEnvironmentTexture(material.envMap);
+      const environmentSource = environmentSourceSignature(material.envMap);
+      const existingEnvironment = environmentSource
+        ? materialEnvironmentUploads.get(environmentSource)
+        : null;
+      let materialEnvUpload = null;
+      if (existingEnvironment) {
+        const mapping = Number(material.envMap?.mapping);
+        const preferCurrent =
+          mapping !== 302 && existingEnvironment.mapping === 302;
+        if (!preferCurrent) {
+          materialEnvUpload = existingEnvironment.upload;
+          // Complete any already-started duplicate upload without allowing it
+          // to replace the canonical material SRV.
+          this._textureUploader.resolveEnvironmentTexture(material.envMap);
+        } else {
+          materialEnvUpload =
+            this._textureUploader.resolveEnvironmentTexture(material.envMap);
+          if (materialEnvUpload) {
+            materialEnvironmentUploads.set(environmentSource, {
+              upload: materialEnvUpload,
+              mapping,
+            });
+          }
+        }
+      } else {
+        materialEnvUpload =
+          this._textureUploader.resolveEnvironmentTexture(material.envMap);
+        if (environmentSource && materialEnvUpload) {
+          materialEnvironmentUploads.set(environmentSource, {
+            upload: materialEnvUpload,
+            mapping: Number(material.envMap?.mapping),
+          });
+        }
+      }
+      if (material.envMap && !materialEnvUpload) {
+        environmentMaterialPendingCount++;
+      }
       let extFlags = 0;
       if (hasUvTransform) extFlags |= EXT_FLAG.HAS_UV_TRANSFORM;
       if (isUnlitMaterial(material)) extFlags |= EXT_FLAG.UNLIT;
@@ -2863,6 +2915,7 @@ export class SceneSyncBridge {
       //   bit 5      (32u):  cubeXFlip
       //   bit 6      (64u):  native dynamic CubeCamera (use base mip)
       //   bits 8..15        legacyReflectivity (0..255)
+      //   bits 16..31       dynamic CubeCamera mip-table SRV
       let materialEnvFlags = 0;
       if (materialEnvUpload) {
         materialEnvFlags |= 1;
@@ -2874,6 +2927,11 @@ export class SceneSyncBridge {
         if (materialEnvUpload.cubeXFlip === true) materialEnvFlags |= 32;
         if (materialEnvUpload.isDynamicCubeCamera === true) {
           materialEnvFlags |= 64;
+          const mipTableSrv =
+            Number(materialEnvUpload.materialMipTableSrv) >>> 0;
+          if (mipTableSrv > 0 && mipTableSrv <= 0xffff) {
+            materialEnvFlags |= mipTableSrv << 16;
+          }
         }
         const combine = Math.max(
           0,
@@ -3413,6 +3471,7 @@ export class SceneSyncBridge {
       unlitInstanceCount,
       physicalMaterialCount,
       uvTransformMaterialCount,
+      environmentMaterialPendingCount,
       textureUploadStats: { ...this._textureUploader.stats },
       syncPhaseMs: { ...this._syncPhaseMs },
       ...(overlayTables ?? {}),
@@ -3631,6 +3690,7 @@ export class SceneSyncBridge {
       Number(frame.spriteCount || 0) === 0 &&
       Number(frame.gpuParticleSystemCount || 0) === 0 &&
       Number(frame.texturePendingSources || 0) === 0 &&
+      Number(frame.environmentMaterialPendingCount || 0) === 0 &&
       this._flatScene === scene;
     this._fastSyncEligible = eligible;
     if (!eligible) return;
@@ -4669,6 +4729,8 @@ export class SceneSyncBridge {
       textureUploads: this._textureUploader.stats.uploads,
       textureCacheHits: this._textureUploader.stats.cacheHits,
       texturePendingSources: this._textureUploader.stats.pendingSources,
+      environmentMaterialPendingCount:
+        tableState?.environmentMaterialPendingCount ?? 0,
       compressedUploads: this._textureUploader.stats.compressedUploads,
       cTranscodedUploads:
         this._textureUploader.stats.cTranscodedUploads,

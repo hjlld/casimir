@@ -616,6 +616,38 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 }
 `;
 
+const CUBE_FACE_MIP_HLSL = String.raw`
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+SamplerState CasimirCubeMipLinearClamp : register(s0);
+
+float3 CasimirCubeMipFaceDirection(uint face, float2 uv) {
+  float2 st = uv * 2.0 - 1.0;
+  if (face == 0u) return normalize(float3(1.0, -st.y, -st.x));
+  if (face == 1u) return normalize(float3(-1.0, -st.y, st.x));
+  if (face == 2u) return normalize(float3(st.x, 1.0, st.y));
+  if (face == 3u) return normalize(float3(st.x, -1.0, -st.y));
+  if (face == 4u) return normalize(float3(st.x, -st.y, 1.0));
+  return normalize(float3(-st.x, -st.y, -1.0));
+}
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 threadId : SV_DispatchThreadID) {
+  uint size = gParams[0].z;
+  if (threadId.x >= size || threadId.y >= size || threadId.z >= 6u) {
+    return;
+  }
+  TextureCube<float4> source = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].x)];
+  RWTexture2DArray<float4> destination = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].y)];
+  float2 uv = (float2(threadId.xy) + 0.5) / max(float(size), 1.0);
+  float3 direction = CasimirCubeMipFaceDirection(threadId.z, uv);
+  destination[threadId] = float4(
+      source.SampleLevel(CasimirCubeMipLinearClamp, direction, 0.0).rgb,
+      1.0);
+}
+`;
+
 const CUBE_FACE_SKY_MS_HLSL = String.raw`
 struct CubeSkyVertex {
   float4 position : SV_Position;
@@ -2196,6 +2228,10 @@ export class CasimirD3D12Renderer {
     this._dynamicCubeCapture = null;
     this._pendingCubeCameraUpdate = null;
     this._cubeCameraPrepassCount = 0;
+    this._cubeCameraUpdateInterceptCount = 0;
+    this._cubeCameraFaceInterceptCount = 0;
+    this._cubeCameraRequestCount = 0;
+    this._cubeCameraPrepassInvocationCount = 0;
     this._renderTargetFallbackReason = '';
     this._cubeCameraFallbackReason = '';
     this._renderMode = options.renderMode === 'whitebox' ? 'whitebox' : 'pbr';
@@ -2774,6 +2810,7 @@ export class CasimirD3D12Renderer {
       faces: faces.slice(0, 6),
       frame: this._frameIndex,
     };
+    this._cubeCameraRequestCount++;
     this._cubeCameraFallbackReason = '';
     return true;
   }
@@ -2787,6 +2824,8 @@ export class CasimirD3D12Renderer {
         current.color,
         current.depth,
         current.environment,
+        current.mipTable,
+        ...(current.mipCubes ?? []),
         current.visiblePairs,
       ]) {
         if (resource) this._gpu.destroy(resource);
@@ -2824,8 +2863,29 @@ export class CasimirD3D12Renderer {
         CASIMIR_TEXTURE_USAGE.SAMPLED |
         CASIMIR_TEXTURE_USAGE.STORAGE,
     });
-    if (!color?.handle || !depth?.handle || !environment?.handle) {
-      for (const resource of [color, depth, environment]) {
+    const mipCubes = [];
+    for (let mip = 1; mip < 9; mip++) {
+      const extent = Math.max(1, size >> mip);
+      const mipTexture = this._gpu.createTexture({
+        width: extent,
+        height: extent,
+        format: 'rgba16float',
+        mipLevels: 1,
+        arrayLayers: 6,
+        isCube: true,
+        usage:
+          CASIMIR_TEXTURE_USAGE.SAMPLED |
+          CASIMIR_TEXTURE_USAGE.STORAGE,
+      });
+      if (!mipTexture?.handle) break;
+      mipTexture.width = extent;
+      mipTexture.height = extent;
+      mipTexture.isCube = true;
+      mipCubes.push(mipTexture);
+    }
+    if (!color?.handle || !depth?.handle || !environment?.handle ||
+        mipCubes.length !== 8) {
+      for (const resource of [color, depth, environment, ...mipCubes]) {
         if (resource) this._gpu.destroy(resource);
       }
       return null;
@@ -2833,15 +2893,42 @@ export class CasimirD3D12Renderer {
     environment.width = size;
     environment.height = size;
     environment.isCube = true;
+    const environmentSrv =
+      Number(this._gpu.getDescriptorIndex(environment, 'srv')) >>> 0;
+    const mipSrv = [
+      environmentSrv,
+      ...mipCubes.map(
+        (texture) => Number(this._gpu.getDescriptorIndex(texture, 'srv')) >>> 0,
+      ),
+    ];
+    const mipUav = mipCubes.map(
+      (texture) => Number(this._gpu.getDescriptorIndex(texture, 'uav')) >>> 0,
+    );
+    const mipTable = this._gpu.createBuffer({
+      size: mipSrv.length * 4,
+      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+      data: new Uint32Array(mipSrv),
+    });
+    if (!mipTable?.handle) {
+      for (const resource of [color, depth, environment, ...mipCubes]) {
+        if (resource) this._gpu.destroy(resource);
+      }
+      return null;
+    }
     const capture = {
       size,
       color,
       depth,
       environment,
+      mipCubes,
+      mipSrv,
+      mipUav,
+      mipTable,
+      mipTableSrv:
+        Number(this._gpu.getDescriptorIndex(mipTable, 'srv')) >>> 0,
       colorSrv: Number(this._gpu.getDescriptorIndex(color, 'srv')) >>> 0,
       colorUav: Number(this._gpu.getDescriptorIndex(color, 'uav')) >>> 0,
-      environmentSrv:
-        Number(this._gpu.getDescriptorIndex(environment, 'srv')) >>> 0,
+      environmentSrv,
       environmentUav:
         Number(this._gpu.getDescriptorIndex(environment, 'uav')) >>> 0,
       visiblePairs: null,
@@ -2866,6 +2953,7 @@ export class CasimirD3D12Renderer {
       isCube: true,
       cubeXFlip: false,
       isDynamicCubeCamera: true,
+      materialMipTableSrv: capture.mipTableSrv,
       uploadReported: true,
       environment: true,
       version: `dynamic-cube:${capture.environmentSrv}:${capture.version}`,
@@ -2880,14 +2968,24 @@ export class CasimirD3D12Renderer {
   }
 
   _recordDynamicCubeCameraPrepass(encoder, binary, tables) {
+    this._cubeCameraPrepassInvocationCount++;
     const update = this._pendingCubeCameraUpdate;
     if (!update) return 0;
     this._pendingCubeCameraUpdate = null;
     if (!this._cubeForwardPipeline?.handle ||
         !this._cubeSkyPipeline?.handle ||
         !this._cubeFaceCopyPipeline?.handle ||
-        !tables?.drawEntries?.length) {
+        !this._cubeFaceMipPipeline?.handle) {
       this._cubeCameraFallbackReason = 'native-cube-camera-pipeline-unavailable';
+      return 0;
+    }
+    const sourcePairs = tables?.drawEntries?.length
+      ? tables.drawEntries
+      : this._bridge?._combinedGeometry?.drawEntries?.length
+        ? this._bridge._combinedGeometry.drawEntries
+        : this._bridge?._lastFrame?.drawEntries ?? null;
+    if (!sourcePairs?.length) {
+      this._cubeCameraFallbackReason = 'native-cube-camera-draw-table-empty';
       return 0;
     }
     const size = Math.max(
@@ -2903,8 +3001,7 @@ export class CasimirD3D12Renderer {
       this._cubeCameraFallbackReason = 'native-cube-camera-allocation-failed';
       return 0;
     }
-    const pairs = update.scene?._casimirCubeDrawEntries ??
-      tables.drawEntries;
+    const pairs = update.scene?._casimirCubeDrawEntries ?? sourcePairs;
     if (!pairs?.length) {
       this._cubeCameraFallbackReason = 'native-cube-camera-empty-scene';
       return 0;
@@ -2950,6 +3047,10 @@ export class CasimirD3D12Renderer {
         capture.size,
         capture.size,
       );
+      cameraState.prevViewProj = cameraState.unjitteredViewProj;
+      cameraState.prevUnjitteredViewProj = cameraState.unjitteredViewProj;
+      cameraState.prevStandardGlProjMatrix =
+        cameraState.standardGlProjMatrix;
       const encoded = this._buildFrameUniform(
         { ...update.frame, cameraState },
         tables,
@@ -3024,6 +3125,27 @@ export class CasimirD3D12Renderer {
       };
       if (binary) this._writer.dispatchCompute(copy);
       else encoder.dispatchCompute(copy);
+    }
+    for (let mip = 1; mip < 9; mip++) {
+      const destination = capture.mipCubes[mip - 1];
+      const extent = Math.max(1, capture.size >> mip);
+      const descriptor = {
+        pipeline: this._cubeFaceMipPipeline,
+        uavs: [destination],
+        workgroups: [
+          Math.ceil(extent / 8),
+          Math.ceil(extent / 8),
+          1,
+        ],
+        constants: new Uint32Array([
+          capture.mipSrv[mip - 1],
+          capture.mipUav[mip - 1],
+          extent,
+          0,
+        ]),
+      };
+      if (binary) this._writer.dispatchCompute(descriptor);
+      else encoder.dispatchCompute(descriptor);
     }
     capture.version++;
     this._bindDynamicCubeCameraTexture(update, capture);
@@ -3459,6 +3581,15 @@ export class CasimirD3D12Renderer {
       };
       return this._dryRunValidation;
     }
+    if (Number(this._lastFrame?.texturePendingSources || 0) > 0 ||
+        Number(this._lastFrame?.environmentMaterialPendingCount || 0) > 0) {
+      this._dryRunRequestId = 0;
+      return {
+        passed: false,
+        reason: 'dry-run-environment-textures-pending',
+        pending: true,
+      };
+    }
     if (this._dryRunDispatchIssued !== true) {
       this._dryRunRequestId = 0;
       return {
@@ -3730,6 +3861,17 @@ export class CasimirD3D12Renderer {
     }
   }
 
+  setExternalWebGpuResources({ device = null, context = null, format = null } = {}) {
+    if (!device || !context || this._wgpuOwnsDevice !== false) return false;
+    this._wgpuDevice = device;
+    this._wgpuContext = context;
+    this._wgpuFormat = String(format || this._wgpuFormat || 'bgra8unorm');
+    this._wgpuConfiguredWidth = 0;
+    this._wgpuConfiguredHeight = 0;
+    this._presentationBackend = 'webgpu';
+    return true;
+  }
+
   _configureWebGpuCanvas(width, height) {
     if (!this._wgpuContext || !this._wgpuDevice || !this.domElement) return;
     if (this._wgpuOwnsDevice === false) {
@@ -3770,7 +3912,7 @@ export class CasimirD3D12Renderer {
     return gl;
   }
 
-  _presentShellFrame() {
+  _presentShellFrame(allowBorrowedPresent = false) {
     const presentStartedAt = performance.now();
     if (!this.domElement) return;
     const width = Math.max(1, Math.floor(this._width * this._pixelRatio));
@@ -3794,7 +3936,7 @@ export class CasimirD3D12Renderer {
       this._wgpuContext &&
       this._wgpuDevice
     ) {
-      if (this._wgpuOwnsDevice === false) return;
+      if (this._wgpuOwnsDevice === false && !allowBorrowedPresent) return;
       this._configureWebGpuCanvas(width, height);
       const ce = this._wgpuDevice.createCommandEncoder();
       const pass = ce.beginRenderPass({
@@ -5406,6 +5548,12 @@ export class CasimirD3D12Renderer {
         target: 'cs_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      cubeFaceMip: this._gpu.createShaderModule({
+        hlsl: CUBE_FACE_MIP_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       cubeSkyMesh: this._gpu.createShaderModule({
         hlsl: CUBE_FACE_SKY_MS_HLSL,
         entryPoint: 'CubeSkyMSMain',
@@ -5651,6 +5799,10 @@ export class CasimirD3D12Renderer {
     });
     this._cubeFaceCopyPipeline = this._gpu.createComputePipeline({
       shader: modules.cubeFaceCopy,
+      bindless: true,
+    });
+    this._cubeFaceMipPipeline = this._gpu.createComputePipeline({
+      shader: modules.cubeFaceMip,
       bindless: true,
     });
     this._cubeSkyPipeline = this._gpu.createMeshPipeline({
@@ -8133,7 +8285,9 @@ export class CasimirD3D12Renderer {
         return false;
       }
     }
-    if (this._renderTarget == null) this._presentShellFrame();
+    if (this._renderTarget == null) {
+      this._presentShellFrame(this._initialized === true);
+    }
     if (!this._initialized) {
       this._lastRenderOutcome = 'renderer-not-initialized';
       if (this._pendingPipelineModules) {
@@ -8595,6 +8749,18 @@ export class CasimirD3D12Renderer {
           Number(this._stats.nativeRenderTargetCopyCount || 0),
         cubeCameraFacesSubmitted:
           Number(this._stats.cubeCameraFacesSubmitted || 0),
+        cubeCameraUpdateInterceptCount:
+          Number(this._cubeCameraUpdateInterceptCount || 0),
+        cubeCameraFaceInterceptCount:
+          Number(this._cubeCameraFaceInterceptCount || 0),
+        cubeCameraRequestCount:
+          Number(this._cubeCameraRequestCount || 0),
+        cubeCameraPrepassCount:
+          Number(this._cubeCameraPrepassCount || 0),
+        cubeCameraPrepassInvocationCount:
+          Number(this._cubeCameraPrepassInvocationCount || 0),
+        cubeCameraDrawEntryCount:
+          Number(this._lastFrame?.drawEntries?.length || 0),
         frameUniformSlotCount: this._frameUniformSlots?.length || 0,
         offscreenFrameBufferCount:
           this._offscreenFrameBuffers?.length || 0,
@@ -8768,6 +8934,14 @@ export class CasimirD3D12Renderer {
           Number(this._stats.nativeRenderTargetCopyCount || 0),
         cubeCameraFacesSubmitted:
           Number(this._stats.cubeCameraFacesSubmitted || 0),
+        cubeCameraUpdateInterceptCount:
+          Number(this._cubeCameraUpdateInterceptCount || 0),
+        cubeCameraFaceInterceptCount:
+          Number(this._cubeCameraFaceInterceptCount || 0),
+        cubeCameraRequestCount:
+          Number(this._cubeCameraRequestCount || 0),
+        cubeCameraPrepassCount:
+          Number(this._cubeCameraPrepassCount || 0),
         frameUniformSlotCount: this._frameUniformSlots?.length || 0,
         offscreenFrameBufferCount:
           Number(this._offscreenFrameBuffers?.length || 0),
@@ -8840,6 +9014,10 @@ export class CasimirD3D12Renderer {
         volumetricSmooth: Number(
           this._volumetricSmoothPipeline?.handle || 0,
         ),
+        cubeSky: Number(this._cubeSkyPipeline?.handle || 0),
+        cubeForward: Number(this._cubeForwardPipeline?.handle || 0),
+        cubeFaceCopy: Number(this._cubeFaceCopyPipeline?.handle || 0),
+        cubeFaceMip: Number(this._cubeFaceMipPipeline?.handle || 0),
       },
       volumetricEnabled: this._enableVolumetric,
       postProcessingEnabled: this._enablePostProcessing,
@@ -8891,6 +9069,8 @@ export class CasimirD3D12Renderer {
           this._dynamicCubeCapture.color,
           this._dynamicCubeCapture.depth,
           this._dynamicCubeCapture.environment,
+          this._dynamicCubeCapture.mipTable,
+          ...(this._dynamicCubeCapture.mipCubes ?? []),
           this._dynamicCubeCapture.visiblePairs,
         ]) {
           if (resource) this._gpu.destroy(resource);

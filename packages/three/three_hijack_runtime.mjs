@@ -101,6 +101,13 @@ function webGpuRendererResources(renderer) {
   };
 }
 
+function bindExternalWebGpuResources(entry) {
+  if (entry?.rendererApi !== 'webgpu' || !entry.casimirRenderer) return false;
+  const resources = webGpuRendererResources(entry.renderer);
+  if (!resources) return false;
+  return entry.casimirRenderer.setExternalWebGpuResources?.(resources) === true;
+}
+
 function asFiniteNumber(value, fallback = 0) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
@@ -157,9 +164,11 @@ function hasCustomNodeMaterial(material) {
 }
 
 function runtimeCameraType(camera) {
+  if (camera?.isCubeCamera === true || camera?.type === 'CubeCamera') {
+    return 'CubeCamera';
+  }
   if (camera?.isOrthographicCamera === true) return 'OrthographicCamera';
   if (camera?.isPerspectiveCamera === true) return 'PerspectiveCamera';
-  if (camera?.isCubeCamera === true) return 'CubeCamera';
   if (camera?.isArrayCamera === true) return 'ArrayCamera';
   if (camera?.isStereoCamera === true) return 'StereoCamera';
   return String(camera?.type || 'UnknownCamera');
@@ -553,7 +562,7 @@ function inspectSceneEligibility(
   scene.traverse((object) => {
     if (!object) return;
     sceneNodeCount++;
-    if (object.isCubeCamera === true) {
+    if (object.isCubeCamera === true || object.type === 'CubeCamera') {
       dynamicCubeCameraCount++;
       if (!nativeCubeCameraSupported) {
         addUnsupported(
@@ -1467,6 +1476,12 @@ export class ThreeHijackController {
             0,
             Math.trunc(Number(mip) || 0),
           );
+          if (entry.rendererApi === 'webgpu') {
+            const result = entry.originalMethods.get('setRenderTarget')
+              .call(entry.renderer, target, face, mip);
+            entry.cachedRenderTarget = target ?? null;
+            return result;
+          }
           const cubeTarget = target?.isCubeRenderTarget === true ||
             target?.isWebGLCubeRenderTarget === true ||
             target?.texture?.isCubeTexture === true;
@@ -1503,6 +1518,7 @@ export class ThreeHijackController {
           const result = original.call(entry.renderer, ...args);
           return Promise.resolve(result).then((value) => {
             entry.webgpuInitialized = true;
+            bindExternalWebGpuResources(entry);
             entry.casimirRenderer?.setPixelRatio?.(
               Math.max(0.1, asFiniteNumber(
                 entry.renderer.getPixelRatio?.(),
@@ -1566,6 +1582,9 @@ export class ThreeHijackController {
     const wrapped = function casimirNativeCubeCameraUpdate(
       renderer, scene,
     ) {
+      if (entry.casimirRenderer) {
+        entry.casimirRenderer._cubeCameraUpdateInterceptCount++;
+      }
       if (controller._mode !== 'off' &&
           renderer === entry.renderer &&
           entry.initialized &&
@@ -1857,11 +1876,15 @@ export class ThreeHijackController {
   _renderRenderer(entry, scene, camera) {
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
-    const cubeCamera = camera?.parent?.isCubeCamera === true
+    const cubeCamera = camera?.parent?.isCubeCamera === true ||
+        camera?.parent?.type === 'CubeCamera'
       ? camera.parent
       : null;
     if (cubeCamera && this._mode !== 'off') {
       this._patchCubeCameraPrototype(entry, cubeCamera);
+      if (entry.casimirRenderer) {
+        entry.casimirRenderer._cubeCameraFaceInterceptCount++;
+      }
       if (entry.initialized &&
           entry.casimirRenderer?.nativeCubeCameraSupported === true) {
         const face = Array.isArray(cubeCamera.children)
@@ -1892,6 +1915,14 @@ export class ThreeHijackController {
       entry.capturedScenes.push(scene);
     }
     const structureSignature = sceneStructureSignature(scene);
+    const nativeFrame = entry.casimirRenderer?.getLastFrame?.() || null;
+    const sceneSynchronizationPending =
+      Number(nativeFrame?.texturePendingSources || 0) > 0 ||
+      Number(nativeFrame?.environmentMaterialPendingCount || 0) > 0;
+    if (sceneSynchronizationPending) {
+      entry.stateDirty = true;
+      entry.steadyFastPathActive = false;
+    }
     const canUseSteadyFastPath =
       entry.steadyFastPathActive === true &&
       entry.hotSwapSucceeded === true &&
@@ -1902,6 +1933,7 @@ export class ThreeHijackController {
       this._mode !== 'track1-only' &&
       entry.fastPathScene === scene &&
       entry.fastPathSceneSignature === structureSignature &&
+      sceneSynchronizationPending !== true &&
       !entry.casimirRenderer?._dryRunPending;
     if (canUseSteadyFastPath) {
       entry.frameCount++;
@@ -1994,34 +2026,16 @@ export class ThreeHijackController {
     if (this._mode === 'off') {
       return this._renderWebGl(entry, scene, camera, false);
     }
+    if (renderTarget != null && entry.rendererApi === 'webgpu') {
+      return this._renderWebGl(entry, scene, camera, false);
+    }
+    bindExternalWebGpuResources(entry);
     const currentEep = readEep(this._window);
     if (currentEep) {
       entry.eep = currentEep;
       entry.eepRoute = String(
         currentEep.routeDecision || 'pending_eep',
       );
-    }
-    if (entry.rendererApi === 'webgl' &&
-        currentEep?.routeDecision === 'hybrid_d3d12') {
-      if (compositeViewport) {
-        this._signalUnsupported(
-          entry,
-          'compositeViewport',
-          'Manual viewport/scissor or autoClear=false requires the native ' +
-            'compositor until CU_GPU render-pass regions are available.',
-          { objectType: 'WebGLRenderer' },
-        );
-        entry.activeBackend = 'webgl-h7-protected';
-        entry.fallbackReason = 'composite-viewport-native';
-      } else {
-        entry.activeBackend = 'webgl-h7-protected';
-        this._reportStableFallback(
-          entry,
-          'angle-shared-texture-unavailable',
-        );
-      }
-      entry.nativePassthrough = true;
-      return this._renderWebGl(entry, scene, camera, false);
     }
     this._refreshEligibility(entry, scene);
     if (compositeViewport) {
@@ -2227,6 +2241,9 @@ export class ThreeHijackController {
       }
       const frame = entry.casimirRenderer.getLastFrame?.() ??
         entry.casimirRenderer._bridge?.sync(scene, camera);
+      const environmentReady =
+        Number(frame?.texturePendingSources || 0) === 0 &&
+        Number(frame?.environmentMaterialPendingCount || 0) === 0;
       invokeRenderCallbacks(entry, 'onBeforeRender', frame, scene, camera);
       const before = asFiniteNumber(entry.lastStatsFramesExecuted, 0);
       const result = entry.casimirRenderer.render(scene, camera);
@@ -2250,7 +2267,7 @@ export class ThreeHijackController {
         entry.eepRoute = routeDecision;
         entry.hotSwapSucceeded = true;
         entry.hotSwapFrame = entry.frameCount;
-        entry.steadyFastPathActive = true;
+        entry.steadyFastPathActive = environmentReady;
         entry.fastPathScene = scene;
         entry.fastPathSceneSignature =
           sceneStructureSignature(scene);
