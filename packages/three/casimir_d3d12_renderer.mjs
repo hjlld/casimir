@@ -3566,9 +3566,97 @@ export class CasimirD3D12Renderer {
     capture.lastCullSamples = [];
     const faceStates = [];
     const facePlanes = [];
+    const cubeCamera = update.cubeCamera;
+    cubeCamera?.updateMatrixWorld?.(true);
+    const cubeWorldMatrix =
+      cubeCamera?.matrixWorld?.elements ?? cubeCamera?.matrixWorld;
+    const hasCubeWorldMatrix =
+      cubeWorldMatrix && typeof cubeWorldMatrix.length === 'number' &&
+      cubeWorldMatrix.length >= 16;
+    const worldColumn = (offset, fallback) => {
+      if (!hasCubeWorldMatrix) return fallback;
+      const x = Number(cubeWorldMatrix[offset]) || 0;
+      const y = Number(cubeWorldMatrix[offset + 1]) || 0;
+      const z = Number(cubeWorldMatrix[offset + 2]) || 0;
+      const length = Math.hypot(x, y, z);
+      return length > 1e-8
+        ? [x / length, y / length, z / length]
+        : fallback;
+    };
+    const cubeRightAxis = worldColumn(0, [1, 0, 0]);
+    const cubeUpAxis = worldColumn(4, [0, 1, 0]);
+    const cubeBackAxis = worldColumn(8, [0, 0, 1]);
+    const cubePosition = hasCubeWorldMatrix
+      ? [
+          Number(cubeWorldMatrix[12]) || 0,
+          Number(cubeWorldMatrix[13]) || 0,
+          Number(cubeWorldMatrix[14]) || 0,
+        ]
+      : [0, 0, 0];
+    const transformCubeDirection = (direction) => {
+      const x =
+        cubeRightAxis[0] * direction[0] +
+        cubeUpAxis[0] * direction[1] +
+        cubeBackAxis[0] * direction[2];
+      const y =
+        cubeRightAxis[1] * direction[0] +
+        cubeUpAxis[1] * direction[1] +
+        cubeBackAxis[1] * direction[2];
+      const z =
+        cubeRightAxis[2] * direction[0] +
+        cubeUpAxis[2] * direction[1] +
+        cubeBackAxis[2] * direction[2];
+      const length = Math.hypot(x, y, z);
+      return length > 1e-8
+        ? [x / length, y / length, z / length]
+        : direction;
+    };
+    const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const faceBases = [
+      { right: [0, 0, -1], up: [0, 1, 0], back: [-1, 0, 0] },
+      { right: [0, 0, 1], up: [0, 1, 0], back: [1, 0, 0] },
+      { right: [1, 0, 0], up: [0, 0, -1], back: [0, -1, 0] },
+      { right: [1, 0, 0], up: [0, 0, 1], back: [0, 1, 0] },
+      { right: [1, 0, 0], up: [0, 1, 0], back: [0, 0, -1] },
+      { right: [-1, 0, 0], up: [0, 1, 0], back: [0, 0, 1] },
+    ];
+    const faceDirections = [];
+    const near = Math.max(
+      1e-3,
+      Number(update.faces[0]?.near) || 0.1,
+    );
+    const far = Math.max(
+      near + 1,
+      Number(update.faces[0]?.far) || 1000,
+    );
     for (let face = 0; face < CUBE_FACE_COUNT; face++) {
-      const camera = update.faces[face];
-      camera?.updateMatrixWorld?.(true);
+      const base = faceBases[face];
+      const right = transformCubeDirection(base.right);
+      const up = transformCubeDirection(base.up);
+      const back = transformCubeDirection(base.back);
+      const viewMatrix = new Float32Array([
+        right[0], up[0], back[0], 0,
+        right[1], up[1], back[1], 0,
+        right[2], up[2], back[2], 0,
+        -dot3(right, cubePosition),
+        -dot3(up, cubePosition),
+        -dot3(back, cubePosition),
+        1,
+      ]);
+      const camera = {
+        isPerspectiveCamera: true,
+        position: {
+          x: cubePosition[0],
+          y: cubePosition[1],
+          z: cubePosition[2],
+        },
+        matrixWorldInverse: viewMatrix,
+        fov: 90,
+        aspect: 1,
+        zoom: 1,
+        near,
+        far,
+      };
       const cameraState = this._bridge.buildCameraState(
         camera,
         capture.size,
@@ -3585,6 +3673,7 @@ export class CasimirD3D12Renderer {
           cameraState.unjitteredViewProj,
         ),
       );
+      faceDirections.push([-back[0], -back[1], -back[2]]);
     }
 
     const faceLists = capture.faceVisiblePairs;
@@ -3667,14 +3756,6 @@ export class CasimirD3D12Renderer {
           dx * invDistance,
           dy * invDistance,
           dz * invDistance,
-        ];
-        const faceDirections = [
-          [1, 0, 0],
-          [-1, 0, 0],
-          [0, 1, 0],
-          [0, -1, 0],
-          [0, 0, 1],
-          [0, 0, -1],
         ];
         let bestFace = 0;
         let bestDot = -Infinity;

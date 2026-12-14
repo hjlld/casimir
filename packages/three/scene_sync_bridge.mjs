@@ -1262,7 +1262,10 @@ function reversedProjection(camera, width, height, jitterPxX = 0, jitterPxY = 0)
     out[13] -= 2 * jitterPxY / Math.max(1, height);
     return out;
   }
-  const fov = Math.max(1e-3, finite(camera.fov, 50) * Math.PI / 180);
+  const rawFovDeg = finite(camera.fov, 50);
+  const fovSign = rawFovDeg < 0 ? -1 : 1;
+  const fov = fovSign *
+    Math.max(1e-3, Math.abs(rawFovDeg) * Math.PI / 180);
   const aspect = Math.max(1e-4, finite(camera.aspect, width / Math.max(1, height)));
   const zoom = Math.max(1e-4, finite(camera.zoom, 1));
   const focal = zoom / Math.tan(fov * 0.5);
@@ -1296,7 +1299,10 @@ function standardGlProjection(camera, width, height) {
     out[15] = 1;
     return out;
   }
-  const fov = Math.max(1e-3, finite(camera.fov, 50) * Math.PI / 180);
+  const rawFovDeg = finite(camera.fov, 50);
+  const fovSign = rawFovDeg < 0 ? -1 : 1;
+  const fov = fovSign *
+    Math.max(1e-3, Math.abs(rawFovDeg) * Math.PI / 180);
   const aspect = Math.max(
     1e-4,
     finite(camera.aspect, width / Math.max(1, height)),
