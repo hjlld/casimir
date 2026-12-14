@@ -15,11 +15,13 @@ export const MATERIAL_FLAG = Object.freeze({
   SUBSURFACE_TINT: 1 << 16,
   UNLIT: 1 << 17,
   HAS_VERTEX_COLORS: 1 << 18,
+  DEPTH_TEST_DISABLED: 1 << 19,
 });
 
 export const INSTANCE_FLAG = Object.freeze({
   DYNAMIC_RECEIVER: 1 << 1,
   DISABLE_DYNAMIC_SELF_SHADOW: 1 << 2,
+  DEPTH_TEST_DISABLED: 1 << 3,
 });
 
 export const GBUFFER_FEATURE = Object.freeze({

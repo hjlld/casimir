@@ -1736,6 +1736,8 @@ export interface CasimirPmremStats {
   readonly generations: number;
   readonly cacheHits: number;
   readonly equirectangularToCube: number;
+  readonly proceduralSkyToCube: number;
+  readonly roomEnvironmentToCube: number;
   readonly cubemapPrefilters: number;
   readonly irradianceConvolutions: number;
   readonly runtimeDxcCompiles: number;
@@ -1761,6 +1763,14 @@ export class CasimirPMREMGenerator {
   ): CasimirPmremTexture | null;
   fromCubemap(
     cubemap: object,
+    options?: CasimirPmremOptions,
+  ): CasimirPmremTexture | null;
+  fromSky(
+    sky: object,
+    options?: CasimirPmremOptions,
+  ): CasimirPmremTexture | null;
+  fromRoomEnvironment(
+    scene?: ThreeSceneLike | null,
     options?: CasimirPmremOptions,
   ): CasimirPmremTexture | null;
   fromScene(

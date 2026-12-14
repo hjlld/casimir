@@ -24,7 +24,8 @@ void MSMain(in uint3 groupId : SV_GroupID,
   uint frameSrv = gParams[0].x;
   uint lineSrv = gParams[0].y;
   uint lineCount = gParams[0].z;
-  uint lineIndex = groupId.x * 16u + groupThread.x;
+  uint lineBase = gParams[1].x;
+  uint lineIndex = lineBase + groupId.x * 16u + groupThread.x;
   uint localCount = min(16u, lineCount - groupId.x * 16u);
   SetMeshOutputCounts(localCount * 4u, localCount * 2u);
   if (groupThread.x >= localCount) return;

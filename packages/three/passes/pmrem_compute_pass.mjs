@@ -1,14 +1,17 @@
+import { THREE_SKY_HLSL } from '../three_sky.mjs';
+
 export const PMREM_CUBE_FACE_COUNT = 6;
 export const PMREM_ROUGHNESS_LODS = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1]);
 
 export const PMREM_HLSL = String.raw`
 cbuffer CasimirPmremParams : register(b0) {
-  uint4 gParams[4];
+  uint4 gParams[16];
 };
 SamplerState CasimirPmremLinearClamp : register(s0);
 
 static const float CasimirPmremPi = 3.14159265359;
 groupshared float3 CasimirPmremLds[6][8][8];
+${THREE_SKY_HLSL}
 
 float2 CasimirPmremFaceUv(uint face, float3 direction) {
   float2 uv;
@@ -157,6 +160,110 @@ void PMREM_EQUIRECT_TO_CUBE_CS(uint3 threadId : SV_DispatchThreadID) {
           CasimirPmremEquirectUv(direction),
           lod).rgb,
       1.0);
+}
+
+[numthreads(8, 8, 1)]
+void PMREM_SKY_TO_CUBE_CS(uint3 threadId : SV_DispatchThreadID) {
+  const uint faceSize = gParams[0].x;
+  if (threadId.x >= faceSize || threadId.y >= faceSize ||
+      threadId.z >= 6u) {
+    return;
+  }
+  RWTexture2DArray<float4> destination =
+      ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].y)];
+  const float2 uv =
+      (float2(threadId.xy) + 0.5) / max(float(faceSize), 1.0);
+  const float3 direction = CasimirPmremFaceDirection(threadId.z, uv);
+  const float4 sunTurbidity = asfloat(gParams[2]);
+  const float4 rayleighMie = asfloat(gParams[3]);
+  const float4 upDirectional = asfloat(gParams[4]);
+  const float4 mieColorShowSun = asfloat(gParams[5]);
+  const float4 mieAlbedoAbsorptionScale = asfloat(gParams[6]);
+  const float4 absorptionColor = asfloat(gParams[7]);
+  CasimirThreeSkyParams sky;
+  sky.sunDirection = normalize(sunTurbidity.xyz);
+  sky.turbidity = max(sunTurbidity.w, 0.0);
+  sky.rayleigh = max(rayleighMie.xyz, 0.0);
+  sky.mieCoefficient = max(rayleighMie.w, 0.0);
+  sky.up = normalize(upDirectional.xyz);
+  sky.mieDirectionalG = clamp(upDirectional.w, -0.99, 0.99);
+  sky.showSunDisc = saturate(mieColorShowSun.w);
+  sky.mieColor = max(mieColorShowSun.xyz, 0.0);
+  sky.mieAlbedo = max(
+      mieAlbedoAbsorptionScale.xyz, float3(0.0, 0.0, 0.0));
+  sky.absorptionScale = max(mieAlbedoAbsorptionScale.w, 0.0);
+  sky.absorptionColor = max(absorptionColor.xyz, 0.0);
+  destination[threadId] = float4(
+      CasimirThreeSkyRadiance(direction, sky), 1.0);
+}
+
+float CasimirPmremRoomPanel(
+    float2 coordinate,
+    float2 minimum,
+    float2 maximum,
+    float radiance) {
+  float2 edge = smoothstep(minimum - 0.025, minimum + 0.025, coordinate) *
+      (1.0 - smoothstep(maximum - 0.025, maximum + 0.025, coordinate));
+  return edge.x * edge.y * radiance;
+}
+
+float3 CasimirPmremRoomEnvironment(float3 direction) {
+  direction = normalize(direction);
+  float3 color = float3(0.055, 0.050, 0.044);
+  if (direction.y < 0.0) {
+    color = lerp(
+        color, float3(0.036, 0.034, 0.031), saturate(-direction.y));
+  } else {
+    color = lerp(color, float3(0.085, 0.080, 0.072),
+        saturate(direction.y));
+  }
+  float3 absolute = abs(direction);
+  if (absolute.x >= absolute.y && absolute.x >= absolute.z) {
+    float2 coordinate = direction.yz / absolute.x;
+    if (direction.x < 0.0) {
+      color += CasimirPmremRoomPanel(
+          coordinate, float2(0.28, 0.32), float2(0.72, 0.82), 18.0);
+      color += CasimirPmremRoomPanel(
+          coordinate, float2(-0.78, 0.36), float2(-0.35, 0.85), 18.0);
+    } else {
+      color += CasimirPmremRoomPanel(
+          coordinate, float2(-0.48, 0.18), float2(0.48, 0.68), 7.0);
+    }
+  } else if (absolute.y >= absolute.z) {
+    float2 coordinate = direction.xz / absolute.y;
+    if (direction.y > 0.0) {
+      color += CasimirPmremRoomPanel(
+          coordinate, float2(-0.34, -0.34), float2(0.34, 0.34), 34.0);
+    }
+  } else {
+    float2 coordinate = direction.xy / absolute.z;
+    if (direction.z > 0.0) {
+      color += CasimirPmremRoomPanel(
+          coordinate, float2(-0.58, -0.58), float2(0.58, 0.58), 15.0);
+    } else {
+      color += CasimirPmremRoomPanel(
+          coordinate, float2(-0.42, -0.32), float2(0.42, 0.48), 8.0);
+    }
+  }
+  const float mainLight = 900.0 / (1.0 + 180.0 * (1.0 - direction.y));
+  color += float3(1.0, 0.94, 0.86) * mainLight;
+  return color;
+}
+
+[numthreads(8, 8, 1)]
+void PMREM_ROOM_ENV_TO_CUBE_CS(uint3 threadId : SV_DispatchThreadID) {
+  const uint faceSize = gParams[0].x;
+  if (threadId.x >= faceSize || threadId.y >= faceSize ||
+      threadId.z >= 6u) {
+    return;
+  }
+  RWTexture2DArray<float4> destination =
+      ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].y)];
+  const float2 uv =
+      (float2(threadId.xy) + 0.5) / max(float(faceSize), 1.0);
+  const float3 direction = CasimirPmremFaceDirection(threadId.z, uv);
+  destination[threadId] = float4(
+      CasimirPmremRoomEnvironment(direction), 1.0);
 }
 
 [numthreads(8, 8, 1)]

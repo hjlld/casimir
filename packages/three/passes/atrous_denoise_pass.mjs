@@ -1,4 +1,7 @@
+import { THREE_SKY_HLSL } from '../three_sky.mjs';
+
 export const ATROUS_DENOISE_HLSL = String.raw`
+${THREE_SKY_HLSL}
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
 float3 CasimirAtrousDecodeNormal(float2 encoded) {
@@ -162,6 +165,7 @@ export const LIGHTING_COMPOSITE_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 SamplerState CasimirLinearClamp : register(s0);
 static const float CasimirCompositePi = 3.14159265359;
+${THREE_SKY_HLSL}
 
 float3 CasimirCompositeDecodeNormal(float2 encoded) {
   float2 f = encoded * 2.0 - 1.0;
@@ -290,10 +294,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   if (depthTexture.Load(pixel) <= 0.0) {
     uint environmentFlags = frame.Load(1052u);
     uint bgMapSrv = frame.Load(1116u);
+    bool skyActive = (environmentFlags & 256u) != 0u;
     float3 backgroundColor = (environmentFlags & 4u) != 0u
         ? asfloat(frame.Load3(1040u))
         : float3(0.012, 0.020, 0.035);
-    if (bgMapSrv != 0u) {
+    if (bgMapSrv != 0u || skyActive) {
       const float4x4 inverseViewProjection = float4x4(
           asfloat(frame.Load4(64u)),
           asfloat(frame.Load4(80u)),
@@ -308,7 +313,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           farWorld.xyz - asfloat(frame.Load3(192u)));
       float backgroundIntensity =
           max(asfloat(frame.Load(1124u)), 0.0);
-      if ((environmentFlags & 16u) != 0u) {
+      if (skyActive) {
+        backgroundColor = CasimirThreeSkyRadiance(
+            rayDirection, CasimirLoadThreeSky(frame));
+      } else if ((environmentFlags & 16u) != 0u) {
         TextureCube<float4> backgroundCube = ResourceDescriptorHeap[
             NonUniformResourceIndex(bgMapSrv)];
         backgroundColor = max(
@@ -434,11 +442,10 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         asfloat(frame.Load3(1004u)),
         hemiT);
     float hemiIntensity = max(asfloat(frame.Load(1028u)), 0.0);
-    hemisphereAmbient = hemiEnv * hemiIntensity * diffuseAlbedo;
+    hemisphereAmbient = hemiEnv * hemiIntensity;
   }
   if ((environmentFlags & 1u) != 0u) {
-    hemisphereAmbient += asfloat(frame.Load3(992u)) *
-        diffuseAlbedo;
+    hemisphereAmbient += asfloat(frame.Load3(992u));
   }
   hemisphereAmbient *= diffuseOcclusion;
   float3 environmentDiffuseRadiance = 0.0;
@@ -696,7 +703,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     iblDiffuse = iblDiffuse * (1.0 - giCoverage) + gi.rgb;
   }
   float3 diffuseIrradiance =
-      hemisphereAmbient + iblDiffuse * diffuseOcclusion;
+      hemisphereAmbient / CasimirCompositePi +
+      iblDiffuse * diffuseOcclusion;
   float3 indirectDiffuse = diffuseIrradiance * diffuseAlbedo *
       (1.0 - totalScatDielectric);
   float3 specRadiance = environmentSpecularRadiance;

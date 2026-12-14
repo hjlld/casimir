@@ -6,6 +6,11 @@ import {
   PMREM_HLSL,
   createPmremDispatchPlan,
 } from './passes/pmrem_compute_pass.mjs';
+import {
+  extractThreeSkyParameters,
+  findThreeSkyObject,
+  isThreeSkyObject,
+} from './three_sky.mjs';
 
 const PMREM_TABLE_MIP_COUNT = 6;
 const PMREM_TABLE_IRRADIANCE_WORD = PMREM_TABLE_MIP_COUNT;
@@ -94,6 +99,7 @@ export class CasimirPMREMGenerator {
     this._facadeCache = new Map();
     this._owned = new Set();
     this._pipelines = Object.create(null);
+    this._probeBuffer = null;
     this._probeRequestId = 1;
     this._deferredJobs = [];
     this._disposed = false;
@@ -101,6 +107,8 @@ export class CasimirPMREMGenerator {
       generations: 0,
       cacheHits: 0,
       equirectangularToCube: 0,
+      proceduralSkyToCube: 0,
+      roomEnvironmentToCube: 0,
       cubemapPrefilters: 0,
       irradianceConvolutions: 0,
       runtimeDxcCompiles: 0,
@@ -115,6 +123,8 @@ export class CasimirPMREMGenerator {
 
   _ensurePipelines() {
     if (this._pipelines.equirect &&
+        this._pipelines.sky &&
+        this._pipelines.room &&
         this._pipelines.ggx &&
         this._pipelines.irradiance &&
         this._pipelines.probe) {
@@ -133,14 +143,28 @@ export class CasimirPMREMGenerator {
       });
     };
     this._pipelines.equirect = create('PMREM_EQUIRECT_TO_CUBE_CS');
+    this._pipelines.sky = create('PMREM_SKY_TO_CUBE_CS');
+    this._pipelines.room = create('PMREM_ROOM_ENV_TO_CUBE_CS');
     this._pipelines.ggx = create('PMREM_GGX_PREFILTER_CS');
     this._pipelines.irradiance = create('PMREM_IRRADIANCE_CS');
     this._pipelines.probe = create('PMREM_PROBE_CS');
+    if (!this._probeBuffer?.handle) {
+      this._probeBuffer = this._gpu.createBuffer({
+        size: 256,
+        usage:
+          CASIMIR_GPU_USAGE.STORAGE |
+          CASIMIR_GPU_USAGE.COPY_SRC |
+          CASIMIR_GPU_USAGE.COPY_DST,
+      });
+    }
     return !!(
       this._pipelines.equirect?.handle &&
+      this._pipelines.sky?.handle &&
+      this._pipelines.room?.handle &&
       this._pipelines.ggx?.handle &&
-      this._pipelines.irradiance?.handle
-      && this._pipelines.probe?.handle
+      this._pipelines.irradiance?.handle &&
+      this._pipelines.probe?.handle &&
+      this._probeBuffer?.handle
     );
   }
 
@@ -150,50 +174,85 @@ export class CasimirPMREMGenerator {
 
   advanceDeferredPrepass() {
     if (this._disposed || this._deferredJobs.length === 0) return;
-    const ready = [];
-    this._deferredJobs = this._deferredJobs.filter((job) => {
-      if (this.renderer._frameIndex <= job.createdFrame) return true;
-      ready.push(job);
-      return false;
-    });
-    for (const job of ready) {
-      for (let mip = 1; mip < job.mips.length; mip++) {
-        const destination = job.mips[mip];
+    const nextJobs = [];
+    for (const job of this._deferredJobs) {
+      if (job.sourceStagePending &&
+          this.renderer._frameIndex > job.createdFrame) {
+        job.sourceStagePending = false;
+        job.sourceDispatchedFrame = this.renderer._frameIndex;
+        let dispatched = false;
+        if (job.sourceKind === 'equirectangular') {
+          dispatched = this._dispatch(
+            this._pipelines.equirect,
+            job.sourceData,
+            job.base,
+            { faceSize: job.faceSize },
+          );
+          if (dispatched) this._stats.equirectangularToCube++;
+        } else if (job.sourceKind === 'sky') {
+          dispatched = this._dispatchSource(
+            this._pipelines.sky,
+            job.base,
+            job.faceSize,
+            job.sourceConstants,
+          );
+          if (dispatched) this._stats.proceduralSkyToCube++;
+        } else if (job.sourceKind === 'room') {
+          dispatched = this._dispatchSource(
+            this._pipelines.room,
+            job.base,
+            job.faceSize,
+            [],
+          );
+          if (dispatched) this._stats.roomEnvironmentToCube++;
+        }
+        if (!dispatched) this._stats.failures++;
+        nextJobs.push(job);
+        continue;
+      }
+      if (!job.sourceStagePending &&
+          this.renderer._frameIndex > (job.sourceDispatchedFrame ?? job.createdFrame)) {
+        for (let mip = 1; mip < job.mips.length; mip++) {
+          const destination = job.mips[mip];
+          if (this._dispatch(
+            this._pipelines.ggx,
+            job.base,
+            destination,
+            {
+              faceSize: destination.width,
+              destinationMip: mip,
+              sampleCount: this._plan.ggxLods[mip].sampleCount,
+              flags: job.flags,
+            },
+          )) {
+            continue;
+          }
+          this._stats.failures++;
+        }
         if (this._dispatch(
-          this._pipelines.ggx,
+          this._pipelines.irradiance,
           job.base,
-          destination,
+          job.irradiance,
           {
-            faceSize: destination.width,
-            destinationMip: mip,
-            sampleCount: this._plan.ggxLods[mip].sampleCount,
+            faceSize: job.irradiance.width,
+            sampleCount: this._plan.irradiance.sampleCount,
+            sourceMip: Math.max(0, PMREM_TABLE_MIP_COUNT - 2),
             flags: job.flags,
           },
         )) {
-          continue;
+          this._stats.irradianceConvolutions++;
+          if (job.facade?.__casimirPmrem) {
+            job.facade.__casimirPmrem.probeReady = true;
+          }
+        } else {
+          this._stats.failures++;
         }
-        this._stats.failures++;
+        this._stats.cubemapPrefilters++;
+        continue;
       }
-      if (this._dispatch(
-        this._pipelines.irradiance,
-        job.base,
-        job.irradiance,
-        {
-          faceSize: job.irradiance.width,
-          sampleCount: this._plan.irradiance.sampleCount,
-          sourceMip: Math.max(0, PMREM_TABLE_MIP_COUNT - 2),
-          flags: job.flags,
-        },
-      )) {
-        this._stats.irradianceConvolutions++;
-        if (job.facade?.__casimirPmrem) {
-          job.facade.__casimirPmrem.probeReady = true;
-        }
-      } else {
-        this._stats.failures++;
-      }
-      this._stats.cubemapPrefilters++;
+      nextJobs.push(job);
     }
+    this._deferredJobs = nextJobs;
   }
 
   _dispatch(pipeline, source, destination, {
@@ -248,6 +307,36 @@ export class CasimirPMREMGenerator {
     };
   }
 
+  _dispatchSource(pipeline, destination, faceSize, constants) {
+    const destinationUav = Number(destination.uav) >>> 0;
+    if (!pipeline?.handle || !destinationUav) return false;
+    const params = new Uint32Array(64);
+    params[0] = faceSize;
+    params[5] = destinationUav;
+    for (let index = 0; index < constants.length; index++) {
+      params[index + 8] = Number(constants[index]) >>> 0;
+    }
+    return this.renderer.enqueuePrepassOps([{
+      op: 'dispatchCompute',
+      pipeline,
+      uavs: [destination],
+      workgroups: [
+        Math.ceil(faceSize / 8),
+        Math.ceil(faceSize / 8),
+        CUBE_FACE_COUNT,
+      ],
+      constants: params,
+    }]);
+  }
+
+  _floatWords(values) {
+    return new Uint32Array(Float32Array.from(
+      values.map((value) => Number.isFinite(Number(value))
+        ? Number(value)
+        : 0),
+    ).buffer);
+  }
+
   fromEquirectangular(equirectangular, options = {}) {
     const source = this._sourceEquirectangular(equirectangular);
     if (!source?.srv || source.isCube) {
@@ -268,7 +357,43 @@ export class CasimirPMREMGenerator {
     });
   }
 
+  fromSky(sky, options = {}) {
+    const skyObject = isThreeSkyObject(sky) ? sky : findThreeSkyObject(sky);
+    const parameters = extractThreeSkyParameters(skyObject);
+    if (!parameters) return null;
+    return this._generate({
+      ...parameters,
+      version: `three-sky:${parameters.signature}:${parameters.showSunDisc ? 1 : 0}`,
+      cubeXFlip: false,
+    }, 'sky', {
+      ...options,
+      sourceTexture: options.sourceTexture ?? skyObject,
+      skyParameters: parameters,
+    });
+  }
+
+  fromRoomEnvironment(scene = null, options = {}) {
+    const environmentName =
+      scene?.name === 'RoomEnvironment' ? 'RoomEnvironment' : 'SyntheticRoom';
+    return this._generate({
+      version: `${environmentName}:v1`,
+      cubeXFlip: false,
+    }, 'room', {
+      ...options,
+      sourceTexture: options.sourceTexture ?? scene,
+    });
+  }
+
   fromScene(scene, _sigma = 0, _near = 0.1, _far = 100, options = {}) {
+    const skyObject = isThreeSkyObject(scene)
+      ? scene
+      : findThreeSkyObject(scene);
+    if (skyObject) {
+      return this.fromSky(skyObject, options);
+    }
+    if (scene?.name === 'RoomEnvironment') {
+      return this.fromRoomEnvironment(scene, options);
+    }
     const source = scene?.environment ?? scene?.background;
     if (source?.isCubeTexture === true) {
       return this.fromCubemap(source, options);
@@ -285,15 +410,13 @@ export class CasimirPMREMGenerator {
       ? this._sourceEquirectangular(options.sourceTexture)
       : pmrem?.probeSource;
     if (!source?.srv || !this._ensurePipelines()) return null;
-    const buffer = this._gpu.createBuffer({
-      size: 16,
-      usage:
-        CASIMIR_GPU_USAGE.STORAGE |
-        CASIMIR_GPU_USAGE.COPY_SRC |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array([0, 0, 0xffffffff, 0]),
-    });
+    const buffer = this._probeBuffer;
     if (!buffer?.handle) return null;
+    this._gpu.writeBuffer(
+      buffer,
+      0,
+      new Uint32Array([0, 0, 0xffffffff, 0]),
+    );
     const statsUav = Number(
       this._gpu.getDescriptorIndex(buffer, 'uav'),
     ) >>> 0;
@@ -308,6 +431,7 @@ export class CasimirPMREMGenerator {
       {
         op: 'dispatchCompute',
         pipeline: this._pipelines.probe,
+        uavs: [buffer],
         workgroups: [4, 4, CUBE_FACE_COUNT],
         constants,
       },
@@ -323,6 +447,7 @@ export class CasimirPMREMGenerator {
       requestId,
       submitted,
       buffer,
+      persistentBuffer: true,
     };
   }
 
@@ -384,7 +509,9 @@ export class CasimirPMREMGenerator {
       maxLuma: Number(values[1]) * scale,
       minLuma: Number(values[2]) * scale,
     });
-    this._gpu.destroy?.(request.buffer);
+    if (!request.persistentBuffer) {
+      this._gpu.destroy?.(request.buffer);
+    }
     if (request.resourceToDispose) {
       this._gpu.destroy?.(request.resourceToDispose);
     }
@@ -411,22 +538,50 @@ export class CasimirPMREMGenerator {
     const owned = [];
     try {
       let base = null;
+      let sourceStagePending = false;
+      let sourceConstants = null;
       if (sourceKind === 'equirectangular') {
         base = createCubeTexture(this._gpu, faceSize);
         if (!base?.handle) throw new Error('pmrem-base-allocation-failed');
         base.uav = Number(this._gpu.getDescriptorIndex(base, 'uav')) >>> 0;
         base.srv = Number(this._gpu.getDescriptorIndex(base, 'srv')) >>> 0;
         owned.push(base);
-        const dispatched = this._dispatch(
-          this._pipelines.equirect,
-          source,
-          base,
-          { faceSize },
-        );
-        if (!dispatched) {
-          throw new Error('pmrem-equirectangular-dispatch-failed');
+        sourceStagePending = true;
+      } else if (sourceKind === 'sky' || sourceKind === 'room') {
+        base = createCubeTexture(this._gpu, faceSize);
+        if (!base?.handle) throw new Error('pmrem-base-allocation-failed');
+        base.uav = Number(this._gpu.getDescriptorIndex(base, 'uav')) >>> 0;
+        base.srv = Number(this._gpu.getDescriptorIndex(base, 'srv')) >>> 0;
+        owned.push(base);
+        if (sourceKind === 'sky') {
+          const sky = options.skyParameters ?? source;
+          sourceConstants = [
+            ...this._floatWords([...sky.sunPosition, sky.turbidity]),
+            ...this._floatWords([
+              Number(sky.rayleigh) || 0,
+              0,
+              0,
+              sky.mieCoefficient,
+            ]),
+            ...this._floatWords([
+              ...sky.up,
+              sky.mieDirectionalG,
+            ]),
+            ...this._floatWords([
+              ...sky.mieColor,
+              sky.showSunDisc === false ? 0 : 1,
+            ]),
+            ...this._floatWords([
+              ...sky.mieAlbedo,
+              sky.absorptionScale,
+            ]),
+            ...this._floatWords([
+              ...(sky.absorptionColor ?? [0.3125, 1, 0.04375]),
+              0,
+            ]),
+          ];
         }
-        this._stats.equirectangularToCube++;
+        sourceStagePending = true;
       } else {
         base = source;
       }
@@ -506,6 +661,12 @@ export class CasimirPMREMGenerator {
         base,
         mips,
         irradiance,
+        sourceKind,
+        sourceData: source,
+        sourceConstants,
+        faceSize,
+        sourceStagePending,
+        sourceDispatchedFrame: null,
         flags: source.cubeXFlip === true ? 1 : 0,
         createdFrame: this.renderer._frameIndex,
       });
@@ -538,6 +699,10 @@ export class CasimirPMREMGenerator {
     this._facadeCache.clear();
     for (const pipeline of Object.values(this._pipelines)) {
       this._gpu.destroy?.(pipeline);
+    }
+    if (this._probeBuffer) {
+      this._gpu.destroy?.(this._probeBuffer);
+      this._probeBuffer = null;
     }
     this._pipelines = Object.create(null);
   }

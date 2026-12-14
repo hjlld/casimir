@@ -6,6 +6,7 @@ import {
   materialFamily,
 } from './three_dialect_extractor.mjs';
 import { CasimirEffectComposer } from './post_processing.mjs';
+import { isThreeSkyObject } from './three_sky.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -574,6 +575,10 @@ function inspectSceneEligibility(
     }
     if (object.visible === false || !isRenderableObject(object)) return;
     const objectType = runtimeObjectType(object);
+    if (isThreeSkyObject(object)) {
+      supportedObjectCount++;
+      return;
+    }
     const supportedObject = TIER_A_NODES.has(objectType);
     if (supportedObject) supportedObjectCount++;
     else {
@@ -916,6 +921,33 @@ export class ThreeHijackController {
       this._patchCubeCameraPrototype(entry, cubeCamera);
       entry.detectedCubeCameras.add(cubeCamera);
       entry.pendingLedgerCubeCapture = true;
+      adopted++;
+    }
+    for (const generator of objects?.pmremGenerators ?? []) {
+      if (!generator || generator.__casimirSourceHook ||
+          typeof generator.fromScene !== 'function') {
+        continue;
+      }
+      const originalFromScene = generator.fromScene.bind(generator);
+      generator.fromScene = (...args) => {
+        const result = originalFromScene(...args);
+        const texture = result?.texture ?? result;
+        if (texture && args[0] && typeof texture === 'object') {
+          try {
+            Object.defineProperty(
+              texture,
+              '__casimirPmremSourceScene',
+              { configurable: true, value: args[0] },
+            );
+          } catch {}
+        }
+        return result;
+      };
+      try {
+        Object.defineProperty(generator, '__casimirSourceHook', {
+          value: true,
+        });
+      } catch {}
       adopted++;
     }
     return adopted;
@@ -1432,14 +1464,16 @@ export class ThreeHijackController {
       if (initialColor) {
         entry.casimirRenderer.setClearColor(initialColor, initialAlpha);
       }
-      entry.initPromise = Promise.resolve(entry.casimirRenderer.init())
+      const createdRenderer = entry.casimirRenderer;
+      entry.initPromise = Promise.resolve(createdRenderer.init())
         .then(() => {
-          if (!entry.disposed) {
+          if (!entry.disposed && entry.casimirRenderer === createdRenderer) {
             entry.initialized = true;
-            entry.casimirRenderer.primeFrame?.();
+            createdRenderer.primeFrame?.();
           }
         })
         .catch((error) => {
+          if (entry.casimirRenderer !== createdRenderer) return;
           entry.initializedFallback = true;
           entry.fallbackReason = 'd3d12-init-error';
           entry.activeBackend = 'webgl-passthrough';
@@ -1755,8 +1789,10 @@ export class ThreeHijackController {
             this,
           );
         }
-        this.updateMatrixWorld?.(true);
-        return undefined;
+        if (entry.hotSwapSucceeded === true) {
+          this.updateMatrixWorld?.(true);
+          return undefined;
+        }
       }
       return originalUpdate.call(this, renderer, scene);
     };
@@ -3051,6 +3087,31 @@ export class ThreeHijackController {
             );
           }
           const instance = Reflect.construct(OriginalPMREM, args, new.target);
+          const markPmremSource = (result, methodArgs) => {
+            const texture = result?.texture ?? result;
+            const sourceScene = methodArgs?.[0];
+            if (!texture || !sourceScene ||
+                typeof texture !== 'object') return result;
+            try {
+              Object.defineProperty(
+                texture,
+                '__casimirPmremSourceScene',
+                {
+                  configurable: true,
+                  value: sourceScene,
+                },
+              );
+            } catch {}
+            return result;
+          };
+          if (typeof instance.fromScene === 'function') {
+            const originalFromScene = instance.fromScene.bind(instance);
+            instance.fromScene = (...methodArgs) =>
+              markPmremSource(
+                originalFromScene(...methodArgs),
+                methodArgs,
+              );
+          }
           const sourceRenderer = instance._renderer ?? instance.renderer;
           const entry = [...controller._renderers.values()].find(
             (candidate) => candidate.renderer === sourceRenderer,
@@ -3062,7 +3123,8 @@ export class ThreeHijackController {
           } catch {
             nativeGenerator = null;
           }
-          if (nativeGenerator) {
+          if (nativeGenerator &&
+              String(entry?.activeBackend || '').startsWith('d3d12')) {
             for (const method of [
               'fromEquirectangular',
               'fromCubemap',
@@ -3071,8 +3133,36 @@ export class ThreeHijackController {
               if (typeof instance[method] !== 'function') continue;
               const original = instance[method].bind(instance);
               instance[method] = (...methodArgs) => {
+                if (method === 'fromScene') {
+                  const originalResult = original(...methodArgs);
+                  let nativeResult = null;
+                  try {
+                    nativeResult = nativeGenerator[method](...methodArgs);
+                  } catch {}
+                  const texture =
+                    originalResult?.texture ?? originalResult;
+                  if (texture && nativeResult) {
+                    try {
+                      Object.defineProperty(
+                        texture,
+                        '__casimirNativePmremFacade',
+                        {
+                          configurable: true,
+                          value: nativeResult,
+                        },
+                      );
+                    } catch {}
+                  }
+                  return markPmremSource(
+                    originalResult ?? nativeResult,
+                    methodArgs,
+                  );
+                }
                 const result = nativeGenerator[method](...methodArgs);
-                return result ?? original(...methodArgs);
+                return markPmremSource(
+                  result ?? original(...methodArgs),
+                  methodArgs,
+                );
               };
             }
             const originalDispose =

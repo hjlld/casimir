@@ -902,12 +902,14 @@ export class StandardTextureUploadCache {
         ? options.onTextureReady
         : null;
     this._textureRecords = new WeakMap();
+    this._sourceImageRecords = new WeakMap();
     this._packedRecords = new WeakMap();
     this._environmentRecords = new WeakMap();
     this._negativeRecords = new WeakMap();
     this._compressedRecords = new WeakMap();
     this._cubeUploads = new WeakMap();
     this._rawTranscodes = new WeakMap();
+    this._pendingTextureStripes = [];
     this._ownedTextures = new Set();
     this._loadObservers = new WeakMap();
     this._reportedFailures = new WeakSet();
@@ -1629,6 +1631,84 @@ export class StandardTextureUploadCache {
     };
   }
 
+  flushPendingUploads(maxBytes = 8 * 1024 * 1024) {
+    if (this._disposed || this._pendingTextureStripes.length === 0) return true;
+    const stripeBytesLimit = 1024 * 1024;
+    let uploadedBytes = 0;
+    let completedAny = false;
+    while (this._pendingTextureStripes.length > 0 &&
+           uploadedBytes < maxBytes) {
+      const job = this._pendingTextureStripes[0];
+      if (!job.texture?.handle || job.originY >= job.height) {
+        this._pendingTextureStripes.shift();
+        continue;
+      }
+      const remainingRows = job.height - job.originY;
+      const rowsPerStripe = Math.max(
+        1,
+        Math.min(
+          remainingRows,
+          Math.floor(Math.min(stripeBytesLimit, maxBytes - uploadedBytes) /
+            Math.max(1, job.bytesPerRow)),
+        ),
+      );
+      const byteOffset = job.originY * job.bytesPerRow;
+      const byteLength = rowsPerStripe * job.bytesPerRow;
+      const slice = job.bytes.subarray(byteOffset, byteOffset + byteLength);
+      const ok = this.gpu.writeTexture(
+        job.texture,
+        {
+          originX: 0,
+          originY: job.originY,
+          width: job.width,
+          height: rowsPerStripe,
+          bytesPerRow: job.bytesPerRow,
+        },
+        slice,
+      );
+      if (!ok) break;
+      job.originY += rowsPerStripe;
+      uploadedBytes += byteLength;
+      if (job.originY >= job.height) {
+        this._pendingTextureStripes.shift();
+        completedAny = true;
+      }
+    }
+    if (completedAny) {
+      try {
+        this._onTextureReady?.({ streamed: true });
+      } catch {}
+    }
+    return this._pendingTextureStripes.length === 0;
+  }
+
+  _writeTextureData(texture, width, height, bytes, bytesPerRow) {
+    const rawBytes = bytes instanceof Uint8Array
+      ? bytes
+      : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (rawBytes.byteLength <= 1024 * 1024) {
+      const ok = this.gpu.writeTexture(
+        texture,
+        { width, height, bytesPerRow },
+        rawBytes,
+      );
+      if (ok) return true;
+    }
+    this._pendingTextureStripes = this._pendingTextureStripes.filter(
+      (job) => job.texture !== texture,
+    );
+    this._pendingTextureStripes.push({
+      texture,
+      width,
+      height,
+      bytesPerRow,
+      bytes: rawBytes,
+      originY: 0,
+    });
+    this.flushPendingUploads(2 * 1024 * 1024);
+    return true;
+  }
+
   _createTexture(
     width,
     height,
@@ -1648,10 +1728,12 @@ export class StandardTextureUploadCache {
       this.stats.failedUploads++;
       return null;
     }
-    const uploaded = this.gpu.writeTexture(
+    const uploaded = this._writeTextureData(
       texture,
-      { width, height, bytesPerRow },
+      width,
+      height,
       bytes,
+      bytesPerRow,
     );
     if (!uploaded) {
       this.stats.failedUploads++;
@@ -1681,10 +1763,12 @@ export class StandardTextureUploadCache {
     if (previous?.gpuTexture &&
         previous.width === width &&
         previous.height === height) {
-      const updated = this.gpu.writeTexture(
+      const updated = this._writeTextureData(
         previous.gpuTexture,
-        { width, height, bytesPerRow },
+        width,
+        height,
         bytes,
+        bytesPerRow,
       );
       if (!updated) {
         this.stats.failedUploads++;
@@ -1702,6 +1786,9 @@ export class StandardTextureUploadCache {
     );
     if (!uploaded) return null;
     if (previous?.gpuTexture) {
+      this._pendingTextureStripes = this._pendingTextureStripes.filter(
+        (job) => job.texture !== previous.gpuTexture,
+      );
       this.gpu.destroy?.(previous.gpuTexture);
       this._ownedTextures.delete(previous.gpuTexture);
       this.stats.replacedTextures++;
@@ -1745,6 +1832,20 @@ export class StandardTextureUploadCache {
       this.stats.cacheHits++;
       return record;
     }
+    const sharedImage = texture.source?.data ?? texture.image ?? null;
+    const sharedKey = sharedImage && typeof sharedImage === 'object'
+      ? `${key}:${texture.flipY === true ? 1 : 0}:${Number(texture.source?.version) || 0}`
+      : '';
+    if (sharedKey) {
+      const sharedMap = this._sourceImageRecords.get(sharedImage);
+      const sharedRecord = sharedMap?.get(sharedKey);
+      if (sharedRecord?.gpuTexture) {
+        const aliased = { ...sharedRecord, version };
+        records.set(key, aliased);
+        this.stats.cacheHits++;
+        return aliased;
+      }
+    }
     const negative = this._negative(texture, version);
     if (negative && negative.reason !== 'cube-upload-progress') {
       this.stats.negativeCacheHits++;
@@ -1780,6 +1881,14 @@ export class StandardTextureUploadCache {
       return null;
     }
     records.set(key, uploaded);
+    if (sharedKey) {
+      let sharedMap = this._sourceImageRecords.get(sharedImage);
+      if (!sharedMap) {
+        sharedMap = new Map();
+        this._sourceImageRecords.set(sharedImage, sharedMap);
+      }
+      sharedMap.set(sharedKey, uploaded);
+    }
     return uploaded;
   }
 
@@ -2158,7 +2267,9 @@ export class StandardTextureUploadCache {
       } catch {}
     }
     this._ownedTextures.clear();
+    this._pendingTextureStripes = [];
     this._textureRecords = new WeakMap();
+    this._sourceImageRecords = new WeakMap();
     this._packedRecords = new WeakMap();
     this._environmentRecords = new WeakMap();
     this._loadObservers = new WeakSet();

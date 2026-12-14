@@ -14,6 +14,7 @@ struct CasimirLight {
   float sourceRadius;
   uint iesLobe;
   float volumetricScatter;
+  float decay;
 };
 
 uint CasimirPcgHash(uint value) {
@@ -86,8 +87,9 @@ CasimirLight CasimirLoadLight(ByteAddressBuffer lights, uint index) {
   const float4 posAndType = asfloat(lights.Load4(offset));
   const float4 dirAndRange = asfloat(lights.Load4(offset + 16u));
   const float4 colorAndIntensity = asfloat(lights.Load4(offset + 32u));
-  const float4 coneAndPacked = asfloat(lights.Load4(offset + 48u));
-  const uint packed = (uint)max(coneAndPacked.w, 0.0);
+  const uint4 coneAndPackedRaw = lights.Load4(offset + 48u);
+  const float4 coneAndPacked = asfloat(coneAndPackedRaw);
+  const uint packed = coneAndPackedRaw.w;
   CasimirLight light;
   light.position = posAndType.xyz;
   light.type = (uint)round(posAndType.w);
@@ -99,7 +101,10 @@ CasimirLight CasimirLoadLight(ByteAddressBuffer lights, uint index) {
   light.outerCos = coneAndPacked.y;
   light.sourceRadius = max(coneAndPacked.z, 0.0);
   light.iesLobe = packed & 3u;
-  light.volumetricScatter = saturate((float)(packed >> 4u) / 15.0);
+  light.volumetricScatter = saturate((float)((packed >> 4u) & 0xfu) / 15.0);
+  light.decay = (packed & 0x10000u) != 0u
+      ? (float)((packed >> 8u) & 0xffu) / 31.0
+      : 2.0;
   return light;
 }
 
@@ -147,11 +152,14 @@ float CasimirLightAttenuation(
   toLight = delta / max(distanceToLight, 1.0e-5);
   if (distanceToLight >= light.range) return 0.0;
   float distanceSquared = max(dot(delta, delta), 1.0e-5);
-  float radiusSquared = light.sourceRadius * light.sourceRadius;
   float rangeWindow = saturate(1.0 - pow(distanceSquared /
       max(light.range * light.range, 1.0e-6), 2.0));
-  float attenuation = rangeWindow * rangeWindow /
-      max(distanceSquared + radiusSquared, 0.25);
+  float sourceDistance = max(
+      distanceToLight, max(light.sourceRadius, 0.01));
+  float attenuation = rangeWindow * rangeWindow;
+  if (light.decay > 0.001) {
+    attenuation /= pow(sourceDistance, light.decay);
+  }
   if (light.type == 1u || light.type == 3u || light.type == 4u) {
     float cone = saturate((dot(-toLight, light.direction) - light.outerCos) /
         max(light.innerCos - light.outerCos, 1.0e-4));
