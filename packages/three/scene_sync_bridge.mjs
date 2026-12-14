@@ -1194,8 +1194,29 @@ function packGeometry(geometry, indexRange = null) {
       descriptorView.setFloat32(offset + 32 + axis * 4, descriptor.center[axis], true);
       descriptorView.setFloat32(offset + 44 + axis * 4, descriptor.cone[axis], true);
     }
-    descriptorView.setFloat32(offset + 56, -1, true);
+    descriptorView.setFloat32(offset + 56, 1.0, true);
   }
+  let gMinX = Infinity, gMinY = Infinity, gMinZ = Infinity;
+  let gMaxX = -Infinity, gMaxY = -Infinity, gMaxZ = -Infinity;
+  for (let i = 0; i < vertexCount; i++) {
+    const x = attributeComponent(position, i, 0);
+    const y = attributeComponent(position, i, 1);
+    const z = attributeComponent(position, i, 2);
+    if (x < gMinX) gMinX = x;
+    if (y < gMinY) gMinY = y;
+    if (z < gMinZ) gMinZ = z;
+    if (x > gMaxX) gMaxX = x;
+    if (y > gMaxY) gMaxY = y;
+    if (z > gMaxZ) gMaxZ = z;
+  }
+  const boundingSphere = vertexCount > 0
+    ? [
+      (gMinX + gMaxX) * 0.5,
+      (gMinY + gMaxY) * 0.5,
+      (gMinZ + gMaxZ) * 0.5,
+      Math.max(1e-4, Math.hypot(gMaxX - gMinX, gMaxY - gMinY, gMaxZ - gMinZ) * 0.5),
+    ]
+    : [0, 0, 0, 1];
   return {
     vertexBytes,
     vertexCount,
@@ -1204,10 +1225,205 @@ function packGeometry(geometry, indexRange = null) {
     meshletTriangles: Uint8Array.from(meshletTriangles),
     descriptorBytes,
     meshletCount: descriptors.length,
+    lods: [{ meshletOffset: 0, meshletCount: descriptors.length, error: 0 }],
+    boundingSphere,
     colorWords: packVertexColors(
       geometry.attributes?.color,
       vertexCount,
     ),
+  };
+}
+
+function packFromMeshoptClusters(geometry, clusters) {
+  const vertexArray = clusters?.vertexArray;
+  const indexArray = clusters?.indexArray;
+  const chunkArray = clusters?.chunkArray;
+  const lodOffsetValues = clusters?.lodOffsetValues;
+  const stride = Math.max(2, Math.trunc(Number(clusters?.stride) || 2));
+  const lodCount = Math.min(
+    6,
+    Math.max(0, Math.trunc(Number(clusters?.lodCount) || 0)),
+  );
+  if (!vertexArray?.length || !indexArray?.length || !chunkArray?.length ||
+      !Array.isArray(lodOffsetValues) || lodCount === 0) {
+    return null;
+  }
+  const floatsPerVertex = stride * 4;
+  const vertexCount = Math.floor(vertexArray.length / floatsPerVertex);
+  if (vertexCount <= 0) return null;
+
+  const vertexBytes = new Uint8Array(vertexCount * 48);
+  const view = new DataView(vertexBytes.buffer);
+  for (let i = 0; i < vertexCount; i++) {
+    const base = i * floatsPerVertex;
+    const x = finite(vertexArray[base + 0]);
+    const y = finite(vertexArray[base + 1]);
+    const z = finite(vertexArray[base + 2]);
+    const u = finite(vertexArray[base + 3]);
+    const n = normalize3(
+      finite(vertexArray[base + 4]),
+      finite(vertexArray[base + 5]),
+      finite(vertexArray[base + 6], 1),
+    );
+    const v = finite(vertexArray[base + 7]);
+    const upX = Math.abs(n[1]) < 0.99 ? 0 : 1;
+    const upY = Math.abs(n[1]) < 0.99 ? 1 : 0;
+    const t = normalize3(upY * n[2], -upX * n[2], upX * n[1] - upY * n[0]);
+    const offset = i * 48;
+    view.setFloat32(offset + 0, x, true);
+    view.setFloat32(offset + 4, y, true);
+    view.setFloat32(offset + 8, z, true);
+    view.setFloat32(offset + 12, n[0], true);
+    view.setFloat32(offset + 16, n[1], true);
+    view.setFloat32(offset + 20, n[2], true);
+    view.setFloat32(offset + 24, t[0], true);
+    view.setFloat32(offset + 28, t[1], true);
+    view.setFloat32(offset + 32, t[2], true);
+    view.setFloat32(offset + 36, 1.0, true);
+    view.setFloat32(offset + 40, u, true);
+    view.setFloat32(offset + 44, v, true);
+  }
+
+  const meshletVertices = [];
+  const meshletTriangles = [];
+  const descriptors = [];
+  const lods = [];
+  const lod0Indices = [];
+  const MESHLET_TRIS = 64;
+
+  for (let lodIdx = 0; lodIdx < lodCount; lodIdx++) {
+    const info = lodOffsetValues[lodIdx];
+    const triStart = Math.max(0, Math.trunc(Number(info?.x) || 0));
+    const numTris = Math.max(0, Math.trunc(Number(info?.y) || 0));
+    const chunkStart = Math.max(0, Math.trunc(Number(info?.z) || 0));
+    const error = Math.max(0, finite(info?.w));
+    const numChunks = Math.floor(numTris / MESHLET_TRIS);
+    const lodMeshletOffset = descriptors.length;
+
+    for (let m = 0; m < numChunks; m++) {
+      const chunkIdx = chunkStart + m;
+      const chunkTriBase = (triStart + m * MESHLET_TRIS) * 3;
+      const chunkTris = [];
+      for (let t = 0; t < MESHLET_TRIS; t++) {
+        const idxOff = chunkTriBase + t * 3;
+        if (idxOff + 2 >= indexArray.length) break;
+        const a = indexArray[idxOff + 0] >>> 0;
+        const b = indexArray[idxOff + 1] >>> 0;
+        const c = indexArray[idxOff + 2] >>> 0;
+        if (a === b || b === c || a === c ||
+            a >= vertexCount || b >= vertexCount || c >= vertexCount) {
+          continue;
+        }
+        chunkTris.push(a, b, c);
+        if (lodIdx === 0) lod0Indices.push(a, b, c);
+      }
+      if (chunkTris.length === 0) continue;
+
+      let cursor = 0;
+      while (cursor + 2 < chunkTris.length) {
+        const localMap = new Map();
+        const localIdx = [];
+        const mvStart = meshletVertices.length;
+        let triCount = 0;
+        while (cursor + 2 < chunkTris.length && triCount < 124) {
+          const a = chunkTris[cursor];
+          const b = chunkTris[cursor + 1];
+          const c = chunkTris[cursor + 2];
+          let added = 0;
+          if (!localMap.has(a)) added++;
+          if (b !== a && !localMap.has(b)) added++;
+          if (c !== a && c !== b && !localMap.has(c)) added++;
+          if (localMap.size + added > 64 && triCount > 0) break;
+          for (const vIdx of [a, b, c]) {
+            let local = localMap.get(vIdx);
+            if (local === undefined) {
+              local = localMap.size;
+              localMap.set(vIdx, local);
+              meshletVertices.push(vIdx);
+            }
+            localIdx.push(local);
+          }
+          triCount++;
+          cursor += 3;
+        }
+        if (triCount === 0) break;
+        const cb = chunkIdx * 8;
+        descriptors.push({
+          vertexOffset: mvStart,
+          triangleOffset: meshletTriangles.length,
+          vertexCount: localMap.size,
+          triangleCount: triCount,
+          center: [
+            finite(chunkArray[cb + 0]),
+            finite(chunkArray[cb + 1]),
+            finite(chunkArray[cb + 2]),
+          ],
+          radius: Math.max(1e-4, finite(chunkArray[cb + 3])),
+          cone: [
+            finite(chunkArray[cb + 4]),
+            finite(chunkArray[cb + 5]),
+            finite(chunkArray[cb + 6]),
+          ],
+          coneCutoff: finite(chunkArray[cb + 7], 1.0),
+        });
+        for (let k = 0; k < localIdx.length; k++) {
+          meshletTriangles.push(localIdx[k]);
+        }
+      }
+    }
+
+    const lodMeshletCount = descriptors.length - lodMeshletOffset;
+    if (lodMeshletCount > 0) {
+      lods.push({
+        meshletOffset: lodMeshletOffset,
+        meshletCount: lodMeshletCount,
+        error,
+      });
+    }
+  }
+  if (descriptors.length === 0 || lods.length === 0) return null;
+
+  const descriptorBytes = new Uint8Array(descriptors.length * 60);
+  const descriptorView = new DataView(descriptorBytes.buffer);
+  for (let i = 0; i < descriptors.length; i++) {
+    const d = descriptors[i];
+    const offset = i * 60;
+    descriptorView.setUint32(offset + 0, d.vertexOffset, true);
+    descriptorView.setUint32(offset + 4, d.triangleOffset, true);
+    descriptorView.setUint32(offset + 8, d.vertexCount, true);
+    descriptorView.setUint32(offset + 12, d.triangleCount, true);
+    descriptorView.setFloat32(offset + 16, d.center[0], true);
+    descriptorView.setFloat32(offset + 20, d.center[1], true);
+    descriptorView.setFloat32(offset + 24, d.center[2], true);
+    descriptorView.setFloat32(offset + 28, d.radius, true);
+    descriptorView.setFloat32(offset + 32, d.center[0], true);
+    descriptorView.setFloat32(offset + 36, d.center[1], true);
+    descriptorView.setFloat32(offset + 40, d.center[2], true);
+    descriptorView.setFloat32(offset + 44, d.cone[0], true);
+    descriptorView.setFloat32(offset + 48, d.cone[1], true);
+    descriptorView.setFloat32(offset + 52, d.cone[2], true);
+    descriptorView.setFloat32(offset + 56, d.coneCutoff, true);
+  }
+  const bs = clusters.boundingSphere ?? geometry.boundingSphere;
+  const boundingSphere = bs
+    ? [
+      finite(bs.center?.x),
+      finite(bs.center?.y),
+      finite(bs.center?.z),
+      Math.max(1e-4, finite(bs.radius, 1)),
+    ]
+    : [0, 0, 0, 1];
+  return {
+    vertexBytes,
+    vertexCount,
+    indices: Uint32Array.from(lod0Indices),
+    meshletVertices: Uint32Array.from(meshletVertices),
+    meshletTriangles: Uint8Array.from(meshletTriangles),
+    descriptorBytes,
+    meshletCount: descriptors.length,
+    lods,
+    boundingSphere,
+    colorWords: null,
   };
 }
 
@@ -1495,6 +1711,7 @@ function cameraFrame(
 export class SceneSyncBridge {
   constructor(gpuDevice = null, options = {}) {
     this.gpu = gpuDevice;
+    this.sourceRenderer = options.sourceRenderer ?? null;
     this._dialectExtractor = new ThreeDialectExtractor(
       options.windowObject ?? globalThis.window ?? null,
     );
@@ -1783,7 +2000,13 @@ export class SceneSyncBridge {
     const revision = geometryRevisionKey(geometry);
     if (cached) {
       if (cached.revision !== revision) {
-        const cpu = packGeometry(geometry);
+        const pipelineClusters =
+      this.sourceRenderer?.drawingPipeline?.isMeshletDrawingPipeline === true
+        ? this.sourceRenderer.drawingPipeline._clusters?.get?.(geometry) ?? null
+        : null;
+    const cpu = (pipelineClusters
+      ? packFromMeshoptClusters(geometry, pipelineClusters)
+      : null) ?? packGeometry(geometry);
         if (!cpu) {
           this._unsupportedFeature(
             'Geometry',
@@ -1820,7 +2043,13 @@ export class SceneSyncBridge {
       }
       return cached;
     }
-    const cpu = packGeometry(geometry);
+    const pipelineClusters =
+      this.sourceRenderer?.drawingPipeline?.isMeshletDrawingPipeline === true
+        ? this.sourceRenderer.drawingPipeline._clusters?.get?.(geometry) ?? null
+        : null;
+    const cpu = (pipelineClusters
+      ? packFromMeshoptClusters(geometry, pipelineClusters)
+      : null) ?? packGeometry(geometry);
     if (!cpu) {
       this._unsupportedFeature(
         'Geometry',
@@ -2483,6 +2712,7 @@ export class SceneSyncBridge {
     let indexBase = 0;
     let meshletVertexCount = 0;
     let triangleByteCount = 0;
+    const uniqueList = [];
     for (const entry of entries) {
       const record = entry.geometry;
       if (unique.has(record)) continue;
@@ -2493,6 +2723,7 @@ export class SceneSyncBridge {
         let sharedBase = unique.get(sharedRecord);
         if (!sharedBase) {
           sharedBase = {
+            geometryIndex: uniqueList.length,
             vertexBase,
             meshletBase,
             triangleBase,
@@ -2500,12 +2731,16 @@ export class SceneSyncBridge {
             vertexCount: sharedRecord.cpu.vertexCount,
             indexCount: 0,
             meshletCount: 0,
+            lods: [],
+            boundingSphere: sharedRecord.cpu.boundingSphere ?? [0, 0, 0, 1],
             vertexOnly: true,
           };
           unique.set(sharedRecord, sharedBase);
+          uniqueList.push(sharedBase);
           vertexBase += sharedRecord.cpu.vertexCount;
         }
-        unique.set(record, {
+        const meta = {
+          geometryIndex: uniqueList.length,
           vertexBase: sharedBase.vertexBase,
           meshletBase,
           triangleBase,
@@ -2513,8 +2748,16 @@ export class SceneSyncBridge {
           vertexCount: record.cpu.vertexCount,
           indexCount: record.cpu.indices.length,
           meshletCount: record.cpu.meshletCount,
+          lods: record.cpu.lods ?? [{
+            meshletOffset: 0,
+            meshletCount: record.cpu.meshletCount,
+            error: 0,
+          }],
+          boundingSphere: record.cpu.boundingSphere ?? [0, 0, 0, 1],
           sharedVertexBase: true,
-        });
+        };
+        unique.set(record, meta);
+        uniqueList.push(meta);
         meshletBase += record.cpu.meshletCount;
         triangleBase += record.cpu.meshletTriangles.byteLength;
         indexBase += record.cpu.indices.byteLength;
@@ -2522,7 +2765,8 @@ export class SceneSyncBridge {
         triangleByteCount += record.cpu.meshletTriangles.byteLength;
         continue;
       }
-      unique.set(record, {
+      const meta = {
+        geometryIndex: uniqueList.length,
         vertexBase,
         meshletBase,
         triangleBase,
@@ -2530,7 +2774,15 @@ export class SceneSyncBridge {
         vertexCount: record.cpu.vertexCount,
         indexCount: record.cpu.indices.length,
         meshletCount: record.cpu.meshletCount,
-      });
+        lods: record.cpu.lods ?? [{
+          meshletOffset: 0,
+          meshletCount: record.cpu.meshletCount,
+          error: 0,
+        }],
+        boundingSphere: record.cpu.boundingSphere ?? [0, 0, 0, 1],
+      };
+      unique.set(record, meta);
+      uniqueList.push(meta);
       vertexBase += record.cpu.vertexCount;
       meshletBase += record.cpu.meshletCount;
       triangleBase += record.cpu.meshletTriangles.byteLength;
@@ -2655,7 +2907,6 @@ export class SceneSyncBridge {
       }
     }
 
-    const drawEntries = [];
     const isForwardDecal = (entry) =>
       isForwardDecalMaterial(entry.material);
     const orderedEntries = entries.slice().sort((left, right) => {
@@ -2666,11 +2917,53 @@ export class SceneSyncBridge {
       }
       return 0;
     });
+    const geometryLodBytes = new Uint8Array(Math.max(1, uniqueList.length) * 128);
+    const geometryLodView = new DataView(geometryLodBytes.buffer);
+    for (let g = 0; g < uniqueList.length; g++) {
+      const meta = uniqueList[g];
+      const off = g * 128;
+      const bs = meta.boundingSphere ?? [0, 0, 0, 1];
+      geometryLodView.setFloat32(off + 0, bs[0], true);
+      geometryLodView.setFloat32(off + 4, bs[1], true);
+      geometryLodView.setFloat32(off + 8, bs[2], true);
+      geometryLodView.setFloat32(off + 12, Math.max(1e-4, bs[3]), true);
+      const lods = meta.lods ?? [];
+      const lodCount = Math.min(6, lods.length);
+      geometryLodView.setUint32(off + 16, lodCount, true);
+      for (let l = 0; l < lodCount; l++) {
+        const lod = lods[l];
+        const loff = off + 32 + l * 16;
+        geometryLodView.setUint32(
+          loff + 0,
+          (meta.meshletBase + lod.meshletOffset) >>> 0,
+          true,
+        );
+        geometryLodView.setUint32(loff + 4, lod.meshletCount >>> 0, true);
+        geometryLodView.setFloat32(loff + 8, Math.max(0, lod.error || 0), true);
+        geometryLodView.setUint32(loff + 12, 0, true);
+      }
+    }
+
+    let totalLod0Draws = 0;
+    let maxLodLevels = 1;
     for (const entry of orderedEntries) {
-      const instanceIndex = entry.instanceIndex;
       const base = unique.get(entry.geometry);
-      for (let meshlet = 0; meshlet < base.meshletCount; meshlet++) {
-        drawEntries.push(instanceIndex, base.meshletBase + meshlet);
+      const lod0 = base?.lods?.[0]?.meshletCount ?? base?.meshletCount ?? 0;
+      totalLod0Draws += lod0;
+      if ((base?.lods?.length || 1) > maxLodLevels) {
+        maxLodLevels = base.lods.length;
+      }
+    }
+    const useTwoPassGpuCull = maxLodLevels > 1 || totalLod0Draws > 65_535;
+    const drawEntries = [];
+    if (!useTwoPassGpuCull) {
+      for (const entry of orderedEntries) {
+        const instanceIndex = entry.instanceIndex;
+        const base = unique.get(entry.geometry);
+        const lod0 = base?.lods?.[0]?.meshletCount ?? base?.meshletCount ?? 0;
+        for (let meshlet = 0; meshlet < lod0; meshlet++) {
+          drawEntries.push(instanceIndex, base.meshletBase + meshlet);
+        }
       }
     }
     const drawTableCapacity = Math.max(
@@ -2682,7 +2975,7 @@ export class SceneSyncBridge {
     const drawTable = new Uint32Array(
       drawTableCapacity / Uint32Array.BYTES_PER_ELEMENT,
     );
-    drawTable.set(drawEntries);
+    if (drawEntries.length > 0) drawTable.set(drawEntries);
     const allocate = (size, usage, data) => {
       const descriptor = { size: Math.max(4, align4(size)), usage };
       const deferUpload =
@@ -2732,6 +3025,7 @@ export class SceneSyncBridge {
       drawTable,
       storage | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT,
     );
+    const geometryLodBuffer = create(geometryLodBytes, storage);
     const vertexColorBuffer = vertexColorWords
       ? create(vertexColorWords, storage)
       : null;
@@ -2742,6 +3036,7 @@ export class SceneSyncBridge {
       meshletVertexBuffer,
       meshletTriBuffer,
       drawTableBuffer,
+      geometryLodBuffer,
     ];
     if (vertexColorBuffer) {
       this._combinedGeometryResources.push(vertexColorBuffer);
@@ -2767,7 +3062,10 @@ export class SceneSyncBridge {
       meshletTriSrv: this.gpu.getDescriptorIndex(meshletTriBuffer, 'srv'),
       meshletBounds: combinedMeshletBounds,
       drawTableSrv: this.gpu.getDescriptorIndex(drawTableBuffer, 'srv'),
-      drawCount: drawEntries.length / 2,
+      geometryLodSrv: this.gpu.getDescriptorIndex(geometryLodBuffer, 'srv'),
+      geometryLodBuffer,
+      useTwoPassGpuCull,
+      drawCount: useTwoPassGpuCull ? totalLod0Draws : drawEntries.length / 2,
       drawEntries,
       drawTableBuffer,
       vertexColorBuffer,
@@ -2793,11 +3091,23 @@ export class SceneSyncBridge {
 
   _updateDynamicDrawTable(combined, entries) {
     if (!combined || !this.gpu?.isNative) return;
+    if (combined.useTwoPassGpuCull) {
+      let totalLod0Draws = 0;
+      for (let i = 0; i < entries.length; i++) {
+        const base = combined.unique.get(entries[i].geometry);
+        if (base) {
+          totalLod0Draws += base.lods?.[0]?.meshletCount ?? base.meshletCount ?? 0;
+        }
+      }
+      combined.drawCount = totalLod0Draws;
+      return;
+    }
     const drawEntries = [];
     for (let instanceIndex = 0; instanceIndex < entries.length; instanceIndex++) {
       const base = combined.unique.get(entries[instanceIndex].geometry);
       if (!base) continue;
-      for (let meshlet = 0; meshlet < base.meshletCount; meshlet++) {
+      const lod0 = base.lods?.[0]?.meshletCount ?? base.meshletCount ?? 0;
+      for (let meshlet = 0; meshlet < lod0; meshlet++) {
         drawEntries.push(instanceIndex, base.meshletBase + meshlet);
       }
     }
@@ -3913,7 +4223,12 @@ export class SceneSyncBridge {
         entry.clipProfileIndex >>> 0,
         true,
       );
-      instanceView.setUint32(offset + 164, entry.geometry.cpu.meshletCount, true);
+      const geomMeta = geometryTables.unique?.get(entry.geometry);
+      instanceView.setUint32(
+        offset + 164,
+        (geomMeta?.geometryIndex ?? 0) >>> 0,
+        true,
+      );
       instanceView.setUint32(offset + 168, entry.materialIndex, true);
       instanceView.setUint32(offset + 172, entry.instanceFlags, true);
     }
@@ -5411,6 +5726,9 @@ export class SceneSyncBridge {
               sourceIndex,
             );
           }
+          entry.instanceIndex = entries.length;
+          entry.materialIndex = this._material(entry.material);
+          entries.push(entry);
         }
         cachedInstances.colorVersion = colorVersion;
         rememberDynamic(object);

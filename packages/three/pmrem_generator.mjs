@@ -236,7 +236,7 @@ export class CasimirPMREMGenerator {
           {
             faceSize: job.irradiance.width,
             sampleCount: this._plan.irradiance.sampleCount,
-            sourceMip: Math.max(0, PMREM_TABLE_MIP_COUNT - 2),
+            sourceMip: Math.min(3, job.mips.length - 1),
             flags: job.flags,
           },
         )) {

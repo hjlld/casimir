@@ -197,56 +197,127 @@ void PMREM_SKY_TO_CUBE_CS(uint3 threadId : SV_DispatchThreadID) {
       CasimirThreeSkyRadiance(direction, sky), 1.0);
 }
 
-float CasimirPmremRoomPanel(
-    float2 coordinate,
-    float2 minimum,
-    float2 maximum,
-    float radiance) {
-  float2 edge = smoothstep(minimum - 0.025, minimum + 0.025, coordinate) *
-      (1.0 - smoothstep(maximum - 0.025, maximum + 0.025, coordinate));
-  return edge.x * edge.y * radiance;
+bool CasimirPmremRayBoxHit(
+    float3 direction,
+    float3 center,
+    float3 halfExtent,
+    out float tHit) {
+  float3 safeDirection = float3(
+      abs(direction.x) < 1.0e-8
+          ? (direction.x < 0.0 ? -1.0e-8 : 1.0e-8)
+          : direction.x,
+      abs(direction.y) < 1.0e-8
+          ? (direction.y < 0.0 ? -1.0e-8 : 1.0e-8)
+          : direction.y,
+      abs(direction.z) < 1.0e-8
+          ? (direction.z < 0.0 ? -1.0e-8 : 1.0e-8)
+          : direction.z);
+  float3 inverseDirection = 1.0 / safeDirection;
+  float3 t0 = (center - halfExtent) * inverseDirection;
+  float3 t1 = (center + halfExtent) * inverseDirection;
+  float3 tNear = min(t0, t1);
+  float3 tFar = max(t0, t1);
+  float tEnter = max(max(tNear.x, tNear.y), tNear.z);
+  float tExit = min(min(tFar.x, tFar.y), tFar.z);
+  if (tEnter > tExit || tExit <= 0.0) return false;
+  tHit = tEnter > 0.0 ? tEnter : tExit;
+  return true;
+}
+
+float CasimirPmremRoomExit(float direction, float center, float halfExtent) {
+  if (abs(direction) < 1.0e-8) return 1.0e20;
+  return (direction > 0.0 ? center + halfExtent : center - halfExtent) /
+      direction;
 }
 
 float3 CasimirPmremRoomEnvironment(float3 direction) {
   direction = normalize(direction);
-  float3 color = float3(0.055, 0.050, 0.044);
-  if (direction.y < 0.0) {
-    color = lerp(
-        color, float3(0.036, 0.034, 0.031), saturate(-direction.y));
+  const float3 roomCenter = float3(-0.757, 9.719, 0.717);
+  const float3 roomHalfExtent = float3(15.8565, 14.1525, 14.2955);
+  float3 exitDistance = float3(
+      CasimirPmremRoomExit(direction.x, roomCenter.x, roomHalfExtent.x),
+      CasimirPmremRoomExit(direction.y, roomCenter.y, roomHalfExtent.y),
+      CasimirPmremRoomExit(direction.z, roomCenter.z, roomHalfExtent.z));
+  float tRoom = min(min(exitDistance.x, exitDistance.y), exitDistance.z);
+  float3 hitPosition = direction * tRoom;
+  float3 wallNormal = float3(0.0, 0.0, 0.0);
+  if (tRoom == exitDistance.x) {
+    wallNormal.x = hitPosition.x > roomCenter.x ? -1.0 : 1.0;
+  } else if (tRoom == exitDistance.y) {
+    wallNormal.y = hitPosition.y > roomCenter.y ? -1.0 : 1.0;
   } else {
-    color = lerp(color, float3(0.085, 0.080, 0.072),
-        saturate(direction.y));
+    wallNormal.z = hitPosition.z > roomCenter.z ? -1.0 : 1.0;
   }
-  float3 absolute = abs(direction);
-  if (absolute.x >= absolute.y && absolute.x >= absolute.z) {
-    float2 coordinate = direction.yz / absolute.x;
-    if (direction.x < 0.0) {
-      color += CasimirPmremRoomPanel(
-          coordinate, float2(0.28, 0.32), float2(0.72, 0.82), 18.0);
-      color += CasimirPmremRoomPanel(
-          coordinate, float2(-0.78, 0.36), float2(-0.35, 0.85), 18.0);
-    } else {
-      color += CasimirPmremRoomPanel(
-          coordinate, float2(-0.48, 0.18), float2(0.48, 0.68), 7.0);
-    }
-  } else if (absolute.y >= absolute.z) {
-    float2 coordinate = direction.xz / absolute.y;
-    if (direction.y > 0.0) {
-      color += CasimirPmremRoomPanel(
-          coordinate, float2(-0.34, -0.34), float2(0.34, 0.34), 34.0);
-    }
-  } else {
-    float2 coordinate = direction.xy / absolute.z;
-    if (direction.z > 0.0) {
-      color += CasimirPmremRoomPanel(
-          coordinate, float2(-0.58, -0.58), float2(0.58, 0.58), 15.0);
-    } else {
-      color += CasimirPmremRoomPanel(
-          coordinate, float2(-0.42, -0.32), float2(0.42, 0.48), 8.0);
-    }
+
+  const float3 lightPosition = float3(0.418, 12.699, 0.300);
+  float3 toLight = lightPosition - hitPosition;
+  float lightDistance = max(length(toLight), 1.0e-4);
+  float3 lightDirection = toLight / lightDistance;
+  float rangeRatio = lightDistance / 28.0;
+  float window = saturate(1.0 - pow(rangeRatio, 4.0));
+  float attenuation =
+      (window * window) / max(lightDistance * lightDistance, 0.01);
+  float wallRadiance =
+      900.0 * attenuation *
+      saturate(dot(wallNormal, lightDirection)) / CasimirPmremPi;
+  float3 color = float3(wallRadiance, wallRadiance, wallRadiance);
+
+  float closestHit = tRoom;
+  float boxHit;
+  if (CasimirPmremRayBoxHit(
+          direction,
+          float3(-16.116, 10.870, 8.208),
+          float3(0.05, 1.214, 1.3695),
+          boxHit) &&
+      boxHit > 0.0 && boxHit < closestHit) {
+    closestHit = boxHit;
+    color = float3(50.0, 50.0, 50.0);
   }
-  const float mainLight = 900.0 / (1.0 + 180.0 * (1.0 - direction.y));
-  color += float3(1.0, 0.94, 0.86) * mainLight;
+  if (CasimirPmremRayBoxHit(
+          direction,
+          float3(-16.109, 14.521, -8.207),
+          float3(0.05, 1.2125, 1.3755),
+          boxHit) &&
+      boxHit > 0.0 && boxHit < closestHit) {
+    closestHit = boxHit;
+    color = float3(50.0, 50.0, 50.0);
+  }
+  if (CasimirPmremRayBoxHit(
+          direction,
+          float3(14.904, 8.698, -1.832),
+          float3(0.075, 2.1325, 3.1655),
+          boxHit) &&
+      boxHit > 0.0 && boxHit < closestHit) {
+    closestHit = boxHit;
+    color = float3(17.0, 17.0, 17.0);
+  }
+  if (CasimirPmremRayBoxHit(
+          direction,
+          float3(-0.462, 5.390, 14.520),
+          float3(2.19, 2.7205, 0.044),
+          boxHit) &&
+      boxHit > 0.0 && boxHit < closestHit) {
+    closestHit = boxHit;
+    color = float3(43.0, 43.0, 43.0);
+  }
+  if (CasimirPmremRayBoxHit(
+          direction,
+          float3(3.235, 7.986, -12.541),
+          float3(1.25, 1.0, 0.05),
+          boxHit) &&
+      boxHit > 0.0 && boxHit < closestHit) {
+    closestHit = boxHit;
+    color = float3(20.0, 20.0, 20.0);
+  }
+  if (CasimirPmremRayBoxHit(
+          direction,
+          float3(0.0, 16.5, 0.0),
+          float3(0.5, 0.05, 0.5),
+          boxHit) &&
+      boxHit > 0.0 && boxHit < closestHit) {
+    closestHit = boxHit;
+    color = float3(100.0, 100.0, 100.0);
+  }
   return color;
 }
 
@@ -285,7 +356,7 @@ void PMREM_GGX_PREFILTER_CS(
         CasimirPmremCubeLookup(
             source,
             CasimirPmremFaceDirection(face, ldsUv),
-            0.0,
+            float(sourceMip),
             flipX);
   }
   GroupMemoryBarrierWithGroupSync();

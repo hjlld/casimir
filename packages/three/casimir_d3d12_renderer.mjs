@@ -114,6 +114,7 @@ const LAYER2_FLAG = Object.freeze({
   dlssRr: 1 << 7,
 });
 const ZERO_INDIRECT_ARGS = new Uint32Array([0, 1, 1, 0]);
+const MAX_VISIBLE_ARGS_CAPACITY = 262_144;
 const CUBE_FACE_COUNT = 6;
 const CUBE_FACE_MASK_ALL = (1 << CUBE_FACE_COUNT) - 1;
 
@@ -456,6 +457,10 @@ const FRAME_OFFSET = Object.freeze({
   skyAbsorptionColor: 1340,
   localClipPlanesSrv: 1356,
   tileRect: 1360,
+  geometryLodSrv: 1376,
+  lodScale: 1380,
+  lodThreshold: 1384,
+  lodFlags: 1388,
 });
 const FRAME_UNIFORM_BYTES = 2048;
 const FRAME_UNIFORM_SLOT_COUNT = 75;
@@ -478,7 +483,8 @@ const UPSCALER_QUALITY_VALUES = Object.freeze([
   'performance',
 ]);
 
-const MESH_SHADER_HLSL = `
+function buildMeshletShaderSource({ amplification = false } = {}) {
+  return `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
 struct MeshletDesc {
@@ -500,6 +506,11 @@ struct VertexOut {
   uint instanceFlags : TEXCOORD7;
   float4 instanceColor : TEXCOORD8;
   uint clipProfileIndex : TEXCOORD9;
+};
+
+struct CasimirMeshPayload {
+  uint instanceIndex;
+  uint meshletIds[32];
 };
 
 float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
@@ -527,6 +538,25 @@ float4 UnpackColorRgba8(uint packed) {
       (float)((packed >> 24u) & 0xFFu)) * (1.0 / 255.0);
 }
 
+${amplification ? `
+[outputtopology("triangle")]
+[numthreads(32, 1, 1)]
+void MSMain(in uint3 groupId : SV_GroupID,
+            in uint3 groupThread : SV_GroupThreadID,
+            in payload CasimirMeshPayload payload,
+            out vertices VertexOut vertices[64],
+            out indices uint3 triangles[124]) {
+  uint instanceIndex = payload.instanceIndex;
+  uint meshletIndex = payload.meshletIds[groupId.x];
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame =
+      ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
+  bool inBounds = true;
+  uint vertexOffset = 0u;
+  uint triangleOffset = 0u;
+  uint vertexCount = 0u;
+  uint triangleCount = 0u;
+` : `
 [outputtopology("triangle")]
 [numthreads(32, 1, 1)]
 void MSMain(in uint3 groupId : SV_GroupID,
@@ -538,35 +568,55 @@ void MSMain(in uint3 groupId : SV_GroupID,
   ByteAddressBuffer frame = ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
   ByteAddressBuffer visible =
       ResourceDescriptorHeap[NonUniformResourceIndex(visibleSrv)];
-  uint2 pair = visible.Load2(16u + groupId.x * 8u);
-  ByteAddressBuffer descriptors =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(280))];
-  uint4 counts = descriptors.Load4(pair.y * 60u);
-  uint vertexOffset = counts.x;
-  uint triangleOffset = counts.y;
-  uint vertexCount = counts.z;
-  uint triangleCount = counts.w;
+  uint visibleCount = visible.Load(12u);
+  uint visibleIndex = groupId.y * 65535u + groupId.x;
+  bool inBounds = (visibleCount == 0u) || (visibleIndex < visibleCount);
+  uint2 pair = inBounds ? visible.Load2(16u + visibleIndex * 8u) : uint2(0u, 0u);
+  uint vertexOffset = 0u;
+  uint triangleOffset = 0u;
+  uint vertexCount = 0u;
+  uint triangleCount = 0u;
   uint instanceIndex = pair.x;
   uint meshletIndex = pair.y;
-
+`}
   ByteAddressBuffer instances =
       ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296))];
   uint instanceOffset = instanceIndex * 240u;
-  float4 world0 = asfloat(instances.Load4(instanceOffset + 0u));
-  float4 world1 = asfloat(instances.Load4(instanceOffset + 16u));
-  float4 world2 = asfloat(instances.Load4(instanceOffset + 32u));
-  float4 world3 = asfloat(instances.Load4(instanceOffset + 48u));
-  float4 inverse0 = asfloat(instances.Load4(instanceOffset + 64u));
-  float4 inverse1 = asfloat(instances.Load4(instanceOffset + 80u));
-  float4 inverse2 = asfloat(instances.Load4(instanceOffset + 96u));
-  float4 inverse3 = asfloat(instances.Load4(instanceOffset + 112u));
-  uint materialIndex = instances.Load(instanceOffset + 168u);
-  uint flags = instances.Load(instanceOffset + 172u);
-  uint clipProfileIndex = instances.Load(instanceOffset + 160u);
+  float4 world0 = float4(1.0, 0.0, 0.0, 0.0);
+  float4 world1 = float4(0.0, 1.0, 0.0, 0.0);
+  float4 world2 = float4(0.0, 0.0, 1.0, 0.0);
+  float4 world3 = float4(0.0, 0.0, 0.0, 1.0);
+  float4 inverse0 = world0;
+  float4 inverse1 = world1;
+  float4 inverse2 = world2;
+  float4 inverse3 = world3;
+  uint materialIndex = 0u;
+  uint flags = 0u;
+  uint clipProfileIndex = 0u;
+  if (inBounds) {
+    ByteAddressBuffer descriptors =
+        ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(280))];
+    uint4 counts = descriptors.Load4(meshletIndex * 60u);
+    vertexOffset = counts.x;
+    triangleOffset = counts.y;
+    vertexCount = counts.z;
+    triangleCount = counts.w;
+    world0 = asfloat(instances.Load4(instanceOffset + 0u));
+    world1 = asfloat(instances.Load4(instanceOffset + 16u));
+    world2 = asfloat(instances.Load4(instanceOffset + 32u));
+    world3 = asfloat(instances.Load4(instanceOffset + 48u));
+    inverse0 = asfloat(instances.Load4(instanceOffset + 64u));
+    inverse1 = asfloat(instances.Load4(instanceOffset + 80u));
+    inverse2 = asfloat(instances.Load4(instanceOffset + 96u));
+    inverse3 = asfloat(instances.Load4(instanceOffset + 112u));
+    materialIndex = instances.Load(instanceOffset + 168u);
+    flags = instances.Load(instanceOffset + 172u);
+    clipProfileIndex = instances.Load(instanceOffset + 160u);
+  }
   uint depthFilter = gParams[1].x;
   float clipDepthScale = asfloat(gParams[1].y);
   bool noDepth = (flags & 8u) != 0u;
-  bool filteredOut =
+  bool filteredOut = !inBounds ||
       (depthFilter == 0u && noDepth) ||
       (depthFilter == 1u && !noDepth);
   bool hasGeometry = vertexCount != 0u && triangleCount != 0u;
@@ -707,6 +757,10 @@ void MSMain(in uint3 groupId : SV_GroupID,
   }
 }
 `;
+}
+
+const MESH_SHADER_HLSL = buildMeshletShaderSource();
+const MESH_SHADER_AS_HLSL = buildMeshletShaderSource({ amplification: true });
 
 const OVERLAY_NO_DEPTH_PS_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
@@ -1368,7 +1422,7 @@ float4 CubeForwardPS(
 }
 `;
 
-const CULL_COMPUTE_HLSL = `
+const INSTANCE_CULL_AS_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
 bool SphereOutsidePlane(float4 plane, float3 center, float radius) {
@@ -1377,21 +1431,339 @@ bool SphereOutsidePlane(float4 plane, float3 center, float radius) {
 
 [numthreads(64, 1, 1)]
 void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
-  uint drawIndex = dispatchThreadId.x;
-  uint drawCount = gParams[0].z;
-  if (drawIndex >= drawCount) return;
+  uint instanceIndex = dispatchThreadId.x;
+  uint frameSrv = gParams[0].x;
+  uint instanceCount = gParams[0].z;
+  uint maxAsGroups = gParams[2].x;
+  uint cullFlags = gParams[2].y;
+  uint asGroups = 0u;
+  uint meshletBase = 0u;
+  uint meshletCount = 0u;
+  uint bucket = 5u;
+
+  if (instanceIndex < instanceCount) {
+    ByteAddressBuffer frame =
+        ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
+    uint geometryLodSrv = frame.Load(1376u);
+    if (geometryLodSrv != 0u) {
+      ByteAddressBuffer instances =
+          ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296u))];
+      ByteAddressBuffer materials =
+          ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(292u))];
+      ByteAddressBuffer geometryLods =
+          ResourceDescriptorHeap[NonUniformResourceIndex(geometryLodSrv)];
+
+      uint instOff = instanceIndex * 240u;
+      float4 world0 = asfloat(instances.Load4(instOff + 0u));
+      float4 world1 = asfloat(instances.Load4(instOff + 16u));
+      float4 world2 = asfloat(instances.Load4(instOff + 32u));
+      float4 world3 = asfloat(instances.Load4(instOff + 48u));
+      uint geomIndex = instances.Load(instOff + 164u);
+      uint materialIndex = instances.Load(instOff + 168u);
+      uint instanceFlags = instances.Load(instOff + 172u);
+      uint matFlags = materials.Load(materialIndex * 64u + 44u);
+
+      uint lodOff = geomIndex * 128u;
+      float4 bs = asfloat(geometryLods.Load4(lodOff + 0u));
+      uint lodCount = min(geometryLods.Load(lodOff + 16u), 6u);
+      float3 center = world0.xyz * bs.x + world1.xyz * bs.y +
+                      world2.xyz * bs.z + world3.xyz;
+      float maxScale = max(
+          length(world0.xyz),
+          max(length(world1.xyz), length(world2.xyz)));
+      float radius = bs.w * maxScale;
+
+      bool outside = false;
+      if ((instanceFlags & 2u) == 0u && (cullFlags & 1u) == 0u) {
+        float4 vp0 = asfloat(frame.Load4(0u));
+        float4 vp1 = asfloat(frame.Load4(16u));
+        float4 vp2 = asfloat(frame.Load4(32u));
+        float4 vp3 = asfloat(frame.Load4(48u));
+        float4 r0 = float4(vp0.x, vp1.x, vp2.x, vp3.x);
+        float4 r1 = float4(vp0.y, vp1.y, vp2.y, vp3.y);
+        float4 r2 = float4(vp0.z, vp1.z, vp2.z, vp3.z);
+        float4 r3 = float4(vp0.w, vp1.w, vp2.w, vp3.w);
+        // Reversed-Z D3D12 clip space: far is r2, near is r3 - r2.
+        outside =
+            SphereOutsidePlane(r3 + r0, center, radius) ||
+            SphereOutsidePlane(r3 - r0, center, radius) ||
+            SphereOutsidePlane(r3 + r1, center, radius) ||
+            SphereOutsidePlane(r3 - r1, center, radius) ||
+            SphereOutsidePlane(r2, center, radius) ||
+            SphereOutsidePlane(r3 - r2, center, radius);
+      }
+
+      if (!outside && lodCount > 0u) {
+        uint selectedLod = 0u;
+        if (lodCount > 1u) {
+          float3 cameraPos = asfloat(frame.Load4(192u)).xyz;
+          float lodScale = asfloat(frame.Load(1380u));
+          float lodThreshold = max(asfloat(frame.Load(1384u)), 1.0e-4);
+          uint lodFlags = frame.Load(1388u);
+          float dist = max(0.01, length(center - cameraPos) - radius);
+          float pixelFactor = (lodFlags & 1u) != 0u
+              ? (lodScale / dist)
+              : lodScale;
+          for (uint l = 0u; l < lodCount; l++) {
+            float lodError = asfloat(
+                geometryLods.Load(lodOff + 32u + l * 16u + 8u));
+            if (lodError * maxScale * pixelFactor <= lodThreshold) {
+              selectedLod = l;
+            }
+          }
+        }
+        uint4 lodEntry =
+            geometryLods.Load4(lodOff + 32u + selectedLod * 16u);
+        meshletBase = lodEntry.x;
+        meshletCount = lodEntry.y;
+        if (meshletCount > 0u) {
+          bool doubleSided = (matFlags & 16u) != 0u;
+          uint shaderClass = matFlags & 3u;
+          bool wireframe = (matFlags & 0x200000u) != 0u;
+          bool decal = !wireframe && shaderClass == 3u &&
+              gParams[1].z != 0u;
+          bool transparent =
+              ((matFlags >> 2u) & 3u) == 2u || shaderClass == 1u;
+          bucket = wireframe
+              ? 4u
+              : decal
+                ? 3u
+                : transparent
+                  ? 2u
+                  : (doubleSided ? 1u : 0u);
+          asGroups = (meshletCount + 31u) / 32u;
+        }
+      }
+    }
+  }
+
+  uint bucketUavs[5] = {
+    gParams[0].y,
+    gParams[0].w,
+    gParams[1].x,
+    gParams[1].y,
+    gParams[1].w,
+  };
+  [unroll]
+  for (uint b = 0u; b < 5u; b++) {
+    bool match = (asGroups > 0u) && (bucket == b);
+    uint count = match ? asGroups : 0u;
+    uint waveGroups = WaveActiveSum(count);
+    if (waveGroups > 0u) {
+      uint laneGroupOffset = WavePrefixSum(count);
+      uint waveBase = 0u;
+      RWByteAddressBuffer visibleArgs =
+          ResourceDescriptorHeap[NonUniformResourceIndex(bucketUavs[b])];
+      if (WaveIsFirstLane()) {
+        visibleArgs.InterlockedAdd(12u, waveGroups, waveBase);
+        uint newTotal = min(waveBase + waveGroups, maxAsGroups);
+        uint gx = min(newTotal, 65535u);
+        uint gy = newTotal > 0u ? ((newTotal + 65534u) / 65535u) : 1u;
+        visibleArgs.InterlockedMax(0u, gx);
+        visibleArgs.InterlockedMax(4u, gy);
+      }
+      waveBase = WaveReadLaneFirst(waveBase);
+      if (match) {
+        uint slotBase = waveBase + laneGroupOffset;
+        for (uint g = 0u; g < asGroups; g++) {
+          uint slot = slotBase + g;
+          if (slot < maxAsGroups) {
+            uint chunkStart = meshletBase + g * 32u;
+            uint chunkCount = min(32u, meshletCount - g * 32u);
+            uint word1 = (chunkStart & 0x03FFFFFFu) |
+                (((chunkCount - 1u) & 0x3Fu) << 26u);
+            visibleArgs.Store2(
+                16u + slot * 8u,
+                uint2(instanceIndex, word1));
+          }
+        }
+      }
+    }
+  }
+}
+`;
+
+const MESHLET_AMPLIFICATION_SHADER_HLSL = `
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+
+struct CasimirMeshPayload {
+  uint instanceIndex;
+  uint meshletIds[32];
+};
+
+groupshared CasimirMeshPayload sPayload;
+groupshared uint sVisibleCount;
+
+bool SphereOutsidePlane(float4 plane, float3 center, float radius) {
+  return dot(plane.xyz, center) + plane.w < -radius * length(plane.xyz);
+}
+
+[numthreads(32, 1, 1)]
+void ASMain(uint3 groupId : SV_GroupID,
+            uint3 groupThread : SV_GroupThreadID) {
+  uint lane = groupThread.x;
+  if (lane == 0u) sVisibleCount = 0u;
+  GroupMemoryBarrierWithGroupSync();
+
+  ByteAddressBuffer asWork = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gParams[0].y)];
+  uint totalGroups = asWork.Load(12u);
+  uint workIndex = groupId.y * 65535u + groupId.x;
+  bool validGroup = workIndex < totalGroups;
+  uint2 item = validGroup
+      ? asWork.Load2(16u + workIndex * 8u)
+      : uint2(0u, 0u);
+  uint instanceIndex = item.x;
+  uint meshletStart = item.y & 0x03FFFFFFu;
+  uint chunkCount = validGroup
+      ? (((item.y >> 26u) & 0x3Fu) + 1u)
+      : 0u;
+  uint meshletId = meshletStart + lane;
+  bool visible = false;
+
+  if (validGroup && lane < chunkCount) {
+    uint frameSrv = gParams[0].x;
+    ByteAddressBuffer frame =
+        ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
+    ByteAddressBuffer instances = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(296u))];
+    ByteAddressBuffer materials = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(292u))];
+    ByteAddressBuffer descriptors = ResourceDescriptorHeap[
+        NonUniformResourceIndex(frame.Load(280u))];
+    uint instOff = instanceIndex * 240u;
+    float4 world0 = asfloat(instances.Load4(instOff + 0u));
+    float4 world1 = asfloat(instances.Load4(instOff + 16u));
+    float4 world2 = asfloat(instances.Load4(instOff + 32u));
+    float4 world3 = asfloat(instances.Load4(instOff + 48u));
+    uint materialIndex = instances.Load(instOff + 168u);
+    uint instanceFlags = instances.Load(instOff + 172u);
+    uint matFlags = materials.Load(materialIndex * 64u + 44u);
+    uint depthFilter = gParams[1].x;
+    bool noDepth = (instanceFlags & 8u) != 0u;
+    bool depthAccepted =
+        !((depthFilter == 0u && noDepth) ||
+          (depthFilter == 1u && !noDepth));
+
+    if (depthAccepted) {
+      uint descOff = meshletId * 60u;
+      float3 centerLocal = asfloat(descriptors.Load3(descOff + 16u));
+      float radiusLocal = asfloat(descriptors.Load(descOff + 28u));
+      float3 center = world0.xyz * centerLocal.x +
+          world1.xyz * centerLocal.y +
+          world2.xyz * centerLocal.z + world3.xyz;
+      float scaleX = length(world0.xyz);
+      float scaleY = length(world1.xyz);
+      float scaleZ = length(world2.xyz);
+      float maxScale = max(scaleX, max(scaleY, scaleZ));
+      float radius = radiusLocal * maxScale;
+      bool outside = false;
+      if ((instanceFlags & 2u) == 0u) {
+        float4 vp0 = asfloat(frame.Load4(0u));
+        float4 vp1 = asfloat(frame.Load4(16u));
+        float4 vp2 = asfloat(frame.Load4(32u));
+        float4 vp3 = asfloat(frame.Load4(48u));
+        float4 r0 = float4(vp0.x, vp1.x, vp2.x, vp3.x);
+        float4 r1 = float4(vp0.y, vp1.y, vp2.y, vp3.y);
+        float4 r2 = float4(vp0.z, vp1.z, vp2.z, vp3.z);
+        float4 r3 = float4(vp0.w, vp1.w, vp2.w, vp3.w);
+        outside =
+            SphereOutsidePlane(r3 + r0, center, radius) ||
+            SphereOutsidePlane(r3 - r0, center, radius) ||
+            SphereOutsidePlane(r3 + r1, center, radius) ||
+            SphereOutsidePlane(r3 - r1, center, radius) ||
+            SphereOutsidePlane(r2, center, radius) ||
+            SphereOutsidePlane(r3 - r2, center, radius);
+      }
+
+      bool doubleSided = (matFlags & 16u) != 0u;
+      uint shaderClass = matFlags & 3u;
+      bool wireframe = (matFlags & 0x200000u) != 0u;
+      bool decal = !wireframe && shaderClass == 3u;
+      bool transparent =
+          ((matFlags >> 2u) & 3u) == 2u || shaderClass == 1u;
+      bool coneBackFace = false;
+      if (!outside && !doubleSided && !wireframe && !decal &&
+          !transparent && (instanceFlags & 2u) == 0u) {
+        float4 cone = asfloat(descriptors.Load4(descOff + 44u));
+        if (cone.w < 0.999) {
+          float det = dot(cross(world0.xyz, world1.xyz), world2.xyz);
+          bool uniformPositiveScale =
+              det > 0.0 && maxScale > 1.0e-5 &&
+              abs(scaleX - scaleY) <= maxScale * 1.0e-3 &&
+              abs(scaleX - scaleZ) <= maxScale * 1.0e-3;
+          if (uniformPositiveScale) {
+            float3 worldConeRaw =
+                world0.xyz * cone.x +
+                world1.xyz * cone.y +
+                world2.xyz * cone.z;
+            float coneLength = length(worldConeRaw);
+            if (coneLength > 1.0e-5) {
+              float3 worldConeAxis = worldConeRaw / coneLength;
+              float3 cameraPos = asfloat(frame.Load4(192u)).xyz;
+              float3 toCluster = center - cameraPos;
+              coneBackFace =
+                  dot(toCluster, worldConeAxis) >=
+                  cone.w * length(toCluster) + radius;
+            }
+          }
+        }
+      }
+      visible = !outside && !coneBackFace;
+    }
+  }
+
+  if (lane == 0u) sPayload.instanceIndex = instanceIndex;
+  if (visible) {
+    uint outSlot;
+    InterlockedAdd(sVisibleCount, 1u, outSlot);
+    sPayload.meshletIds[outSlot] = meshletId;
+  }
+  GroupMemoryBarrierWithGroupSync();
+  DispatchMesh(sVisibleCount, 1u, 1u, sPayload);
+}
+`;
+
+const CULL_COMPUTE_HLSL = `
+cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
+
+bool SphereOutsidePlane(float4 plane, float3 center, float radius) {
+  return dot(plane.xyz, center) + plane.w < -radius * length(plane.xyz);
+}
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 groupId : SV_GroupID,
+            uint3 groupThreadId : SV_GroupThreadID) {
+  uint drawIndex = (groupId.y * 65535u + groupId.x) * 64u + groupThreadId.x;
+  uint candidatePairsSrv = gParams[2].y;
+  uint maxVisibleSlots = gParams[2].x;
+  if (maxVisibleSlots == 0u) maxVisibleSlots = 65535u;
 
   uint frameSrv = gParams[0].x;
-  ByteAddressBuffer frame = ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
-  ByteAddressBuffer drawTable =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(300))];
+  ByteAddressBuffer frame =
+      ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
+
+  uint drawCount = gParams[0].z;
+  uint2 pair = uint2(0u, 0u);
+  if (candidatePairsSrv != 0u) {
+    ByteAddressBuffer candidatePairs =
+        ResourceDescriptorHeap[NonUniformResourceIndex(candidatePairsSrv)];
+    drawCount = min(candidatePairs.Load(0u), gParams[0].z);
+    if (drawIndex >= drawCount) return;
+    pair = candidatePairs.Load2(16u + drawIndex * 8u);
+  } else {
+    if (drawIndex >= drawCount) return;
+    ByteAddressBuffer drawTable =
+        ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(300u))];
+    pair = drawTable.Load2(drawIndex * 8u);
+  }
+
   ByteAddressBuffer descriptors =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(280))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(280u))];
   ByteAddressBuffer instances =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296))];
+      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(296u))];
   ByteAddressBuffer materials =
-      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(292))];
-  uint2 pair = drawTable.Load2(drawIndex * 8u);
+      ResourceDescriptorHeap[NonUniformResourceIndex(frame.Load(292u))];
   uint instanceOffset = pair.x * 240u;
   uint descOffset = pair.y * 60u;
   float4 world0 = asfloat(instances.Load4(instanceOffset + 0u));
@@ -1406,7 +1778,8 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
   float scaleX = length(world0.xyz);
   float scaleY = length(world1.xyz);
   float scaleZ = length(world2.xyz);
-  float radius = radiusLocal * max(scaleX, max(scaleY, scaleZ));
+  float maxScale = max(scaleX, max(scaleY, scaleZ));
+  float radius = radiusLocal * maxScale;
   uint materialIndex = instances.Load(instanceOffset + 168u);
   uint instanceFlags = instances.Load(instanceOffset + 172u);
   uint flags = materials.Load(materialIndex * 64u + 44u);
@@ -1417,11 +1790,14 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
   float4 vp3 = asfloat(frame.Load4(48u));
   float4 r0 = float4(vp0.x, vp1.x, vp2.x, vp3.x);
   float4 r1 = float4(vp0.y, vp1.y, vp2.y, vp3.y);
+  float4 r2 = float4(vp0.z, vp1.z, vp2.z, vp3.z);
   float4 r3 = float4(vp0.w, vp1.w, vp2.w, vp3.w);
   bool outside = SphereOutsidePlane(r3 + r0, center, radius) ||
                  SphereOutsidePlane(r3 - r0, center, radius) ||
                  SphereOutsidePlane(r3 + r1, center, radius) ||
-                 SphereOutsidePlane(r3 - r1, center, radius);
+                 SphereOutsidePlane(r3 - r1, center, radius) ||
+                 SphereOutsidePlane(r2, center, radius) ||
+                 SphereOutsidePlane(r3 - r2, center, radius);
   if ((instanceFlags & 2u) != 0u) {
     outside = false;
   }
@@ -1431,21 +1807,76 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
   bool wireframe = (flags & 0x200000u) != 0u;
   bool decal = !wireframe && shaderClass == 3u && gParams[1].z != 0u;
   bool transparent = ((flags >> 2u) & 3u) == 2u || shaderClass == 1u;
-  bool coneBackFace = false;
-  if (outside || coneBackFace) return;
 
-  uint targetArg = wireframe
-      ? gParams[1].w
+  bool coneBackFace = false;
+  if (!outside && !doubleSided && !wireframe && !decal && !transparent &&
+      (instanceFlags & 2u) == 0u) {
+    float4 cone = asfloat(descriptors.Load4(descOffset + 44u));
+    if (cone.w < 0.999) {
+      float det = dot(cross(world0.xyz, world1.xyz), world2.xyz);
+      bool uniformPositiveScale =
+          det > 0.0 && maxScale > 1.0e-5 &&
+          abs(scaleX - scaleY) <= maxScale * 1.0e-3 &&
+          abs(scaleX - scaleZ) <= maxScale * 1.0e-3;
+      if (uniformPositiveScale) {
+        float3 worldConeRaw =
+            world0.xyz * cone.x + world1.xyz * cone.y + world2.xyz * cone.z;
+        float coneLen = length(worldConeRaw);
+        if (coneLen > 1.0e-5) {
+          float3 worldConeAxis = worldConeRaw / coneLen;
+          float3 cameraPos = asfloat(frame.Load4(192u)).xyz;
+          float3 toCluster = center - cameraPos;
+          coneBackFace =
+              dot(toCluster, worldConeAxis) >=
+              cone.w * length(toCluster) + radius;
+        }
+      }
+    }
+  }
+  bool visible = !outside && !coneBackFace;
+  uint bucket = wireframe
+      ? 4u
       : decal
-        ? gParams[1].y
+        ? 3u
         : transparent
-          ? gParams[1].x
-          : (doubleSided ? gParams[0].w : gParams[0].y);
-  RWByteAddressBuffer visibleArgs =
-      ResourceDescriptorHeap[NonUniformResourceIndex(targetArg)];
-  uint slot;
-  visibleArgs.InterlockedAdd(0u, 1u, slot);
-  visibleArgs.Store2(16u + slot * 8u, pair);
+          ? 2u
+          : (doubleSided ? 1u : 0u);
+
+  // Uniform wave-compacted append across all 5 buckets into indirect
+  // DispatchMesh argument buffers: header = [gx, gy, 1, totalVisible].
+  uint bucketUavs[5] = {
+    gParams[0].y,
+    gParams[0].w,
+    gParams[1].x,
+    gParams[1].y,
+    gParams[1].w,
+  };
+  [unroll]
+  for (uint b = 0u; b < 5u; b++) {
+    bool match = visible && (bucket == b);
+    uint waveCount = WaveActiveCountBits(match);
+    if (waveCount > 0u) {
+      uint laneOffset = WavePrefixCountBits(match);
+      uint waveBase = 0u;
+      RWByteAddressBuffer visibleArgs =
+          ResourceDescriptorHeap[NonUniformResourceIndex(bucketUavs[b])];
+      if (WaveIsFirstLane()) {
+        visibleArgs.InterlockedAdd(12u, waveCount, waveBase);
+        uint newTotal = min(waveBase + waveCount, maxVisibleSlots);
+        uint gx = min(newTotal, 65535u);
+        uint gy = newTotal > 0u ? ((newTotal + 65534u) / 65535u) : 1u;
+        visibleArgs.InterlockedMax(0u, gx);
+        visibleArgs.InterlockedMax(4u, gy);
+      }
+      waveBase = WaveReadLaneFirst(waveBase);
+      if (match) {
+        uint slot = waveBase + laneOffset;
+        if (slot < maxVisibleSlots) {
+          visibleArgs.Store2(16u + slot * 8u, pair);
+        }
+      }
+    }
+  }
 }
 `;
 
@@ -2944,6 +3375,8 @@ export class CasimirD3D12Renderer {
       binaryFastPath: false,
       submitResult: false,
       visibleMeshlets: 0,
+      asMeshletPipelineActive: false,
+      asMeshletFrames: 0,
       skinnedMeshCount: 0,
       morphMeshCount: 0,
       deformedMeshCount: 0,
@@ -3066,15 +3499,16 @@ export class CasimirD3D12Renderer {
       }
       this._fallback?.setSize?.(this._width, this._height);
     } else {
+      this._sourceRenderer = options.sourceRenderer ?? null;
       this._bridge = new SceneSyncBridge(this._gpu, {
         jitter: this._upscaler !== 'off',
+        sourceRenderer: this._sourceRenderer,
         onUnsupportedFeature: (signal) => {
           try {
             this._unsupportedFeatureListener?.(signal);
           } catch {}
         },
       });
-      this._sourceRenderer = options.sourceRenderer ?? null;
       this._customShaderBridge = new CustomShaderBridge(this._gpu, {
         renderer: this,
         sourceRenderer: this._sourceRenderer,
@@ -7078,6 +7512,18 @@ export class CasimirD3D12Renderer {
         target: 'ms_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      meshletAmplification: this._gpu.createShaderModule({
+        hlsl: MESHLET_AMPLIFICATION_SHADER_HLSL,
+        entryPoint: 'ASMain',
+        target: 'as_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
+      meshAs: this._gpu.createShaderModule({
+        hlsl: MESH_SHADER_AS_HLSL,
+        entryPoint: 'MSMain',
+        target: 'ms_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       pbr: this._gpu.createShaderModule({
         hlsl: pbr.buildHLSL(builder),
         entryPoint: 'PSMain',
@@ -7186,6 +7632,12 @@ export class CasimirD3D12Renderer {
         target: 'ps_6_6',
         options: { hlslVersion: '2021', optimizationLevel: 3 },
       }),
+      instanceCullAs: this._gpu.createShaderModule({
+        hlsl: INSTANCE_CULL_AS_HLSL,
+        entryPoint: 'CSMain',
+        target: 'cs_6_6',
+        options: { hlslVersion: '2021', optimizationLevel: 3 },
+      }),
       cull: this._gpu.createShaderModule({
         hlsl: CULL_COMPUTE_HLSL,
         entryPoint: 'CSMain',
@@ -7291,18 +7743,33 @@ export class CasimirD3D12Renderer {
       completed: 0,
       label: 'GBuffer',
     });
-    this._gbufferPipeline = this._gpu.createMeshPipeline({
-      meshShader: modules.mesh,
+    const createMeshPipelinePair = (desc) => ({
+      legacy: this._gpu.createMeshPipeline({
+        ...desc,
+        meshShader: modules.mesh,
+      }),
+      amplification: this._gpu.createMeshPipeline({
+        ...desc,
+        asShader: modules.meshletAmplification,
+        meshShader: modules.meshAs,
+      }),
+    });
+    ({
+      legacy: this._gbufferPipeline,
+      amplification: this._gbufferAsPipeline,
+    } = createMeshPipelinePair({
       pixelShader: modules.pbr,
-        colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
+      colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
       depthFormat: 'depth32float',
       blendMode: 'replace',
       cullMode: 'back',
       depthWrite: true,
       depthCompare: 'greater',
-    });
-    this._gbufferPipelineDouble = this._gpu.createMeshPipeline({
-      meshShader: modules.mesh,
+    }));
+    ({
+      legacy: this._gbufferPipelineDouble,
+      amplification: this._gbufferAsPipelineDouble,
+    } = createMeshPipelinePair({
       pixelShader: modules.pbr,
       colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
       depthFormat: 'depth32float',
@@ -7310,9 +7777,11 @@ export class CasimirD3D12Renderer {
       cullMode: 'none',
       depthWrite: true,
       depthCompare: 'greater',
-    });
-    this._decalPipeline = this._gpu.createMeshPipeline({
-      meshShader: modules.mesh,
+    }));
+    ({
+      legacy: this._decalPipeline,
+      amplification: this._decalAsPipeline,
+    } = createMeshPipelinePair({
       pixelShader: modules.decalForward,
       colorFormats: ['rgba16float'],
       depthFormat: 'depth32float',
@@ -7323,9 +7792,11 @@ export class CasimirD3D12Renderer {
       depthBias: 4096,
       slopeScaledDepthBias: 4.0,
       depthBiasClamp: 0.02,
-    });
-    this._wireframePipeline = this._gpu.createMeshPipeline({
-      meshShader: modules.mesh,
+    }));
+    ({
+      legacy: this._wireframePipeline,
+      amplification: this._wireframeAsPipeline,
+    } = createMeshPipelinePair({
       pixelShader: modules.wireframeForward,
       colorFormats: ['rgba16float'],
       depthFormat: 'depth32float',
@@ -7337,9 +7808,11 @@ export class CasimirD3D12Renderer {
       depthBias: 4096,
       slopeScaledDepthBias: 4.0,
       depthBiasClamp: 0.02,
-    });
-    this._transparentPipeline = this._gpu.createMeshPipeline({
-      meshShader: modules.mesh,
+    }));
+    ({
+      legacy: this._transparentPipeline,
+      amplification: this._transparentAsPipeline,
+    } = createMeshPipelinePair({
       pixelShader: modules.glass,
       colorFormats: ['rgba16float'],
       depthFormat: 'depth32float',
@@ -7347,7 +7820,7 @@ export class CasimirD3D12Renderer {
       cullMode: 'none',
       depthWrite: false,
       depthCompare: 'greater',
-    });
+    }));
     this._particleAlphaPipeline = this._gpu.createMeshPipeline({
       meshShader: modules.particleMesh,
       pixelShader: modules.particlePixel,
@@ -7388,8 +7861,10 @@ export class CasimirD3D12Renderer {
       depthWrite: false,
       depthCompare: 'always',
     });
-    this._overlayNoDepthPipeline = this._gpu.createMeshPipeline({
-      meshShader: modules.mesh,
+    ({
+      legacy: this._overlayNoDepthPipeline,
+      amplification: this._overlayNoDepthAsPipeline,
+    } = createMeshPipelinePair({
       pixelShader: modules.overlayNoDepth,
       colorFormats: ['rgba16float'],
       depthFormat: 'depth32float',
@@ -7397,12 +7872,16 @@ export class CasimirD3D12Renderer {
       cullMode: 'none',
       depthWrite: false,
       depthCompare: 'always',
-    });
+    }));
     this._setWarmupState({
       active: true,
       phase: 'pipelines',
       completed: 1,
       label: 'GBuffer',
+    });
+    this._instanceCullAsPipeline = this._gpu.createComputePipeline({
+      shader: modules.instanceCullAs,
+      bindless: true,
     });
     this._cullPipeline = this._gpu.createComputePipeline({
       shader: modules.cull,
@@ -7520,13 +7999,21 @@ export class CasimirD3D12Renderer {
     const submittedPipelines = [
       this._gbufferPipeline,
       this._gbufferPipelineDouble,
+      this._gbufferAsPipeline,
+      this._gbufferAsPipelineDouble,
       this._decalPipeline,
+      this._decalAsPipeline,
       this._transparentPipeline,
+      this._transparentAsPipeline,
+      this._wireframePipeline,
+      this._wireframeAsPipeline,
       this._particleAlphaPipeline,
       this._particleAdditivePipeline,
       this._linePipeline,
       this._lineNoDepthPipeline,
       this._overlayNoDepthPipeline,
+      this._overlayNoDepthAsPipeline,
+      this._instanceCullAsPipeline,
       this._cullPipeline,
       this._lightingPipeline,
       this._atrousPipeline,
@@ -7872,8 +8359,11 @@ export class CasimirD3D12Renderer {
       materialExtSrv: tables.materialExtSrv ?? 0,
       localClipPlanesSrv: tables.localClipPlanesSrv ?? 0,
       vertexColorSrv: tables.vertexColorSrv ?? 0,
+      instanceColorSrv: tables.instanceColorSrv ?? 0,
       instanceSrv: tables.instanceSrv,
       drawTableSrv: tables.drawTableSrv,
+      geometryLodSrv: tables.geometryLodSrv ?? 0,
+      useTwoPassGpuCull: tables.useTwoPassGpuCull === true,
       lightSrv: tables.lightSrv,
       globalIndexSrv: tables.globalIndexSrv ?? 0,
       rtInstanceMetaSrv: tables.rtInstanceMetaSrv ?? 0,
@@ -7912,8 +8402,11 @@ export class CasimirD3D12Renderer {
       materialExtSrv: tables.materialExtSrv ?? 0,
       localClipPlanesSrv: tables.localClipPlanesSrv ?? 0,
       vertexColorSrv: tables.vertexColorSrv ?? 0,
+      instanceColorSrv: tables.instanceColorSrv ?? 0,
       instanceSrv: tables.instanceSrv,
       drawTableSrv: tables.drawTableSrv,
+      geometryLodSrv: tables.geometryLodSrv ?? 0,
+      useTwoPassGpuCull: tables.useTwoPassGpuCull === true,
       lightSrv: tables.lightSrv,
       globalIndexSrv: tables.globalIndexSrv ?? 0,
       rtInstanceMetaSrv: tables.rtInstanceMetaSrv ?? 0,
@@ -7928,15 +8421,22 @@ export class CasimirD3D12Renderer {
   }
 
   _ensureVisibleArgsCapacity(drawCount) {
-    if (drawCount <= this._visibleArgsCapacity) return;
+    const requested = Math.min(
+      MAX_VISIBLE_ARGS_CAPACITY,
+      Math.max(1, Number(drawCount) || 1),
+    );
+    if (requested <= this._visibleArgsCapacity) return;
     this._gpu.destroy(this._visibleArgsBuffer);
     this._gpu.destroy(this._visibleDoubleArgsBuffer);
     this._gpu.destroy(this._visibleTransparentArgsBuffer);
     this._gpu.destroy(this._visibleDecalArgsBuffer);
     this._gpu.destroy(this._visibleWireframeArgsBuffer);
-    this._visibleArgsCapacity = Math.max(
-      65_535,
-      1 << Math.ceil(Math.log2(Math.max(1, drawCount))),
+    this._visibleArgsCapacity = Math.min(
+      MAX_VISIBLE_ARGS_CAPACITY,
+      Math.max(
+        65_535,
+        1 << Math.ceil(Math.log2(requested)),
+      ),
     );
     this._visibleArgsBuffer = this._gpu.createBuffer({
       size: 16 + this._visibleArgsCapacity * 8,
@@ -7991,15 +8491,22 @@ export class CasimirD3D12Renderer {
   }
 
   _ensureDynamicVisibleArgsCapacity(drawCount) {
-    if (drawCount <= (this._dynamicVisibleArgsCapacity || 0)) return;
+    const requested = Math.min(
+      MAX_VISIBLE_ARGS_CAPACITY,
+      Math.max(1, Number(drawCount) || 1),
+    );
+    if (requested <= (this._dynamicVisibleArgsCapacity || 0)) return;
     this._gpu.destroy(this._dynamicVisibleArgsBuffer);
     this._gpu.destroy(this._dynamicVisibleDoubleArgsBuffer);
     this._gpu.destroy(this._dynamicVisibleTransparentArgsBuffer);
     this._gpu.destroy(this._dynamicVisibleDecalArgsBuffer);
     this._gpu.destroy(this._dynamicVisibleWireframeArgsBuffer);
-    this._dynamicVisibleArgsCapacity = Math.max(
-      65_535,
-      1 << Math.ceil(Math.log2(Math.max(1, drawCount))),
+    this._dynamicVisibleArgsCapacity = Math.min(
+      MAX_VISIBLE_ARGS_CAPACITY,
+      Math.max(
+        65_535,
+        1 << Math.ceil(Math.log2(requested)),
+      ),
     );
     const create = (name) => {
       const buffer = this._gpu.createBuffer({
@@ -8522,6 +9029,21 @@ export class CasimirD3D12Renderer {
         : [0, 0, targetWidth, targetHeight],
       FRAME_OFFSET.tileRect,
     );
+    const projY = Math.abs(Number(camera?.standardGlProjMatrix?.[5]) || 1);
+    const isPerspective = Math.abs(Number(camera?.standardGlProjMatrix?.[15]) || 0) < 0.5;
+    const lodScale = projY * targetHeight * 0.5;
+    const lodThreshold = Math.max(
+      1e-4,
+      Number(this._sourceRenderer?.drawingPipeline?.lodThreshold) || 1.0,
+    );
+    view.setUint32(
+      FRAME_OFFSET.geometryLodSrv,
+      Number(tables.geometryLodSrv) >>> 0,
+      true,
+    );
+    view.setFloat32(FRAME_OFFSET.lodScale, lodScale, true);
+    view.setFloat32(FRAME_OFFSET.lodThreshold, lodThreshold, true);
+    view.setUint32(FRAME_OFFSET.lodFlags, isPerspective ? 1 : 0, true);
     view.setUint32(FRAME_OFFSET.dfgLutSrv, this._dfgLutSrv || 0, true);
     view.setUint32(
       FRAME_OFFSET.layer2Flags,
@@ -8541,6 +9063,10 @@ export class CasimirD3D12Renderer {
         this._visibleDecalArgsUav,
         this._enableSurfaceDecals ? 1 : 0,
         this._visibleWireframeArgsUav,
+        this._visibleArgsCapacity >>> 0,
+        0,
+        0,
+        0,
       ]),
     };
   }
@@ -8563,12 +9089,38 @@ export class CasimirD3D12Renderer {
       this._dynamicVisibleDecalArgsUav,
       this._enableSurfaceDecals ? 1 : 0,
       this._dynamicVisibleWireframeArgsUav,
+      (this._dynamicVisibleArgsCapacity || 65_535) >>> 0,
+      0,
+      0,
+      0,
     ]);
+  }
+
+  _canUseNativeAsPipeline(tables) {
+    if (!tables || Number(tables.geometryLodSrv || 0) === 0 ||
+        Number(tables.instanceCount || 0) <= 0) {
+      return false;
+    }
+    return [
+      this._instanceCullAsPipeline,
+      this._gbufferAsPipeline,
+      this._gbufferAsPipelineDouble,
+      this._transparentAsPipeline,
+      this._decalAsPipeline,
+      this._wireframeAsPipeline,
+      this._overlayNoDepthAsPipeline,
+    ].every((pipeline) => Number(pipeline?.handle || 0) !== 0);
   }
 
   _recordArrayCommands(cullingConstants, drawCount, frame, batches = null) {
     const arrayCameras = batches?.arrayCameras ?? [];
     if (arrayCameras.length === 0) return false;
+    const staticAs = this._canUseNativeAsPipeline(batches?.tables);
+    const dynamicAs = this._canUseNativeAsPipeline(batches?.dynamicTables);
+    const staticPipeline = (legacy, amplification) =>
+        staticAs ? amplification : legacy;
+    const dynamicPipeline = (legacy, amplification) =>
+        dynamicAs ? amplification : legacy;
     const binary = this._useBinaryFastPath;
     const encoder = binary ? null : this._gpu.createCommandEncoder();
     const dynamic = batches?.dynamic ?? null;
@@ -8621,7 +9173,10 @@ export class CasimirD3D12Renderer {
       list.setViewportScissor(camera.viewport);
       list.executeIndirect({
         kind: 'mesh',
-        pipeline: this._gbufferPipeline,
+        pipeline: staticPipeline(
+          this._gbufferPipeline,
+          this._gbufferAsPipeline,
+        ),
         argsBuffer: this._visibleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -8629,7 +9184,10 @@ export class CasimirD3D12Renderer {
       });
       list.executeIndirect({
         kind: 'mesh',
-        pipeline: this._gbufferPipelineDouble,
+        pipeline: staticPipeline(
+          this._gbufferPipelineDouble,
+          this._gbufferAsPipelineDouble,
+        ),
         argsBuffer: this._visibleDoubleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -8638,7 +9196,10 @@ export class CasimirD3D12Renderer {
       if (dynamic) {
         list.executeIndirect({
           kind: 'mesh',
-          pipeline: this._gbufferPipeline,
+          pipeline: dynamicPipeline(
+            this._gbufferPipeline,
+            this._gbufferAsPipeline,
+          ),
           argsBuffer: this._dynamicVisibleArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -8651,7 +9212,10 @@ export class CasimirD3D12Renderer {
         });
         list.executeIndirect({
           kind: 'mesh',
-          pipeline: this._gbufferPipelineDouble,
+          pipeline: dynamicPipeline(
+            this._gbufferPipelineDouble,
+            this._gbufferAsPipelineDouble,
+          ),
           argsBuffer: this._dynamicVisibleDoubleArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -8706,7 +9270,10 @@ export class CasimirD3D12Renderer {
         if (batches?.transparentDrawCount > 0) {
           list.executeIndirect({
             kind: 'mesh',
-            pipeline: this._transparentPipeline,
+            pipeline: staticPipeline(
+              this._transparentPipeline,
+              this._transparentAsPipeline,
+            ),
             argsBuffer: this._visibleTransparentArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -8721,7 +9288,10 @@ export class CasimirD3D12Renderer {
         if (batches?.decalDrawCount > 0) {
           list.executeIndirect({
             kind: 'mesh',
-            pipeline: this._decalPipeline,
+            pipeline: staticPipeline(
+              this._decalPipeline,
+              this._decalAsPipeline,
+            ),
             argsBuffer: this._visibleDecalArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -8738,7 +9308,10 @@ export class CasimirD3D12Renderer {
         if (batches?.wireframeDrawCount > 0) {
           list.executeIndirect({
             kind: 'mesh',
-            pipeline: this._wireframePipeline,
+            pipeline: staticPipeline(
+              this._wireframePipeline,
+              this._wireframeAsPipeline,
+            ),
             argsBuffer: this._visibleWireframeArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -8845,7 +9418,7 @@ export class CasimirD3D12Renderer {
           unwrappedOnBefore !== protoOnBefore &&
           !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
             String(unwrappedOnBefore));
-        const customNode = material.isNodeMaterial === true &&
+        const customNode = this._sourceRenderer?.isWebGPURenderer === true &&
           material.casimirMaterial == null &&
           customNodeFields.some((name) => material[name] != null);
         const custom = material.isShaderMaterial === true ||
@@ -8891,6 +9464,14 @@ export class CasimirD3D12Renderer {
       );
     }
     const binary = this._useBinaryFastPath;
+    const staticAs = this._canUseNativeAsPipeline(
+      batches?.tables ?? frame?.tableState,
+    );
+    const dynamicAs = this._canUseNativeAsPipeline(batches?.dynamicTables);
+    const staticPipeline = (legacy, amplification) =>
+        staticAs ? amplification : legacy;
+    const dynamicPipeline = (legacy, amplification) =>
+        dynamicAs ? amplification : legacy;
     const lightweightRaster = this._scenePassTier === 'raster_light';
     const overlayTables = frame?.tableState ?? {};
     const transparentDrawCount = Number(
@@ -9016,6 +9597,7 @@ export class CasimirD3D12Renderer {
         Number(mergedRayTracing?.staticTlasHandle || 0),
       clusteredLightDispatchCount: 0,
       clusteredLightFastPathSkipCount: 0,
+      asMeshletPipelineActive: false,
     };
     if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
@@ -9488,10 +10070,52 @@ export class CasimirD3D12Renderer {
       this._lastRecordedPassStats.tlasUpdates =
         Number(this._lastRecordedPassStats.tlasUpdates || 0) + 1;
     }
-    dispatchCull(
-      this._cullPipeline,
+    const runCull = (
+      tableInfo,
+      constants,
+      count,
+      visibleBuffers,
+      visibleUavs,
+      frameSrv,
+      maxAsGroups,
+      cullFlags = 0,
+    ) => {
+      if (this._canUseNativeAsPipeline(tableInfo)) {
+        const instanceCount = Number(tableInfo.instanceCount) >>> 0;
+        dispatchCull(
+          this._instanceCullAsPipeline,
+          [
+            frameSrv >>> 0,
+            visibleUavs[0],
+            instanceCount,
+            visibleUavs[1],
+            visibleUavs[2],
+            visibleUavs[3],
+            this._enableSurfaceDecals ? 1 : 0,
+            visibleUavs[4],
+            Number(maxAsGroups) >>> 0,
+            cullFlags,
+            0,
+            0,
+          ],
+          [Math.max(1, Math.ceil(instanceCount / 64)), 1, 1],
+          visibleBuffers,
+        );
+        this._lastRecordedPassStats.asMeshletPipelineActive = true;
+        return;
+      }
+      if (count <= 0) return;
+      dispatchCull(
+        this._cullPipeline,
+        constants,
+        [Math.max(1, Math.ceil(count / 64)), 1, 1],
+        visibleBuffers,
+      );
+    };
+    runCull(
+      batches?.tables,
       cullingConstants,
-      [Math.max(1, Math.ceil(drawCount / 64)), 1, 1],
+      drawCount,
       [
         this._visibleArgsBuffer,
         this._visibleDoubleArgsBuffer,
@@ -9499,12 +10123,21 @@ export class CasimirD3D12Renderer {
         this._visibleDecalArgsBuffer,
         this._visibleWireframeArgsBuffer,
       ],
+      [
+        this._visibleArgsUav,
+        this._visibleDoubleArgsUav,
+        this._visibleTransparentArgsUav,
+        this._visibleDecalArgsUav,
+        this._visibleWireframeArgsUav,
+      ],
+      this._frameSrv,
+      this._visibleArgsCapacity,
     );
     if (dynamic) {
-      dispatchCull(
-        this._cullPipeline,
+      runCull(
+        batches?.dynamicTables,
         dynamic.constants,
-        [Math.max(1, Math.ceil(dynamic.drawCount / 64)), 1, 1],
+        dynamic.drawCount,
         [
           this._dynamicVisibleArgsBuffer,
           this._dynamicVisibleDoubleArgsBuffer,
@@ -9512,6 +10145,15 @@ export class CasimirD3D12Renderer {
           this._dynamicVisibleDecalArgsBuffer,
           this._dynamicVisibleWireframeArgsBuffer,
         ],
+        [
+          this._dynamicVisibleArgsUav,
+          this._dynamicVisibleDoubleArgsUav,
+          this._dynamicVisibleTransparentArgsUav,
+          this._dynamicVisibleDecalArgsUav,
+          this._dynamicVisibleWireframeArgsUav,
+        ],
+        dynamic.frameSrv,
+        this._dynamicVisibleArgsCapacity,
       );
     }
     if (Number(frame?.lightCount || 0) > 8) {
@@ -9538,7 +10180,10 @@ export class CasimirD3D12Renderer {
       });
       this._writer.executeIndirect({
         kind: 'mesh',
-        pipeline: this._gbufferPipeline,
+        pipeline: staticPipeline(
+          this._gbufferPipeline,
+          this._gbufferAsPipeline,
+        ),
         argsBuffer: this._visibleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -9551,7 +10196,10 @@ export class CasimirD3D12Renderer {
       });
       this._writer.executeIndirect({
         kind: 'mesh',
-        pipeline: this._gbufferPipelineDouble,
+        pipeline: staticPipeline(
+          this._gbufferPipelineDouble,
+          this._gbufferAsPipelineDouble,
+        ),
         argsBuffer: this._visibleDoubleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -9565,7 +10213,10 @@ export class CasimirD3D12Renderer {
       if (dynamic) {
         this._writer.executeIndirect({
           kind: 'mesh',
-          pipeline: this._gbufferPipeline,
+          pipeline: dynamicPipeline(
+            this._gbufferPipeline,
+            this._gbufferAsPipeline,
+          ),
           argsBuffer: this._dynamicVisibleArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -9578,7 +10229,10 @@ export class CasimirD3D12Renderer {
         });
         this._writer.executeIndirect({
           kind: 'mesh',
-          pipeline: this._gbufferPipelineDouble,
+          pipeline: dynamicPipeline(
+            this._gbufferPipelineDouble,
+            this._gbufferAsPipelineDouble,
+          ),
           argsBuffer: this._dynamicVisibleDoubleArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -9721,7 +10375,10 @@ export class CasimirD3D12Renderer {
         });
         this._writer.executeIndirect({
         kind: 'mesh',
-        pipeline: this._transparentPipeline,
+        pipeline: staticPipeline(
+          this._transparentPipeline,
+          this._transparentAsPipeline,
+        ),
         argsBuffer: this._visibleTransparentArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -9735,7 +10392,10 @@ export class CasimirD3D12Renderer {
         if ((overlayTables.noDepthInstanceCount ?? 0) > 0) {
           this._writer.executeIndirect({
             kind: 'mesh',
-            pipeline: this._overlayNoDepthPipeline,
+            pipeline: staticPipeline(
+              this._overlayNoDepthPipeline,
+              this._overlayNoDepthAsPipeline,
+            ),
             argsBuffer: this._visibleArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -9752,7 +10412,10 @@ export class CasimirD3D12Renderer {
           if ((overlayTables.noDepthInstanceCount ?? 0) > 0) {
             this._writer.executeIndirect({
               kind: 'mesh',
-              pipeline: this._overlayNoDepthPipeline,
+              pipeline: dynamicPipeline(
+                this._overlayNoDepthPipeline,
+                this._overlayNoDepthAsPipeline,
+              ),
               argsBuffer: this._dynamicVisibleArgsBuffer,
               maxCommandCount: 1,
               countBuffer: this._indirectCountBuffer,
@@ -9767,7 +10430,10 @@ export class CasimirD3D12Renderer {
           }
           this._writer.executeIndirect({
           kind: 'mesh',
-          pipeline: this._transparentPipeline,
+          pipeline: dynamicPipeline(
+            this._transparentPipeline,
+            this._transparentAsPipeline,
+          ),
           argsBuffer: this._dynamicVisibleTransparentArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -9854,7 +10520,10 @@ export class CasimirD3D12Renderer {
         if (needsDecalPass) {
           this._writer.executeIndirect({
             kind: 'mesh',
-            pipeline: this._decalPipeline,
+            pipeline: staticPipeline(
+              this._decalPipeline,
+              this._decalAsPipeline,
+            ),
             argsBuffer: this._visibleDecalArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -9870,7 +10539,10 @@ export class CasimirD3D12Renderer {
           if (dynamic) {
             this._writer.executeIndirect({
               kind: 'mesh',
-              pipeline: this._decalPipeline,
+              pipeline: dynamicPipeline(
+                this._decalPipeline,
+                this._decalAsPipeline,
+              ),
               argsBuffer: this._dynamicVisibleDecalArgsBuffer,
               maxCommandCount: 1,
               countBuffer: this._indirectCountBuffer,
@@ -9888,7 +10560,10 @@ export class CasimirD3D12Renderer {
         if (wireframeDrawCount > 0) {
           this._writer.executeIndirect({
             kind: 'mesh',
-            pipeline: this._wireframePipeline,
+            pipeline: staticPipeline(
+              this._wireframePipeline,
+              this._wireframeAsPipeline,
+            ),
             argsBuffer: this._visibleWireframeArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -9905,7 +10580,10 @@ export class CasimirD3D12Renderer {
               Number(dynamicTables?.wireframeInstanceCount || 0) > 0) {
             this._writer.executeIndirect({
               kind: 'mesh',
-              pipeline: this._wireframePipeline,
+              pipeline: dynamicPipeline(
+                this._wireframePipeline,
+                this._wireframeAsPipeline,
+              ),
               argsBuffer: this._dynamicVisibleWireframeArgsBuffer,
               maxCommandCount: 1,
               countBuffer: this._indirectCountBuffer,
@@ -10005,7 +10683,10 @@ export class CasimirD3D12Renderer {
     });
     encoder.executeIndirect({
       kind: 'mesh',
-      pipeline: this._gbufferPipeline,
+      pipeline: staticPipeline(
+        this._gbufferPipeline,
+        this._gbufferAsPipeline,
+      ),
       argsBuffer: this._visibleArgsBuffer,
       maxCommandCount: 1,
       countBuffer: this._indirectCountBuffer,
@@ -10018,7 +10699,10 @@ export class CasimirD3D12Renderer {
     });
     encoder.executeIndirect({
       kind: 'mesh',
-      pipeline: this._gbufferPipelineDouble,
+      pipeline: staticPipeline(
+        this._gbufferPipelineDouble,
+        this._gbufferAsPipelineDouble,
+      ),
       argsBuffer: this._visibleDoubleArgsBuffer,
       maxCommandCount: 1,
       countBuffer: this._indirectCountBuffer,
@@ -10032,7 +10716,10 @@ export class CasimirD3D12Renderer {
     if (dynamic) {
       encoder.executeIndirect({
         kind: 'mesh',
-        pipeline: this._gbufferPipeline,
+        pipeline: dynamicPipeline(
+          this._gbufferPipeline,
+          this._gbufferAsPipeline,
+        ),
         argsBuffer: this._dynamicVisibleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -10045,7 +10732,10 @@ export class CasimirD3D12Renderer {
       });
       encoder.executeIndirect({
         kind: 'mesh',
-        pipeline: this._gbufferPipelineDouble,
+        pipeline: dynamicPipeline(
+          this._gbufferPipelineDouble,
+          this._gbufferAsPipelineDouble,
+        ),
         argsBuffer: this._dynamicVisibleDoubleArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -10181,7 +10871,10 @@ export class CasimirD3D12Renderer {
       if ((overlayTables.noDepthInstanceCount ?? 0) > 0) {
         encoder.executeIndirect({
           kind: 'mesh',
-          pipeline: this._overlayNoDepthPipeline,
+          pipeline: staticPipeline(
+            this._overlayNoDepthPipeline,
+            this._overlayNoDepthAsPipeline,
+          ),
           argsBuffer: this._visibleArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -10196,7 +10889,10 @@ export class CasimirD3D12Renderer {
       }
       encoder.executeIndirect({
       kind: 'mesh',
-      pipeline: this._transparentPipeline,
+      pipeline: staticPipeline(
+        this._transparentPipeline,
+        this._transparentAsPipeline,
+      ),
       argsBuffer: this._visibleTransparentArgsBuffer,
       maxCommandCount: 1,
       countBuffer: this._indirectCountBuffer,
@@ -10211,7 +10907,10 @@ export class CasimirD3D12Renderer {
         if ((overlayTables.noDepthInstanceCount ?? 0) > 0) {
           encoder.executeIndirect({
             kind: 'mesh',
-            pipeline: this._overlayNoDepthPipeline,
+            pipeline: dynamicPipeline(
+              this._overlayNoDepthPipeline,
+              this._overlayNoDepthAsPipeline,
+            ),
             argsBuffer: this._dynamicVisibleArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -10226,7 +10925,10 @@ export class CasimirD3D12Renderer {
         }
         encoder.executeIndirect({
         kind: 'mesh',
-        pipeline: this._transparentPipeline,
+        pipeline: dynamicPipeline(
+          this._transparentPipeline,
+          this._transparentAsPipeline,
+        ),
         argsBuffer: this._dynamicVisibleTransparentArgsBuffer,
         maxCommandCount: 1,
         countBuffer: this._indirectCountBuffer,
@@ -10313,7 +11015,10 @@ export class CasimirD3D12Renderer {
       if (needsDecalPass) {
         encoder.executeIndirect({
           kind: 'mesh',
-          pipeline: this._decalPipeline,
+          pipeline: staticPipeline(
+            this._decalPipeline,
+            this._decalAsPipeline,
+          ),
           argsBuffer: this._visibleDecalArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -10329,7 +11034,10 @@ export class CasimirD3D12Renderer {
         if (dynamic) {
           encoder.executeIndirect({
             kind: 'mesh',
-            pipeline: this._decalPipeline,
+            pipeline: dynamicPipeline(
+              this._decalPipeline,
+              this._decalAsPipeline,
+            ),
             argsBuffer: this._dynamicVisibleDecalArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -10347,7 +11055,10 @@ export class CasimirD3D12Renderer {
       if (wireframeDrawCount > 0) {
         encoder.executeIndirect({
           kind: 'mesh',
-          pipeline: this._wireframePipeline,
+          pipeline: staticPipeline(
+            this._wireframePipeline,
+            this._wireframeAsPipeline,
+          ),
           argsBuffer: this._visibleWireframeArgsBuffer,
           maxCommandCount: 1,
           countBuffer: this._indirectCountBuffer,
@@ -10364,7 +11075,10 @@ export class CasimirD3D12Renderer {
             Number(dynamicTables?.wireframeInstanceCount || 0) > 0) {
           encoder.executeIndirect({
             kind: 'mesh',
-            pipeline: this._wireframePipeline,
+            pipeline: dynamicPipeline(
+              this._wireframePipeline,
+              this._wireframeAsPipeline,
+            ),
             argsBuffer: this._dynamicVisibleWireframeArgsBuffer,
             maxCommandCount: 1,
             countBuffer: this._indirectCountBuffer,
@@ -10943,6 +11657,8 @@ export class CasimirD3D12Renderer {
       tables.drawCount,
       frame,
       {
+        tables,
+        dynamicTables,
         dynamic,
         mergedRayTracing,
         transparentDrawCount:
@@ -10973,6 +11689,13 @@ export class CasimirD3D12Renderer {
       : 'native-submit-rejected';
     this._stats.binaryFastPath = this._useBinaryFastPath;
     this._stats.framesExecuted++;
+    const asMeshletPipelineActive =
+      this._lastRecordedPassStats?.asMeshletPipelineActive === true;
+    this._stats.asMeshletPipelineActive = asMeshletPipelineActive;
+    if (asMeshletPipelineActive && submitted === true) {
+      this._stats.asMeshletFrames =
+        Number(this._stats.asMeshletFrames || 0) + 1;
+    }
     this._stats.visibleMeshlets =
       tables.drawCount + (dynamic?.drawCount || 0) +
       Number(this._lastRecordedPassStats?.customDrawCount || 0);
@@ -11140,6 +11863,8 @@ export class CasimirD3D12Renderer {
         binaryFastPath: false,
         passTimings: null,
         nativeFps: 0,
+        asMeshletPipelineActive: false,
+        asMeshletFrames: 0,
         skinnedMeshCount: 0,
         morphMeshCount: 0,
         deformedMeshCount: 0,
@@ -11340,6 +12065,9 @@ export class CasimirD3D12Renderer {
       executeCommandsUs: Number(passTimings?.executeCommandsUs || 0),
       executeFinalizeUs: Number(passTimings?.executeFinalizeUs || 0),
       visibleMeshlets: this._stats.visibleMeshlets,
+      asMeshletPipelineActive:
+        this._stats.asMeshletPipelineActive === true,
+      asMeshletFrames: Number(this._stats.asMeshletFrames || 0),
       customDrawCount: Number(this._stats.customDrawCount || 0),
       transpilerBackend:
         this._customShaderBridge?.lastTranspilerBackend || 'none',
@@ -11528,6 +12256,21 @@ export class CasimirD3D12Renderer {
       ),
       pipelineHandles: {
         cull: Number(this._cullPipeline?.handle || 0),
+        instanceCullAs: Number(
+          this._instanceCullAsPipeline?.handle || 0,
+        ),
+        gbufferAs: Number(this._gbufferAsPipeline?.handle || 0),
+        gbufferAsDouble: Number(
+          this._gbufferAsPipelineDouble?.handle || 0,
+        ),
+        transparentAs: Number(
+          this._transparentAsPipeline?.handle || 0,
+        ),
+        decalAs: Number(this._decalAsPipeline?.handle || 0),
+        wireframeAs: Number(this._wireframeAsPipeline?.handle || 0),
+        overlayNoDepthAs: Number(
+          this._overlayNoDepthAsPipeline?.handle || 0,
+        ),
         skinning: Number(this._skinningPipeline?.handle || 0),
         directStats: Number(this._directStatsPipeline?.handle || 0),
         lighting: Number(this._lightingPipeline?.handle || 0),
@@ -11648,20 +12391,27 @@ export class CasimirD3D12Renderer {
         this._indirectCountBuffer,
         this._motionDiagnosticsBuffer,
         this._gbufferPipeline,
+        this._gbufferAsPipeline,
         this._cubeFaceCopyPipeline,
         this._cubeSkyPipeline,
         this._cubeForwardPipeline,
         this._gbufferPipelineDouble,
+        this._gbufferAsPipelineDouble,
         this._decalPipeline,
+        this._decalAsPipeline,
         this._wireframePipeline,
+        this._wireframeAsPipeline,
         this._transparentPipeline,
+        this._transparentAsPipeline,
         this._particleAlphaPipeline,
         this._particleAdditivePipeline,
         this._linePipeline,
         this._lineNoDepthPipeline,
         this._overlayNoDepthPipeline,
+        this._overlayNoDepthAsPipeline,
         this._batchMeshUpdatePipeline,
         this._gpuParticleSimPipeline,
+        this._instanceCullAsPipeline,
         this._cullPipeline,
         this._skinningPipeline,
         this._directStatsPipeline,

@@ -1133,10 +1133,11 @@ export class CustomShaderBridge {
           fragmentCode: Number(renderObject?.pipeline?.fragmentProgram?.code?.length || 0),
         });
       }
-      const exact = renderObject?.object === object &&
-        renderObject?.material === material;
+      const materialMatch = renderObject?.material === material ||
+        renderObject?._sourceMaterial === material;
+      const exact = renderObject?.object === object && materialMatch;
       if (exact) search.exact++;
-      if (renderObject?.material === material) search.material++;
+      if (materialMatch) search.material++;
       const hasPrograms = !!renderObject?.pipeline?.vertexProgram?.code &&
         !!renderObject?.pipeline?.fragmentProgram?.code;
       if (hasPrograms) search.programs++;
@@ -1145,7 +1146,7 @@ export class CustomShaderBridge {
         this.lastWebGpuRenderObjectSearch = search;
         return renderObject;
       }
-      if (!materialFallback && renderObject.material === material) {
+      if (!materialFallback && materialMatch) {
         materialFallback = renderObject;
       }
     }
@@ -1355,7 +1356,7 @@ export class CustomShaderBridge {
     nodeFrame.renderer = this.sourceRenderer;
     nodeFrame.scene = renderObject.scene;
     nodeFrame.object = object;
-    nodeFrame.material = material;
+    nodeFrame.material = renderObject.material || material;
     nodeFrame.camera = camera;
     if (typeof nodes.updateBefore === 'function') {
       nodes.updateBefore(renderObject);
