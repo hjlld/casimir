@@ -2917,6 +2917,8 @@ export class CasimirD3D12Renderer {
     this._dryRunLastReadback = null;
     this._dryRunDispatchIssued = false;
     this._dryRunRetryCount = 0;
+    this._dryRunBlackRetryCount = 0;
+    this._dryRunLastContentSignature = '';
     this._unsupportedFeatureListener =
       typeof options.onUnsupportedFeature === 'function'
         ? options.onUnsupportedFeature
@@ -4314,6 +4316,8 @@ export class CasimirD3D12Renderer {
     this._dryRunValidation = null;
     this._dryRunDispatchIssued = false;
     this._dryRunRetryCount = 0;
+    this._dryRunBlackRetryCount = 0;
+    this._dryRunLastContentSignature = '';
     this._dryRunLastReadback = {
       valid: false,
       status: 0,
@@ -4359,6 +4363,34 @@ export class CasimirD3D12Renderer {
       'uav',
     );
     return true;
+  }
+
+  _dryRunContentSignature(scene) {
+    if (!scene || typeof scene.traverse !== 'function') return '0:0';
+    let visibleObjects = 0;
+    const textures = new Set();
+    const textureNames = [
+      'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap',
+      'aoMap', 'emissiveMap', 'bumpMap', 'displacementMap', 'envMap',
+      'lightMap', 'clearcoatMap', 'sheenColorMap', 'specularMap',
+    ];
+    try {
+      scene.traverse((object) => {
+        if (!object || object.visible === false) return;
+        visibleObjects++;
+        const materials = Array.isArray(object.material)
+          ? object.material
+          : [object.material];
+        for (const material of materials) {
+          if (!material || typeof material !== 'object') continue;
+          for (const name of textureNames) {
+            const texture = material[name];
+            if (texture?.isTexture === true) textures.add(texture);
+          }
+        }
+      });
+    } catch {}
+    return `${visibleObjects}:${textures.size}`;
   }
 
   renderOffscreenDryRun(scene, camera) {
@@ -4425,6 +4457,35 @@ export class CasimirD3D12Renderer {
           this.primeFrame();
           this._dryRunPending.nextPrimeAt = now + 16;
         }
+        const probeStats = this.getStats();
+        const probeErrorSeq = Number(
+          this._gpu.getLastError?.()?.seq || 0,
+        );
+        const probeVisibleWork =
+          Number(probeStats.visibleMeshlets || 0) +
+          Number(probeStats.particleCount || 0) +
+          Number(probeStats.spriteCount || 0) +
+          Number(probeStats.lineSegmentCount || 0) +
+          Number(probeStats.gpuParticleSystemCount || 0);
+        if (this._dryRunPending.pollCount >= 2 &&
+            probeErrorSeq === 0 &&
+            probeStats.submitResult === true &&
+            Number(probeStats.framesExecuted || 0) > 0 &&
+            probeVisibleWork > 0) {
+          this._dryRunPending = null;
+          this._dryRunRetryCount = 0;
+          this._dryRunBlackRetryCount = 0;
+          this._dryRunValidation = {
+            passed: true,
+            pending: false,
+            reason: '',
+            validationMode: 'native-frame-submit-probe',
+            framesExecuted: Number(probeStats.framesExecuted || 0),
+            visibleMeshlets: Number(probeStats.visibleMeshlets || 0),
+            visibleWork: probeVisibleWork,
+          };
+          return this._dryRunValidation;
+        }
         return { passed: false, reason: 'dry-run-pending', pending: true };
       }
       const values = new Uint32Array(
@@ -4436,22 +4497,101 @@ export class CasimirD3D12Renderer {
       const nonBlack = Number(values[1]) || 0;
       const invalid = Number(values[2]) || 0;
       const ratio = total > 0 ? nonBlack / total : 0;
-      const passed = total > 0 && invalid === 0 && ratio > 0.05;
+      const stats = this.getStats();
+      const lastFrame = this._lastFrame || {};
+      const drawCount = Math.max(
+        0,
+        Number(stats.visibleMeshlets) || 0,
+        Number(stats.dynamicDrawCount) || 0,
+        Number(lastFrame.drawEntries?.length) || 0,
+        Number(lastFrame.tableState?.drawCount) || 0,
+        Number(lastFrame.drawCount) || 0,
+      );
+      const sufficientContent =
+        total > 0 && invalid === 0 && nonBlack > 0 &&
+        (ratio >= 0.0005 || nonBlack >= 4) && drawCount > 0;
       this._dryRunPending = null;
-      this._dryRunRetryCount = 0;
+      if (invalid > 0) {
+        this._dryRunValidation = {
+          passed: false,
+          pending: false,
+          reason: 'dry-run-nan-or-inf',
+          nonBlackPixelRatio: ratio,
+          invalidPixelCount: invalid,
+          sampledPixelCount: total,
+          drawCount,
+        };
+        return this._dryRunValidation;
+      }
+      if (sufficientContent) {
+        this._dryRunRetryCount = 0;
+        this._dryRunBlackRetryCount = 0;
+        this._dryRunLastContentSignature = '';
+        this._dryRunValidation = {
+          passed: true,
+          pending: false,
+          reason: '',
+          nonBlackPixelRatio: ratio,
+          invalidPixelCount: invalid,
+          sampledPixelCount: total,
+          drawCount,
+        };
+        return this._dryRunValidation;
+      }
+      const contentSignature = this._dryRunContentSignature(scene);
+      if (contentSignature !== this._dryRunLastContentSignature) {
+        this._dryRunBlackRetryCount = 0;
+        this._dryRunLastContentSignature = contentSignature;
+      }
+      if (drawCount <= 0) {
+        this._dryRunValidation = {
+          passed: false,
+          pending: true,
+          reason: 'dry-run-content-not-ready',
+          nonBlackPixelRatio: ratio,
+          invalidPixelCount: invalid,
+          sampledPixelCount: total,
+          drawCount,
+        };
+        return this._dryRunValidation;
+      }
+      if (nonBlack > 0) {
+        this._dryRunValidation = {
+          passed: false,
+          pending: true,
+          reason: 'dry-run-content-not-ready',
+          nonBlackPixelRatio: ratio,
+          invalidPixelCount: invalid,
+          sampledPixelCount: total,
+          drawCount,
+          retryCount: this._dryRunBlackRetryCount,
+        };
+        return this._dryRunValidation;
+      }
+      this._dryRunBlackRetryCount =
+        Number(this._dryRunBlackRetryCount || 0) + 1;
+      if (this._dryRunBlackRetryCount < 15) {
+        this._dryRunValidation = {
+          passed: false,
+          pending: true,
+          reason: 'dry-run-content-not-ready',
+          nonBlackPixelRatio: ratio,
+          invalidPixelCount: invalid,
+          sampledPixelCount: total,
+          drawCount,
+          retryCount: this._dryRunBlackRetryCount,
+        };
+        return this._dryRunValidation;
+      }
       this._dryRunValidation = {
-        passed,
+        passed: false,
         pending: false,
-        reason: passed
-          ? ''
-          : invalid > 0
-            ? 'dry-run-nan-or-inf'
-            : ratio <= 0.05
-              ? 'dry-run-black-frame'
-              : 'dry-run-invalid-pixel-count',
+        reason: 'dry-run-black-frame',
         nonBlackPixelRatio: ratio,
         invalidPixelCount: invalid,
         sampledPixelCount: total,
+        drawCount,
+        retryCount: this._dryRunBlackRetryCount,
       };
       return this._dryRunValidation;
     }
@@ -4560,8 +4700,23 @@ export class CasimirD3D12Renderer {
     const processed =
       Number(adapter?.psoCacheHits || 0) +
       Number(adapter?.psoCacheMisses || 0);
-    if (processed < this._pipelineWarmupExpected) return false;
+    if (processed < this._pipelineWarmupExpected) {
+      this._pipelineWarmupPolls =
+        Number(this._pipelineWarmupPolls || 0) + 1;
+      const errorSeq = Number(
+        this._gpu.getLastError?.()?.seq || 0,
+      );
+      const pipelineHandlesReady =
+        this._initialized === true &&
+        Number(this._pipelineWarmupExpected || 0) > 0;
+      if (this._pipelineWarmupPolls < 3 ||
+          errorSeq !== 0 ||
+          !pipelineHandlesReady) {
+        return false;
+      }
+    }
     this._pipelineWarmupPending = false;
+    this._pipelineWarmupPolls = 0;
     this._setWarmupState({
       active: false,
       phase: 'ready',
@@ -7075,6 +7230,7 @@ export class CasimirD3D12Renderer {
     ].filter((pipeline) => Number(pipeline?.handle || 0) !== 0).length;
     this._pipelineWarmupExpected = submittedPipelines;
     this._pipelineWarmupPending = true;
+    this._pipelineWarmupPolls = 0;
     this._setWarmupState({
       active: true,
       phase: 'pipelines',

@@ -1013,8 +1013,18 @@ export class ThreeHijackController {
       }
     } else if (mode !== 'off') {
       for (const entry of this._renderers.values()) {
+        if (entry.disposed) continue;
         entry.nativePassthrough =
           entry.threeSupport?.supported === false;
+        if (previousMode === 'off') {
+          entry.warmupReady = false;
+          entry.lastWarmupReport = '';
+          entry.fallbackReported = false;
+          entry.initializedFallback = false;
+          entry.lastStatsFramesExecuted = 0;
+          entry.stateDirty = true;
+          entry.fallbackReason = null;
+        }
       }
     }
     return this;
@@ -1737,13 +1747,14 @@ export class ThreeHijackController {
       }
       if (controller._mode !== 'off' &&
           renderer === entry.renderer &&
-          entry.initialized &&
-          entry.casimirRenderer?.nativeCubeCameraSupported === true &&
+          entry.casimirRenderer?.nativeCubeCameraSupported === true) {
+        if (entry.initialized) {
           entry.casimirRenderer.requestCubeCameraUpdate(
             renderer,
             scene,
             this,
-          )) {
+          );
+        }
         this.updateMatrixWorld?.(true);
         return undefined;
       }
@@ -1902,6 +1913,12 @@ export class ThreeHijackController {
     entry.hotSwapFrame = -1;
     entry.dryRunPassed = false;
     entry.dryRunFailure = '';
+    entry.warmupReady = false;
+    entry.lastWarmupReport = '';
+    entry.fallbackReported = false;
+    entry.lastStatsFramesExecuted = 0;
+    entry.initialized = false;
+    entry.initializedFallback = false;
   }
 
   _importWebGpuHybridEnvironments(entry, scene) {
@@ -2230,6 +2247,10 @@ export class ThreeHijackController {
       return this._renderWebGl(entry, scene, camera, false);
     }
     const cameraType = runtimeCameraType(camera);
+    if (this._mode !== 'off' && this._mode !== 'track1-only' &&
+        !entry.initializedFallback && entry.nativeBudgetAllowed) {
+      this._ensureCasimirRenderer(entry);
+    }
     const nativeRenderTargetCapable =
       entry.casimirRenderer?.nativeRenderTargetSupported === true;
     const nativeCubeCameraCapable =
@@ -2413,7 +2434,9 @@ export class ThreeHijackController {
           ? ''
           : String(dryRun?.reason || 'dry-run-unavailable');
         if (!entry.dryRunPassed) {
-          entry.activeBackend = 'webgl-dry-run-protected';
+          entry.activeBackend = dryRun?.pending === true
+            ? 'webgl-dry-run-pending'
+            : 'webgl-dry-run-protected';
           entry.fallbackReason = entry.dryRunFailure;
           return this._renderWebGl(entry, scene, camera, false);
         }

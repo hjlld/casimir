@@ -85,33 +85,6 @@
       ]
     },
     {
-      "key": "WebGLRenderTarget",
-      "astPatterns": [
-        "WebGLRenderTarget"
-      ]
-    },
-    {
-      "key": "CubeCamera",
-      "astPatterns": ["CubeCamera"]
-    },
-    {
-      "key": "WebGLCubeRenderTarget",
-      "astPatterns": ["WebGLCubeRenderTarget"]
-    },
-    {
-      "key": "CubeRenderTarget",
-      "astPatterns": [
-        "CubeRenderTarget"
-      ]
-    },
-    {
-      "key": "WebGPURenderTarget",
-      "astPatterns": [
-        "WebGPURenderTarget",
-        "RenderTarget"
-      ]
-    },
-    {
       "key": "PostProcessing",
       "astPatterns": [
         "PostProcessing"
@@ -142,46 +115,22 @@
       ]
     },
     {
-      "key": "setRenderTarget",
-      "astPatterns": [
-        "setRenderTarget"
-      ]
+      "key": "outputNode",
+      "astPatterns": ["outputNode"]
+    },
+    {
+      "key": "fragmentNode",
+      "astPatterns": ["fragmentNode"]
+    },
+    {
+      "key": "vertexNode",
+      "astPatterns": ["vertexNode"]
     },
     {
       "key": "readRenderTargetPixels",
       "astPatterns": [
         "readRenderTargetPixels"
       ]
-    },
-    {
-      "key": "Points",
-      "astPatterns": ["Points"]
-    },
-    {
-      "key": "Line",
-      "astPatterns": ["Line"]
-    },
-    {
-      "key": "LineSegments",
-      "astPatterns": ["LineSegments"]
-    },
-    {
-      "key": "Sprite",
-      "astPatterns": ["Sprite"]
-    },
-    {
-      "key": "SkinnedMesh",
-      "astPatterns": ["SkinnedMesh"]
-    },
-    {
-      "key": "morphTargetInfluences",
-      "astPatterns": [
-        "morphTargetInfluences"
-      ]
-    },
-    {
-      "key": "clippingPlanes",
-      "astPatterns": ["clippingPlanes"]
     }
   ]
 }

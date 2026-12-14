@@ -2005,7 +2005,16 @@ export class SceneSyncBridge {
         typeof object.customSort === 'function') {
       const fallbackState = { geometrySlices: new Map() };
       const objectWorld = matrixElements(object.matrixWorld);
-      const matrix = new Float32Array(16);
+      const matrixElementsBuf = new Float32Array(16);
+      const matrixTarget = {
+        elements: matrixElementsBuf,
+        fromArray(source, offset = 0) {
+          for (let index = 0; index < 16; index++) {
+            matrixElementsBuf[index] = source[offset + index];
+          }
+          return this;
+        },
+      };
       const world = new Float32Array(16);
       for (let instanceId = 0; instanceId < count; instanceId++) {
         if (typeof object.getVisibleAt === 'function' &&
@@ -2020,7 +2029,8 @@ export class SceneSyncBridge {
           fallbackState,
           geometryId,
         );
-        if (!geometry || object.getMatrixAt(instanceId, matrix) === false) {
+        if (!geometry ||
+            object.getMatrixAt(instanceId, matrixTarget) === false) {
           continue;
         }
         multiplyColumnMajorInto(
@@ -2028,7 +2038,7 @@ export class SceneSyncBridge {
           0,
           objectWorld,
           0,
-          matrix,
+          matrixElementsBuf,
           0,
         );
         addEntry({
