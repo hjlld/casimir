@@ -873,6 +873,17 @@ export class ThreeHijackController {
 
   install() {
     this._installCanvasContextGate();
+    const document = this._window.document;
+    if (!this._visibilityListener &&
+        typeof document?.addEventListener === 'function') {
+      this._visibilityListener = () => {
+        if (document.visibilityState === 'visible') {
+          this.resume();
+        }
+      };
+      document.addEventListener(
+        'visibilitychange', this._visibilityListener);
+    }
     if (this._options.captureChannels.includes('devtools')) {
       this._installDevtoolsChannel();
     }
@@ -960,6 +971,28 @@ export class ThreeHijackController {
 
   getMode() {
     return this._mode;
+  }
+
+  resume() {
+    if (!this._installed || this._mode === 'off') return 0;
+    let resumed = 0;
+    for (const entry of this._renderers.values()) {
+      if (entry.disposed) continue;
+      const scene = entry.captureScene ?? entry.fastPathScene;
+      const camera = entry.captureCamera;
+      this._recoverCasimirRendererAfterGpuReset(entry, scene, camera);
+      if (!entry.casimirRenderer) this._ensureCasimirRenderer(entry);
+      const renderer = entry.casimirRenderer;
+      if (!renderer) continue;
+      renderer.resumePresentation?.();
+      if (scene && camera && entry.initialized) {
+        entry.stateDirty = true;
+        entry.steadyFastPathActive = false;
+        this._renderRenderer(entry, scene, camera);
+      }
+      resumed++;
+    }
+    return resumed;
   }
 
   get installed() {
@@ -1241,6 +1274,12 @@ export class ThreeHijackController {
   uninstall() {
     if (!this._installed) return;
     this._installed = false;
+    if (this._visibilityListener &&
+        typeof this._window.document?.removeEventListener === 'function') {
+      this._window.document.removeEventListener(
+        'visibilitychange', this._visibilityListener);
+    }
+    this._visibilityListener = null;
     for (const entry of [...this._renderers.values()]) {
       this._releaseRenderer(entry, false);
     }
@@ -1415,7 +1454,7 @@ export class ThreeHijackController {
     return !!entry.casimirRenderer;
   }
 
-  _releaseCasimirRenderer(entry) {
+  _releaseCasimirRenderer(entry, discardGpuResources = false) {
     if (!entry.casimirRenderer) return;
     if (entry.renderer?.__casimirRenderer === entry.casimirRenderer) {
       try {
@@ -1423,7 +1462,7 @@ export class ThreeHijackController {
       } catch {}
     }
     try {
-      entry.casimirRenderer.dispose?.();
+      entry.casimirRenderer.dispose?.({ discardGpuResources });
     } catch (error) {
       recordRenderError(entry, 'budget-dispose', error);
     }
@@ -1433,6 +1472,30 @@ export class ThreeHijackController {
     entry.initPromise = null;
     entry.nativeWarmStarted = false;
     entry.nativeWarmUntil = 0;
+  }
+
+  _recoverCasimirRendererAfterGpuReset(entry, scene, camera) {
+    const renderer = entry.casimirRenderer;
+    if (!renderer?.hasGpuResetGenerationChanged?.()) return false;
+    if (scene) entry.captureScene = scene;
+    if (camera) entry.captureCamera = camera;
+    this._releaseHybridImports(entry, false);
+    this._releaseCasimirRenderer(entry, true);
+    this._releaseNativeCanvasState(entry);
+    entry.activeBackend = 'd3d12-warmup';
+    entry.fallbackReason = 'gpu-reset-generation';
+    entry.stateDirty = true;
+    entry.steadyFastPathActive = false;
+    entry.fastPathScene = scene ?? entry.fastPathScene;
+    entry.fastPathSceneSignature = -1;
+    entry.hotSwapSucceeded = false;
+    entry.hotSwapFrame = -1;
+    entry.dryRunPassed = false;
+    entry.dryRunFailure = '';
+    entry.gpuResetRecoveryCount =
+      Number(entry.gpuResetRecoveryCount || 0) + 1;
+    this._ensureCasimirRenderer(entry);
+    return true;
   }
 
   _installLegacyLightProbe(entry) {
@@ -1782,7 +1845,7 @@ export class ThreeHijackController {
     }
   }
 
-  _releaseHybridImports(entry) {
+  _releaseHybridImports(entry, releaseGpu = true) {
     const gpu = globalThis.casimir?.gpu;
     for (const imported of entry.hybridImports.values()) {
       if (imported.texture?.__casimirExternalEnvironment ===
@@ -1791,7 +1854,7 @@ export class ThreeHijackController {
           delete imported.texture.__casimirExternalEnvironment;
         } catch {}
       }
-      gpu?.destroy?.(imported.handle);
+      if (releaseGpu) gpu?.destroy?.(imported.handle);
     }
     entry.hybridImports.clear();
   }
@@ -1963,6 +2026,7 @@ export class ThreeHijackController {
   _renderRenderer(entry, scene, camera) {
     const originalRender = entry.originalMethods.get('render');
     if (!originalRender || entry.disposed) return undefined;
+    this._recoverCasimirRendererAfterGpuReset(entry, scene, camera);
     const ledgerCube = [...entry.detectedCubeCameras]
       .find((candidate) =>
         candidate === camera ||

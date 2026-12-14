@@ -1092,6 +1092,8 @@ export interface CasimirNativeGpuDevice {
 
   /** Drops all page-owned resources and frame commands. */
   reset(): boolean;
+  /** Monotonic generation advanced whenever page-owned GPU resources are cleared. */
+  getResetGeneration(): number;
   /** Returns hardware features, implemented APIs, and binding limits. */
   getAdapterInfo(): CasimirGpuAdapterInfo;
   /** Returns the most recent DXC result. */

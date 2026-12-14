@@ -154,6 +154,11 @@ export function requestCasimirGpuDevice() {
       return raw ? !!raw.reset() : false;
     },
 
+    getResetGeneration() {
+      if (!raw || typeof raw.getResetGeneration !== 'function') return 0;
+      return Number(raw.getResetGeneration()) >>> 0;
+    },
+
     getAdapterInfo() {
       if (raw) return raw.getAdapterInfo();
       return {

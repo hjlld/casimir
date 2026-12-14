@@ -127,17 +127,7 @@ uint CasimirHitMaterialSrv(
 float4 CasimirHitTextureLoad(uint descriptorIndex, float2 uv) {
   Texture2D<float4> texture =
       ResourceDescriptorHeap[NonUniformResourceIndex(descriptorIndex)];
-  uint width;
-  uint height;
-  uint levels;
-  texture.GetDimensions(0u, width, height, levels);
-  uint mip = min(1u, levels - 1u);
-  uint mipWidth = max(width >> mip, 1u);
-  uint mipHeight = max(height >> mip, 1u);
-  int2 coordinate = min(
-      (int2)floor(frac(uv) * float2(mipWidth, mipHeight)),
-      int2(mipWidth - 1u, mipHeight - 1u));
-  return texture.Load(int3(coordinate, (int)mip));
+  return texture.SampleLevel(CasimirLinearClamp, frac(uv), 0.0);
 }
 
 float3 CasimirEvalHitNormal(

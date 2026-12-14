@@ -2003,6 +2003,7 @@ export class StandardTextureUploadCache {
         arrayLayers: Math.max(1, Math.trunc(Number(external.arrayLayers) || 1)),
         isCube: external.isCube === true,
         cubeXFlip: external.cubeXFlip === true,
+        isDynamicCubeCamera: external.isDynamicCubeCamera === true,
         pmremTableSrv: Number(external.pmremTableSrv) >>> 0,
         materialMipTableSrv: Number(external.materialMipTableSrv) >>> 0,
         pmremFlags: Number(external.pmremFlags) >>> 0,

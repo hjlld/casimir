@@ -967,6 +967,9 @@ export interface CasimirRendererStats {
   debugView: CasimirDebugView | string;
   resolvedGiMode: CasimirResolvedGiMode;
   framesExecuted: number;
+  gpuResetGeneration: number;
+  gpuResetDetectedCount: number;
+  gpuResetRecoveryCount: number;
   errorSeq: number;
   binaryFastPath: boolean;
   submitResult: boolean;
@@ -1686,6 +1689,10 @@ export class CasimirD3D12Renderer {
   setFrameGeneration(
     mode: 'off' | 'auto' | 'dlss_fg' | 'fsr3_fg',
   ): 'off' | 'dlss_fg' | 'fsr3_fg';
+  getGpuResetGeneration(): number;
+  hasGpuResetGenerationChanged(): boolean;
+  resumePresentation(): boolean;
+  resetAll(): boolean;
   resetHistory(): void;
   setAtmosphere(options: CasimirAtmosphereOptions): void;
   setSimulationTime(seconds: number): void;
@@ -1714,7 +1721,7 @@ export class CasimirD3D12Renderer {
     } | null;
   getStats(): CasimirRendererStats;
   getRuntimeHealth(): CasimirRuntimeHealth;
-  dispose(): void;
+  dispose(options?: { discardGpuResources?: boolean }): void;
 }
 
 export interface CasimirPmremOptions {
