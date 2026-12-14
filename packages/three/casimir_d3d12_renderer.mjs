@@ -8820,6 +8820,12 @@ export class CasimirD3D12Renderer {
     scene.updateMatrixWorld?.(true);
     camera.updateMatrixWorld?.(true);
     const draws = [];
+    const customNodeFields = [
+      'colorNode', 'positionNode', 'normalNode', 'emissiveNode',
+      'roughnessNode', 'metalnessNode', 'opacityNode', 'alphaTestNode',
+      'outputNode', 'fragmentNode', 'vertexNode', 'backdropNode',
+      'backdropAlphaNode',
+    ];
     scene.traverse((object) => {
       if (!object || object.visible === false ||
           (object.isMesh !== true && object.isPoints !== true &&
@@ -8834,19 +8840,26 @@ export class CasimirD3D12Renderer {
         const onBefore = material.onBeforeCompile;
         const unwrappedOnBefore = onBefore?.__casimirOriginalOnBeforeCompile ?? onBefore;
         const protoOnBefore = material.constructor?.prototype?.onBeforeCompile;
-        const customOnBefore = typeof unwrappedOnBefore === 'function' &&
+        const customOnBefore = material.isNodeMaterial !== true &&
+          typeof unwrappedOnBefore === 'function' &&
           unwrappedOnBefore !== protoOnBefore &&
           !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
             String(unwrappedOnBefore));
+        const customNode = material.isNodeMaterial === true &&
+          material.casimirMaterial == null &&
+          customNodeFields.some((name) => material[name] != null);
         const custom = material.isShaderMaterial === true ||
           material.isRawShaderMaterial === true ||
-          customOnBefore;
+          customOnBefore || customNode;
         if (!custom) continue;
         const draw = this._customShaderBridge.beginDraw(
           material, object, camera);
         if (draw?.indexOrVertexCount > 0) draws.push(draw);
       }
     });
+    draws.sort((a, b) =>
+      Number(a.transparent) - Number(b.transparent) ||
+      Number(a.renderOrder || 0) - Number(b.renderOrder || 0));
     return draws;
   }
 
@@ -11328,8 +11341,8 @@ export class CasimirD3D12Renderer {
       executeFinalizeUs: Number(passTimings?.executeFinalizeUs || 0),
       visibleMeshlets: this._stats.visibleMeshlets,
       customDrawCount: Number(this._stats.customDrawCount || 0),
-      transpilerBackend: Number(this._stats.customDrawCount || 0) > 0
-        ? 'angle-translator-native' : 'none',
+      transpilerBackend:
+        this._customShaderBridge?.lastTranspilerBackend || 'none',
       customShaderDiagnostics: [
         ...(this._customShaderBridge?.diagnostics || []),
       ],

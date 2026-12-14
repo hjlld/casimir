@@ -526,6 +526,28 @@ function materialFeatureType(material) {
   return materialFamily(material);
 }
 
+function hasCustomNodeMaterial(material) {
+  if (!material || typeof material !== 'object') return false;
+  for (const name of [
+    'colorNode',
+    'positionNode',
+    'normalNode',
+    'emissiveNode',
+    'roughnessNode',
+    'metalnessNode',
+    'opacityNode',
+    'alphaTestNode',
+    'outputNode',
+    'fragmentNode',
+    'vertexNode',
+    'backdropNode',
+    'backdropAlphaNode',
+  ]) {
+    if (material[name] != null) return true;
+  }
+  return false;
+}
+
 function isRenderableObject(object) {
   return object?.isMesh === true ||
     object?.isPoints === true ||
@@ -4870,7 +4892,9 @@ export class SceneSyncBridge {
       const customShader = extractThreeShaderProgram(material, {
         expandOnBeforeCompile: false,
       });
-      if (customShader.detected) {
+      const customNodeMaterial = hasCustomNodeMaterial(material);
+      if (customNodeMaterial ||
+          (material.isNodeMaterial !== true && customShader.detected)) {
         // Custom materials are recorded by the reflection-driven custom
         // forward pass. They intentionally contribute no meshlet table entry.
         return;
@@ -5254,6 +5278,8 @@ export class SceneSyncBridge {
       }
       const isCustomMaterialForGbuffer = (mat) => {
         if (!mat) return false;
+        if (hasCustomNodeMaterial(mat)) return true;
+        if (mat.isNodeMaterial === true) return false;
         if (mat.isShaderMaterial === true || mat.isRawShaderMaterial === true) {
           return true;
         }

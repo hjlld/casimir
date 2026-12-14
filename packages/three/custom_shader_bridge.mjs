@@ -496,6 +496,448 @@ function nextFrame(callback) {
   return new Promise((resolve) => globalThis.setTimeout(resolve, 0));
 }
 
+const CUSTOM_NODE_FIELDS = Object.freeze([
+  'colorNode',
+  'positionNode',
+  'normalNode',
+  'emissiveNode',
+  'roughnessNode',
+  'metalnessNode',
+  'opacityNode',
+  'alphaTestNode',
+  'outputNode',
+  'fragmentNode',
+  'vertexNode',
+  'backdropNode',
+  'backdropAlphaNode',
+]);
+
+export function hasCustomNodeMaterial(material) {
+  return !!material && typeof material === 'object' &&
+    CUSTOM_NODE_FIELDS.some((name) => material[name] != null);
+}
+
+function findFunctionRange(source, name) {
+  const match = new RegExp(`\\bfn\\s+${name}\\s*\\(`).exec(source);
+  if (!match) return null;
+  const brace = source.indexOf('{', match.index);
+  if (brace < 0) return null;
+  let depth = 0;
+  let quote = null;
+  let lineComment = false;
+  let blockComment = false;
+  for (let index = brace; index < source.length; index++) {
+    const char = source[index];
+    const next = source[index + 1];
+    if (lineComment) {
+      if (char === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        index++;
+      }
+      continue;
+    }
+    if (quote) {
+      if (char === '\\') index++;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true;
+      index++;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      index++;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (char === '{') depth++;
+    if (char === '}' && --depth === 0) {
+      return { start: brace, end: index };
+    }
+  }
+  return null;
+}
+
+function mainReturnType(source, mainName = 'main') {
+  const escape = String(mainName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(
+    `\\bfn\\s+${escape}\\s*\\([\\s\\S]*?\\)\\s*->\\s*([A-Za-z_]\\w*)`,
+  ).exec(source);
+  return match?.[1] || null;
+}
+
+function structFieldForBuiltin(source, structName, builtin) {
+  if (!structName) return null;
+  const escape = String(structName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(
+    `\\bstruct\\s+${escape}\\s*\\{([\\s\\S]*?)\\}`,
+  ).exec(source);
+  if (!match) return null;
+  const field = new RegExp(
+    `@builtin\\s*\\(\\s*${builtin}\\s*\\)\\s*([A-Za-z_]\\w*)\\s*:\\s*vec4\\s*<\\s*f32\\s*>`,
+  ).exec(match[1]);
+  return field?.[1] || null;
+}
+
+function patchVertexReversedDepth(source) {
+  const range = findFunctionRange(source, 'main');
+  if (!range) throw new Error('WGSL vertex shader has no main() function');
+  const returnType = mainReturnType(source);
+  const positionField = structFieldForBuiltin(source, returnType, 'position');
+  if (!positionField) {
+    throw new Error(
+      `WGSL vertex output ${returnType || '(missing)'} has no vec4 builtin(position)`,
+    );
+  }
+  const body = source.slice(range.start + 1, range.end);
+  const matches = [...body.matchAll(/return\s+([A-Za-z_]\w*)\s*;/g)];
+  if (matches.length === 0) {
+    throw new Error('WGSL vertex main() has no named Varyings return');
+  }
+  const finalMatch = matches[matches.length - 1];
+  const varying = finalMatch[1];
+  const patched =
+    `${varying}.${positionField}.z = ` +
+    `${varying}.${positionField}.w - ${varying}.${positionField}.z;\n\t` +
+    finalMatch[0];
+  const at = range.start + 1 + finalMatch.index;
+  return source.slice(0, at) + patched + source.slice(
+    at + finalMatch[0].length,
+  );
+}
+
+function patchFragmentOutput(source) {
+  const range = findFunctionRange(source, 'main');
+  if (!range) throw new Error('WGSL fragment shader has no main() function');
+  const returnType = mainReturnType(source);
+  const body = source.slice(range.start + 1, range.end);
+  const struct = returnType
+    ? new RegExp(
+        `\\bstruct\\s+${returnType}\\s*\\{([\\s\\S]*?)\\}`,
+      ).exec(source)?.[1] || null
+    : null;
+  const colorField = struct
+    ? /@location\s*\(\s*0\s*\)\s*([A-Za-z_]\w*)\s*:\s*vec4\s*<\s*f32\s*>/.exec(
+        struct,
+      )?.[1] || null
+    : null;
+  if (struct) {
+    if (!colorField) {
+      throw new Error(
+        `WGSL fragment output ${returnType} has no location(0) vec4<f32> color`,
+      );
+    }
+    const matches = [...body.matchAll(/return\s+([A-Za-z_]\w*)\s*;/g)];
+    if (matches.length === 0) {
+      throw new Error('WGSL fragment main() has no named output return');
+    }
+    const finalMatch = matches[matches.length - 1];
+    const output = finalMatch[1];
+    const linear =
+      `${output}.${colorField} = vec4<f32>( pow( max( ` +
+      `${output}.${colorField}.rgb, vec3<f32>( 0.0 ) ), ` +
+      `vec3<f32>( 2.2 ) ), ${output}.${colorField}.a );\n\t`;
+    const at = range.start + 1 + finalMatch.index;
+    return source.slice(0, at) + linear + finalMatch[0] +
+      source.slice(at + finalMatch[0].length);
+  }
+  const matches = [...body.matchAll(/return\s+([^;]+);/g)];
+  if (matches.length === 0) {
+    throw new Error('WGSL fragment main() has no return expression');
+  }
+  const finalMatch = matches[matches.length - 1];
+  const expression = finalMatch[1].trim();
+  const replacement =
+    `{ let cu_wgsl_srgb = ${expression}; ` +
+    `let cu_wgsl_linear = vec4<f32>( pow( max( cu_wgsl_srgb.rgb, ` +
+    `vec3<f32>( 0.0 ) ), vec3<f32>( 2.2 ) ), cu_wgsl_srgb.a ); ` +
+    `return cu_wgsl_linear; }`;
+  const at = range.start + 1 + finalMatch.index;
+  return source.slice(0, at) + replacement +
+    source.slice(at + finalMatch[0].length);
+}
+
+function wgslFragmentIsDisplayEncoded(source) {
+  const range = findFunctionRange(source, 'main');
+  if (!range) return false;
+  const body = source.slice(range.start, range.end + 1);
+  return /\b(?:acesFilmicToneMapping|agxToneMapping|neutralToneMapping|reinhardToneMapping|cineonToneMapping|linearToneMapping|sRGBTransferOETF|linearToSRGB|linearToOutputTexel)\s*\(/i.test(
+    body,
+  );
+}
+
+function parseWgslLocationNames(source) {
+  const result = Object.create(null);
+  const range = findFunctionRange(source, 'main');
+  if (!range) return result;
+  const header = source.slice(0, range.start);
+  const mainHeader = header.slice(header.lastIndexOf('fn main'));
+  for (const match of mainHeader.matchAll(
+    /@location\s*\(\s*(\d+)\s*\)\s*([A-Za-z_]\w*)\s*:/g,
+  )) {
+    result[Number(match[1])] = match[2];
+  }
+  const inputType = /\(\s*[A-Za-z_]\w*\s*:\s*([A-Za-z_]\w*)\s*\)/.exec(
+    mainHeader,
+  )?.[1];
+  if (inputType) {
+    const escape = inputType.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const body = new RegExp(
+      `\\bstruct\\s+${escape}\\s*\\{([\\s\\S]*?)\\}`,
+    ).exec(source)?.[1] || '';
+    for (const match of body.matchAll(
+      /@location\s*\(\s*(\d+)\s*\)\s*([A-Za-z_]\w*)\s*:/g,
+    )) {
+      result[Number(match[1])] = match[2];
+    }
+  }
+  return result;
+}
+
+function wgslVariableRecords(source) {
+  const records = [];
+  const pattern =
+    /((?:@(?:group|binding)\s*\(\s*\d+\s*\)\s*)+)var\s*(?:<\s*([^>]+?)\s*>)?\s*([A-Za-z_]\w*)\s*(?::\s*([^;=]+?))?\s*(?=\=|;)/g;
+  let match;
+  while ((match = pattern.exec(source))) {
+    const group = /@group\s*\(\s*(\d+)\s*\)/.exec(match[1]);
+    const binding = /@binding\s*\(\s*(\d+)\s*\)/.exec(match[1]);
+    if (!group || !binding) continue;
+    const template = String(match[2] || '').trim();
+    const type = String(match[4] || '').trim();
+    let kind = null;
+    if (/^uniform(?:\s|$)/.test(template)) kind = 'uniform';
+    else if (/^sampler(?:_comparison)?\b/.test(type)) kind = 'sampler';
+    else if (/^texture_(?:1d|2d|2d_array|3d|cube|cube_array|multisampled_2d)\b/.test(type)) {
+      kind = 'texture';
+    } else if (/^storage(?:\s|,|$)/.test(template)) {
+      const access = template.slice('storage'.length).replace(/^\s*,\s*/, '').trim();
+      if (access === '' || access === 'read') kind = 'buffer';
+    }
+    if (!kind) {
+      throw new Error(
+        `unsupported WGSL resource declaration ${match[3]} ` +
+        `(@group(${group[1]}) @binding(${binding[1]}), type=${type || template || 'unknown'})`,
+      );
+    }
+    records.push({
+      attrStart: match.index,
+      attrEnd: match.index + match[1].length,
+      group: Number(group[1]),
+      binding: Number(binding[1]),
+      key: `${Number(group[1])}:${Number(binding[1])}`,
+      kind,
+      name: match[3],
+    });
+  }
+  return records;
+}
+
+function rewriteWgslBindings(source, records, maps, stage) {
+  let result = source;
+  for (const record of [...records].sort((a, b) => b.attrStart - a.attrStart)) {
+    let target;
+    let group;
+    if (record.kind === 'uniform') {
+      target = (stage === 'vertex'
+        ? maps.vsCbvBindings : maps.psCbvBindings)
+        .find((entry) => entry.group === record.group &&
+          entry.binding === record.binding);
+      group = 0;
+    } else if (record.kind === 'texture' || record.kind === 'buffer') {
+      target = maps.srvBindings.find((entry) =>
+        entry.group === record.group && entry.binding === record.binding);
+      group = 1;
+    } else {
+      target = maps.samplerBindings.find((entry) =>
+        entry.group === record.group && entry.binding === record.binding);
+      group = 2;
+    }
+    if (!target) throw new Error(`missing WGSL binding map for ${record.key}`);
+    const register = record.kind === 'uniform' ? target.slot & 3 : target.slot;
+    const annotation = `@group(${group}) @binding(${register}) `;
+    result = result.slice(0, record.attrStart) + annotation +
+      result.slice(record.attrEnd);
+  }
+  return result;
+}
+
+export function normalizeWgslForD3d12(
+  vertexCode,
+  fragmentCode,
+  options = {},
+) {
+  const stripEnable = (source) => String(source || '').replace(
+    /^\s*enable\s+[^;\n]+;\s*$/gm,
+    '',
+  );
+  let vertex = stripEnable(vertexCode);
+  let fragment = stripEnable(fragmentCode);
+  if (!/\bfn\s+main\s*\(/.test(vertex) ||
+      !/\bfn\s+main\s*\(/.test(fragment)) {
+    throw new Error('WebGPU render object has no live WGSL main() programs');
+  }
+  const vertexDeclarations = wgslVariableRecords(vertex);
+  const fragmentDeclarations = wgslVariableRecords(fragment);
+  const maps = {
+    vsCbvBindings: [],
+    psCbvBindings: [],
+    srvBindings: [],
+    samplerBindings: [],
+  };
+  const addUniform = (list, declaration, slot) => {
+    if (!list.some((entry) => entry.group === declaration.group &&
+        entry.binding === declaration.binding)) {
+      list.push({
+        group: declaration.group,
+        binding: declaration.binding,
+        slot,
+      });
+    }
+  };
+  for (const declaration of vertexDeclarations) {
+    if (declaration.kind !== 'uniform') continue;
+    const existing = maps.vsCbvBindings.find((entry) =>
+      entry.group === declaration.group &&
+      entry.binding === declaration.binding);
+    if (!existing) {
+      if (maps.vsCbvBindings.length >= 4) {
+        throw new Error('WGSL vertex stage exceeds four uniform buffers');
+      }
+      addUniform(maps.vsCbvBindings, declaration,
+        maps.vsCbvBindings.length);
+    }
+  }
+  for (const declaration of fragmentDeclarations) {
+    if (declaration.kind !== 'uniform') continue;
+    const existing = maps.psCbvBindings.find((entry) =>
+      entry.group === declaration.group &&
+      entry.binding === declaration.binding);
+    if (!existing) {
+      if (maps.psCbvBindings.length >= 4) {
+        throw new Error('WGSL fragment stage exceeds four uniform buffers');
+      }
+      addUniform(maps.psCbvBindings, declaration,
+        4 + maps.psCbvBindings.length);
+    }
+  }
+  const addShared = (list, declaration, kind, limit, label) => {
+    if (!list.some((entry) => entry.group === declaration.group &&
+        entry.binding === declaration.binding)) {
+      if (list.length >= limit) throw new Error(
+        `WGSL pipeline exceeds ${limit} ${label}`,
+      );
+      list.push({
+        group: declaration.group,
+        binding: declaration.binding,
+        slot: list.length,
+        kind,
+      });
+    }
+  };
+  for (const declarations of [vertexDeclarations, fragmentDeclarations]) {
+    for (const declaration of declarations) {
+      if (declaration.kind === 'texture' || declaration.kind === 'buffer') {
+        addShared(maps.srvBindings, declaration, declaration.kind, 16,
+          'shared SRV bindings');
+      } else if (declaration.kind === 'sampler') {
+        addShared(maps.samplerBindings, declaration, declaration.kind, 16,
+          'shared sampler bindings');
+      }
+    }
+  }
+  vertex = rewriteWgslBindings(
+    vertex, vertexDeclarations, maps, 'vertex');
+  fragment = rewriteWgslBindings(
+    fragment, fragmentDeclarations, maps, 'fragment');
+  if (options.reversedDepthBuffer !== true) {
+    vertex = patchVertexReversedDepth(vertex);
+  }
+  if (wgslFragmentIsDisplayEncoded(fragment)) {
+    fragment = patchFragmentOutput(fragment);
+  }
+  return {
+    sourceLang: 'wgsl',
+    vertex,
+    fragment,
+    vertexInputs: parseWgslLocationNames(vertex),
+    ...maps,
+  };
+}
+
+function packedAttributeBytes(attribute) {
+  const data = attribute?.isInterleavedBufferAttribute
+    ? attribute.data : attribute;
+  const source = data?.array;
+  const itemSize = Number(attribute?.itemSize || 0);
+  if (!source || !Number.isInteger(itemSize) || itemSize < 1 ||
+      itemSize > 4) return null;
+  const count = Number(attribute.count || data.count || 0);
+  const version = `${Number(attribute.version || 0)}:` +
+    `${Number(data.version || 0)}:${attribute.normalized === true ? 1 : 0}`;
+  if (source instanceof Float32Array &&
+      attribute.isInterleavedBufferAttribute !== true &&
+      attribute.normalized !== true) {
+    return {
+      bytes: new Uint8Array(source.buffer, source.byteOffset, source.byteLength),
+      version,
+      count,
+    };
+  }
+  const packed = new Float32Array(count * itemSize);
+  const getterNames = ['getX', 'getY', 'getZ', 'getW'];
+  const scale = attribute.normalized === true
+    ? (source instanceof Uint8Array ? 255
+      : source instanceof Int8Array ? 127
+        : source instanceof Uint16Array ? 65535
+          : source instanceof Int16Array ? 32767
+            : source instanceof Uint32Array ? 4294967295 : 2147483647)
+    : 1;
+  const offset = Number(data.offset ?? attribute.offset ?? 0);
+  const stride = Number(data.stride ?? itemSize);
+  for (let row = 0; row < count; row++) {
+    for (let component = 0; component < itemSize; component++) {
+      let value;
+      if (attribute.isInterleavedBufferAttribute === true) {
+        value = source[offset + row * stride + component];
+      } else if (typeof attribute[getterNames[component]] === 'function') {
+        value = attribute[getterNames[component]](row);
+      } else {
+        value = source[row * itemSize + component];
+      }
+      packed[row * itemSize + component] =
+        (Number(value) || 0) / scale;
+    }
+  }
+  return {
+    bytes: new Uint8Array(packed.buffer),
+    version,
+    count,
+  };
+}
+
+function typedArrayBytes(value) {
+  if (!value) return null;
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (Array.isArray(value)) {
+    const converted = new Float32Array(value);
+    return new Uint8Array(converted.buffer);
+  }
+  return null;
+}
+
 export class CustomShaderBridge {
   constructor(gpu, options = {}) {
     this.gpu = gpu;
@@ -508,6 +950,9 @@ export class CustomShaderBridge {
     this._materials = new WeakMap();
     this._pipelines = new Map();
     this._geometry = new WeakMap();
+    this._webgpuRuntime = new WeakMap();
+    this._lastNodeFrameId = -1;
+    this.lastTranspilerBackend = 'none';
     this.diagnostics = [];
     this.stats = { customDrawCount: 0, customShaderMaterials: 0 };
   }
@@ -523,13 +968,16 @@ export class CustomShaderBridge {
     return diagnostic;
   }
 
-  _ensureGeometry(geometry, normalizedVertex, reflection) {
+  _ensureGeometry(geometry, normalized, reflection, renderObject = null) {
     let record = this._geometry.get(geometry);
     if (!record || record.geometryVersion !== geometry.version) {
       record = { geometryVersion: geometry.version, buffers: new Map(), index: null };
       this._geometry.set(geometry, record);
     }
-    const inputNames = declaredVertexInputs(normalizedVertex);
+    const wgsl = normalized.sourceLang === 'wgsl';
+    const inputNames = wgsl ? [] : declaredVertexInputs(normalized.vertex);
+    const renderAttributes = wgsl
+      ? (renderObject?.getAttributes?.() || []) : [];
     const streams = [];
     const vertexBuffers = [];
     const strides = [];
@@ -538,12 +986,12 @@ export class CustomShaderBridge {
       const semantic = String(input.semanticName || '').toUpperCase();
       const semanticIndex = Number(input.semanticIndex) || 0;
       let attributeName = null;
-      if (semantic.startsWith('CU_ATTR_')) {
+      if (!wgsl && semantic.startsWith('CU_ATTR_')) {
         const wanted = semantic.slice(8).toLowerCase();
         const attrKeys = Object.keys(geometry.attributes || {});
         attributeName = attrKeys.find((k) => k.toLowerCase() === wanted) || null;
       }
-      if (!attributeName) {
+      if (!attributeName && !wgsl) {
         for (let nameIndex = 0; nameIndex < inputNames.length; nameIndex++) {
           if (semanticForAttribute(inputNames[nameIndex], nameIndex) ===
               `${semantic}${semanticIndex}`) {
@@ -552,7 +1000,21 @@ export class CustomShaderBridge {
           }
         }
       }
-      if (!attributeName) {
+      if (!attributeName && wgsl && semantic.startsWith('TEXCOORD')) {
+        const location = semanticIndex;
+        const named = normalized.vertexInputs?.[location] || null;
+        if (named && geometry.getAttribute?.(named)) {
+          attributeName = named;
+        } else {
+          const ordered = renderAttributes[location];
+          if (ordered) {
+            const keys = Object.keys(geometry.attributes || {});
+            attributeName = keys.find((key) =>
+              geometry.getAttribute(key) === ordered) || null;
+          }
+        }
+      }
+      if (!attributeName && !wgsl) {
         attributeName = {
           POSITION0: 'position', POSITION: 'position',
           NORMAL0: 'normal', NORMAL: 'normal',
@@ -563,21 +1025,25 @@ export class CustomShaderBridge {
       const attribute = attributeName ? geometry.getAttribute?.(attributeName) : null;
       if (!attribute) return null;
       let buffer = record.buffers.get(attributeName);
-      const version = Number(attribute.version || 0);
+      const packed = packedAttributeBytes(attribute);
+      if (!packed?.bytes?.byteLength) return null;
+      const version = packed.version;
       if (!buffer || buffer.version !== version) {
-        const source = attribute.array instanceof Float32Array
-          ? attribute.array : new Float32Array(attribute.array);
-        const bytes = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
-        if (buffer && buffer.byteLength >= source.byteLength) {
-          this.gpu.writeBuffer(buffer.resource, 0, bytes);
+        if (buffer && buffer.byteLength >= packed.bytes.byteLength) {
+          this.gpu.writeBuffer(buffer.resource, 0, packed.bytes);
           buffer.version = version;
         } else {
           const resource = this.gpu.createBuffer({
-            size: source.byteLength,
+            size: packed.bytes.byteLength,
             usage: 4,
-            data: bytes,
+            data: packed.bytes,
           });
-          buffer = { resource, handle: handleOf(resource), version, byteLength: source.byteLength };
+          buffer = {
+            resource,
+            handle: handleOf(resource),
+            version,
+            byteLength: packed.bytes.byteLength,
+          };
           record.buffers.set(attributeName, buffer);
         }
       }
@@ -589,6 +1055,8 @@ export class CustomShaderBridge {
         inputSlot: index,
         alignedByteOffset: 0,
         stride,
+        stepRate: attribute.isInstancedBufferAttribute === true ||
+          attribute.data?.isInstancedInterleavedBuffer === true ? 1 : 0,
       });
       vertexBuffers.push(buffer.handle);
       strides.push(stride);
@@ -628,26 +1096,109 @@ export class CustomShaderBridge {
     return null;
   }
 
-  compile(material, geometry) {
+  _findRenderObject(object, material) {
+    const collection =
+      this.sourceRenderer?._renderObjects?._renderObjects ??
+      this.sourceRenderer?._objects?._renderObjects;
+    if (!collection || typeof collection[Symbol.iterator] !== 'function') {
+      this.lastWebGpuRenderObjectSearch = {
+        collection: String(collection?.constructor?.name || typeof collection),
+        size: Number(collection?.size || 0),
+      };
+      return null;
+    }
+    const candidates = collection instanceof Map
+      ? collection.values() : collection;
+    const search = {
+      collection: String(collection.constructor?.name || 'iterable'),
+      size: Number(collection.size || 0),
+      exact: 0,
+      material: 0,
+      programs: 0,
+      sample: [],
+    };
+    let materialFallback = null;
+    for (const renderObject of candidates) {
+      if (search.sample.length < 4) {
+        search.sample.push({
+          object: renderObject?.object?.name || null,
+          material: renderObject?.material?.type || null,
+          materialMatch: renderObject?.material === material,
+          objectMatch: renderObject?.object === object,
+          pipelineKeys: renderObject?.pipeline
+            ? Object.keys(renderObject.pipeline).slice(0, 8) : [],
+          vertexProgram: renderObject?.pipeline?.vertexProgram
+            ? Object.keys(renderObject.pipeline.vertexProgram).slice(0, 8) : [],
+          vertexCode: Number(renderObject?.pipeline?.vertexProgram?.code?.length || 0),
+          fragmentCode: Number(renderObject?.pipeline?.fragmentProgram?.code?.length || 0),
+        });
+      }
+      const exact = renderObject?.object === object &&
+        renderObject?.material === material;
+      if (exact) search.exact++;
+      if (renderObject?.material === material) search.material++;
+      const hasPrograms = !!renderObject?.pipeline?.vertexProgram?.code &&
+        !!renderObject?.pipeline?.fragmentProgram?.code;
+      if (hasPrograms) search.programs++;
+      if (!hasPrograms) continue;
+      if (exact) {
+        this.lastWebGpuRenderObjectSearch = search;
+        return renderObject;
+      }
+      if (!materialFallback && renderObject.material === material) {
+        materialFallback = renderObject;
+      }
+    }
+    this.lastWebGpuRenderObjectSearch = search;
+    return materialFallback;
+  }
+
+  compile(material, geometry, object = null) {
     const existing = this._materials.get(material);
     if (existing?.ready) return Promise.resolve(existing);
     if (existing?.promise) return existing.promise;
     const record = { ready: false };
     const promise = (async () => {
       try {
-        const normalized = normalizeThreeShader(material, {
-          THREE: this.THREE, renderer: this.renderer,
-          sourceRenderer: this.sourceRenderer,
-          chunks: this.THREE?.ShaderChunk,
-        });
-        if (!normalized) throw new Error('no Three.js GLSL source is available');
+        const webgpu = this.sourceRenderer?.isWebGPURenderer === true &&
+          hasCustomNodeMaterial(material);
+        const renderObject = webgpu
+          ? this._findRenderObject(object, material) : null;
+        let normalized = null;
+        if (webgpu) {
+          if (!renderObject) {
+            throw new Error(
+              'no live WebGPU RenderObject with compiled WGSL programs was found; ' +
+              JSON.stringify(this.lastWebGpuRenderObjectSearch || null),
+            );
+          }
+          const vertexCode =
+            renderObject.pipeline.vertexProgram.code;
+          const fragmentCode =
+            renderObject.pipeline.fragmentProgram.code;
+          normalized = normalizeWgslForD3d12(vertexCode, fragmentCode, {
+            reversedDepthBuffer: false,
+          });
+          record.renderObject = renderObject;
+        } else {
+          normalized = normalizeThreeShader(material, {
+            THREE: this.THREE, renderer: this.renderer,
+            sourceRenderer: this.sourceRenderer,
+            chunks: this.THREE?.ShaderChunk,
+          });
+          if (!normalized) {
+            throw new Error('no Three.js GLSL source is available');
+          }
+        }
+        record.webgpu = webgpu;
         record.normalized = normalized;
         record.types = {
-          vertex: uniformTypeMap(normalized.vertex),
-          fragment: uniformTypeMap(normalized.fragment),
+          vertex: webgpu ? {} : uniformTypeMap(normalized.vertex),
+          fragment: webgpu ? {} : uniformTypeMap(normalized.fragment),
         };
+        const sourceLang = webgpu ? 'wgsl' : 'glsl-es-300';
         record.vertexShader = this.gpu.createShaderModule({
-          source: normalized.vertex, sourceLang: 'glsl-es-300',
+          source: normalized.vertex, sourceLang,
           stage: 'vertex', entryPoint: 'main',
         });
         if (!handleOf(record.vertexShader)) {
@@ -665,7 +1216,7 @@ export class CustomShaderBridge {
           );
         }
         record.fragmentShader = this.gpu.createShaderModule({
-          source: normalized.fragment, sourceLang: 'glsl-es-300',
+          source: normalized.fragment, sourceLang,
           stage: 'fragment', entryPoint: 'main',
         });
         if (!handleOf(record.fragmentShader)) {
@@ -681,8 +1232,16 @@ export class CustomShaderBridge {
         }
         record.vertexReflection = vertexReflection;
         record.fragmentReflection = fragmentReflection;
+        const transpilerDiag = this.gpu.getLastShaderDiag?.();
+        const backend = /^transpiler=([^;]+)/.exec(
+          String(transpilerDiag?.message || ''),
+        )?.[1];
+        if (backend) {
+          this.lastTranspilerBackend = backend.replace(
+            /-(?:memory|disk)-cache$/, '');
+        }
         const geometryRecord = this._ensureGeometry(
-          geometry, normalized.vertex, vertexReflection);
+          geometry, normalized, vertexReflection, renderObject);
         if (!geometryRecord) throw new Error('geometry does not match vertex inputs');
         record.geometry = geometryRecord;
         const cullMode = Number(material.side) === 2 ? 0
@@ -718,8 +1277,20 @@ export class CustomShaderBridge {
           this._pipelines.set(key, pipeline);
         }
         record.pipeline = pipeline;
-        record.uniformBuffers = Array.from({ length: 4 }, () =>
+        record.uniformBuffers = Array.from({ length: 8 }, () =>
           this.gpu.createBuffer({ size: 4096, usage: 0 }));
+        if (webgpu) {
+          record.webgpuSeedRuntime = {
+            cbvs: record.uniformBuffers.map((resource) => ({
+              resource,
+              handle: handleOf(resource),
+              byteLength: 4096,
+            })),
+            storage: new WeakMap(),
+            bindings: null,
+            readyAt: performance.now() + 100,
+          };
+        }
         record.ready = true;
         this.stats.customShaderMaterials++;
         return record;
@@ -734,11 +1305,11 @@ export class CustomShaderBridge {
   }
 
   _packStageBuffers(record, uniforms, builtins) {
-    // Slots 0..1 bind VS b0..b1; slots 2..3 bind PS b0..b1.
-    const buffers = Array.from({ length: 4 }, () => new Uint8Array(4096));
+    // Slots 0..1 bind VS b0..b1; slots 4..5 bind PS b0..b1.
+    const buffers = Array.from({ length: 8 }, () => new Uint8Array(4096));
     for (const [stageName, baseSlot, reflection, types] of [
       ['vertex', 0, record.vertexReflection, record.types.vertex],
-      ['fragment', 2, record.fragmentReflection, record.types.fragment],
+      ['fragment', 4, record.fragmentReflection, record.types.fragment],
     ]) {
       for (const cbuffer of reflection.cbuffers || []) {
         if (cbuffer.bindPoint >= 2) continue;
@@ -751,16 +1322,260 @@ export class CustomShaderBridge {
     return buffers;
   }
 
+  _bindingLookup(renderObject, runtime) {
+    const groups = renderObject.getBindings?.() || [];
+    if (runtime.bindings) return runtime.bindings;
+    const lookup = new Map();
+    groups.forEach((group, groupPosition) => {
+      const groupIndex = Number.isInteger(group?.index)
+        ? group.index : groupPosition;
+      (group?.bindings || []).forEach((binding, bindingPosition) => {
+        const bindingIndex = Number.isInteger(binding?.index)
+          ? binding.index : bindingPosition;
+        lookup.set(`${groupIndex}:${bindingIndex}`, binding);
+      });
+    });
+    runtime.bindings = lookup;
+    return lookup;
+  }
+
+  _prepareNodeFrame(renderObject, object, material, camera) {
+    const nodes = this.sourceRenderer?._nodes;
+    const nodeFrame = nodes?.nodeFrame;
+    if (!nodes || !nodeFrame) return false;
+    const frameId = Number(this.renderer?._frameIndex ?? 0);
+    if (this._lastNodeFrameId !== frameId) {
+      nodeFrame.renderer = this.sourceRenderer;
+      nodeFrame.scene = renderObject.scene;
+      nodeFrame.camera = camera;
+      nodeFrame.renderId = Number(nodeFrame.renderId || 0) + 1;
+      if (typeof nodeFrame.update === 'function') nodeFrame.update();
+      this._lastNodeFrameId = frameId;
+    }
+    nodeFrame.renderer = this.sourceRenderer;
+    nodeFrame.scene = renderObject.scene;
+    nodeFrame.object = object;
+    nodeFrame.material = material;
+    nodeFrame.camera = camera;
+    if (typeof nodes.updateBefore === 'function') {
+      nodes.updateBefore(renderObject);
+    }
+    if (typeof nodes.updateForRender === 'function') {
+      nodes.updateForRender(renderObject);
+    }
+    return true;
+  }
+
+  _uploadWebGpuCbv(runtime, slot, bytes) {
+    if (!bytes?.byteLength) return 0;
+    const paddedLength = Math.max(256, Math.ceil(bytes.byteLength / 256) * 256);
+    let entry = runtime.cbvs[slot];
+    if (!entry || entry.byteLength < paddedLength) {
+      const resource = this.gpu.createBuffer({
+        size: paddedLength,
+        usage: 0,
+      });
+      entry = {
+        resource,
+        handle: handleOf(resource),
+        byteLength: paddedLength,
+      };
+      runtime.cbvs[slot] = entry;
+      runtime.readyAt = Math.max(
+        Number(runtime.readyAt || 0), performance.now() + 64);
+    }
+    const padded = new Uint8Array(paddedLength);
+    padded.set(bytes);
+    this.gpu.writeBuffer(entry.resource, 0, padded);
+    return entry.handle;
+  }
+
+  _uploadWebGpuStorage(runtime, binding) {
+    const attribute = binding.attribute;
+    const raw = attribute?.array ?? binding.buffer ?? binding.value;
+    let bytes = typedArrayBytes(raw);
+    if (!bytes?.byteLength) return 0;
+    const size = Math.max(256, Math.ceil(bytes.byteLength / 256) * 256);
+    let entry = runtime.storage.get(binding);
+    const version = `${Number(attribute?.version ?? binding.version ?? 0)}:` +
+      `${Number(attribute?.data?.version ?? 0)}:${bytes.byteLength}`;
+    if (!entry || entry.byteLength < size) {
+      const padded = new Uint8Array(size);
+      padded.set(bytes);
+      const resource = this.gpu.createBuffer({
+        size,
+        usage: 1,
+        data: padded,
+      });
+      entry = {
+        resource,
+        handle: handleOf(resource),
+        byteLength: size,
+        version,
+      };
+      runtime.storage.set(binding, entry);
+      runtime.readyAt = Math.max(
+        Number(runtime.readyAt || 0), performance.now() + 64);
+    } else {
+      // StorageBufferAttribute may be mutated in place without a version bump,
+      // so keep the same native buffer and refresh its contents every draw.
+      const padded = new Uint8Array(entry.byteLength);
+      padded.set(bytes);
+      this.gpu.writeBuffer(entry.resource, 0, padded);
+      entry.version = version;
+    }
+    return entry.handle;
+  }
+
+  _beginWebGpuDraw(record, material, object, camera, geometry) {
+    const renderObject = record.renderObject?.object === object
+      ? record.renderObject
+      : this._findRenderObject(object, material);
+    if (!renderObject) {
+      this._fail(material, `no live WebGPU RenderObject for ${object?.name || material?.type}`);
+      return null;
+    }
+    try {
+      if (!this._prepareNodeFrame(renderObject, object, material, camera)) {
+        throw new Error('WebGPURenderer has no live NodeManager nodeFrame');
+      }
+    } catch (error) {
+      this._fail(material, `WebGPU TSL node update failed: ${error?.message || error}`);
+      return null;
+    }
+    let runtime = this._webgpuRuntime.get(renderObject);
+    if (!runtime) {
+      runtime = record.webgpuSeedRuntime || {
+        cbvs: new Array(8).fill(null),
+        storage: new WeakMap(),
+        bindings: null,
+      };
+      if (record.webgpuSeedRuntime) {
+        record.webgpuSeedRuntime = null;
+      }
+      this._webgpuRuntime.set(renderObject, runtime);
+    }
+    const casimirFrame = Number(this.renderer?._frameIndex || 0);
+    const dryRun = !!this.renderer?._dryRunPending ||
+      this.renderer?._dryRunThisFrame === true;
+    if (!dryRun && performance.now() < Number(runtime.readyAt || 0)) {
+      return null;
+    }
+    const bindings = this._bindingLookup(renderObject, runtime);
+    const cbvHandles = new Array(8).fill(0);
+    const srvTextures = new Array(16).fill(0);
+    const samplerModes = new Array(16).fill(0);
+    const nodeManager = this.sourceRenderer?._nodes;
+    for (const entry of [
+      ...(record.normalized.vsCbvBindings || []),
+      ...(record.normalized.psCbvBindings || []),
+    ]) {
+      const binding = bindings.get(`${entry.group}:${entry.binding}`);
+      if (!binding) {
+        this._fail(material,
+          `missing live WebGPU uniform binding @group(${entry.group}) @binding(${entry.binding})`);
+        return null;
+      }
+      try {
+        if (binding.isNodeUniformsGroup || binding.isNodeUniformBuffer) {
+          nodeManager?.updateGroup?.(binding);
+        }
+        binding.update?.();
+      } catch (error) {
+        this._fail(material,
+          `WebGPU uniform update failed for @group(${entry.group}) @binding(${entry.binding}): ${error?.message || error}`);
+        return null;
+      }
+      const bytes = typedArrayBytes(binding.buffer ?? binding.value);
+      if (!bytes?.byteLength) {
+        this._fail(material,
+          `WebGPU uniform binding @group(${entry.group}) @binding(${entry.binding}) has no packed buffer`);
+        return null;
+      }
+      cbvHandles[entry.slot] = this._uploadWebGpuCbv(
+        runtime, entry.slot, bytes);
+    }
+    for (const entry of record.normalized.srvBindings || []) {
+      const binding = bindings.get(`${entry.group}:${entry.binding}`);
+      if (!binding) {
+        this._fail(material,
+          `missing live WebGPU SRV binding @group(${entry.group}) @binding(${entry.binding})`);
+        return null;
+      }
+      if (binding.isSampledTexture || binding.texture?.isTexture) {
+        const texture = binding.texture;
+        const upload = this.resolveTexture(texture);
+        if (!upload?.gpuTexture) {
+          this._fail(material,
+            `WebGPU texture @group(${entry.group}) @binding(${entry.binding}) could not be uploaded`);
+          return null;
+        }
+        srvTextures[entry.slot] = handleOf(upload.gpuTexture);
+      } else if (binding.isStorageBuffer || binding.attribute ||
+          binding.buffer || binding.value) {
+        const handle = this._uploadWebGpuStorage(runtime, binding);
+        if (!handle) {
+          this._fail(material,
+            `WebGPU storage buffer @group(${entry.group}) @binding(${entry.binding}) is empty`);
+          return null;
+        }
+        srvTextures[entry.slot] = handle;
+      } else {
+        this._fail(material,
+          `unsupported live WebGPU SRV binding @group(${entry.group}) @binding(${entry.binding})`);
+        return null;
+      }
+    }
+    for (const entry of record.normalized.samplerBindings || []) {
+      const binding = bindings.get(`${entry.group}:${entry.binding}`);
+      if (!binding) {
+        this._fail(material,
+          `missing live WebGPU sampler binding @group(${entry.group}) @binding(${entry.binding})`);
+        return null;
+      }
+      samplerModes[entry.slot] = encodeSamplerMode(binding.texture);
+    }
+    const geo = this._ensureGeometry(
+      geometry, record.normalized, record.vertexReflection, renderObject) ||
+      record.geometry;
+    if (!geo?.vertexBuffers) return null;
+    if (!dryRun && performance.now() < Number(runtime.readyAt || 0)) {
+      return null;
+    }
+    return {
+      material,
+      pipeline: record.pipeline,
+      vertexBuffers: geo.vertexBuffers,
+      vertexBufferOffsets: new Array(geo.vertexBuffers.length).fill(0),
+      vertexBufferStrides: geo.strides,
+      indexBuffer: geo.index?.handle || 0,
+      indexFormat: geo.index?.format || 0,
+      indexOffsetBytes: 0,
+      indexOrVertexCount: geo.index?.count ||
+        geometry.getAttribute('position')?.count || 0,
+      instanceCount: object.isInstancedMesh ? object.count : 1,
+      firstIndexOrVertex: 0,
+      baseVertex: 0,
+      cbvHandles,
+      cbvOffsets: new Array(8).fill(0),
+      srvTextures,
+      samplerModes,
+      renderOrder: Number(material.renderOrder ?? object.renderOrder ?? 0),
+      transparent: material.transparent === true,
+    };
+  }
+
   beginDraw(material, object, camera) {
     let record = this._materials.get(material);
     const geometry = object?.geometry;
     if (!record && geometry) {
-      record = { ready: false };
-      this._materials.set(material, record);
-      this.compile(material, geometry);
+      this.compile(material, geometry, object);
       return null;
     }
     if (!record?.ready) return null;
+    if (record.webgpu) {
+      return this._beginWebGpuDraw(record, material, object, camera, geometry);
+    }
     const uniforms = material.userData?.shader?.uniforms ||
       material.userData?.__casimirCompiledShader?.uniforms ||
       record.normalized.uniforms || material.uniforms || {};
@@ -821,13 +1636,13 @@ export class CustomShaderBridge {
       if (!record.objectUniformBuffers) record.objectUniformBuffers = new WeakMap();
       objectBuffers = record.objectUniformBuffers.get(object);
       if (!objectBuffers) {
-        objectBuffers = Array.from({ length: 4 }, () =>
+        objectBuffers = Array.from({ length: 8 }, () =>
           this.gpu.createBuffer({ size: 4096, usage: 0 }));
         record.objectUniformBuffers.set(object, objectBuffers);
       }
     }
     const cbvHandles = [];
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < 8; index++) {
       this.gpu.writeBuffer(objectBuffers[index], 0, packed[index]);
       cbvHandles.push(handleOf(objectBuffers[index]));
     }
@@ -849,7 +1664,7 @@ export class CustomShaderBridge {
       samplerModes[resource.bindPoint] = encodeSamplerMode(texture);
     }
     const geo = this._ensureGeometry(
-      geometry, record.normalized.vertex, record.vertexReflection) ||
+      geometry, record.normalized, record.vertexReflection, null) ||
       record.geometry;
     if (!geo?.vertexBuffers) return null;
     return {
@@ -866,9 +1681,11 @@ export class CustomShaderBridge {
       firstIndexOrVertex: 0,
       baseVertex: 0,
       cbvHandles,
-      cbvOffsets: [0, 0, 0, 0],
+      cbvOffsets: new Array(8).fill(0),
       srvTextures,
       samplerModes,
+      renderOrder: Number(material.renderOrder ?? object.renderOrder ?? 0),
+      transparent: material.transparent === true,
     };
   }
 }

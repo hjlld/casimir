@@ -75,42 +75,6 @@
       ]
     },
     {
-      "key": "wgslFn",
-      "astPatterns": [
-        "wgslFn"
-      ]
-    },
-    {
-      "key": "NodeMaterial",
-      "astPatterns": [
-        "NodeMaterial"
-      ]
-    },
-    {
-      "key": "colorNode",
-      "astPatterns": [
-        "colorNode"
-      ]
-    },
-    {
-      "key": "positionNode",
-      "astPatterns": [
-        "positionNode"
-      ]
-    },
-    {
-      "key": "outputNode",
-      "astPatterns": ["outputNode"]
-    },
-    {
-      "key": "fragmentNode",
-      "astPatterns": ["fragmentNode"]
-    },
-    {
-      "key": "vertexNode",
-      "astPatterns": ["vertexNode"]
-    },
-    {
       "key": "readRenderTargetPixels",
       "astPatterns": [
         "readRenderTargetPixels"

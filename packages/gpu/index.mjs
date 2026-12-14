@@ -544,6 +544,7 @@ export function requestCasimirGpuDevice() {
               inputSlot: Number(stream?.inputSlot) || 0,
               alignedByteOffset: Number(stream?.alignedByteOffset) || 0,
               stride: Number(stream?.stride) || 0,
+              stepRate: Number(stream?.stepRate) || 0,
             }))
           : [],
       });
@@ -772,8 +773,13 @@ export function requestCasimirGpuDevice() {
             instanceCount: desc.instanceCount ?? 1,
             firstIndexOrVertex: desc.firstIndexOrVertex || 0,
             baseVertex: desc.baseVertex || 0,
-            cbvHandles: (desc.cbvHandles || []).map(unwrap),
-            cbvOffsets: Array.from(desc.cbvOffsets || []),
+            cbvHandles: Array.from(
+              { length: 8 },
+              (_, index) => unwrap(desc.cbvHandles?.[index]) ?? 0,
+            ),
+            cbvOffsets: Array.from(
+              { length: 8 }, (_, index) => desc.cbvOffsets?.[index] || 0,
+            ),
             srvTextures: (desc.srvTextures || []).map(unwrap),
             samplerModes: Array.from(desc.samplerModes || []),
           });

@@ -15,7 +15,7 @@ const RUN_DENOISER_BYTES = 336;
 const TIMESTAMP_MARKER_BYTES = 40;
 const TRANSIENT_TEXTURE_BYTES = 8;
 const SET_VIEWPORT_SCISSOR_BYTES = 40;
-const DRAW_INDEXED_CUSTOM_BYTES = 292;
+const DRAW_INDEXED_CUSTOM_BYTES = 324;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -271,10 +271,10 @@ export class BinaryFrameCommandWriter {
     this.writeU32(desc.instanceCount ?? 1);
     this.writeU32(desc.firstIndexOrVertex || 0);
     this.writeI32(desc.baseVertex || 0);
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < 8; index++) {
       this.writeU32(handleOf(desc.cbvHandles?.[index]));
     }
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < 8; index++) {
       this.writeU32(desc.cbvOffsets?.[index] || 0);
     }
     for (let index = 0; index < 16; index++) {

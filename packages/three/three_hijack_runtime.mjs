@@ -161,6 +161,10 @@ function hasCustomNodeMaterial(material) {
     'opacityNode',
     'alphaTestNode',
     'outputNode',
+    'fragmentNode',
+    'vertexNode',
+    'backdropNode',
+    'backdropAlphaNode',
   ]) {
     if (material[name] != null) return true;
   }
@@ -625,11 +629,6 @@ function inspectSceneEligibility(
       if (hasCustomNodeMaterial(material) &&
           material.casimirMaterial == null) {
         customShaderMaterialCount++;
-        addUnsupported(
-          'NodeMaterial',
-          'Custom TSL material nodes require the H7 hybrid compositor',
-          objectType,
-        );
       }
       const materialType = runtimeMaterialType(material);
       for (const texture of [material.envMap, material.background]) {
@@ -650,7 +649,8 @@ function inspectSceneEligibility(
       }
       const supportedMaterial = TIER_A_MATERIALS.has(materialType) ||
         (customShader && !material.casimirMaterial) ||
-        hasCustomOnBeforeCompile(material);
+        hasCustomOnBeforeCompile(material) ||
+        material.isNodeMaterial === true;
       if (supportedMaterial) supportedMaterialCount++;
       else {
         unknownMaterialCount++;
