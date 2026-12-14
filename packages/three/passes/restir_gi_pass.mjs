@@ -242,7 +242,8 @@ float4 CasimirReSTIRGi(
           frame, meta, query.CommittedPrimitiveIndex(), barycentrics),
           4.0.xxx);
       float3 hitNormal = CasimirEvalHitNormal(
-          frame, meta, query.CommittedPrimitiveIndex(), barycentrics);
+          frame, meta, query.CommittedPrimitiveIndex(), barycentrics,
+          direction);
       float3 hitPosition = worldPosition + direction * hitDistance;
       irradiance = CasimirEvalHitDirect(
           frame, hitPosition, hitNormal, hitAlbedo, false, rayMask) +

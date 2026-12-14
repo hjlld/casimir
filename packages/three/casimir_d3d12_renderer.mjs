@@ -988,9 +988,10 @@ float4x4 LoadMatrix(ByteAddressBuffer data, uint offset) {
 ${PBR_COMMON_HLSL}
 
 float3 CasimirCubeSampleEnvironment(
-    uint srv, float3 direction, float lod, bool cube) {
+    uint srv, float3 direction, float lod, bool cube, bool flipX) {
   if (srv == 0u) return 0.0;
   if (cube) {
+    if (flipX) direction.x = -direction.x;
     TextureCube<float4> textureCube = ResourceDescriptorHeap[
         NonUniformResourceIndex(srv)];
     return textureCube.SampleLevel(
@@ -1142,7 +1143,8 @@ float3 CasimirCubeShade(
         ? (environmentFlags & 16u) != 0u
         : (environmentFlags & 32u) != 0u;
     environment = CasimirCubeSampleEnvironment(
-        envMapSrv, reflectionDirection, roughness * roughness * 5.0, isCube) *
+        envMapSrv, reflectionDirection, roughness * roughness * 5.0, isCube,
+        isCube && (environmentFlags & 128u) != 0u) *
         max(asfloat(frame.Load(1120u)), 1.0);
   }
   float3 materialSpecular = 0.0;
@@ -1163,7 +1165,8 @@ float3 CasimirCubeShade(
           materialEnvSrv,
           materialDirection,
           (materialEnvFlags & 64u) != 0u ? 0.0 : roughness * roughness * 5.0,
-          (materialEnvFlags & 2u) != 0u) *
+          (materialEnvFlags & 2u) != 0u,
+          (materialEnvFlags & 32u) != 0u) *
           max(asfloat(frame.Load(1120u)), 0.0);
     }
   }
@@ -1823,7 +1826,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
               surfaceQuery.CommittedTriangleBarycentrics();
           geometricNormal = CasimirEvalHitNormal(
               frame, geometricMeta, geometricPrimitive,
-              geometricBarycentrics);
+              geometricBarycentrics, surfaceRay.Direction);
           float2 geometricUv = CasimirHitUv(
               frame, geometricMeta, geometricPrimitive,
               geometricBarycentrics);
@@ -2471,6 +2474,7 @@ export class CasimirD3D12Renderer {
     this._activeMipmapLevel = 0;
     this._dynamicCubeCapture = null;
     this._pendingCubeCameraUpdate = null;
+    this._forceTlasUpdateOnNextFrame = false;
     this._cubeCameraPrepassCount = 0;
     this._cubeCameraUpdateInterceptCount = 0;
     this._cubeCameraFaceInterceptCount = 0;
@@ -3087,11 +3091,18 @@ export class CasimirD3D12Renderer {
     for (let face = 0; face < 6; face++) {
       faces[face]?.updateMatrixWorld?.(true);
     }
+    const hiddenObjects = new Set();
+    scene?.traverse?.((object) => {
+      if (object?.visible === false) hiddenObjects.add(object);
+    });
+    const targetTexture = target?.texture ?? null;
     this._pendingCubeCameraUpdate = {
       renderer,
       scene,
       cubeCamera,
       target,
+      targetTexture,
+      hiddenObjects,
       faces: faces.slice(0, 6),
       frame: this._frameIndex,
     };
@@ -3363,6 +3374,19 @@ export class CasimirD3D12Renderer {
       const instanceIndex = Number(pairs[pairOffset]) >>> 0;
       const meshletIndex = Number(pairs[pairOffset + 1]) >>> 0;
       const entry = frameEntries[instanceIndex];
+      let object = entry?.object;
+      let hidden = false;
+      while (object) {
+        if (update.hiddenObjects?.has(object)) {
+          hidden = true;
+          break;
+        }
+        object = object.parent;
+      }
+      if (!entry || hidden ||
+          entry.material?.envMap === update.targetTexture) {
+        continue;
+      }
       const boundOffset = meshletIndex * 4;
       const hasBound = meshletBounds?.length >= boundOffset + 4;
       const centerLocal = hasBound
@@ -5187,10 +5211,23 @@ export class CasimirD3D12Renderer {
   }
 
   setLayer2(layer2 = {}) {
+    const previousRayTracingEnabled =
+      this._layer2.dxrReflections ||
+      this._layer2.dxrShadows ||
+      this._layer2.restirGi ||
+      this._layer2.rtao;
     this._layer2 = normalizeLayer2({
       ...this._layer2,
       ...(layer2 && typeof layer2 === 'object' ? layer2 : {}),
     });
+    const rayTracingEnabled =
+      this._layer2.dxrReflections ||
+      this._layer2.dxrShadows ||
+      this._layer2.restirGi ||
+      this._layer2.rtao;
+    if (!previousRayTracingEnabled && rayTracingEnabled) {
+      this._forceTlasUpdateOnNextFrame = true;
+    }
     this._enhanceTier =
       layer2Bits(this._layer2) === 0 ? 'baseline_d3d12' : 'enhanced';
     this._configuredVolumetric = this._layer2.volumetric;
@@ -5214,10 +5251,7 @@ export class CasimirD3D12Renderer {
     this._scenePassTierFrame = -Infinity;
     if (this._bridge) {
       this._bridge._rayTracingEnabled =
-        this._layer2.restirGi ||
-        this._layer2.dxrReflections ||
-        this._layer2.rtao ||
-        this._layer2.dxrShadows;
+        rayTracingEnabled;
       this._bridge._jitterEnabled = this._upscaler !== 'off';
     }
     this.resetHistory();
@@ -8048,8 +8082,25 @@ export class CasimirD3D12Renderer {
       }
     }
     this._recordDynamicCubeCameraPrepass(encoder, binary, frame);
-    const tlasUpdate = mergedRayTracing?.tlasUpdate ?? frame?.tlasUpdate;
-    if (tlasUpdate) {
+    const rayTracingEnabled =
+      this._layer2.dxrReflections ||
+      this._layer2.dxrShadows ||
+      this._layer2.restirGi ||
+      this._layer2.rtao;
+    let tlasUpdate =
+      mergedRayTracing?.tlasUpdate ??
+      frame?.tableState?.tlasUpdate ??
+      frame?.tlasUpdate;
+    if (rayTracingEnabled && this._forceTlasUpdateOnNextFrame) {
+      tlasUpdate =
+        this._bridge?.forceTlasUpdate?.(frame) ?? tlasUpdate;
+      this._forceTlasUpdateOnNextFrame = false;
+      if (tlasUpdate) {
+        this._lastRecordedPassStats.forcedTlasUpdates =
+          Number(this._lastRecordedPassStats.forcedTlasUpdates || 0) + 1;
+      }
+    }
+    if (rayTracingEnabled && tlasUpdate) {
       if (binary) {
         this._writer.updateTlas(tlasUpdate);
       } else {
@@ -8058,6 +8109,8 @@ export class CasimirD3D12Renderer {
           tlasUpdate.instances,
         );
       }
+      this._lastRecordedPassStats.tlasUpdates =
+        Number(this._lastRecordedPassStats.tlasUpdates || 0) + 1;
     }
     dispatchCull(
       this._cullPipeline,

@@ -44,8 +44,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       (uint)round(centerMaterialValue.z) |
       ((uint)round(centerMaterialValue.w) << 10u);
   float3 centerNormal = CasimirAtrousDecodeNormal(centerNormalRough.xy);
-  float roughness = clamp(centerNormalRough.z, 0.12, 1.0);
+  float rawRoughness = centerNormalRough.z;
+  float roughness = clamp(rawRoughness, 0.12, 1.0);
   float4 reflectionCenter = reflectionInput.Load(int3(center, 0));
+  bool bypassReflectionBlur =
+      rawRoughness < 0.08 && reflectionCenter.a > 0.0;
   uint baseStep = max(1u, gParams[1].y);
   float reflectionStepScale = lerp(0.55, 1.35, smoothstep(0.08, 0.7, roughness));
   int giStep = (int)baseStep;
@@ -91,7 +94,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         directWeightSum += weight;
       }
 
-      if (reflectionCenter.a > 0.0) {
+      if (reflectionCenter.a > 0.0 && !bypassReflectionBlur) {
         int2 reflectionCoordinate = clamp(
             center + int2(x * reflectionStep, y * reflectionStep),
             int2(0, 0),
@@ -141,6 +144,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       : giCenter;
   reflectionOutput[threadId.xy] = reflectionCenter.a <= 0.0
       ? float4(0.0, 0.0, 0.0, 0.0)
+      : bypassReflectionBlur
+        ? reflectionCenter
       : reflectionWeightSum > 1.0e-5
         ? float4(
             reflectionAccumulated / reflectionWeightSum,
@@ -394,7 +399,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float3 totalScatDielectric = 0.0;
   float3 totalScattering = 0.0;
   float2 dfg = 0.0;
-  if (hasEnvironmentRadiance) {
+  if (hasEnvironmentRadiance || layer2Reflections) {
     dfg = CasimirCompositeDfg(frame, roughness, nDotV);
     totalScatDielectric = CasimirCompositeMultiscattering(
         0.04.xxx, 1.0, dfg);
@@ -444,6 +449,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float legacyReflectivity = 0.0;
   bool legacyReflectionMaterial = false;
   bool hasPmremTable = false;
+  bool hasMaterialEnvMap = false;
   uint materialExtSrv = frame.Load(1104u);
   if (materialExtSrv != 0u) {
     ByteAddressBuffer materialExt = ResourceDescriptorHeap[
@@ -455,6 +461,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     uint materialExtFlags = materialExt.Load(
         materialIndex * 64u + 48u);
     if ((materialEnvFlags & 1u) != 0u && materialEnvSrv != 0u) {
+      hasMaterialEnvMap = true;
       const bool needsLateScattering = !hasEnvironmentRadiance;
       hasEnvironmentRadiance = true;
       if (needsLateScattering) {
@@ -485,25 +492,40 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           legacyReflectionMaterial || (materialEnvFlags & 64u) != 0u
               ? 0.0
               : roughness * roughness * 5.0;
-      float3 materialSpecular;
+      float3 materialSpecular = 0.0;
       if ((materialEnvFlags & 2u) != 0u) {
         uint dynamicMipTableSrv = (materialEnvFlags >> 16u) & 0xffffu;
         uint materialCubeSrv = materialEnvSrv;
-        uint materialMip = (uint)round(saturate(materialLod) * 0.2);
         if (dynamicMipTableSrv != 0u) {
           ByteAddressBuffer dynamicMipTable = ResourceDescriptorHeap[
               NonUniformResourceIndex(dynamicMipTableSrv)];
-          materialMip = min(
-              (uint)round(saturate(roughness) * 8.0), 8u);
-          materialCubeSrv = dynamicMipTable.Load(materialMip * 4u);
+          float dynLod =
+              saturate(roughness) * saturate(roughness) * 5.0;
+          uint mipLow = min((uint)floor(dynLod), 8u);
+          uint mipHigh = min(mipLow + 1u, 8u);
+          uint lowSrv = dynamicMipTable.Load(mipLow * 4u);
+          uint highSrv = dynamicMipTable.Load(mipHigh * 4u);
+          TextureCube<float4> lowCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(lowSrv)];
+          TextureCube<float4> highCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(highSrv)];
+          float3 materialDirection = CasimirCubeDirection(
+              materialReflection, (materialEnvFlags & 32u) != 0u);
+          materialSpecular = lerp(
+              lowCube.SampleLevel(
+                  CasimirLinearClamp, materialDirection, 0.0).rgb,
+              highCube.SampleLevel(
+                  CasimirLinearClamp, materialDirection, 0.0).rgb,
+              frac(dynLod));
+        } else {
+          TextureCube<float4> materialCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(materialCubeSrv)];
+          materialSpecular = materialCube.SampleLevel(
+              CasimirLinearClamp,
+              CasimirCubeDirection(
+                  materialReflection, (materialEnvFlags & 32u) != 0u),
+              materialLod).rgb;
         }
-        TextureCube<float4> materialCube = ResourceDescriptorHeap[
-            NonUniformResourceIndex(materialCubeSrv)];
-        materialSpecular = materialCube.SampleLevel(
-            CasimirLinearClamp,
-            CasimirCubeDirection(
-                materialReflection, (materialEnvFlags & 32u) != 0u),
-            dynamicMipTableSrv != 0u ? 0.0 : materialLod).rgb;
         if (clearcoat > 0.01) {
           uint clearcoatCubeSrv = materialCubeSrv;
           if (dynamicMipTableSrv != 0u) {
@@ -552,7 +574,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       }
     }
   }
-  if (envMapSrv != 0u) {
+  if (envMapSrv != 0u && !hasMaterialEnvMap) {
     float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
     float3 reflectionDirection = reflect(-viewDirection, normal);
     float3 environmentSpecularDirection = normalize(

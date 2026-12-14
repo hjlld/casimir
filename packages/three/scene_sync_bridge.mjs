@@ -3972,8 +3972,56 @@ export class SceneSyncBridge {
         for (const entry of entries) entry.changed = false;
       }
     }
+    let pendingTlasUpdate = null;
     if (anyChanged) {
       this._writeInstanceTableFast(previous.entries);
+      if (this._rtTlas) {
+        const tlasInstances = [];
+        const materialFlagsByIndex = new Map(
+          (previous.materialBindings ?? []).map(
+            (binding) => [binding.materialIndex, binding.flags],
+          ),
+        );
+        for (const entry of previous.entries) {
+          const materialFlags = Number(
+            materialFlagsByIndex.get(entry.materialIndex) ??
+            entry.materialFlags ??
+            0,
+          ) >>> 0;
+          const alphaMode = (materialFlags >> 2) & 3;
+          if (!entry.rtBlas || alphaMode !== 0) continue;
+          tlasInstances.push({
+            blas: entry.rtBlas,
+            instanceId: entry.instanceIndex,
+            mask: entry.isDeformedMesh ? 0x02 : 0xFF,
+            flags: 0,
+            transform: [
+              entry.world[0], entry.world[4], entry.world[8],
+              entry.world[12],
+              entry.world[1], entry.world[5], entry.world[9],
+              entry.world[13],
+              entry.world[2], entry.world[6], entry.world[10],
+              entry.world[14],
+            ],
+          });
+        }
+        let signature = (2166136261 ^ tlasInstances.length) >>> 0;
+        for (const instance of tlasInstances) {
+          const transformHash = numericTransformHash(
+            instance.transform,
+            instance.instanceId,
+          );
+          signature = Math.imul(
+            signature ^ transformHash ^ (Number(instance.mask) >>> 0),
+            16777619,
+          ) >>> 0;
+        }
+        pendingTlasUpdate = {
+          tlas: this._rtTlas,
+          instances: tlasInstances,
+          signature,
+        };
+      }
     }
     const currentCamera = cameraFrame(
       camera,
@@ -4003,10 +4051,15 @@ export class SceneSyncBridge {
     this._syncPhaseMs.materials = 0;
     this._syncPhaseMs.overlays = 0;
     this._syncPhaseMs.total = 0;
+    const tableState = pendingTlasUpdate
+      ? { ...previous.tableState, tlasUpdate: pendingTlasUpdate }
+      : previous.tableState;
     const frame = {
       ...previous,
       cameraState: currentCamera,
       frameIndex: this._frameIndex,
+      tlasUpdate: pendingTlasUpdate,
+      tableState,
       syncPhaseMs: { ...this._syncPhaseMs },
       steadyFastPathActive: true,
       transformOnlyFastPath: true,
@@ -4019,6 +4072,54 @@ export class SceneSyncBridge {
     this._lastFrame = frame;
     this._transformOnlyFrames++;
     return frame;
+  }
+
+  forceTlasUpdate(frame = this._lastFrame) {
+    if (!this._rtTlas || !frame?.entries?.length) return null;
+    const materialFlagsByIndex = new Map(
+      (frame.materialBindings ?? []).map(
+        (binding) => [binding.materialIndex, binding.flags],
+      ),
+    );
+    const tlasInstances = [];
+    for (const entry of frame.entries) {
+      const materialFlags = Number(
+        materialFlagsByIndex.get(entry.materialIndex) ??
+        entry.materialFlags ??
+        0,
+      ) >>> 0;
+      const alphaMode = (materialFlags >> 2) & 3;
+      if (!entry.rtBlas || alphaMode !== 0) continue;
+      tlasInstances.push({
+        blas: entry.rtBlas,
+        instanceId: entry.instanceIndex,
+        mask: entry.isDeformedMesh ? 0x02 : 0xFF,
+        flags: 0,
+        transform: [
+          entry.world[0], entry.world[4], entry.world[8], entry.world[12],
+          entry.world[1], entry.world[5], entry.world[9], entry.world[13],
+          entry.world[2], entry.world[6], entry.world[10], entry.world[14],
+        ],
+      });
+    }
+    if (!tlasInstances.length) return null;
+    let signature = (2166136261 ^ tlasInstances.length) >>> 0;
+    for (const instance of tlasInstances) {
+      const transformHash = numericTransformHash(
+        instance.transform,
+        instance.instanceId,
+      );
+      signature = Math.imul(
+        signature ^ transformHash ^ (Number(instance.mask) >>> 0),
+        16777619,
+      ) >>> 0;
+    }
+    this._rtTlasSignature = signature;
+    return {
+      tlas: this._rtTlas,
+      instances: tlasInstances,
+      signature,
+    };
   }
 
   _writeInstanceTableFast(entries) {

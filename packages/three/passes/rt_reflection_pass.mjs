@@ -105,6 +105,70 @@ float4 CasimirLoadReprojectedReflectionHistory(
   return historySample;
 }
 
+float3 CasimirEvalHitEnvironment(
+    ByteAddressBuffer frame,
+    CasimirRtInstanceMeta meta,
+    float3 normal,
+    float3 reflectionDirection,
+    float roughness) {
+  uint materialExtSrv = frame.Load(1104u);
+  if (materialExtSrv != 0u) {
+    ByteAddressBuffer extensions = ResourceDescriptorHeap[
+        NonUniformResourceIndex(materialExtSrv)];
+    uint extOffset = meta.materialIndex * 64u;
+    uint envFlags = extensions.Load(extOffset + 56u);
+    uint envSrv = extensions.Load(extOffset + 52u);
+    if ((envFlags & 1u) != 0u && envSrv != 0u) {
+      float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
+      if ((envFlags & 2u) != 0u) {
+        uint dynamicMipTableSrv = (envFlags >> 16u) & 0xffffu;
+        float3 envDirection = reflectionDirection;
+        if ((envFlags & 32u) != 0u) envDirection.x = -envDirection.x;
+        if (dynamicMipTableSrv != 0u) {
+          ByteAddressBuffer dynamicMipTable = ResourceDescriptorHeap[
+              NonUniformResourceIndex(dynamicMipTableSrv)];
+          float dynLod =
+              saturate(roughness) * saturate(roughness) * 5.0;
+          uint mipLow = min((uint)floor(dynLod), 8u);
+          uint mipHigh = min(mipLow + 1u, 8u);
+          TextureCube<float4> lowCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(dynamicMipTable.Load(mipLow * 4u))];
+          TextureCube<float4> highCube = ResourceDescriptorHeap[
+              NonUniformResourceIndex(dynamicMipTable.Load(mipHigh * 4u))];
+          return lerp(
+              lowCube.SampleLevel(
+                  CasimirLinearClamp, envDirection, 0.0).rgb,
+              highCube.SampleLevel(
+                  CasimirLinearClamp, envDirection, 0.0).rgb,
+              frac(dynLod)) * envIntensity;
+        }
+        TextureCube<float4> materialCube = ResourceDescriptorHeap[
+            NonUniformResourceIndex(envSrv)];
+        return materialCube.SampleLevel(
+            CasimirLinearClamp,
+            envDirection,
+            saturate(roughness) * 5.0).rgb * envIntensity;
+      }
+      Texture2D<float4> materialTexture = ResourceDescriptorHeap[
+          NonUniformResourceIndex(envSrv)];
+      float2 uv = float2(
+          atan2(reflectionDirection.z, reflectionDirection.x) /
+              6.28318530718 + 0.5,
+          0.5 - asin(clamp(reflectionDirection.y, -1.0, 1.0)) /
+              3.14159265359);
+      return materialTexture.SampleLevel(
+          CasimirLinearClamp, uv, saturate(roughness) * 5.0).rgb *
+          envIntensity;
+    }
+  }
+  float3 sampleDirection = reflectionDirection;
+  if (dot(normal, reflectionDirection) < -0.999) {
+    float3 tangent = CasimirOrthogonal(normal);
+    sampleDirection = normalize(normal + tangent * 1.0e-4);
+  }
+  return CasimirRtSampleEnvironment(frame, sampleDirection, roughness);
+}
+
 float3 CasimirRtReflection(
     ByteAddressBuffer frame,
     uint2 pixel,
@@ -129,17 +193,21 @@ float3 CasimirRtReflection(
     current[pixel] = float4(0.0, 0.0, 0.0, 0.0);
     return 0.0;
   }
-  radiance = float3(0.18, 0.23, 0.28) * 0.65;
   hitDistance = 1000.0;
   float3 reflected = reflect(-viewDirection, normal);
-  float random = CasimirRandom3d(
-      pixel, frame.Load(488u), 0xB5297A4Du).y;
-  float3 tangent = CasimirOrthogonal(reflected);
-  float3 bitangent = normalize(cross(reflected, tangent));
-  float coneAngle = roughness * roughness * 0.72;
-  float2 disk = float2(cos(random * 6.2831853), sin(random * 6.2831853)) *
-      sqrt(frac(random * 5.17)) * coneAngle;
-  float3 direction = normalize(reflected + tangent * disk.x + bitangent * disk.y);
+  float3 direction = reflected;
+  if (roughness >= 0.08) {
+    float random = CasimirRandom3d(
+        pixel, frame.Load(488u), 0xB5297A4Du).y;
+    float3 tangent = CasimirOrthogonal(reflected);
+    float3 bitangent = normalize(cross(reflected, tangent));
+    float coneAngle = roughness * roughness * 0.72;
+    float2 disk = float2(
+        cos(random * 6.2831853), sin(random * 6.2831853)) *
+        sqrt(frac(random * 5.17)) * coneAngle;
+    direction = normalize(
+        reflected + tangent * disk.x + bitangent * disk.y);
+  }
   RaytracingAccelerationStructure accel =
       ResourceDescriptorHeap[NonUniformResourceIndex(tlasSrv)];
   RayDesc ray = { worldPosition + normal * 0.018, 0.015, direction, 80.0 };
@@ -162,13 +230,32 @@ float3 CasimirRtReflection(
         CasimirEvalHitEmissive(frame, meta, primitive, barycentrics),
         12.0.xxx);
     float3 hitNormal = CasimirEvalHitNormal(
-        frame, meta, primitive, barycentrics);
+        frame, meta, primitive, barycentrics, direction);
     float3 hitPosition = worldPosition + direction * query.CommittedRayT();
-    radiance = hitEmissive + CasimirEvalHitDirect(
-        frame, hitPosition, hitNormal, hitAlbedo, true, rayMask);
+    float4 hitGroup = CasimirHitMaterialGroup(frame, meta, 2u);
+    float hitMetallic = saturate(hitGroup.y);
+    float hitRoughness = saturate(hitGroup.x);
+    float3 hitF0 = lerp(0.04.xxx, hitAlbedo, hitMetallic);
+    float3 hitDiffuseEnvironment = CasimirEvalHitEnvironment(
+        frame, meta, hitNormal, hitNormal, 1.0);
+    float3 hitSpecularEnvironment = CasimirEvalHitEnvironment(
+        frame,
+        meta,
+        hitNormal,
+        reflect(-direction, hitNormal),
+        hitRoughness);
+    float3 hitEnvironmentIbl =
+        hitAlbedo * (1.0 - hitMetallic) * hitDiffuseEnvironment +
+        hitF0 * hitSpecularEnvironment;
+    radiance = hitEmissive +
+        CasimirEvalHitDirect(
+            frame, hitPosition, hitNormal, hitAlbedo, true, rayMask) +
+        hitEnvironmentIbl;
+  } else {
+    radiance = CasimirRtSampleEnvironment(frame, direction, roughness);
   }
   float historyWeight = asfloat(frame.Load(484u));
-  float4 history = float4(radiance, hitDistance);
+  float4 history = float4(radiance, 1.0);
   float validHistoryWeight = 0.0;
   if (historyWeight > 0.0) {
     bool historyValid = false;
@@ -179,18 +266,12 @@ float3 CasimirRtReflection(
       validHistoryWeight = historyWeight;
     }
   }
-  float temporalWeight =
-      (roughness < 0.24 ? 0.88 : 0.76) * validHistoryWeight;
+  float temporalWeight = roughness < 0.08
+      ? 0.0
+      : (roughness < 0.24 ? 0.72 : 0.62) * validHistoryWeight;
   radiance = lerp(radiance, history.rgb, temporalWeight);
-  radiance = min(radiance, 8.0);
-  current[pixel] = float4(radiance, hitDistance);
-  float nDotV = max(dot(normal, viewDirection), 1.0e-4);
-  float3 fresnel = f0 + (max(
-      float3(1.0 - roughness, 1.0 - roughness, 1.0 - roughness), f0) - f0) *
-      pow(1.0 - nDotV, 5.0);
-  float horizon = CasimirHorizonSpecularOcclusion(
-      normal, viewDirection, roughness, ao);
-  float roughnessResponse = 1.0 - smoothstep(0.30, 0.48, roughness);
-  return radiance * fresnel * horizon * roughnessResponse;
+  radiance = min(radiance, 12.0);
+  current[pixel] = float4(radiance, 1.0);
+  return radiance;
 }
 `;
