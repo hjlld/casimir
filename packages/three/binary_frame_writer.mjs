@@ -6,7 +6,7 @@ const UPDATE_BLAS_BYTES = 36;
 const READBACK_BUFFER_BYTES = 16;
 const UPDATE_TLAS_BASE_BYTES = 12;
 const TLAS_INSTANCE_BYTES = 64;
-const BEGIN_RENDER_PASS_BYTES = 124;
+const BEGIN_RENDER_PASS_BYTES = 132;
 const DISPATCH_COMPUTE_BYTES = 340;
 const DISPATCH_MESH_BYTES = 276;
 const EXECUTE_INDIRECT_BYTES = 288;
@@ -238,6 +238,8 @@ export class BinaryFrameCommandWriter {
     this.writeU32(0);
     this.writeU32(0);
     this.writeU32(0);
+    this.writeU32(desc?.stencil?.loadOp === 'clear' ? 1 : 0);
+    this.writeU32(Number(desc?.stencil?.clear ?? 0) & 0xFF);
     this._finish(CASIMIR_GPU_FRAME_OP.BEGIN_RENDER_PASS, offset, BEGIN_RENDER_PASS_BYTES);
     return this;
   }

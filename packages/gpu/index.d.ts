@@ -166,6 +166,7 @@ export type CasimirTextureFormat =
   | 'rg32uint'
   | 'r8uint'
   | 'depth32float'
+  | 'depth32float-stencil8'
   | 'bc1-unorm'
   | 'bc1-unorm-srgb'
   | 'bc3-unorm'

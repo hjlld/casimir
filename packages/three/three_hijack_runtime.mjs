@@ -608,13 +608,6 @@ function inspectSceneEligibility(
       if (!isObject(material) || material.visible === false ||
           seenMaterials.has(material)) continue;
       seenMaterials.add(material);
-      if (material.stencilWrite === true) {
-        addUnsupported(
-          'StencilWrite',
-          'Stencil buffer write passes run on native WebGL/WebGPU',
-          objectType,
-        );
-      }
       const customShader =
         material.isShaderMaterial === true ||
         material.isRawShaderMaterial === true;

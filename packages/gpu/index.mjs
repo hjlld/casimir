@@ -72,6 +72,59 @@ function unwrap(res) {
   return typeof res === 'number' ? res : 0;
 }
 
+function normalizeStencilCompare(value, fallback = 'always') {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const numeric = Math.trunc(value);
+    if (numeric >= 1 && numeric <= 8) return numeric;
+    if (numeric >= 512 && numeric <= 519) return numeric - 511;
+  }
+  const names = {
+    never: 1,
+    less: 2,
+    equal: 3,
+    'less-equal': 4,
+    lessequal: 4,
+    greater: 5,
+    'not-equal': 6,
+    notequal: 6,
+    'greater-equal': 7,
+    greaterequal: 7,
+    always: 8,
+  };
+  return names[String(value ?? fallback).toLowerCase()] ?? 8;
+}
+
+function normalizeStencilOp(value, fallback = 'keep') {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const numeric = Math.trunc(value);
+    if (numeric >= 1 && numeric <= 8) return numeric;
+    const threeOps = {
+      0: 2,
+      7680: 1,
+      7681: 3,
+      7682: 4,
+      7683: 5,
+      5386: 6,
+      34055: 7,
+      34056: 8,
+    };
+    if (threeOps[numeric] !== undefined) return threeOps[numeric];
+  }
+  const names = {
+    keep: 1,
+    zero: 2,
+    replace: 3,
+    increment: 4,
+    'increment-clamp': 4,
+    decrement: 5,
+    'decrement-clamp': 5,
+    invert: 6,
+    'increment-wrap': 7,
+    'decrement-wrap': 8,
+  };
+  return names[String(value ?? fallback).toLowerCase()] ?? 1;
+}
+
 function makeResource(raw, kind, handle) {
   let destroyed = false;
   return {
@@ -630,6 +683,21 @@ export function requestCasimirGpuDevice() {
         depthBias: Math.trunc(Number(desc.depthBias) || 0),
         slopeScaledDepthBias: Number(desc.slopeScaledDepthBias) || 0,
         depthBiasClamp: Number(desc.depthBiasClamp) || 0,
+        colorWrite: desc.colorWrite !== false,
+        disableColorWrite: desc.disableColorWrite === true,
+        stencilEnable: !!(desc.stencilEnable ?? desc.stencilWrite),
+        stencilWrite: desc.stencilWrite === true,
+        stencilReadMask: Number(desc.stencilReadMask ?? 0xFF) & 0xFF,
+        stencilWriteMask: Number(desc.stencilWriteMask ?? 0xFF) & 0xFF,
+        stencilRef: Number(desc.stencilRef ?? 0) & 0xFF,
+        stencilFunc: normalizeStencilCompare(
+          desc.stencilFunc ?? desc.depthCompare, 'always'),
+        stencilFailOp: normalizeStencilOp(
+          desc.stencilFailOp ?? desc.stencilFail, 'keep'),
+        stencilDepthFailOp: normalizeStencilOp(
+          desc.stencilDepthFailOp ?? desc.stencilZFail, 'keep'),
+        stencilPassOp: normalizeStencilOp(
+          desc.stencilPassOp ?? desc.stencilZPass, 'keep'),
       }) : 0;
       return makeResource(raw, 'pipeline', h);
     },
@@ -711,6 +779,11 @@ export function requestCasimirGpuDevice() {
               loadOp: desc.depth.loadOp || 'load',
               clear: desc.depth.clear ?? 1,
             } : null,
+            stencil: {
+              loadOp: desc.stencil?.loadOp ?? desc.stencilLoadOp ?? 'load',
+              clear: Number(
+                desc.stencil?.clear ?? desc.stencilClear ?? 0) & 0xFF,
+            },
             vrs: desc.vrs ? {
               texture: unwrap(desc.vrs.texture),
               baseRate: desc.vrs.baseRate || '1x1',

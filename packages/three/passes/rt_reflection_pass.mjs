@@ -62,6 +62,9 @@ float4 CasimirLoadReprojectedReflectionHistory(
     uint2 pixel,
     float3 centerNormal,
     float centerRoughness,
+    float3 worldPosition,
+    float3 viewDirection,
+    float currentHitDistance,
     out bool historyValid) {
   historyValid = false;
   uint2 screenSize = asuint(frame.Load2(224u));
@@ -76,12 +79,25 @@ float4 CasimirLoadReprojectedReflectionHistory(
   float2 motion = motionVectors.Load(int3(pixel, 0)).rg;
   float2 currentUv = (float2(pixel) + 0.5) / max(float2(screenSize), 1.0);
   float2 previousUv = currentUv + motion;
+  float3 virtualPosition =
+      worldPosition - viewDirection * min(currentHitDistance, 500.0);
+  float4 virtualClip = mul(
+      float4(virtualPosition, 1.0), LoadMatrix(frame, 576u));
+  float2 virtualNdc =
+      virtualClip.xy / max(abs(virtualClip.w), 1.0e-6);
+  float2 virtualPrevUv =
+      float2(virtualNdc.x * 0.5 + 0.5, 0.5 - virtualNdc.y * 0.5);
+  float virtualHistoryWeight =
+      1.0 - smoothstep(0.35, 0.48, centerRoughness);
+  float2 historyUv = lerp(
+      previousUv, virtualPrevUv, virtualHistoryWeight);
   historyValid =
       !any(previousUv < 0.0) && !any(previousUv > 1.0) &&
+      !any(historyUv < 0.0) && !any(historyUv > 1.0) &&
       length(motion) <= 0.08;
   if (!historyValid) return float4(0.0, 0.0, 0.0, 0.0);
   int2 previousPixel = clamp(
-      (int2)(previousUv * float2(screenSize)),
+      (int2)(historyUv * float2(screenSize)),
       int2(0, 0),
       int2(screenSize) - 1);
   float centerDepth = depthTexture.Load(int3(pixel, 0));
@@ -95,11 +111,16 @@ float4 CasimirLoadReprojectedReflectionHistory(
   float4 historySample = history.Load(int3(previousPixel, 0));
   float previousRoughness =
       clamp(previousNormalRough.z, 0.12, 1.0);
+  float previousHitDistance = max(0.0, historySample.a - 1.0);
+  float relativeHitDelta =
+      abs(previousHitDistance - currentHitDistance) /
+      max(max(previousHitDistance, currentHitDistance), 0.25);
   historyValid =
       previousDepth > 0.0 &&
       relativeDepth <= 0.05 &&
       dot(centerNormal, previousNormal) >= 0.85 &&
       historySample.a > 0.0 &&
+      relativeHitDelta <= 0.20 &&
       abs(previousRoughness - centerRoughness) <= 0.15;
   if (!historyValid) return float4(0.0, 0.0, 0.0, 0.0);
   return historySample;
@@ -263,7 +284,8 @@ float3 CasimirRtReflection(
   if (historyWeight > 0.0) {
     bool historyValid = false;
     float4 reprojectedHistory = CasimirLoadReprojectedReflectionHistory(
-        frame, pixel, normal, roughness, historyValid);
+        frame, pixel, normal, roughness, worldPosition, viewDirection,
+        hitDistance, historyValid);
     if (historyValid) {
       history = reprojectedHistory;
       validHistoryWeight = historyWeight;
@@ -274,7 +296,7 @@ float3 CasimirRtReflection(
       : (roughness < 0.24 ? 0.72 : 0.62) * validHistoryWeight;
   radiance = lerp(radiance, history.rgb, temporalWeight);
   radiance = min(radiance, 12.0);
-  current[pixel] = float4(radiance, 1.0);
+  current[pixel] = float4(radiance, hitDistance + 1.0);
   return radiance;
 }
 `;

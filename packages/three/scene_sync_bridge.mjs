@@ -67,6 +67,72 @@ const TIER_A_MATERIALS = new Set(
 const TIER_A_CAMERAS = new Set(
   tierACapabilityManifest.supported?.cameras ?? [],
 );
+const STENCIL_COMPARE = new Map([
+  [512, 1], [513, 2], [514, 3], [515, 4],
+  [516, 5], [517, 6], [518, 7], [519, 8],
+]);
+const STENCIL_OPERATION = new Map([
+  [0, 2], [7680, 1], [7681, 3], [7682, 4], [7683, 5],
+  [5386, 6], [34055, 7], [34056, 8],
+]);
+const clearStencilCallbacks = new WeakMap();
+
+function callsClearStencil(callback) {
+  if (typeof callback !== 'function') return false;
+  const cached = clearStencilCallbacks.get(callback);
+  if (cached !== undefined) return cached;
+  let cleared = false;
+  try {
+    callback.call(null, {
+      clearStencil() {
+        cleared = true;
+      },
+    });
+  } catch {
+    // Most callbacks use other renderer methods before reaching
+    // clearStencil. The source check below remains a side-effect-free hint.
+  }
+  if (!cleared) {
+    try {
+      cleared = /\.clearStencil\s*\(/.test(Function.prototype.toString.call(callback));
+    } catch {
+      cleared = false;
+    }
+  }
+  clearStencilCallbacks.set(callback, cleared);
+  return cleared;
+}
+
+function stencilStateFor(object, material) {
+  const numeric = (value, fallback) => {
+    const converted = Number(value);
+    return Number.isFinite(converted) ? Math.trunc(converted) : fallback;
+  };
+  return {
+    renderOrder: Number(object?.renderOrder) || 0,
+    colorWrite: material?.colorWrite !== false,
+    depthTest: material?.depthTest !== false,
+    depthWrite: material?.depthWrite !== false,
+    side: numeric(material?.side, 0),
+    stencilWrite: material?.stencilWrite === true,
+    stencilRef: numeric(material?.stencilRef, 0) & 0xFF,
+    stencilFuncMask: numeric(material?.stencilFuncMask, 0xFF) & 0xFF,
+    stencilWriteMask: numeric(material?.stencilWriteMask, 0xFF) & 0xFF,
+    stencilFunc: STENCIL_COMPARE.get(
+      numeric(material?.stencilFunc, 519),
+    ) ?? 8,
+    stencilFailOp: STENCIL_OPERATION.get(
+      numeric(material?.stencilFail, 7680),
+    ) ?? 1,
+    stencilDepthFailOp: STENCIL_OPERATION.get(
+      numeric(material?.stencilZFail, 7680),
+    ) ?? 1,
+    stencilPassOp: STENCIL_OPERATION.get(
+      numeric(material?.stencilZPass, 7680),
+    ) ?? 1,
+    clearStencilAfter: callsClearStencil(object?.onAfterRender),
+  };
+}
 
 function hasTextureSrv(config) {
   return !!config && typeof config === 'object' &&
@@ -150,7 +216,9 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   if (explicit) {
     return (
       (Number(explicit.flags) >>> 0) |
-      (material?.depthTest === false
+      (material?.depthTest === false &&
+       material?.colorWrite !== false &&
+       material?.stencilWrite !== true
         ? MATERIAL_FLAG.DEPTH_TEST_DISABLED
         : 0)
     ) >>> 0;
@@ -177,7 +245,9 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   } else {
     flags |= ALPHA_MODE_OPAQUE << MATERIAL_FLAG.ALPHA_SHIFT;
   }
-  if (material?.depthTest === false) {
+  if (material?.depthTest === false &&
+      material?.colorWrite !== false &&
+      material?.stencilWrite !== true) {
     flags |= MATERIAL_FLAG.DEPTH_TEST_DISABLED;
   }
   if (isForwardDecalMaterial(material)) {
@@ -4552,6 +4622,39 @@ export class SceneSyncBridge {
       ((materialFlagsByIndex.get(entry.materialIndex) ?? 0) &
         MATERIAL_FLAG.DEPTH_TEST_DISABLED) !== 0
     ).length;
+    const hasStencilMaterials = entries.some(
+      (entry) => entry.stencilWrite === true,
+    );
+    const stencilPassEntries = hasStencilMaterials
+      ? entries
+        .filter((entry) => {
+          if (entry.stencilWrite === true) return true;
+          const flags =
+            materialFlagsByIndex.get(entry.materialIndex) ?? 0;
+          return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
+            ALPHA_MODE_OPAQUE;
+        })
+        .map((entry) => {
+          const base = geometryTables.unique.get(entry.geometry);
+          const lod = base?.lods?.[0];
+          return {
+            originalIndex: entry.instanceIndex,
+            renderOrder: entry.renderOrder,
+            instanceIndex: entry.instanceIndex,
+            meshletBase: (
+              (base?.meshletBase ?? 0) + (lod?.meshletOffset ?? 0)
+            ) >>> 0,
+            meshletCount: (
+              lod?.meshletCount ?? base?.meshletCount ?? 0
+            ) >>> 0,
+            stencilState: { ...entry.stencilState },
+            clearStencilAfter: entry.clearStencilAfter === true,
+          };
+        })
+        .sort((left, right) =>
+          left.renderOrder - right.renderOrder ||
+          left.originalIndex - right.originalIndex)
+      : [];
     const overlaysStarted = performance.now();
     const overlayTables = this._writeOverlayTables(particles, lineSegments);
     this._syncPhaseMs.overlays = performance.now() - overlaysStarted;
@@ -4611,6 +4714,8 @@ export class SceneSyncBridge {
       alphaCutoutInstanceCount,
       unlitInstanceCount,
       noDepthInstanceCount,
+      hasStencilMaterials,
+      stencilPassEntries,
       physicalMaterialCount,
       uvTransformMaterialCount,
       environmentMaterialPendingCount,
@@ -5190,6 +5295,12 @@ export class SceneSyncBridge {
       instanceColor = 0xffffffff,
     }) => {
       if (material?.visible === false) return;
+      if (material?.isShadowMaterial === true ||
+          isShadowOnlyMaterial(material)) {
+        // Raster Layer 1 has no shadow map. Emitting ShadowMaterial as an
+        // opaque G-Buffer slab would replace the scene background with black.
+        return;
+      }
       if (!geometry || !material) {
         this._unsupportedFeature(
           !material ? 'Material' : 'Geometry',
@@ -5260,6 +5371,7 @@ export class SceneSyncBridge {
       const aabbMax = bounds?.max
         ? [finite(bounds.max.x), finite(bounds.max.y), finite(bounds.max.z), 0]
         : [1, 1, 1, 0];
+      const stencilState = stencilStateFor(object, material);
       const entry = {
         object,
         geometry,
@@ -5275,6 +5387,8 @@ export class SceneSyncBridge {
           transposeColumnMajor(invertColumnMajor(world), true),
         material,
         materialIndex: this._material(material),
+        ...stencilState,
+        stencilState,
         aabbMin,
         aabbMax,
         changed,
@@ -5284,7 +5398,9 @@ export class SceneSyncBridge {
         morphTargetInfluencesActive: morph?.active === true,
         instanceFlags:
           explicitInstanceFlags(object, material) |
-          (material.depthTest === false
+          (material.depthTest === false &&
+           material.colorWrite !== false &&
+           material.stencilWrite !== true
             ? INSTANCE_FLAG.DEPTH_TEST_DISABLED
             : 0) |
           (deformed ? INSTANCE_FLAG.DYNAMIC_RECEIVER : 0),
@@ -6035,6 +6151,8 @@ export class SceneSyncBridge {
       ).length,
       transparentInstanceCount:
         tableState?.transparentInstanceCount ?? 0,
+      hasStencilMaterials: tableState?.hasStencilMaterials === true,
+      stencilPassEntries: tableState?.stencilPassEntries ?? [],
       surfaceDecalCount: tableState?.surfaceDecalCount ?? 0,
       wireframeInstanceCount: tableState?.wireframeInstanceCount ?? 0,
       noDepthInstanceCount: tableState?.noDepthInstanceCount ?? 0,

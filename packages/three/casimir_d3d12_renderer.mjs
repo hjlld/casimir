@@ -569,7 +569,8 @@ void MSMain(in uint3 groupId : SV_GroupID,
   ByteAddressBuffer visible =
       ResourceDescriptorHeap[NonUniformResourceIndex(visibleSrv)];
   uint visibleCount = visible.Load(12u);
-  uint visibleIndex = groupId.y * 65535u + groupId.x;
+  uint visibleIndex =
+      groupId.y * 65535u + groupId.x + gParams[1].z;
   bool inBounds = (visibleCount == 0u) || (visibleIndex < visibleCount);
   uint2 pair = inBounds ? visible.Load2(16u + visibleIndex * 8u) : uint2(0u, 0u);
   uint vertexOffset = 0u;
@@ -3366,12 +3367,20 @@ export class CasimirD3D12Renderer {
     this._pipelineWarmupExpected = 0;
     this._targetWidth = 0;
     this._targetHeight = 0;
+    this._depthStencil = null;
+    this._stencilPsoCache = new Map();
+    this._stencilPairsBuffer = null;
+    this._stencilPairsSrv = 0;
+    this._stencilPairsBytes = 0;
+    this._stencilBatches = [];
+    this._stencilPathActive = false;
     this._frameIndex = 0;
     this._historyParity = 0;
     this._historyConvergence = 0;
     this._stats = {
       framesExecuted: 0,
       errorSeq: 0,
+      stencilPathActive: false,
       binaryFastPath: false,
       submitResult: false,
       visibleMeshlets: 0,
@@ -8060,6 +8069,7 @@ export class CasimirD3D12Renderer {
       this._rt2,
       this._rt3,
       this._depth,
+      this._depthStencil,
       this._lightingOut,
       this._compositeOut,
       this._dlssColorOut,
@@ -8111,6 +8121,7 @@ export class CasimirD3D12Renderer {
     this._rt2 = null;
     this._rt3 = null;
     this._depth = null;
+    this._depthStencil = null;
     this._lightingOut = null;
     this._compositeOut = null;
     this._arrayZeroTexture = null;
@@ -8692,7 +8703,15 @@ export class CasimirD3D12Renderer {
     view.setUint32(FRAME_OFFSET.rt1Srv, this._descriptorIndex(this._rt1, 'srv'), true);
     view.setUint32(FRAME_OFFSET.rt2Srv, this._descriptorIndex(this._rt2, 'srv'), true);
     view.setUint32(FRAME_OFFSET.rt3Srv, this._descriptorIndex(this._rt3, 'srv'), true);
-    view.setUint32(FRAME_OFFSET.depthSrv, this._descriptorIndex(this._depth, 'srv'), true);
+    const activeDepth = frame?.hasStencilMaterials === true &&
+        this._depthStencil
+      ? this._depthStencil
+      : this._depth;
+    view.setUint32(
+      FRAME_OFFSET.depthSrv,
+      this._descriptorIndex(activeDepth, 'srv'),
+      true,
+    );
     view.setUint32(
       FRAME_OFFSET.presentFlipY,
       ((this._presentationBackend === 'webgl2' ? 1 : 0) |
@@ -8948,7 +8967,10 @@ export class CasimirD3D12Renderer {
     if (this._scenePassTier === 'raster_light') renderFlags |= 8;
     if (this._enableVolumetric) renderFlags |= 16;
     if (this._bloomActiveThisFrame) renderFlags |= 32;
-    if (this.localClippingEnabled === true) renderFlags |= 64;
+    if (this.localClippingEnabled === true ||
+        Number(frame?.clippingGroupCount || 0) > 0) {
+      renderFlags |= 64;
+    }
     view.setUint32(FRAME_OFFSET.renderFlags, renderFlags, true);
     this._lastLocalClipDiag = {
       localClippingEnabled: this.localClippingEnabled === true,
@@ -9453,6 +9475,167 @@ export class CasimirD3D12Renderer {
     commandList.endRenderPass();
   }
 
+  _stencilPipelineKey(state) {
+    return [
+      'depth32float-stencil8',
+      state.side === 1 ? 'front' : state.side === 2 ? 'none' : 'back',
+      state.depthTest ? 1 : 0,
+      state.depthWrite ? 1 : 0,
+      state.colorWrite ? 1 : 0,
+      state.stencilWrite ? 1 : 0,
+      state.stencilFuncMask,
+      state.stencilWriteMask,
+      state.stencilFunc,
+      state.stencilFailOp,
+      state.stencilDepthFailOp,
+      state.stencilPassOp,
+      state.stencilRef,
+    ].join(':');
+  }
+
+  _stencilPipeline(key, state) {
+    const cached = this._stencilPsoCache.get(key);
+    if (cached) return cached;
+    const cullMode = state.side === 1
+      ? 'front'
+      : state.side === 2 ? 'none' : 'back';
+    const pipeline = this._gpu.createMeshPipeline({
+      meshShader: this._compileModules.mesh,
+      pixelShader: this._compileModules.pbr,
+      colorFormats: ['rgba16float', 'rgba16float', 'rgba16float', 'rgba16float'],
+      depthFormat: 'depth32float-stencil8',
+      blendMode: 'replace',
+      cullMode,
+      depthWrite: state.depthWrite,
+      depthCompare: state.depthTest ? 'greater' : 'always',
+      colorWrite: state.colorWrite,
+      stencilEnable: state.stencilWrite,
+      stencilReadMask: state.stencilFuncMask,
+      stencilWriteMask: state.stencilWriteMask,
+      stencilFunc: state.stencilFunc,
+      stencilFailOp: state.stencilFailOp,
+      stencilDepthFailOp: state.stencilDepthFailOp,
+      stencilPassOp: state.stencilPassOp,
+      stencilRef: state.stencilRef,
+    });
+    this._stencilPsoCache.set(key, pipeline);
+    return pipeline;
+  }
+
+  _prepareStencilFrame(frame) {
+    const active = frame?.hasStencilMaterials === true;
+    this._stencilPathActive = active;
+    this._stats.stencilPathActive = active;
+    this._stencilBatches = [];
+    if (!active) return;
+    if (!this._depthStencil) {
+      this._depthStencil = this._createTexture(
+        this._targetWidth,
+        this._targetHeight,
+        'depth32float-stencil8',
+        CASIMIR_TEXTURE_USAGE.SAMPLED |
+          CASIMIR_TEXTURE_USAGE.DEPTH_STENCIL,
+      );
+    }
+    const records = Array.isArray(frame?.stencilPassEntries)
+      ? frame.stencilPassEntries
+      : [];
+    let totalPairs = 0;
+    for (const record of records) {
+      totalPairs += Math.max(0, Number(record?.meshletCount || 0) | 0);
+    }
+    const bytes = 16 + totalPairs * 8;
+    const data = new Uint32Array(bytes / 4);
+    data[0] = totalPairs >>> 0;
+    data[1] = 1;
+    data[2] = 1;
+    data[3] = totalPairs >>> 0;
+    let pairIndex = 0;
+    let pairStart = 0;
+    let batch = null;
+    const flush = () => {
+      if (!batch) return;
+      this._stencilBatches.push(batch);
+      batch = null;
+    };
+    for (const record of records) {
+      const count = Math.max(0, Number(record?.meshletCount || 0) | 0);
+      if (count <= 0) continue;
+      const state = record.stencilState ?? {};
+      const key = this._stencilPipelineKey(state);
+      if (batch && (batch.key !== key || batch.clearStencilAfter)) flush();
+      if (!batch) {
+        batch = {
+          key,
+          pipeline: this._stencilPipeline(key, state),
+          pairStart,
+          pairCount: 0,
+          clearStencilAfter: false,
+        };
+      }
+      const instanceIndex = Number(record.instanceIndex) >>> 0;
+      const meshletBase = Number(record.meshletBase) >>> 0;
+      for (let meshlet = 0; meshlet < count; meshlet++) {
+        const target = 4 + pairIndex * 2;
+        data[target] = instanceIndex;
+        data[target + 1] = (meshletBase + meshlet) >>> 0;
+        pairIndex++;
+      }
+      pairStart += count;
+      batch.pairCount += count;
+      batch.clearStencilAfter = record.clearStencilAfter === true;
+      if (batch.clearStencilAfter) flush();
+    }
+    flush();
+    if (!this._stencilPairsBuffer || this._stencilPairsBytes !== bytes) {
+      if (this._stencilPairsBuffer) {
+        this._gpu.destroy(this._stencilPairsBuffer);
+      }
+      this._stencilPairsBuffer = this._gpu.createBuffer({
+        size: bytes,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data,
+      });
+      this._stencilPairsBytes = bytes;
+      this._stencilPairsSrv = this._descriptorIndex(
+        this._stencilPairsBuffer,
+        'srv',
+      );
+    } else {
+      this._gpu.writeBuffer(this._stencilPairsBuffer, 0, data);
+    }
+  }
+
+  _recordStencilBatches(commandList) {
+    for (const batch of this._stencilBatches) {
+      commandList.dispatchMesh({
+        pipeline: batch.pipeline,
+        workgroups: [batch.pairCount, 1, 1],
+        constants: [
+          this._frameSrv,
+          this._stencilPairsSrv,
+          batch.pairCount,
+          0,
+          2,
+          0,
+          batch.pairStart,
+        ],
+      });
+      if (!batch.clearStencilAfter) continue;
+      commandList.endRenderPass();
+      commandList.beginRenderPass({
+        colors: [
+          { texture: this._rt0, loadOp: 'load' },
+          { texture: this._rt1, loadOp: 'load' },
+          { texture: this._rt2, loadOp: 'load' },
+          { texture: this._rt3, loadOp: 'load' },
+        ],
+        depth: { texture: this._depthStencil, loadOp: 'load' },
+        stencil: { loadOp: 'clear', clear: 0 },
+      });
+    }
+  }
+
   _recordCommands(cullingConstants, drawCount, frame, batches = null) {
     if (Array.isArray(batches?.arrayCameras) &&
         batches.arrayCameras.length > 0) {
@@ -9464,6 +9647,10 @@ export class CasimirD3D12Renderer {
       );
     }
     const binary = this._useBinaryFastPath;
+    const stencilPathActive =
+      frame?.hasStencilMaterials === true && !!this._depthStencil;
+    const activeDepthTexture =
+      stencilPathActive ? this._depthStencil : this._depth;
     const staticAs = this._canUseNativeAsPipeline(
       batches?.tables ?? frame?.tableState,
     );
@@ -10176,8 +10363,15 @@ export class CasimirD3D12Renderer {
           { texture: this._rt2, loadOp: 'clear', clear: [0, 0, 0, 0] },
           { texture: this._rt3, loadOp: 'clear', clear: [0, 0, 0, 0] },
         ],
-        depth: { texture: this._depth, loadOp: 'clear', clear: 0 },
+        depth: { texture: activeDepthTexture, loadOp: 'clear', clear: 0 },
+        stencil: {
+          loadOp: stencilPathActive ? 'clear' : 'load',
+          clear: 0,
+        },
       });
+      if (stencilPathActive) {
+        this._recordStencilBatches(this._writer);
+      } else {
       this._writer.executeIndirect({
         kind: 'mesh',
         pipeline: staticPipeline(
@@ -10243,6 +10437,7 @@ export class CasimirD3D12Renderer {
             this._directDiagnosticsPending ? 1 : 0,
           ],
         });
+      }
       }
       this._writer.endRenderPass();
       this._writer.timestampMarker(1, 1, 'GBuffer');
@@ -10371,7 +10566,8 @@ export class CasimirD3D12Renderer {
       if (needsTransparentPass) {
         this._writer.beginRenderPass({
           colors: [{ texture: this._compositeOut, loadOp: 'load' }],
-          depth: { texture: this._depth, loadOp: 'load' },
+          depth: { texture: activeDepthTexture, loadOp: 'load' },
+          stencil: { loadOp: 'load' },
         });
         this._writer.executeIndirect({
         kind: 'mesh',
@@ -10679,8 +10875,15 @@ export class CasimirD3D12Renderer {
         { texture: this._rt2, loadOp: 'clear', clear: [0, 0, 0, 0] },
         { texture: this._rt3, loadOp: 'clear', clear: [0, 0, 0, 0] },
       ],
-      depth: { texture: this._depth, loadOp: 'clear', clear: 0 },
+      depth: { texture: activeDepthTexture, loadOp: 'clear', clear: 0 },
+      stencil: {
+        loadOp: stencilPathActive ? 'clear' : 'load',
+        clear: 0,
+      },
     });
+    if (stencilPathActive) {
+      this._recordStencilBatches(encoder);
+    } else {
     encoder.executeIndirect({
       kind: 'mesh',
       pipeline: staticPipeline(
@@ -10746,6 +10949,7 @@ export class CasimirD3D12Renderer {
           this._directDiagnosticsPending ? 1 : 0,
         ],
       });
+    }
     }
     encoder.endRenderPass();
     encoder.dispatchCompute({
@@ -10866,7 +11070,8 @@ export class CasimirD3D12Renderer {
     if (needsTransparentPass) {
       encoder.beginRenderPass({
         colors: [{ texture: this._compositeOut, loadOp: 'load' }],
-        depth: { texture: this._depth, loadOp: 'load' },
+        depth: { texture: activeDepthTexture, loadOp: 'load' },
+        stencil: { loadOp: 'load' },
       });
       if ((overlayTables.noDepthInstanceCount ?? 0) > 0) {
         encoder.executeIndirect({
@@ -11385,6 +11590,7 @@ export class CasimirD3D12Renderer {
         this.localClippingEnabled === true;
     }
     const frame = this._bridge.sync(scene, camera);
+    this._prepareStencilFrame(frame);
     const profileAfterSync = performance.now();
     const particleNow = performance.now();
     const particleDelta = this._lastGpuParticleTimestamp > 0
@@ -12052,6 +12258,7 @@ export class CasimirD3D12Renderer {
       debugView: this._debugView,
       resolvedGiMode: this.getResolvedGiMode(),
       framesExecuted: this._stats.framesExecuted,
+      stencilPathActive: this._stencilPathActive === true,
       gpuResetGeneration: this._readGpuResetGeneration(),
       gpuResetDetectedCount: this._gpuResetDetectedCount,
       gpuResetRecoveryCount: this._gpuResetRecoveryCount,
@@ -12355,6 +12562,17 @@ export class CasimirD3D12Renderer {
       // Retire those first while all renderer-owned transient handles are
       // still a coherent teardown set.
       this._bridge?.dispose();
+      for (const pipeline of this._stencilPsoCache.values()) {
+        if (pipeline) this._gpu.destroy(pipeline);
+      }
+      this._stencilPsoCache.clear();
+      if (this._stencilPairsBuffer) {
+        this._gpu.destroy(this._stencilPairsBuffer);
+      }
+      this._stencilPairsBuffer = null;
+      this._stencilPairsSrv = 0;
+      this._stencilPairsBytes = 0;
+      this._stencilBatches = [];
       this._destroyTargets();
       if (this._dynamicCubeCapture) {
         for (const resource of [
