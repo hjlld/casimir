@@ -1471,6 +1471,7 @@ export class ThreeHijackController {
         canvas,
         width,
         height,
+        sourceRenderer: entry.renderer,
         presentationContext: wgpu ? 'webgpu' : 'webgl2',
         webgpuDevice: wgpu?.device ?? null,
         webgpuContext: wgpu?.context ?? null,

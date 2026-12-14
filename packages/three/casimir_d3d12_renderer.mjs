@@ -3074,8 +3074,10 @@ export class CasimirD3D12Renderer {
           } catch {}
         },
       });
+      this._sourceRenderer = options.sourceRenderer ?? null;
       this._customShaderBridge = new CustomShaderBridge(this._gpu, {
         renderer: this,
+        sourceRenderer: this._sourceRenderer,
         THREE: options.THREE ?? globalThis.THREE ?? null,
         resolveTexture: (texture) =>
           this._bridge?._textureUploader?.resolveColorTexture(texture) ?? null,
@@ -4677,6 +4679,7 @@ export class CasimirD3D12Renderer {
         );
         const probeVisibleWork =
           Number(probeStats.visibleMeshlets || 0) +
+          Number(probeStats.customDrawCount || 0) +
           Number(probeStats.particleCount || 0) +
           Number(probeStats.spriteCount || 0) +
           Number(probeStats.lineSegmentCount || 0) +
@@ -4715,8 +4718,10 @@ export class CasimirD3D12Renderer {
       const lastFrame = this._lastFrame || {};
       const drawCount = Math.max(
         0,
-        Number(stats.visibleMeshlets) || 0,
-        Number(stats.customDrawCount) || 0,
+        (
+          Number(stats.visibleMeshlets) || 0
+        ) +
+          Number(stats.customDrawCount || 0),
         Number(stats.dynamicDrawCount) || 0,
         Number(lastFrame.drawEntries?.length) || 0,
         Number(lastFrame.tableState?.drawCount) || 0,
@@ -8826,11 +8831,16 @@ export class CasimirD3D12Renderer {
         ? object.material : [object.material];
       for (const material of materials) {
         if (!material || material.visible === false) continue;
+        const onBefore = material.onBeforeCompile;
+        const unwrappedOnBefore = onBefore?.__casimirOriginalOnBeforeCompile ?? onBefore;
+        const protoOnBefore = material.constructor?.prototype?.onBeforeCompile;
+        const customOnBefore = typeof unwrappedOnBefore === 'function' &&
+          unwrappedOnBefore !== protoOnBefore &&
+          !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
+            String(unwrappedOnBefore));
         const custom = material.isShaderMaterial === true ||
           material.isRawShaderMaterial === true ||
-          (typeof material.onBeforeCompile === 'function' &&
-           material.onBeforeCompile !==
-             material.constructor?.prototype?.onBeforeCompile);
+          customOnBefore;
         if (!custom) continue;
         const draw = this._customShaderBridge.beginDraw(
           material, object, camera);
@@ -8840,11 +8850,18 @@ export class CasimirD3D12Renderer {
     return draws;
   }
 
-  _recordCustomForwardPass(commandList, draws) {
+  _recordCustomForwardPass(commandList, draws, clearTargets = false) {
     if (!commandList || draws.length === 0) return;
     commandList.beginRenderPass({
-      colors: [{ texture: this._compositeOut, loadOp: 'load' }],
-      depth: { texture: this._depth, loadOp: 'load' },
+      colors: [{
+        texture: this._compositeOut,
+        loadOp: 'load',
+      }],
+      depth: {
+        texture: this._depth,
+        loadOp: clearTargets ? 'clear' : 'load',
+        clear: 0.0,
+      },
     });
     for (const draw of draws) commandList.drawIndexedCustom(draw);
     commandList.endRenderPass();
@@ -9892,7 +9909,7 @@ export class CasimirD3D12Renderer {
         }
         this._writer.endRenderPass();
       }
-      this._recordCustomForwardPass(this._writer, customDraws);
+      this._recordCustomForwardPass(this._writer, customDraws, drawCount === 0);
       if (this._directDiagnosticsPending &&
           (this._debugView === 'direct' || this._debugView === 'final')) {
         this._writer.timestampMarker(9, 0, 'DirectStatsProbe');
@@ -10351,7 +10368,7 @@ export class CasimirD3D12Renderer {
       }
       encoder.endRenderPass();
     }
-    this._recordCustomForwardPass(encoder, customDraws);
+    this._recordCustomForwardPass(encoder, customDraws, drawCount === 0);
     if (this._directDiagnosticsPending &&
         (this._debugView === 'direct' || this._debugView === 'final')) {
       dispatchDirectStats();

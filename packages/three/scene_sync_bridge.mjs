@@ -5252,9 +5252,27 @@ export class SceneSyncBridge {
         rememberDynamic(object);
         return;
       }
+      const isCustomMaterialForGbuffer = (mat) => {
+        if (!mat) return false;
+        if (mat.isShaderMaterial === true || mat.isRawShaderMaterial === true) {
+          return true;
+        }
+        const onBefore = mat.onBeforeCompile;
+        const unwrapped = onBefore?.__casimirOriginalOnBeforeCompile ?? onBefore;
+        const proto = mat.constructor?.prototype?.onBeforeCompile;
+        return typeof unwrapped === 'function' && unwrapped !== proto &&
+          !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
+            String(unwrapped));
+      };
       const materialArray = Array.isArray(object.material)
         ? object.material
         : null;
+      if (!materialArray && isCustomMaterialForGbuffer(object.material)) {
+        return;
+      }
+      if (materialArray && materialArray.every((m) => isCustomMaterialForGbuffer(m))) {
+        return;
+      }
       const groups = materialArray &&
         Array.isArray(object.geometry.groups) &&
         object.geometry.groups.length > 0
