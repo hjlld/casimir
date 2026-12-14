@@ -31,6 +31,8 @@
       "MeshDepthMaterial",
       "MeshDistanceMaterial",
       "ShadowMaterial",
+      "ShaderMaterial",
+      "RawShaderMaterial",
       "PointsMaterial",
       "LineBasicMaterial",
       "LineDashedMaterial",
@@ -51,24 +53,6 @@
     ]
   },
   "requiresHybridH7": [
-    {
-      "key": "ShaderMaterial",
-      "astPatterns": [
-        "ShaderMaterial"
-      ]
-    },
-    {
-      "key": "RawShaderMaterial",
-      "astPatterns": [
-        "RawShaderMaterial"
-      ]
-    },
-    {
-      "key": "onBeforeCompile",
-      "astPatterns": [
-        "onBeforeCompile"
-      ]
-    },
     {
       "key": "EffectComposer",
       "astPatterns": [

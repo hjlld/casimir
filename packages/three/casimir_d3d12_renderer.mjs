@@ -4,6 +4,7 @@ import {
   requestCasimirGpuDevice,
 } from '../gpu/index.mjs';
 import { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
+import { CustomShaderBridge } from './custom_shader_bridge.mjs';
 import { SceneSyncBridge } from './scene_sync_bridge.mjs';
 import {
   CasimirHLSLNodeBuilder,
@@ -3073,6 +3074,12 @@ export class CasimirD3D12Renderer {
           } catch {}
         },
       });
+      this._customShaderBridge = new CustomShaderBridge(this._gpu, {
+        renderer: this,
+        THREE: options.THREE ?? globalThis.THREE ?? null,
+        resolveTexture: (texture) =>
+          this._bridge?._textureUploader?.resolveColorTexture(texture) ?? null,
+      });
     }
     this._applyEnhanceLevel();
   }
@@ -4709,6 +4716,7 @@ export class CasimirD3D12Renderer {
       const drawCount = Math.max(
         0,
         Number(stats.visibleMeshlets) || 0,
+        Number(stats.customDrawCount) || 0,
         Number(stats.dynamicDrawCount) || 0,
         Number(lastFrame.drawEntries?.length) || 0,
         Number(lastFrame.tableState?.drawCount) || 0,
@@ -8802,6 +8810,46 @@ export class CasimirD3D12Renderer {
     return encoder.submit(true);
   }
 
+  _collectCustomShaderDraws(scene, camera) {
+    if (!this._customShaderBridge || !scene?.traverse || !camera) return [];
+    scene.updateMatrixWorld?.(true);
+    camera.updateMatrixWorld?.(true);
+    const draws = [];
+    scene.traverse((object) => {
+      if (!object || object.visible === false ||
+          (object.isMesh !== true && object.isPoints !== true &&
+           object.isLine !== true)) return;
+      for (let parent = object.parent; parent; parent = parent.parent) {
+        if (parent.visible === false) return;
+      }
+      const materials = Array.isArray(object.material)
+        ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material || material.visible === false) continue;
+        const custom = material.isShaderMaterial === true ||
+          material.isRawShaderMaterial === true ||
+          (typeof material.onBeforeCompile === 'function' &&
+           material.onBeforeCompile !==
+             material.constructor?.prototype?.onBeforeCompile);
+        if (!custom) continue;
+        const draw = this._customShaderBridge.beginDraw(
+          material, object, camera);
+        if (draw?.indexOrVertexCount > 0) draws.push(draw);
+      }
+    });
+    return draws;
+  }
+
+  _recordCustomForwardPass(commandList, draws) {
+    if (!commandList || draws.length === 0) return;
+    commandList.beginRenderPass({
+      colors: [{ texture: this._compositeOut, loadOp: 'load' }],
+      depth: { texture: this._depth, loadOp: 'load' },
+    });
+    for (const draw of draws) commandList.drawIndexedCustom(draw);
+    commandList.endRenderPass();
+  }
+
   _recordCommands(cullingConstants, drawCount, frame, batches = null) {
     if (Array.isArray(batches?.arrayCameras) &&
         batches.arrayCameras.length > 0) {
@@ -8854,6 +8902,9 @@ export class CasimirD3D12Renderer {
       this._debugView === 'normal' ||
       this._debugView === 'roughness' ||
       this._debugView === 'depth';
+    const customDraws = Array.isArray(batches?.customDraws)
+      ? batches.customDraws
+      : this._collectCustomShaderDraws(this._lastScene, this._lastCamera);
     const encoder = binary ? null : this._gpu.createCommandEncoder();
     const dynamic = batches?.dynamic ?? null;
     const mergedRayTracing = batches?.mergedRayTracing ?? null;
@@ -8911,6 +8962,7 @@ export class CasimirD3D12Renderer {
       );
     }
     this._lastRecordedPassStats = {
+      customDrawCount: customDraws.length,
       skinnedMeshCount: Number(frame?.skinnedMeshCount || 0),
       skinningDispatches: 0,
       deformationPassCount: 0,
@@ -9840,6 +9892,7 @@ export class CasimirD3D12Renderer {
         }
         this._writer.endRenderPass();
       }
+      this._recordCustomForwardPass(this._writer, customDraws);
       if (this._directDiagnosticsPending &&
           (this._debugView === 'direct' || this._debugView === 'final')) {
         this._writer.timestampMarker(9, 0, 'DirectStatsProbe');
@@ -10298,6 +10351,7 @@ export class CasimirD3D12Renderer {
       }
       encoder.endRenderPass();
     }
+    this._recordCustomForwardPass(encoder, customDraws);
     if (this._directDiagnosticsPending &&
         (this._debugView === 'direct' || this._debugView === 'final')) {
       dispatchDirectStats();
@@ -10655,7 +10709,10 @@ export class CasimirD3D12Renderer {
       ((tables.particleCount ?? 0) > 0 ||
        (tables.lineSegmentCount ?? 0) > 0 ||
        (tables.gpuParticleSystemCount ?? 0) > 0);
-    if (!tables || (!hasMeshWork && !hasOverlayWork)) {
+    const customShaderDraws =
+      this._collectCustomShaderDraws(scene, camera);
+    const hasCustomWork = customShaderDraws.length > 0;
+    if (!tables || (!hasMeshWork && !hasOverlayWork && !hasCustomWork)) {
       this._lastRenderOutcome = 'no-renderable-work';
       return this._gpu.createCommandEncoder().submit(true);
     }
@@ -10865,6 +10922,7 @@ export class CasimirD3D12Renderer {
         wireframeDrawCount,
         overlayDrawCount,
         arrayCameras,
+        customDraws: customShaderDraws,
       },
     );
     const profileAfterRecord = performance.now();
@@ -10886,7 +10944,10 @@ export class CasimirD3D12Renderer {
     this._stats.binaryFastPath = this._useBinaryFastPath;
     this._stats.framesExecuted++;
     this._stats.visibleMeshlets =
-      tables.drawCount + (dynamic?.drawCount || 0);
+      tables.drawCount + (dynamic?.drawCount || 0) +
+      Number(this._lastRecordedPassStats?.customDrawCount || 0);
+    this._stats.customDrawCount =
+      Number(this._lastRecordedPassStats?.customDrawCount || 0);
     this._stats.dynamicDrawCount = dynamic?.drawCount || 0;
     this._stats.tlasInstanceCount = mergedRayTracing.tlasInstanceCount || 0;
     this._stats.staticTlasInstanceCount =
@@ -11249,6 +11310,12 @@ export class CasimirD3D12Renderer {
       executeCommandsUs: Number(passTimings?.executeCommandsUs || 0),
       executeFinalizeUs: Number(passTimings?.executeFinalizeUs || 0),
       visibleMeshlets: this._stats.visibleMeshlets,
+      customDrawCount: Number(this._stats.customDrawCount || 0),
+      transpilerBackend: Number(this._stats.customDrawCount || 0) > 0
+        ? 'angle-translator-native' : 'none',
+      customShaderDiagnostics: [
+        ...(this._customShaderBridge?.diagnostics || []),
+      ],
       skinnedMeshCount: this._stats.skinnedMeshCount,
       morphMeshCount: this._stats.morphMeshCount,
       deformedMeshCount: this._stats.deformedMeshCount,

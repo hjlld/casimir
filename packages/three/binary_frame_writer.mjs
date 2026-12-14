@@ -15,6 +15,7 @@ const RUN_DENOISER_BYTES = 336;
 const TIMESTAMP_MARKER_BYTES = 40;
 const TRANSIENT_TEXTURE_BYTES = 8;
 const SET_VIEWPORT_SCISSOR_BYTES = 40;
+const DRAW_INDEXED_CUSTOM_BYTES = 292;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -238,6 +239,55 @@ export class BinaryFrameCommandWriter {
     this.writeU32(0);
     this.writeU32(0);
     this._finish(CASIMIR_GPU_FRAME_OP.BEGIN_RENDER_PASS, offset, BEGIN_RENDER_PASS_BYTES);
+    return this;
+  }
+
+  drawIndexedCustom(desc = {}) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.DRAW_INDEXED,
+      DRAW_INDEXED_CUSTOM_BYTES,
+    );
+    this.writeU32(handleOf(desc.pipeline));
+    const vertexBuffers = Array.isArray(desc.vertexBuffers)
+      ? desc.vertexBuffers : [];
+    const vertexCount = Math.min(8, vertexBuffers.length);
+    this.writeU32(vertexCount);
+    for (let index = 0; index < 8; index++) {
+      this.writeU32(index < vertexCount
+        ? handleOf(vertexBuffers[index]) : 0);
+    }
+    for (let index = 0; index < 8; index++) {
+      this.writeU32(index < vertexCount
+        ? (desc.vertexBufferOffsets?.[index] || 0) : 0);
+    }
+    for (let index = 0; index < 8; index++) {
+      this.writeU32(index < vertexCount
+        ? (desc.vertexBufferStrides?.[index] || 0) : 0);
+    }
+    this.writeU32(handleOf(desc.indexBuffer));
+    this.writeU32(desc.indexFormat || 0);
+    this.writeU32(desc.indexOffsetBytes || 0);
+    this.writeU32(desc.indexOrVertexCount || 0);
+    this.writeU32(desc.instanceCount ?? 1);
+    this.writeU32(desc.firstIndexOrVertex || 0);
+    this.writeI32(desc.baseVertex || 0);
+    for (let index = 0; index < 4; index++) {
+      this.writeU32(handleOf(desc.cbvHandles?.[index]));
+    }
+    for (let index = 0; index < 4; index++) {
+      this.writeU32(desc.cbvOffsets?.[index] || 0);
+    }
+    for (let index = 0; index < 16; index++) {
+      this.writeU32(handleOf(desc.srvTextures?.[index]));
+    }
+    for (let index = 0; index < 16; index++) {
+      this.writeU32(desc.samplerModes?.[index] || 0);
+    }
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.DRAW_INDEXED,
+      offset,
+      DRAW_INDEXED_CUSTOM_BYTES,
+    );
     return this;
   }
 

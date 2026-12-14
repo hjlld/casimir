@@ -7,6 +7,9 @@ import {
 } from './three_dialect_extractor.mjs';
 import { CasimirEffectComposer } from './post_processing.mjs';
 import { isThreeSkyObject } from './three_sky.mjs';
+import {
+  installOnBeforeCompileCapture,
+} from './custom_shader_bridge.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -611,20 +614,13 @@ function inspectSceneEligibility(
       const customShader =
         material.isShaderMaterial === true ||
         material.isRawShaderMaterial === true;
+      if (typeof material.onBeforeCompile === 'function') {
+        installOnBeforeCompileCapture(material);
+      }
       if (customShader && !material.casimirMaterial) {
         customShaderMaterialCount++;
-        addUnsupported(
-          runtimeMaterialType(material),
-          'Custom shader materials require the H7 hybrid compositor',
-          objectType,
-        );
       } else if (hasCustomOnBeforeCompile(material)) {
         customOnBeforeCompileCount++;
-        addUnsupported(
-          'onBeforeCompile',
-          'Custom onBeforeCompile source cannot be represented by Tier A',
-          objectType,
-        );
       }
       if (hasCustomNodeMaterial(material) &&
           material.casimirMaterial == null) {
@@ -652,7 +648,9 @@ function inspectSceneEligibility(
           }
         }
       }
-      const supportedMaterial = TIER_A_MATERIALS.has(materialType);
+      const supportedMaterial = TIER_A_MATERIALS.has(materialType) ||
+        (customShader && !material.casimirMaterial) ||
+        hasCustomOnBeforeCompile(material);
       if (supportedMaterial) supportedMaterialCount++;
       else {
         unknownMaterialCount++;
@@ -2367,8 +2365,6 @@ export class ThreeHijackController {
       !TIER_A_CAMERAS.has(cameraType) ||
       Number(entry.eligibility.unsupportedRenderableCount || 0) > 0 ||
       Number(entry.eligibility.unknownMaterialCount || 0) > 0 ||
-      Number(entry.eligibility.customShaderMaterialCount || 0) > 0 ||
-      Number(entry.eligibility.customOnBeforeCompileCount || 0) > 0 ||
       (!hybridRoute &&
         !nativeCubeCameraCapable &&
         Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0);
@@ -2474,9 +2470,10 @@ export class ThreeHijackController {
     const nativeResolvedHybrid =
       routeDecision === 'hybrid_d3d12' &&
       nativeRenderTargetCapable &&
-      Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0 &&
-      Number(entry.eligibility.customShaderMaterialCount || 0) === 0 &&
-      Number(entry.eligibility.customOnBeforeCompileCount || 0) === 0;
+      Number(entry.eligibility.unsupportedFeatures || 0) === 0 &&
+      (Number(entry.eligibility.dynamicCubeCameraCount || 0) > 0 ||
+       Number(entry.eligibility.customShaderMaterialCount || 0) > 0 ||
+       Number(entry.eligibility.customOnBeforeCompileCount || 0) > 0);
     if (nativeResolvedHybrid) {
       routeDecision = 'native_d3d12';
       entry.eepRoute = routeDecision;

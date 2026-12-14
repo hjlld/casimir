@@ -52,6 +52,8 @@ export const CASIMIR_GPU_FRAME_OP = Object.freeze({
   UPDATE_BLAS: 40,
   READBACK_BUFFER: 41,
   SET_VIEWPORT_SCISSOR: 43,
+  CREATE_GRAPHICS_PIPELINE: 44,
+  DRAW_INDEXED: 45,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -231,6 +233,11 @@ export function requestCasimirGpuDevice() {
     getLastShaderDiag() {
       if (raw) return raw.getLastShaderDiag();
       return { seq: 0, shaderHandle: 0, ok: true, warningCount: 0, message: '' };
+    },
+
+    getShaderReflection(shader) {
+      if (!raw || typeof raw.getShaderReflection !== 'function') return null;
+      return raw.getShaderReflection(unwrap(shader));
     },
 
     getLastError() {
@@ -521,6 +528,28 @@ export function requestCasimirGpuDevice() {
       return makeResource(raw, 'shader', h);
     },
 
+    createGraphicsPipeline(desc = {}) {
+      if (!raw || typeof raw.createGraphicsPipeline !== 'function') {
+        return makeResource(raw, 'pipeline', 0);
+      }
+      const h = raw.createGraphicsPipeline({
+        ...desc,
+        vertexShader: unwrap(desc.vertexShader),
+        fragmentShader: unwrap(desc.fragmentShader),
+        inputStreams: Array.isArray(desc.inputStreams)
+          ? desc.inputStreams.map((stream) => ({
+              semanticName: String(stream?.semanticName || ''),
+              semanticIndex: Number(stream?.semanticIndex) || 0,
+              format: Number(stream?.format) || 0,
+              inputSlot: Number(stream?.inputSlot) || 0,
+              alignedByteOffset: Number(stream?.alignedByteOffset) || 0,
+              stride: Number(stream?.stride) || 0,
+            }))
+          : [],
+      });
+      return makeResource(raw, 'pipeline', h);
+    },
+
     createBLAS(desc = {}) {
       const flags = (desc.flags || 0) |
         (desc.allowUpdate ? CASIMIR_BLAS_FLAGS.ALLOW_UPDATE : 0);
@@ -726,6 +755,27 @@ export function requestCasimirGpuDevice() {
             y: wg[1] || 1,
             z: wg[2] || 1,
             constants: desc.constants || null,
+          });
+          return enc;
+        },
+        drawIndexedCustom(desc = {}) {
+          ops.push({
+            op: 'drawIndexedCustom',
+            pipeline: unwrap(desc.pipeline),
+            vertexBuffers: (desc.vertexBuffers || []).map(unwrap),
+            vertexBufferOffsets: Array.from(desc.vertexBufferOffsets || []),
+            vertexBufferStrides: Array.from(desc.vertexBufferStrides || []),
+            indexBuffer: unwrap(desc.indexBuffer),
+            indexFormat: desc.indexFormat || 0,
+            indexOffsetBytes: desc.indexOffsetBytes || 0,
+            indexOrVertexCount: desc.indexOrVertexCount || 0,
+            instanceCount: desc.instanceCount ?? 1,
+            firstIndexOrVertex: desc.firstIndexOrVertex || 0,
+            baseVertex: desc.baseVertex || 0,
+            cbvHandles: (desc.cbvHandles || []).map(unwrap),
+            cbvOffsets: Array.from(desc.cbvOffsets || []),
+            srvTextures: (desc.srvTextures || []).map(unwrap),
+            samplerModes: Array.from(desc.samplerModes || []),
           });
           return enc;
         },

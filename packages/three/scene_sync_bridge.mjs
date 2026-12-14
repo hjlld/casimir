@@ -4871,23 +4871,8 @@ export class SceneSyncBridge {
         expandOnBeforeCompile: false,
       });
       if (customShader.detected) {
-        this._submitCustomShaderPrograms(material);
-        this._unsupportedFeature(
-          materialType || 'CustomShaderMaterial',
-          'Custom shader was routed to the secure transpiler bridge; '
-            + 'the standard scene pipeline remains on its explicit safe fallback',
-          {
-            objectType: objectFeatureType(object),
-            materialType,
-            transpiler: {
-              programs: customShader.programs.map((program) => ({
-                sourceLang: program.sourceLang,
-                stage: program.stage,
-                sourceBytes: program.sourceBytes,
-              })),
-            },
-          },
-        );
+        // Custom materials are recorded by the reflection-driven custom
+        // forward pass. They intentionally contribute no meshlet table entry.
         return;
       }
       if (!TIER_A_MATERIALS.has(materialType)) {
