@@ -30,6 +30,7 @@ export const CASIMIR_GBUFFER_INPUTS = Object.freeze([
   { name: 'meshletId', type: 'uint', semantic: 'TEXCOORD6' },
   { name: 'instanceFlags', type: 'uint', semantic: 'TEXCOORD7' },
   { name: 'instanceColor', type: 'vec4', semantic: 'TEXCOORD8' },
+  { name: 'clipProfileIndex', type: 'uint', semantic: 'TEXCOORD9' },
   { name: 'frontFace', type: 'bool', semantic: 'SV_IsFrontFace' },
 ]);
 
@@ -266,9 +267,10 @@ function cameraDistance(worldPosition) {
   );
 }
 
-function clippingDiscard(worldPosition) {
+function clippingDiscard(worldPosition, clipProfileIndex, isShadowPass = false) {
   return hlslFn(
-    `bool CasimirClippingDiscard(float3 worldPosition) {
+    `bool CasimirClippingDiscard(
+    float3 worldPosition, uint clipProfileIndex, bool isShadowPass) {
   uint frameSrv = gParams[0].x;
   ByteAddressBuffer frame = ResourceDescriptorHeap[
       NonUniformResourceIndex(frameSrv)];
@@ -277,11 +279,151 @@ function clippingDiscard(worldPosition) {
     float4 plane = asfloat(frame.Load4(1156u + planeIndex * 16u));
     if (dot(worldPosition, plane.xyz) + plane.w < 0.0) return true;
   }
+  uint localClipSrv = frame.Load(1356u);
+  if ((frame.Load(1128u) & 64u) == 0u ||
+      localClipSrv == 0u || clipProfileIndex == 0u) {
+    return false;
+  }
+  ByteAddressBuffer localClips = ResourceDescriptorHeap[
+      NonUniformResourceIndex(localClipSrv)];
+  uint profileOffset = clipProfileIndex * 256u;
+  uint4 profileHeader = localClips.Load4(profileOffset);
+  uint localPlaneCount = min(profileHeader.x, 15u);
+  if (localPlaneCount == 0u) return false;
+  bool clipIntersection = profileHeader.y != 0u;
+  bool clipShadows = profileHeader.z != 0u;
+  if (isShadowPass && !clipShadows) return false;
+  uint clippedPlaneCount = 0u;
+  for (uint localIndex = 0u; localIndex < localPlaneCount; ++localIndex) {
+    float4 plane = asfloat(localClips.Load4(
+        profileOffset + 16u + localIndex * 16u));
+    bool clipped = dot(worldPosition, plane.xyz) + plane.w < 0.0;
+    if (!clipIntersection && clipped) return true;
+    if (clipIntersection && clipped) ++clippedPlaneCount;
+  }
+  if (clipIntersection && clippedPlaneCount == localPlaneCount) {
+    return true;
+  }
   return false;
 }`,
-    [worldPosition],
+    [worldPosition, clipProfileIndex, isShadowPass],
     'bool',
     { name: 'CasimirClippingDiscard', wgslFallback: false },
+  );
+}
+
+function standardForwardLighting(
+  worldPosition,
+  worldNormal,
+  albedo,
+  metallic,
+  roughness,
+  ao,
+  emissive,
+) {
+  return hlslFn(
+    `float3 CasimirStandardForwardLighting(
+    float3 worldPosition, float3 worldNormal, float3 albedo,
+    float metallic, float roughness, float ao, float3 emissive) {
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frameSrv)];
+  float3 cameraPosition = asfloat(frame.Load3(192u));
+  float3 viewDirection = normalize(cameraPosition - worldPosition);
+  float3 normal = normalize(worldNormal);
+  float nDotV = max(dot(normal, viewDirection), 1.0e-4);
+  float3 f0 = lerp(0.04.xxx, albedo, saturate(metallic));
+  float punctualRoughness = max(roughness, 0.045);
+  float alpha = punctualRoughness * punctualRoughness;
+  float alphaSquared = alpha * alpha;
+  float3 direct = 0.0;
+  uint lightCount = min(frame.Load(240u), 16u);
+  uint lightSrv = frame.Load(304u);
+  if (lightSrv != 0u) {
+    ByteAddressBuffer lights = ResourceDescriptorHeap[
+        NonUniformResourceIndex(lightSrv)];
+    for (uint lightIndex = 0u; lightIndex < lightCount; ++lightIndex) {
+      uint lightOffset = lightIndex * 64u;
+      float4 posAndType = asfloat(lights.Load4(lightOffset));
+      float4 dirAndRange = asfloat(lights.Load4(lightOffset + 16u));
+      float4 colorAndIntensity = asfloat(lights.Load4(lightOffset + 32u));
+      float4 coneAndRadius = asfloat(lights.Load4(lightOffset + 48u));
+      uint packed = lights.Load(lightOffset + 60u);
+      uint lightType = (uint)round(posAndType.w);
+      float3 lightDirection = normalize(dirAndRange.xyz);
+      float3 toLight;
+      float attenuation = 1.0;
+      if (lightType == 2u) {
+        toLight = -lightDirection;
+      } else {
+        float3 delta = posAndType.xyz - worldPosition;
+        float distanceToLight = length(delta);
+        float range = max(dirAndRange.w, 1.0e-4);
+        if (distanceToLight >= range) continue;
+        toLight = delta / max(distanceToLight, 1.0e-5);
+        float distanceSquared = max(dot(delta, delta), 1.0e-5);
+        float rangeWindow = saturate(
+            1.0 - pow(distanceSquared / max(range * range, 1.0e-6), 2.0));
+        float decay = (packed & 0x10000u) != 0u
+            ? (float)((packed >> 8u) & 0xffu) / 31.0
+            : 2.0;
+        attenuation = rangeWindow * rangeWindow;
+        if (decay > 0.001) {
+          attenuation /= pow(max(distanceToLight,
+              max(coneAndRadius.z, 0.01)), decay);
+        }
+        if (lightType == 1u || lightType == 3u || lightType == 4u) {
+          float cone = saturate(
+              (dot(-toLight, lightDirection) - coneAndRadius.y) /
+              max(coneAndRadius.x - coneAndRadius.y, 1.0e-4));
+          attenuation *= cone * cone * (3.0 - 2.0 * cone);
+        }
+      }
+      float nDotL = saturate(dot(normal, toLight));
+      if (attenuation <= 0.0 || nDotL <= 0.0) continue;
+      float3 halfway = normalize(toLight + viewDirection);
+      float nDotH = saturate(dot(normal, halfway));
+      float hDotV = saturate(dot(halfway, viewDirection));
+      float a2 = alphaSquared;
+      float denominator = nDotH * nDotH * (a2 - 1.0) + 1.0;
+      float distribution = a2 /
+          max(3.14159265359 * denominator * denominator, 1.0e-7);
+      float gv = nDotL * sqrt(max(
+          a2 + (1.0 - a2) * nDotV * nDotV, 0.0));
+      float gl = nDotV * sqrt(max(
+          a2 + (1.0 - a2) * nDotL * nDotL, 0.0));
+      float visibility = 0.5 / max(gv + gl, 1.0e-5);
+      float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - hDotV, 5.0);
+      float3 diffuse = albedo * (1.0 - saturate(metallic)) *
+          (1.0 - fresnel) / 3.14159265359;
+      float3 specular = distribution * visibility * fresnel;
+      float3 radiance = max(colorAndIntensity.rgb, 0.0) *
+          max(colorAndIntensity.w, 0.0);
+      direct += (diffuse + specular) * radiance *
+          attenuation * nDotL;
+    }
+  }
+  float3 hemiSky = asfloat(frame.Load3(1004u));
+  float3 hemiGround = asfloat(frame.Load3(1016u));
+  float3 hemisphere = lerp(
+      hemiGround, hemiSky, saturate(normal.y * 0.5 + 0.5)) *
+      max(asfloat(frame.Load(1028u)), 0.0);
+  float3 ambient = (hemisphere + asfloat(frame.Load3(992u))) *
+      albedo * (1.0 - saturate(metallic)) * saturate(ao) /
+      3.14159265359;
+  return direct + ambient + max(emissive, 0.0);
+}`,
+    [
+      worldPosition,
+      worldNormal,
+      albedo,
+      metallic,
+      roughness,
+      ao,
+      emissive,
+    ],
+    'vec3',
+    { name: 'CasimirStandardForwardLighting', wgslFallback: albedo },
   );
 }
 
@@ -731,6 +873,26 @@ function frontFaceNormal(worldNormal, frontFace, flags) {
   );
 }
 
+function applyFlatShading(worldPosition, worldNormal, flags) {
+  return hlslFn(
+    `float3 CasimirApplyFlatShading(
+    float3 worldPosition, float3 worldNormal, uint flags) {
+  if ((flags & 0x100000u) == 0u) return worldNormal;
+  float3 dx = ddx(worldPosition);
+  float3 dy = ddy(worldPosition);
+  float3 flatNormal = cross(dx, dy);
+  float lengthSquared = dot(flatNormal, flatNormal);
+  if (lengthSquared <= 1.0e-20) return worldNormal;
+  flatNormal *= rsqrt(lengthSquared);
+  if (dot(flatNormal, worldNormal) < 0.0) flatNormal = -flatNormal;
+  return flatNormal;
+}`,
+    [worldPosition, worldNormal, flags],
+    'vec3',
+    { name: 'CasimirApplyFlatShading', wgslFallback: worldNormal },
+  );
+}
+
 function frontFaceTangent(worldTangent, frontFace, flags) {
   return hlslFn(
     `float4 CasimirFrontFaceTangent(float4 tangent, bool frontFace, uint flags) {
@@ -754,6 +916,7 @@ function materialCommon() {
   const meshletId = attribute('input.meshletId', 'uint');
   const instanceFlags = attribute('input.instanceFlags', 'uint');
   const instanceColor = attribute('input.instanceColor', 'vec4');
+  const clipProfileIndex = attribute('input.clipProfileIndex', 'uint');
   const dynamicReceiver = hlslFn(
     `float CasimirDynamicReceiver(uint flags) {
   return (flags & 2u) != 0u ? 1.0 : 0.0;
@@ -840,7 +1003,7 @@ function materialCommon() {
   const geometricNormal = frontFaceNormal(worldNormal, frontFace, flags);
   const geometricTangent = frontFaceTangent(worldTangent, frontFace, flags);
   const decodedNormalTex = normalTex;
-  const worldNormalDecoded = decodeNormal(
+  const sampledWorldNormalDecoded = decodeNormal(
     decodedNormalTex,
     worldPosition,
     transformedUv,
@@ -849,6 +1012,11 @@ function materialCommon() {
     normalScales.xy,
     flags,
     frontFace,
+  );
+  const worldNormalDecoded = applyFlatShading(
+    worldPosition,
+    sampledWorldNormalDecoded,
+    flags,
   );
   const environmentAlbedo = unlitEnvironmentAlbedo(
     frameMaterialExtSrv,
@@ -956,6 +1124,7 @@ function materialCommon() {
     meshletId,
     instanceFlags,
     instanceColor,
+    clipProfileIndex,
     dynamicReceiver,
     frameMaterialSrv,
     group0,
@@ -1051,7 +1220,11 @@ export function buildStandardPbrGBufferShader() {
           local('clusterColor', 'vec3', clusterColor),
           local('featureValue', 'float', featureValue),
           local('diagnosticValue', 'float', diagnosticValue),
-          discardIf(clippingDiscard(m.worldPosition)),
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
           discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.rt0', select(
             meshletDebug,
@@ -1292,20 +1465,24 @@ export function buildGlassForwardShader() {
       const directAlpha = saturate(
         m.maskAlpha.mul(m.group0.a),
       );
-      const legacyAlpha = saturate(
-        m.maskAlpha.mul(m.group0.a).mul(
-          float(0.32).add(fresnel.mul(0.55)),
-        ),
+      const standardColor = standardForwardLighting(
+        m.worldPosition,
+        m.worldNormalDecoded,
+        m.albedo.rgb,
+        m.metallic,
+        m.roughness,
+        m.ao,
+        m.emissive,
       );
       const alpha = select(
         isUnlit(m.flags),
         directAlpha,
-        select(isPhysicalTransmission, physicalAlpha, legacyAlpha),
+        select(isPhysicalTransmission, physicalAlpha, directAlpha),
       );
       const outputColor = select(
         isUnlit(m.flags),
         m.albedo.rgb,
-        glassColor,
+        select(isPhysicalTransmission, glassColor, standardColor),
       );
       return builder._buildStage({
         entryPoint: 'PSMain',
@@ -1314,7 +1491,14 @@ export function buildGlassForwardShader() {
         statements: [
           local('ray', 'vec4', reflection),
           local('glassColor', 'vec3', glassColor),
+          local('standardColor', 'vec3', standardColor),
           local('alpha', 'float', alpha),
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
+          discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
           output('output.color', vec4(outputColor.x, outputColor.y, outputColor.z, alpha)),
         ],
       }, 'hlsl');
@@ -1387,6 +1571,118 @@ export function buildGlassForwardShader() {
   };
 }
 
+export function buildDecalForwardShader() {
+  return {
+    name: 'casimir-decal-forward',
+    buildHLSL(builder) {
+      const m = materialCommon();
+      const alpha = saturate(m.maskAlpha.mul(m.group0.a));
+      const litColor = standardForwardLighting(
+        m.worldPosition,
+        m.worldNormalDecoded,
+        m.albedo.rgb,
+        m.metallic,
+        m.roughness,
+        m.ao,
+        m.emissive,
+      );
+      const color = select(isUnlit(m.flags), m.albedo.rgb, litColor);
+      return builder._buildStage({
+        entryPoint: 'PSMain',
+        inputs: CASIMIR_GBUFFER_INPUTS,
+        outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
+        statements: [
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
+          discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
+          output('output.color', vec4(color.x, color.y, color.z, alpha)),
+        ],
+      }, 'hlsl');
+    },
+    buildWGSL(builder) {
+      const m = materialCommon();
+      const alpha = saturate(m.maskAlpha.mul(m.group0.a));
+      return builder._buildStage({
+        entryPoint: 'main',
+        inputs: CASIMIR_GBUFFER_INPUTS,
+        outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
+        statements: [
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
+          output('output.color', vec4(
+            m.albedo.x,
+            m.albedo.y,
+            m.albedo.z,
+            alpha,
+          )),
+        ],
+      }, 'wgsl');
+    },
+  };
+}
+
+export function buildWireframeForwardShader() {
+  return {
+    name: 'casimir-wireframe-forward',
+    buildHLSL(builder) {
+      const m = materialCommon();
+      const alpha = saturate(m.group0.a);
+      const litColor = standardForwardLighting(
+        m.worldPosition,
+        m.worldNormalDecoded,
+        m.albedo.rgb,
+        m.metallic,
+        m.roughness,
+        m.ao,
+        m.emissive,
+      );
+      const color = select(isUnlit(m.flags), m.albedo.rgb, litColor);
+      return builder._buildStage({
+        entryPoint: 'PSMain',
+        inputs: CASIMIR_GBUFFER_INPUTS,
+        outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
+        statements: [
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
+          discardIf(alphaDiscard(m.maskAlpha, m.group2.z, m.flags)),
+          output('output.color', vec4(color.x, color.y, color.z, alpha)),
+        ],
+      }, 'hlsl');
+    },
+    buildWGSL(builder) {
+      const m = materialCommon();
+      const alpha = saturate(m.group0.a);
+      return builder._buildStage({
+        entryPoint: 'main',
+        inputs: CASIMIR_GBUFFER_INPUTS,
+        outputs: [{ name: 'color', type: 'vec4', semantic: 'SV_Target' }],
+        statements: [
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
+          output('output.color', vec4(
+            m.albedo.x,
+            m.albedo.y,
+            m.albedo.z,
+            alpha,
+          )),
+        ],
+      }, 'wgsl');
+    },
+  };
+}
+
 export function buildSurfaceDecalShader() {
   return {
     name: 'casimir-surface-decal',
@@ -1409,6 +1705,11 @@ export function buildSurfaceDecalShader() {
         outputs: G_BUFFER_OUTPUTS,
         statements: [
           local('opacity', 'float', opacity),
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
           discardIf(alphaDiscard(m.albedo.a, m.group2.z, m.flags)),
           output('output.rt0', vec4(
             m.albedo.x,
@@ -1450,6 +1751,11 @@ export function buildSurfaceDecalShader() {
         inputs: CASIMIR_GBUFFER_INPUTS,
         outputs: G_BUFFER_OUTPUTS,
         statements: [
+          discardIf(clippingDiscard(
+            m.worldPosition,
+            m.clipProfileIndex,
+            false,
+          )),
           discardIf(alphaDiscard(m.albedo.a, m.group2.z, m.flags)),
           output('output.rt0', vec4(
             m.albedo.x,

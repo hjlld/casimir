@@ -29,7 +29,9 @@ export {
 export {
   CASIMIR_GBUFFER_INPUTS,
   buildEmissiveGBufferShader,
+  buildDecalForwardShader,
   buildGlassForwardShader,
   buildSurfaceDecalShader,
   buildStandardPbrGBufferShader,
+  buildWireframeForwardShader,
 } from './standard_materials.mjs';

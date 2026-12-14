@@ -269,7 +269,13 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   ByteAddressBuffer frame =
       ResourceDescriptorHeap[NonUniformResourceIndex(frameSrv)];
   uint2 screenSize = asuint(frame.Load2(224u));
-  if (threadId.x >= screenSize.x || threadId.y >= screenSize.y) return;
+  float4 tile = asfloat(frame.Load4(1360u));
+  uint2 tileOrigin = uint2(max(tile.xy, 0.0));
+  uint2 tileSize = tile.z > 0.0 && tile.w > 0.0
+      ? uint2(tile.zw) : screenSize;
+  if (threadId.x >= tileSize.x || threadId.y >= tileSize.y) return;
+  uint2 pixelCoord = tileOrigin + threadId.xy;
+  if (pixelCoord.x >= screenSize.x || pixelCoord.y >= screenSize.y) return;
 
   RWTexture2D<float4> output =
       ResourceDescriptorHeap[NonUniformResourceIndex(gParams[0].y)];
@@ -281,11 +287,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       ResourceDescriptorHeap[NonUniformResourceIndex(gParams[1].x)];
   Texture2D<float4> directLighting = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(500u))];
-  int3 pixel = int3(threadId.xy, 0);
+  int3 pixel = int3(pixelCoord, 0);
   uint debugView = frame.Load(256u);
   float4 directValue = directLighting.Load(pixel);
   if (debugView >= 1u && debugView <= 6u) {
-    output[threadId.xy] = directValue;
+    output[pixelCoord] = directValue;
     return;
   }
 
@@ -304,7 +310,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           asfloat(frame.Load4(80u)),
           asfloat(frame.Load4(96u)),
           asfloat(frame.Load4(112u)));
-      float2 ndc = (float2(threadId.xy) + 0.5) /
+      float2 ndc = (float2(pixelCoord) + 0.5) /
           max(float2(screenSize), 1.0) * 2.0 - 1.0;
       ndc.y = -ndc.y;
       float4 farWorld = mul(float4(ndc, 1.0e-5, 1.0), inverseViewProjection);
@@ -338,7 +344,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             0.0);
       }
     }
-    output[threadId.xy] = float4(backgroundColor, 1.0);
+    output[pixelCoord] = float4(backgroundColor, 1.0);
     return;
   }
   Texture2D<float4> rt0 = ResourceDescriptorHeap[
@@ -358,7 +364,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   float roughness = clamp(normalRough.z, 0.12, 1.0);
   float ao = saturate(emissiveAo.a);
   float3 normal = CasimirCompositeDecodeNormal(normalRough.xy);
-  float2 uv = (float2(threadId.xy) + 0.5) / max(float2(screenSize), 1.0);
+  float2 uv = (float2(threadId.xy) + 0.5) /
+      max(float2(tileSize), 1.0);
   float2 ndc = uv * 2.0 - 1.0;
   ndc.y = -ndc.y;
   float depth = depthTexture.Load(pixel);
@@ -386,7 +393,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     // The G-Buffer evaluates UNLIT environment lighting while the exact
     // TEXCOORD5 material index is still available. Its feature byte does not
     // carry that index, so no material-table lookup is valid here.
-    output[threadId.xy] = float4(albedo, 1.0);
+    output[pixelCoord] = float4(albedo, 1.0);
     return;
   }
   float ndvRaw;
@@ -395,6 +402,17 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 
   float3 f0 = lerp(0.04.xxx, albedo, metallic);
   float nDotV = max(dot(normal, viewDirection), 1.0e-4);
+  uint phongExtSrv = frame.Load(1104u);
+  if (phongExtSrv != 0u) {
+    ByteAddressBuffer phongExt = ResourceDescriptorHeap[
+        NonUniformResourceIndex(phongExtSrv)];
+    uint phongExtOffset = materialIndex * 64u;
+    uint phongExtFlags = phongExt.Load(phongExtOffset + 48u);
+    if ((phongExtFlags & 0x80u) != 0u) {
+      f0 = max(asfloat(phongExt.Load(
+          phongExtOffset + 40u)), 0.0).xxx;
+    }
+  }
   uint envMapSrv = frame.Load(1112u);
   bool hasEnvironmentRadiance = envMapSrv != 0u;
   uint layer2Flags = frame.Load(1256u);
@@ -754,6 +772,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
         : 0.0;
   }
   color += emissiveAo.rgb;
-  output[threadId.xy] = float4(color, 1.0);
+  output[pixelCoord] = float4(color, 1.0);
 }
 `;

@@ -51,6 +51,7 @@ export const CASIMIR_GPU_FRAME_OP = Object.freeze({
   TIMESTAMP_MARKER: 39,
   UPDATE_BLAS: 40,
   READBACK_BUFFER: 41,
+  SET_VIEWPORT_SCISSOR: 43,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -596,6 +597,9 @@ export function requestCasimirGpuDevice() {
         depthWrite: !!desc.depthWrite,
         depthCompare: desc.depthCompare || 'less',
         rasterFlags: desc.rasterFlags || 0,
+        depthBias: Math.trunc(Number(desc.depthBias) || 0),
+        slopeScaledDepthBias: Number(desc.slopeScaledDepthBias) || 0,
+        depthBiasClamp: Number(desc.depthBiasClamp) || 0,
       }) : 0;
       return makeResource(raw, 'pipeline', h);
     },
@@ -687,6 +691,30 @@ export function requestCasimirGpuDevice() {
         },
         endRenderPass() {
           ops.push({ op: 'endPass' });
+          return enc;
+        },
+        setViewportScissor(desc = {}) {
+          ops.push({
+            op: 'setViewportScissor',
+            x: Number(desc.x) || 0,
+            y: Number(desc.y) || 0,
+            width: Number(desc.width) || 1,
+            height: Number(desc.height) || 1,
+            minDepth: Number(desc.minDepth) || 0,
+            maxDepth: Number.isFinite(Number(desc.maxDepth))
+              ? Number(desc.maxDepth)
+              : 1,
+            scissorLeft: Math.trunc(Number(desc.scissorLeft) || 0),
+            scissorTop: Math.trunc(Number(desc.scissorTop) || 0),
+            scissorRight: Math.trunc(
+              Number(desc.scissorRight) ||
+              ((Number(desc.x) || 0) + (Number(desc.width) || 1)),
+            ),
+            scissorBottom: Math.trunc(
+              Number(desc.scissorBottom) ||
+              ((Number(desc.y) || 0) + (Number(desc.height) || 1)),
+            ),
+          });
           return enc;
         },
         dispatchMesh(desc = {}) {

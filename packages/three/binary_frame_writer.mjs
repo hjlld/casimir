@@ -14,6 +14,7 @@ const COMPOSITE_CANVAS_BYTES = 16;
 const RUN_DENOISER_BYTES = 336;
 const TIMESTAMP_MARKER_BYTES = 40;
 const TRANSIENT_TEXTURE_BYTES = 8;
+const SET_VIEWPORT_SCISSOR_BYTES = 40;
 
 function handleOf(value) {
   if (typeof value === 'number') return value >>> 0;
@@ -246,6 +247,29 @@ export class BinaryFrameCommandWriter {
     return this;
   }
 
+  setViewportScissor(desc = {}) {
+    const offset = this._begin(
+      CASIMIR_GPU_FRAME_OP.SET_VIEWPORT_SCISSOR,
+      SET_VIEWPORT_SCISSOR_BYTES,
+    );
+    this.writeF32(desc.x);
+    this.writeF32(desc.y);
+    this.writeF32(desc.width);
+    this.writeF32(desc.height);
+    this.writeF32(desc.minDepth);
+    this.writeF32(desc.maxDepth);
+    this.writeI32(desc.scissorLeft);
+    this.writeI32(desc.scissorTop);
+    this.writeI32(desc.scissorRight);
+    this.writeI32(desc.scissorBottom);
+    this._finish(
+      CASIMIR_GPU_FRAME_OP.SET_VIEWPORT_SCISSOR,
+      offset,
+      SET_VIEWPORT_SCISSOR_BYTES,
+    );
+    return this;
+  }
+
   acquireTransientTexture(texture) {
     const offset = this._begin(
       CASIMIR_GPU_FRAME_OP.ACQUIRE_TRANSIENT_TEXTURE,
@@ -443,4 +467,5 @@ export const BINARY_FRAME_SIZES = Object.freeze({
   RUN_DENOISER_BYTES,
   TIMESTAMP_MARKER_BYTES,
   TRANSIENT_TEXTURE_BYTES,
+  SET_VIEWPORT_SCISSOR_BYTES,
 });

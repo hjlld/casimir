@@ -169,10 +169,17 @@ function runtimeCameraType(camera) {
     return 'CubeCamera';
   }
   if (camera?.isOrthographicCamera === true) return 'OrthographicCamera';
-  if (camera?.isPerspectiveCamera === true) return 'PerspectiveCamera';
   if (camera?.isArrayCamera === true) return 'ArrayCamera';
+  if (camera?.isPerspectiveCamera === true) return 'PerspectiveCamera';
   if (camera?.isStereoCamera === true) return 'StereoCamera';
   return String(camera?.type || 'UnknownCamera');
+}
+
+function isObjectVisibleInHierarchy(object) {
+  for (let current = object; current; current = current.parent) {
+    if (current.visible === false) return false;
+  }
+  return true;
 }
 
 function isRenderableObject(object) {
@@ -573,7 +580,8 @@ function inspectSceneEligibility(
         );
       }
     }
-    if (object.visible === false || !isRenderableObject(object)) return;
+    if (!isObjectVisibleInHierarchy(object) ||
+        !isRenderableObject(object)) return;
     const objectType = runtimeObjectType(object);
     if (isThreeSkyObject(object)) {
       supportedObjectCount++;
@@ -590,8 +598,16 @@ function inspectSceneEligibility(
       );
     }
     for (const material of materialList(object)) {
-      if (!isObject(material) || seenMaterials.has(material)) continue;
+      if (!isObject(material) || material.visible === false ||
+          seenMaterials.has(material)) continue;
       seenMaterials.add(material);
+      if (material.stencilWrite === true) {
+        addUnsupported(
+          'StencilWrite',
+          'Stencil buffer write passes run on native WebGL/WebGPU',
+          objectType,
+        );
+      }
       const customShader =
         material.isShaderMaterial === true ||
         material.isRawShaderMaterial === true;
@@ -1057,9 +1073,48 @@ export class ThreeHijackController {
           entry.stateDirty = true;
           entry.fallbackReason = null;
         }
+        this._startDemandWarmupDriver(entry);
       }
     }
     return this;
+  }
+
+  _startDemandWarmupDriver(entry) {
+    if (entry.demandWarmupDriver || entry.disposed) return;
+    const requestFrame =
+      this._window.requestAnimationFrame?.bind(this._window);
+    if (!requestFrame) return;
+    entry.demandWarmupDriver = true;
+    let observedFrame = entry.frameCount;
+    const tick = () => {
+      if (entry.disposed || this._mode === 'off' ||
+          entry.nativePassthrough === true ||
+          entry.initializedFallback === true ||
+          (entry.warmupReady && entry.hotSwapSucceeded && entry.d3d12Frames > 0)) {
+        entry.demandWarmupDriver = false;
+        return;
+      }
+      if (!entry.captureScene && Array.isArray(entry.renderer?.__casimirLastRenderArgs) &&
+          entry.renderer.__casimirLastRenderArgs.length >= 2) {
+        entry.captureScene = entry.renderer.__casimirLastRenderArgs[0];
+        entry.captureCamera = entry.renderer.__casimirLastRenderArgs[1];
+      }
+      const scene = entry.captureScene;
+      const camera = entry.captureCamera;
+      if (scene && camera && entry.frameCount === observedFrame &&
+          typeof entry.renderer?.render === 'function') {
+        try {
+          // On-demand examples stop after their first draw. During native
+          // warmup the controller must supply frames, otherwise shader/PSO
+          // readiness never advances. Animated pages keep frameCount moving
+          // and are not driven a second time here.
+          entry.renderer.render(scene, camera);
+        } catch {}
+      }
+      observedFrame = entry.frameCount;
+      requestFrame(tick);
+    };
+    requestFrame(tick);
   }
 
   getStatus() {
@@ -1260,8 +1315,14 @@ export class ThreeHijackController {
       canvasMethods: new Map(),
       nativeWarmStarted: false,
       nativeWarmUntil: 0,
-      captureScene: null,
-      captureCamera: null,
+      captureScene:
+        Array.isArray(renderer.__casimirLastRenderArgs)
+          ? (renderer.__casimirLastRenderArgs[0] ?? null)
+          : null,
+      captureCamera:
+        Array.isArray(renderer.__casimirLastRenderArgs)
+          ? (renderer.__casimirLastRenderArgs[1] ?? null)
+          : null,
       capturedScenes: [],
       detectedCubeCameras: new Set(),
       pendingLedgerCubeCapture: false,
@@ -1299,6 +1360,7 @@ export class ThreeHijackController {
       this._reportStableFallback(entry, entry.threeSupport.code);
     }
     this._renderers.set(entry.id, entry);
+    if (this._mode !== 'off') this._startDemandWarmupDriver(entry);
     this._evaluateMultiCanvasSupport();
     this._updateNativeBudget();
     this._hookRendererMethods(entry);
@@ -2173,6 +2235,12 @@ export class ThreeHijackController {
       entry.frameStatsCacheFrame = -1;
       const fastStart = performance.now();
       try {
+        entry.casimirRenderer.localClippingEnabled =
+          entry.renderer.localClippingEnabled === true;
+        entry.casimirRenderer.clippingPlanes =
+          Array.isArray(entry.renderer.clippingPlanes)
+            ? entry.renderer.clippingPlanes.slice()
+            : [];
         prepareSceneMatrices(scene, camera);
         invokeCachedRenderCallbacks(
           entry,
@@ -2704,9 +2772,9 @@ export class ThreeHijackController {
       entry.outputColorSpace = outputColorSpace;
       casimir.outputColorSpace = outputColorSpace || 'srgb';
     }
-    if (Array.isArray(renderer.clippingPlanes)) {
-      casimir.clippingPlanes = renderer.clippingPlanes.slice();
-    }
+    casimir.clippingPlanes = Array.isArray(renderer.clippingPlanes)
+      ? renderer.clippingPlanes.slice()
+      : [];
     casimir.localClippingEnabled =
       renderer.localClippingEnabled === true;
     casimir.setLegacyLightsCompensated?.(entry.legacyLightsFlag);

@@ -16,6 +16,8 @@ export const MATERIAL_FLAG = Object.freeze({
   UNLIT: 1 << 17,
   HAS_VERTEX_COLORS: 1 << 18,
   DEPTH_TEST_DISABLED: 1 << 19,
+  FLAT_SHADING: 1 << 20,
+  WIREFRAME: 1 << 21,
 });
 
 export const INSTANCE_FLAG = Object.freeze({
@@ -50,6 +52,8 @@ export const EXT_FLAG = Object.freeze({
   DISTANCE_VIEW: 1 << 13,
   SHADOW_ONLY: 1 << 14,
   CLIPPING: 1 << 15,
+  CLIP_INTERSECTION: 1 << 16,
+  CLIP_SHADOWS: 1 << 17,
 });
 
 export function encodeGBufferFeatureFlags(instanceFlags = 0, materialFlags = 0) {

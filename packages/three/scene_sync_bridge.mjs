@@ -34,6 +34,8 @@ const INSTANCE_STRIDE = 240;
 const MATERIAL_STRIDE = 64;
 const LIGHT_STRIDE = 64;
 const RT_INSTANCE_META_STRIDE = 32;
+const LOCAL_CLIP_PLANE_CAPACITY = 15;
+const LOCAL_CLIP_PROFILE_STRIDE = 256;
 const DYNAMIC_MATERIAL_FLAG = Object.freeze({
   DOUBLE_SIDED: MATERIAL_FLAG.DOUBLE_SIDED,
   HAS_BASE_COLOR: MATERIAL_FLAG.HAS_BASE_COLOR,
@@ -135,6 +137,14 @@ function isUnlitMaterial(material) {
     isShadowOnlyMaterial(material);
 }
 
+function isForwardDecalMaterial(material) {
+  return material?.transparent === true &&
+    material?.wireframe !== true &&
+    material?.polygonOffset === true &&
+    (Number(material?.polygonOffsetFactor) < 0 ||
+      Number(material?.polygonOffsetUnits) < 0);
+}
+
 function deriveMaterialFlags(material, automaticFlags = 0) {
   const explicit = explicitFlagConfig(material);
   if (explicit) {
@@ -169,6 +179,9 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   }
   if (material?.depthTest === false) {
     flags |= MATERIAL_FLAG.DEPTH_TEST_DISABLED;
+  }
+  if (isForwardDecalMaterial(material)) {
+    flags = (flags & ~3) | 3;
   }
   return flags >>> 0;
 }
@@ -1317,7 +1330,7 @@ function halton(index, base) {
 }
 
 function reversedProjection(camera, width, height, jitterPxX = 0, jitterPxY = 0) {
-  const near = Math.max(1e-4, finite(camera.near, 0.1));
+  const near = Math.max(1e-7, finite(camera.near, 0.1));
   const far = Math.max(near + 1e-3, finite(camera.far, 1000));
   if (camera?.isOrthographicCamera === true) {
     const out = createReversedZOrthographicProjection(camera);
@@ -1331,12 +1344,29 @@ function reversedProjection(camera, width, height, jitterPxX = 0, jitterPxY = 0)
     Math.max(1e-3, Math.abs(rawFovDeg) * Math.PI / 180);
   const aspect = Math.max(1e-4, finite(camera.aspect, width / Math.max(1, height)));
   const zoom = Math.max(1e-4, finite(camera.zoom, 1));
-  const focal = zoom / Math.tan(fov * 0.5);
+  const halfHeight = near * Math.tan(fov * 0.5) / zoom;
+  let viewHeight = 2 * halfHeight;
+  let viewWidth = aspect * viewHeight;
+  let left = -0.5 * viewWidth;
+  let top = halfHeight;
+  const view = camera.view;
+  if (view?.enabled === true) {
+    const fullWidth = Math.max(1e-6, finite(view.fullWidth, width));
+    const fullHeight = Math.max(1e-6, finite(view.fullHeight, height));
+    left += finite(view.offsetX) * viewWidth / fullWidth;
+    top -= finite(view.offsetY) * viewHeight / fullHeight;
+    viewWidth *= Math.max(0, finite(view.width, width)) / fullWidth;
+    viewHeight *= Math.max(0, finite(view.height, height)) / fullHeight;
+  }
+  const right = left + viewWidth;
+  const bottom = top - viewHeight;
   const out = new Float32Array(16);
-  out[0] = focal / aspect;
-  out[5] = focal;
-  out[8] = (2 * jitterPxX) / Math.max(1, width);
-  out[9] = -(2 * jitterPxY) / Math.max(1, height);
+  out[0] = 2 * near / Math.max(1e-12, right - left);
+  out[5] = 2 * near / Math.max(1e-12, top - bottom);
+  out[8] = -(right + left) / Math.max(1e-12, right - left) +
+    (2 * jitterPxX) / Math.max(1, width);
+  out[9] = -(top + bottom) / Math.max(1e-12, top - bottom) -
+    (2 * jitterPxY) / Math.max(1, height);
   out[10] = near / (far - near);
   out[11] = -1;
   out[14] = far * near / (far - near);
@@ -1344,7 +1374,7 @@ function reversedProjection(camera, width, height, jitterPxX = 0, jitterPxY = 0)
 }
 
 function standardGlProjection(camera, width, height) {
-  const near = Math.max(1e-4, finite(camera.near, 0.1));
+  const near = Math.max(1e-7, finite(camera.near, 0.1));
   const far = Math.max(near + 1e-3, finite(camera.far, 1000));
   if (camera?.isOrthographicCamera === true) {
     const zoom = Math.max(1e-4, finite(camera.zoom, 1));
@@ -1371,10 +1401,27 @@ function standardGlProjection(camera, width, height) {
     finite(camera.aspect, width / Math.max(1, height)),
   );
   const zoom = Math.max(1e-4, finite(camera.zoom, 1));
-  const focal = zoom / Math.tan(fov * 0.5);
+  const halfHeight = near * Math.tan(fov * 0.5) / zoom;
+  let viewHeight = 2 * halfHeight;
+  let viewWidth = aspect * viewHeight;
+  let left = -0.5 * viewWidth;
+  let top = halfHeight;
+  const view = camera.view;
+  if (view?.enabled === true) {
+    const fullWidth = Math.max(1e-6, finite(view.fullWidth, width));
+    const fullHeight = Math.max(1e-6, finite(view.fullHeight, height));
+    left += finite(view.offsetX) * viewWidth / fullWidth;
+    top -= finite(view.offsetY) * viewHeight / fullHeight;
+    viewWidth *= Math.max(0, finite(view.width, width)) / fullWidth;
+    viewHeight *= Math.max(0, finite(view.height, height)) / fullHeight;
+  }
+  const right = left + viewWidth;
+  const bottom = top - viewHeight;
   const out = new Float32Array(16);
-  out[0] = focal / aspect;
-  out[5] = focal;
+  out[0] = 2 * near / Math.max(1e-12, right - left);
+  out[5] = 2 * near / Math.max(1e-12, top - bottom);
+  out[8] = (right + left) / Math.max(1e-12, right - left);
+  out[9] = (top + bottom) / Math.max(1e-12, top - bottom);
   out[10] = -(far + near) / (far - near);
   out[11] = -1;
   out[14] = -2 * far * near / (far - near);
@@ -1389,6 +1436,10 @@ function cameraFrame(
   jitterEnabled,
   previousUnjitteredViewProj,
 ) {
+  if (camera?.isArrayCamera === true &&
+      Array.isArray(camera.cameras) && camera.cameras.length > 0) {
+    camera = camera.cameras[0];
+  }
   const view = matrixElements(camera?.matrixWorldInverse);
   const phase = (frameIndex % 16) + 1;
   const jitterPx = jitterEnabled
@@ -1414,6 +1465,8 @@ function cameraFrame(
     cameraPos: camera?.position
       ? [finite(camera.position.x), finite(camera.position.y), finite(camera.position.z)]
       : [0, 0, 0],
+    cameraNear: Math.max(1e-7, finite(camera?.near, 0.1)),
+    cameraFar: Math.max(1e-3, finite(camera?.far, 1000)),
   };
 }
 
@@ -1485,6 +1538,12 @@ export class SceneSyncBridge {
     this._rtMetaCapacity = 0;
     this._materialWriteSnapshot = null;
     this._materialExtWriteSnapshot = null;
+    this._localClipPlanesBuffer = null;
+    this._localClipPlanesCapacity = 0;
+    this._localClipPlanesSrv = 0;
+    this._localClipPlanesWriteSnapshot = null;
+    this._clipPlaneIds = new WeakMap();
+    this._nextClipPlaneId = 1;
     this._instanceWriteSnapshot = null;
     this._instanceColorWriteSnapshot = null;
     this._lightWriteSnapshot = null;
@@ -2575,8 +2634,19 @@ export class SceneSyncBridge {
     }
 
     const drawEntries = [];
-    for (let instanceIndex = 0; instanceIndex < entries.length; instanceIndex++) {
-      const base = unique.get(entries[instanceIndex].geometry);
+    const isForwardDecal = (entry) =>
+      isForwardDecalMaterial(entry.material);
+    const orderedEntries = entries.slice().sort((left, right) => {
+      if (isForwardDecal(left) && isForwardDecal(right)) {
+        return (Number(left.object?.renderOrder) || 0) -
+            (Number(right.object?.renderOrder) || 0) ||
+          left.instanceIndex - right.instanceIndex;
+      }
+      return 0;
+    });
+    for (const entry of orderedEntries) {
+      const instanceIndex = entry.instanceIndex;
+      const base = unique.get(entry.geometry);
       for (let meshlet = 0; meshlet < base.meshletCount; meshlet++) {
         drawEntries.push(instanceIndex, base.meshletBase + meshlet);
       }
@@ -3274,6 +3344,105 @@ export class SceneSyncBridge {
       const index = materialMap.get(key);
       if (index !== undefined && !materialObjects[index]) materialObjects[index] = key;
     }
+    const clipPlaneId = (plane) => {
+      if (!plane || typeof plane !== 'object') return 0;
+      let id = this._clipPlaneIds.get(plane);
+      if (!id) {
+        id = this._nextClipPlaneId++;
+        this._clipPlaneIds.set(plane, id);
+      }
+      return id;
+    };
+    const clipProfiles = [new Uint8Array(LOCAL_CLIP_PROFILE_STRIDE)];
+    const clipProfilesByKey = new Map();
+    for (const entry of entries) {
+      const planes = [];
+      const seenPlanes = new Set();
+      let clipIntersection = entry.material?.clipIntersection === true;
+      let clipShadows = entry.material?.clipShadows === true;
+      for (let cursor = entry.object; cursor; cursor = cursor.parent) {
+        if (cursor.isClippingGroup !== true &&
+            cursor.type !== 'ClippingGroup') continue;
+        clipIntersection = clipIntersection ||
+          cursor.clipIntersection === true;
+        clipShadows = clipShadows || cursor.clipShadows === true;
+        for (const plane of cursor.clippingPlanes ?? []) {
+          if (!seenPlanes.has(plane)) {
+            seenPlanes.add(plane);
+            planes.push(plane);
+          }
+        }
+      }
+      for (const plane of entry.material?.clippingPlanes ?? []) {
+        if (!seenPlanes.has(plane)) {
+          seenPlanes.add(plane);
+          planes.push(plane);
+        }
+      }
+      if (planes.length === 0) {
+        entry.clipProfileIndex = 0;
+        continue;
+      }
+      const limitedPlanes = planes.slice(0, LOCAL_CLIP_PLANE_CAPACITY);
+      const profileKey = `${clipIntersection ? 1 : 0}:${clipShadows ? 1 : 0}:` +
+        limitedPlanes.map(clipPlaneId).join(',');
+      let profileIndex = clipProfilesByKey.get(profileKey);
+      if (profileIndex === undefined) {
+        profileIndex = clipProfiles.length;
+        clipProfilesByKey.set(profileKey, profileIndex);
+        const bytes = new Uint8Array(LOCAL_CLIP_PROFILE_STRIDE);
+        const view = new DataView(bytes.buffer);
+        view.setUint32(0, limitedPlanes.length, true);
+        view.setUint32(4, clipIntersection ? 1 : 0, true);
+        view.setUint32(8, clipShadows ? 1 : 0, true);
+        for (let planeIndex = 0; planeIndex < limitedPlanes.length; planeIndex++) {
+          const plane = limitedPlanes[planeIndex];
+          const planeOffset = 16 + planeIndex * 16;
+          view.setFloat32(planeOffset, finite(plane?.normal?.x), true);
+          view.setFloat32(planeOffset + 4, finite(plane?.normal?.y), true);
+          view.setFloat32(planeOffset + 8, finite(plane?.normal?.z), true);
+          view.setFloat32(planeOffset + 12, finite(plane?.constant), true);
+        }
+        clipProfiles.push(bytes);
+      }
+      entry.clipProfileIndex = profileIndex;
+    }
+    if (clipProfiles.length > 1) {
+      const profileBytes = new Uint8Array(
+        clipProfiles.length * LOCAL_CLIP_PROFILE_STRIDE,
+      );
+      for (let index = 0; index < clipProfiles.length; index++) {
+        profileBytes.set(clipProfiles[index], index * LOCAL_CLIP_PROFILE_STRIDE);
+      }
+      const profileTable = ensureTableCapacity(
+        this._localClipPlanesBuffer,
+        this._localClipPlanesCapacity,
+        profileBytes,
+        'local clipping profile table',
+      );
+      this._localClipPlanesBuffer = profileTable.buffer;
+      this._localClipPlanesCapacity = profileTable.capacity;
+      if (profileTable.created) {
+        rememberBufferBytes(
+          this,
+          '_localClipPlanesWriteSnapshot',
+          profileBytes,
+        );
+        this._localClipPlanesSrv = this.gpu.getDescriptorIndex(
+          this._localClipPlanesBuffer,
+          'srv',
+        );
+      } else {
+        writeBufferIfChanged(
+          this,
+          this._localClipPlanesBuffer,
+          '_localClipPlanesWriteSnapshot',
+          profileBytes,
+        );
+      }
+    } else {
+      this._localClipPlanesSrv = 0;
+    }
     const whiteSrv = this.gpu.getDescriptorIndex(this._whiteTexture, 'srv');
     const normalSrv = this.gpu.getDescriptorIndex(this._normalTexture, 'srv');
     const aoMetalSrv = this.gpu.getDescriptorIndex(this._aoMetalTexture, 'srv');
@@ -3283,26 +3452,46 @@ export class SceneSyncBridge {
       const offset = index * MATERIAL_STRIDE;
       const color = material.color ?? { r: 0.8, g: 0.8, b: 0.8 };
       const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
-      materialView.setFloat32(offset, finite(color.r, 0.8), true);
-      materialView.setFloat32(offset + 4, finite(color.g, 0.8), true);
-      materialView.setFloat32(offset + 8, finite(color.b, 0.8), true);
+      const legacyDiffuseScale = isPhongMaterial(material) ? 1.05 : 1;
+      materialView.setFloat32(
+        offset, finite(color.r, 0.8) * legacyDiffuseScale, true);
+      materialView.setFloat32(
+        offset + 4, finite(color.g, 0.8) * legacyDiffuseScale, true);
+      materialView.setFloat32(
+        offset + 8, finite(color.b, 0.8) * legacyDiffuseScale, true);
       materialView.setFloat32(offset + 12, finite(material.opacity, 1), true);
       materialView.setFloat32(offset + 16, finite(emissive.r), true);
       materialView.setFloat32(offset + 20, finite(emissive.g), true);
       materialView.setFloat32(offset + 24, finite(emissive.b), true);
       materialView.setFloat32(offset + 28, finite(material.emissiveIntensity, 1), true);
+      const phongBaseRoughness = isPhongMaterial(material)
+        ? Math.max(
+          0.08,
+          Math.min(
+            1,
+            Math.sqrt(
+              2 / (Math.max(1, finite(material.shininess, 30)) + 2),
+            ),
+          ),
+        )
+        : 0.5;
+      let phongRoughness = phongBaseRoughness;
+      if (isPhongMaterial(material)) {
+        const spec = material.specular;
+        const specLuma = spec
+          ? (0.2126 * finite(spec.r) + 0.7152 * finite(spec.g) +
+            0.0722 * finite(spec.b))
+          : 0.0056;
+        if (specLuma < 0.04) {
+          const specFactor = Math.sqrt(Math.max(0, specLuma) / 0.04);
+          phongRoughness = phongBaseRoughness +
+            (0.94 - phongBaseRoughness) * (1 - specFactor);
+        }
+      }
       const mappedRoughness = isLambertMaterial(material)
         ? 1
         : isPhongMaterial(material)
-          ? Math.max(
-            0.08,
-            Math.min(
-              1,
-              Math.sqrt(
-                2 / (Math.max(1, finite(material.shininess, 30)) + 2),
-              ),
-            ),
-          )
+          ? phongRoughness
           : isToonMaterial(material)
             ? 0.85
             : finite(material.roughness, 0.5);
@@ -3331,6 +3520,12 @@ export class SceneSyncBridge {
       }
       if (material.vertexColors === true) {
         flags |= MATERIAL_FLAG.HAS_VERTEX_COLORS;
+      }
+      if (material.flatShading === true) {
+        flags |= MATERIAL_FLAG.FLAT_SHADING;
+      }
+      if (material.wireframe === true) {
+        flags |= MATERIAL_FLAG.WIREFRAME;
       }
       const doubleSided = (flags & DYNAMIC_MATERIAL_FLAG.DOUBLE_SIDED) !== 0;
       let baseSrv = whiteSrv;
@@ -3375,9 +3570,22 @@ export class SceneSyncBridge {
         0,
         Math.min(1, finite(material.clearcoatRoughness, 0.5)),
       );
+      const legacySpecular = isPhongMaterial(material)
+        ? Math.max(
+          0,
+          Math.min(
+            1,
+            1.6 * Math.max(
+              finite(material.specular?.r),
+              finite(material.specular?.g),
+              finite(material.specular?.b),
+            ),
+          ),
+        )
+        : 0;
       const transmission = isPhysicalMaterial(material)
         ? Math.max(0, Math.min(1, finite(material.transmission)))
-        : 0;
+        : legacySpecular;
       const ior = Math.max(1, finite(material.ior, 1.5));
       const encodeNormalScale = (value) => Math.max(
         0,
@@ -3451,6 +3659,12 @@ export class SceneSyncBridge {
       if (Array.isArray(material.clippingPlanes) &&
           material.clippingPlanes.length > 0) {
         extFlags |= EXT_FLAG.CLIPPING;
+      }
+      if (material.clipIntersection === true) {
+        extFlags |= EXT_FLAG.CLIP_INTERSECTION;
+      }
+      if (material.clipShadows === true) {
+        extFlags |= EXT_FLAG.CLIP_SHADOWS;
       }
       // Material environment bit layout. Keep this in sync with
       // ATROUS_DENOISE_HLSL:
@@ -3674,7 +3888,7 @@ export class SceneSyncBridge {
       }
       instanceView.setUint32(
         offset + 160,
-        0,
+        entry.clipProfileIndex >>> 0,
         true,
       );
       instanceView.setUint32(offset + 164, entry.geometry.cpu.meshletCount, true);
@@ -3980,6 +4194,14 @@ export class SceneSyncBridge {
       return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
         ALPHA_MODE_BLEND;
     }).length;
+    const surfaceDecalCount = entries.filter((entry) => {
+      const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
+      return (flags & 3) === 3;
+    }).length;
+    const wireframeInstanceCount = entries.filter((entry) => {
+      const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
+      return (flags & MATERIAL_FLAG.WIREFRAME) !== 0;
+    }).length;
     const alphaCutoutInstanceCount = entries.filter((entry) => {
       const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
       return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
@@ -4030,6 +4252,9 @@ export class SceneSyncBridge {
       materialSrv: this._materialSrv,
       materialExtBuffer: this._materialExtBuffer,
       materialExtSrv: this._materialExtSrv,
+      localClipPlanesBuffer: this._localClipPlanesBuffer,
+      localClipPlanesSrv: this._localClipPlanesSrv,
+      localClipProfileCount: clipProfiles.length - 1,
       vertexColorEnabled: !!geometryTables.vertexColorEnabled,
       vertexColorSrv: geometryTables.vertexColorSrv ?? 0,
       instanceBuffer: this._instanceBuffer,
@@ -4044,6 +4269,8 @@ export class SceneSyncBridge {
       volumetricLightCount: Math.min(6, lights.length),
       instanceCount: entries.length,
       transparentInstanceCount,
+      surfaceDecalCount,
+      wireframeInstanceCount,
       alphaCutoutInstanceCount,
       unlitInstanceCount,
       noDepthInstanceCount,
@@ -4063,6 +4290,14 @@ export class SceneSyncBridge {
         !this._previousUnjitteredViewProj ||
         !this._previousStandardGlProjMatrix ||
         previous.entries.length !== this._fastSyncObjects.length) {
+      return null;
+    }
+    if (this.localClippingEnabled || previous.entries.some((entry) =>
+      Array.isArray(entry.material?.clippingPlanes) &&
+      entry.material.clippingPlanes.length > 0)) {
+      // Local clip planes are mutable world-space data. Their normal and
+      // constant may change without any Three.js version/revision bump, so
+      // transform-only reuse would leave the GPU profile buffer stale.
       return null;
     }
     if (this._flatSceneObjects.some((object) =>
@@ -4913,6 +5148,17 @@ export class SceneSyncBridge {
     };
     const collect = (object) => {
       if (!object || !isHierarchyVisible(object)) return;
+      const tracedMaterial = Array.isArray(object.material)
+        ? object.material[0] : object.material;
+      const traceClip = Array.isArray(tracedMaterial?.clippingPlanes) &&
+        tracedMaterial.clippingPlanes.length > 0;
+      if (traceClip) {
+        this._lastClipCollectTrace = {
+          objectType: object.type,
+          instanced: object.isInstancedMesh === true,
+          stage: 'hierarchy-visible',
+        };
+      }
       if (lodExcludedObjects.has(object)) return;
       if (object.isCasimirMeshletAsset) return;
       if (isThreeSkyObject(object)) {
@@ -4977,6 +5223,7 @@ export class SceneSyncBridge {
           );
           return;
         }
+        if (traceClip) this._lastClipCollectTrace.stage = 'tier-a';
       }
       if (object.isCasimirGpuParticleSystem === true) {
         if (object._ensureGpu?.(this.gpu, this._textureUploader)) {
@@ -5008,6 +5255,7 @@ export class SceneSyncBridge {
       }
       if ((!object.isMesh && object.isSkinnedMesh !== true) ||
           !object.geometry) return;
+      if (traceClip) this._lastClipCollectTrace.stage = 'mesh';
       if (object.isBatchedMesh === true &&
           typeof object.getMatrixAt === 'function') {
         this._collectBatchedMeshEntries(
@@ -5041,6 +5289,7 @@ export class SceneSyncBridge {
         );
         return;
       }
+      if (traceClip) this._lastClipCollectTrace.stage = 'geometry';
       const objectWorld = matrixElements(object.matrixWorld);
       const isInstanced = object.isInstancedMesh === true &&
         !!object.instanceMatrix?.array;
@@ -5072,7 +5321,11 @@ export class SceneSyncBridge {
         ? this._instanceObjectCache.get(object)
         : null;
       const structuralMaterial = materialArray?.[0] ?? object.material;
+      const mutableClipping = Array.isArray(
+        structuralMaterial?.clippingPlanes,
+      ) && structuralMaterial.clippingPlanes.length > 0;
       if (isInstanced &&
+          !mutableClipping &&
           cachedInstances?.entries?.length &&
           cachedInstances.objectWorld &&
           matrixEqual(cachedInstances.objectWorld, objectWorld) &&
@@ -5134,7 +5387,9 @@ export class SceneSyncBridge {
         rememberDynamic(object);
         return;
       }
-      if (cachedInstances?.key === instanceCacheKey) {
+      if (cachedInstances?.key === instanceCacheKey &&
+          !mutableClipping &&
+          cachedInstances.items?.length) {
         for (const cached of cachedInstances.items) {
           addEntry({
             ...cached,
@@ -5239,6 +5494,10 @@ export class SceneSyncBridge {
           colorVersion: Number(object.instanceColor?.version) || 0,
         });
       }
+      if (traceClip) {
+        this._lastClipCollectTrace.stage = 'entries';
+        this._lastClipCollectTrace.entryCount = entries.length;
+      }
     };
     const collectStarted = performance.now();
     for (const object of this._flatSceneObjects) {
@@ -5315,17 +5574,8 @@ export class SceneSyncBridge {
       ambientColor,
       ambientLightCount: ambientLights.length + lightProbes.length,
       lightProbeCount: lightProbes.length,
-      clippingPlaneCount: clippingGroups.reduce(
-        (sum, group) => sum + group.clippingPlanes.length,
-        0,
-      ),
-      clippingPlanes: [
-        ...clippingGroups.flatMap((group) => group.clippingPlanes),
-        ...entries.flatMap((entry) =>
-          Array.isArray(entry.material?.clippingPlanes)
-            ? entry.material.clippingPlanes
-            : []),
-      ],
+      clippingPlaneCount: 0,
+      clippingPlanes: [],
       hemiSkyColor,
       hemiGroundColor,
       hemiIntensity,
@@ -5379,11 +5629,15 @@ export class SceneSyncBridge {
     if (tableState) tableState.batchUpdates = batchUpdates;
     this._syncPhaseMs.tables = performance.now() - tablesStarted;
     const cameraStarted = performance.now();
-    const cameraType = camera?.isOrthographicCamera === true
-      ? 'OrthographicCamera'
-      : camera?.isPerspectiveCamera === true
-        ? 'PerspectiveCamera'
-        : String(camera?.type || 'UnknownCamera');
+    const cameraType = camera?.isCubeCamera === true
+      ? 'CubeCamera'
+      : camera?.isArrayCamera === true
+        ? 'ArrayCamera'
+        : camera?.isOrthographicCamera === true
+          ? 'OrthographicCamera'
+          : camera?.isPerspectiveCamera === true
+            ? 'PerspectiveCamera'
+            : String(camera?.type || 'UnknownCamera');
     if (!TIER_A_CAMERAS.has(cameraType)) {
       this._unsupportedFeature(
         cameraType,
@@ -5434,6 +5688,8 @@ export class SceneSyncBridge {
       ).length,
       transparentInstanceCount:
         tableState?.transparentInstanceCount ?? 0,
+      surfaceDecalCount: tableState?.surfaceDecalCount ?? 0,
+      wireframeInstanceCount: tableState?.wireframeInstanceCount ?? 0,
       noDepthInstanceCount: tableState?.noDepthInstanceCount ?? 0,
       alphaCutoutInstanceCount:
         tableState?.alphaCutoutInstanceCount ?? 0,
@@ -5601,6 +5857,10 @@ export class SceneSyncBridge {
     this._materialExtCapacity = 0;
     this._materialExtSrv = 0;
     this._materialExtWriteSnapshot = null;
+    this._localClipPlanesBuffer = null;
+    this._localClipPlanesCapacity = 0;
+    this._localClipPlanesSrv = 0;
+    this._localClipPlanesWriteSnapshot = null;
     this._combinedGeometry = null;
     this._combinedGeometryResources = [];
     this._pendingGeometryUploads = [];
