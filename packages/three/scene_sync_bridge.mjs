@@ -3318,8 +3318,15 @@ export class SceneSyncBridge {
           0,
           Math.min(1, finite(material.reflectivity, 1)),
         );
+        const envMapIntensity = Math.max(
+          0,
+          Math.min(2, finite(material.envMapIntensity, 1)),
+        );
         materialEnvFlags |= combine << 3;
-        materialEnvFlags |= Math.round(reflectivity * 255) << 8;
+        const packedEnvIntensity = (extFlags & 0xC0) !== 0
+          ? reflectivity
+          : envMapIntensity * 0.5;
+        materialEnvFlags |= Math.round(packedEnvIntensity * 255) << 8;
       }
       if (extFlags || materialEnvUpload) hasMaterialExt = true;
       const extOffset = index * MATERIAL_STRIDE;

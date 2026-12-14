@@ -559,8 +559,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
               clearcoatRoughness * 5.0).rgb;
         }
       }
-      materialSpecular *= envIntensity;
-      clearcoatRadiance *= envIntensity;
+      float materialEnvIntensity = (materialExtFlags & 0xC0u) != 0u
+          ? 1.0
+          : ((materialEnvFlags >> 8u) & 255u) * (2.0 / 255.0);
+      materialSpecular *= envIntensity * materialEnvIntensity;
+      clearcoatRadiance *= envIntensity * materialEnvIntensity;
       if (legacyReflectionMaterial) {
         legacyCombine = (materialEnvFlags >> 3u) & 3u;
         legacyReflectivity =

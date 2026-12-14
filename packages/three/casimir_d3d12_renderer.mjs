@@ -1167,7 +1167,10 @@ float3 CasimirCubeShade(
           (materialEnvFlags & 64u) != 0u ? 0.0 : roughness * roughness * 5.0,
           (materialEnvFlags & 2u) != 0u,
           (materialEnvFlags & 32u) != 0u) *
-          max(asfloat(frame.Load(1120u)), 0.0);
+          max(asfloat(frame.Load(1120u)), 0.0) *
+          ((extFlags & 0xC0u) != 0u
+              ? 1.0
+              : ((materialEnvFlags >> 8u) & 255u) * (2.0 / 255.0));
     }
   }
   float3 reflection = (environment + materialSpecular) * fresnel * ao;

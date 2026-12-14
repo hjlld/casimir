@@ -120,6 +120,8 @@ float3 CasimirEvalHitEnvironment(
     uint envSrv = extensions.Load(extOffset + 52u);
     if ((envFlags & 1u) != 0u && envSrv != 0u) {
       float envIntensity = max(asfloat(frame.Load(1120u)), 0.0);
+      float materialEnvIntensity =
+          ((envFlags >> 8u) & 255u) * (2.0 / 255.0);
       if ((envFlags & 2u) != 0u) {
         uint dynamicMipTableSrv = (envFlags >> 16u) & 0xffffu;
         float3 envDirection = reflectionDirection;
@@ -140,14 +142,15 @@ float3 CasimirEvalHitEnvironment(
                   CasimirLinearClamp, envDirection, 0.0).rgb,
               highCube.SampleLevel(
                   CasimirLinearClamp, envDirection, 0.0).rgb,
-              frac(dynLod)) * envIntensity;
+              frac(dynLod)) * envIntensity * materialEnvIntensity;
         }
         TextureCube<float4> materialCube = ResourceDescriptorHeap[
             NonUniformResourceIndex(envSrv)];
         return materialCube.SampleLevel(
             CasimirLinearClamp,
             envDirection,
-            saturate(roughness) * 5.0).rgb * envIntensity;
+            saturate(roughness) * 5.0).rgb * envIntensity *
+            materialEnvIntensity;
       }
       Texture2D<float4> materialTexture = ResourceDescriptorHeap[
           NonUniformResourceIndex(envSrv)];
@@ -158,7 +161,7 @@ float3 CasimirEvalHitEnvironment(
               3.14159265359);
       return materialTexture.SampleLevel(
           CasimirLinearClamp, uv, saturate(roughness) * 5.0).rgb *
-          envIntensity;
+          envIntensity * materialEnvIntensity;
     }
   }
   float3 sampleDirection = reflectionDirection;
