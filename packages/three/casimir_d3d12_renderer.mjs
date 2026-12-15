@@ -5,6 +5,7 @@ import {
 } from '../gpu/index.mjs';
 import { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
 import { CustomShaderBridge } from './custom_shader_bridge.mjs';
+import { NativeMaterialBridge } from './materials/native_material_bridge.mjs';
 import { SceneSyncBridge } from './scene_sync_bridge.mjs';
 import {
   CasimirHLSLNodeBuilder,
@@ -3212,6 +3213,9 @@ export class CasimirD3D12Renderer {
         THREE: options.THREE ?? globalThis.THREE ?? null,
         resolveTexture: (texture) =>
           this._bridge?._textureUploader?.resolveColorTexture(texture) ?? null,
+      });
+      this._nativeMaterialBridge = new NativeMaterialBridge(this._gpu, {
+        textureCache: this._bridge?._textureCache ?? this._bridge?._textureUploader,
       });
     }
     this._applyEnhanceLevel();
@@ -7568,10 +7572,18 @@ export class CasimirD3D12Renderer {
   }
 
   _collectCustomShaderDraws(scene, camera) {
-    if (!this._customShaderBridge || !scene?.traverse || !camera) return [];
+    if ((!this._customShaderBridge && !this._nativeMaterialBridge) ||
+        !scene?.traverse || !camera) return [];
     scene.updateMatrixWorld?.(true);
     camera.updateMatrixWorld?.(true);
     const draws = [];
+    const nativeContext = {
+      time: Number(this._simTime ?? this._simulationTimeSeconds ?? 0),
+      tlasSrv: this._mergedTlas
+        ? Number(this._gpu?.getDescriptorIndex?.(this._mergedTlas, 'srv'))
+        : 0,
+      projectionMatrix: this._bridge?._lastFrame?.cameraState?.projMatrix,
+    };
     const customNodeFields = [
       'colorNode', 'positionNode', 'normalNode', 'emissiveNode',
       'roughnessNode', 'metalnessNode', 'opacityNode', 'alphaTestNode',
@@ -7589,6 +7601,17 @@ export class CasimirD3D12Renderer {
         ? object.material : [object.material];
       for (const material of materials) {
         if (!material || material.visible === false) continue;
+        if (material.isCasimirHLSLMaterial === true ||
+            material.isCasimirNodeMaterial === true) {
+          const draw = this._nativeMaterialBridge?.beginDraw(
+            material,
+            object,
+            camera,
+            nativeContext,
+          );
+          if (draw?.indexOrVertexCount > 0) draws.push(draw);
+          continue;
+        }
         const onBefore = material.onBeforeCompile;
         const unwrappedOnBefore = onBefore?.__casimirOriginalOnBeforeCompile ?? onBefore;
         const protoOnBefore = material.constructor?.prototype?.onBeforeCompile;
@@ -10298,6 +10321,8 @@ export class CasimirD3D12Renderer {
       // The scene bridge owns the final references created by the last sync.
       // Retire those first while all renderer-owned transient handles are
       // still a coherent teardown set.
+      this._nativeMaterialBridge?.dispose();
+      this._nativeMaterialBridge = null;
       this._bridge?.dispose();
       for (const pipeline of this._stencilPsoCache.values()) {
         if (pipeline) this._gpu.destroy(pipeline);

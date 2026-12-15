@@ -1,7 +1,10 @@
 import {
   CasimirD3D12Renderer,
   CasimirDirectorStage,
+  CasimirHLSLMaterial,
   CasimirMeshletAsset,
+  CasimirNodeMaterial,
+  NativeMaterialBridge,
   CasimirOfflineExporter,
   CasimirPhysicsWorld,
   CasimirThreePipeline,
@@ -14,9 +17,19 @@ import {
   buildVisemeEnvelopeFromWav,
   CASIMIR_RENDER_PRESETS,
   createCasimirRenderer,
+  cameraPosition,
+  fresnel,
   getRuntimeHealth,
   isCasimirNativeRuntime,
+  normalLocal,
+  normalWorld,
+  positionLocal,
+  positionWorld,
   sampleVisemeWeights,
+  texture2D,
+  time,
+  uv,
+  vec4,
   validateCasimirAssetUri,
   type CasimirRendererCapabilities,
   type CasimirRendererInfo,
@@ -24,6 +37,8 @@ import {
   type CasimirDeclarativeInstanceOptions,
   type CasimirDeclarativeMaterialOptions,
   type CreateCasimirRendererOptions,
+  type HLSLUniformLayout,
+  type NativeMaterialDrawDescriptor,
   type CasimirDeformationMotionDiagnostics,
   type CasimirDirectorAsset,
   type CasimirDirectorAnchor,
@@ -403,3 +418,41 @@ void pipeline.mode;
 renderer.setRenderMode('wireframe');
 // @ts-expect-error Filesystem URIs are rejected by the public contract.
 void loader.loadScene('file:///assets/scene.json');
+
+const nodeMaterial = new CasimirNodeMaterial({
+  color: [0.8, 0.3, 0.1],
+  roughnessNode: time().mul(0.1),
+  normalNode: normalWorld(),
+  colorNode: texture2D(1, uv()).mix(
+    vec4(0, 0, 0, 1),
+    fresnel(4, normalWorld(), positionWorld().normalize()),
+  ),
+  positionNode: normalLocal().mul(0.01),
+});
+const nodeProgram = nodeMaterial.compileHLSL();
+const nodeUniforms: HLSLUniformLayout = nodeProgram.uniformLayout;
+const wgslProgram = nodeMaterial.compileWGSL();
+void nodeUniforms;
+void wgslProgram.fragmentWGSL;
+const hlslMaterial = new CasimirHLSLMaterial({
+  fragmentHLSL: 'float4 PSMain(CasimirPSInput input) : SV_Target0 { return float4(1.0, 1.0, 1.0, 1.0); }',
+  uniforms: {
+    tint: [0.2, 0.4, 0.8, 1],
+    exposure: { type: 'float', value: 1 },
+  },
+  textures: { albedo: null },
+});
+hlslMaterial.setUniform('exposure', 2);
+const hlslLayout = hlslMaterial.buildUniformLayout();
+void hlslLayout.bytes;
+void cameraPosition().xyz;
+void positionLocal().xyz;
+declare const nativeMaterialDraw: NativeMaterialDrawDescriptor;
+void nativeMaterialDraw.cbvHandles;
+void NativeMaterialBridge;
+
+// @ts-expect-error Uniform declarations are restricted to HLSL primitive types.
+new CasimirHLSLMaterial({ uniforms: { invalid: { type: 'sampler', value: 0 } } });
+// @ts-expect-error Camera helpers return TSL values, not raw numbers.
+const invalidCameraNode: number = cameraPosition();
+void invalidCameraNode;

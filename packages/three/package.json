@@ -14,6 +14,10 @@
       "types": "./tsl/index.d.ts",
       "default": "./tsl/index.mjs"
     },
+    "./materials": {
+      "types": "./materials/index.d.ts",
+      "default": "./materials/index.mjs"
+    },
     "./loader": {
       "types": "./index.d.ts",
       "default": "./direct_storage_loader.mjs"
@@ -48,6 +52,8 @@
     "batched_mesh.d.ts",
     "tier_a_capability_manifest.json",
     "index.d.ts",
+    "materials/*.mjs",
+    "materials/index.d.ts",
     "passes/*.mjs",
     "renderer/*.mjs",
     "sync/*.mjs",

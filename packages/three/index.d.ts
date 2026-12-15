@@ -25,6 +25,26 @@ import type {
 import type { CasimirRuntimeHealth } from '../sdk/index.js';
 
 export type { CasimirRuntimeHealth } from '../sdk/index.js';
+export {
+  CasimirHLSLMaterial,
+  CasimirNodeMaterial,
+  NativeMaterialBridge,
+} from './materials/index.js';
+export type {
+  CasimirHLSLMaterialOptions,
+  CasimirNodeMaterialCompiledHLSL,
+  CasimirNodeMaterialCompiledWGSL,
+  CasimirNodeMaterialOptions,
+  HLSLUniformDeclaration,
+  HLSLUniformLayout,
+  HLSLUniformSlot,
+  HLSLUniformType,
+  HLSLUniformValue,
+  NativeMaterialBridgeOptions,
+  NativeMaterialDrawContext,
+  NativeMaterialDrawDescriptor,
+} from './materials/index.js';
+export * from './tsl/index.js';
 
 export interface ShaderTranspilerSecurityOptions {
   validateSyntaxAndTypes?: true;
@@ -745,6 +765,8 @@ export class DirectStorageLoader {
   loadScene(sceneJsonUri: `casimir-asset://${string}`): Promise<CasimirMeshletAsset>;
   static align4(value: number): number;
 }
+
+export function isCustomMaterialForGbuffer(material: ThreeMaterialLike | object | null): boolean;
 
 export function validateCasimirAssetUri(
   uri: string,

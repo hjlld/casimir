@@ -191,6 +191,52 @@ export function attribute(name, type) {
   return new TslNode(type, 'attribute', [], { name });
 }
 
+function inputValue(name, type) {
+  return new TslNode(type, 'identifier', [], { name: `input.${name}` });
+}
+
+export function uv(index = 0) {
+  const descriptor = Math.max(0, Math.trunc(Number(index) || 0));
+  return inputValue(`uv${descriptor}`, 'vec2');
+}
+
+export function positionWorld() {
+  return inputValue('worldPosition', 'vec3');
+}
+
+export function positionLocal() {
+  return inputValue('localPosition', 'vec3');
+}
+
+export function normalWorld() {
+  return inputValue('worldNormal', 'vec3');
+}
+
+export function normalLocal() {
+  return inputValue('localNormal', 'vec3');
+}
+
+export function cameraPosition() {
+  return new TslNode('vec3', 'identifier', [], { name: 'gCameraPos.xyz' });
+}
+
+export function time() {
+  return new TslNode('float', 'identifier', [], { name: 'gTime' });
+}
+
+export function fresnel(
+  power = 5,
+  normalNode = normalWorld(),
+  viewDirNode = null,
+) {
+  const normal = asNode(normalNode, 'vec3');
+  const viewDirection = viewDirNode == null
+    ? normalize(cameraPosition().sub(positionWorld()))
+    : asNode(viewDirNode, 'vec3');
+  return saturate(float(1).sub(saturate(dot(normal, viewDirection))))
+    .pow(asNode(power));
+}
+
 export function dot(a, b) {
   return binary('float', 'dot', a, b);
 }
@@ -240,6 +286,10 @@ export function bindlessTexture(descriptorIndexNode, uvNode, options = {}) {
     sampler: samplerInfo(options.sampler ?? 'aniso16').register,
     fallback: options.fallback ? asNode(options.fallback, 'vec4') : vec4(1, 1, 1, 1),
   });
+}
+
+export function texture2D(descriptorOrIndex, uvNode = uv(), options = {}) {
+  return bindlessTexture(descriptorOrIndex, uvNode, options);
 }
 
 export function rayQueryShadow(tlasIdxNode, originNode, dirNode, tMinNode, tMaxNode, options = {}) {

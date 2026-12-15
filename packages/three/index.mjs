@@ -7,6 +7,7 @@ export {
 export {
   CasimirMeshletAsset,
   SceneSyncBridge,
+  isCustomMaterialForGbuffer,
   validateCasimirAssetUri,
 } from './scene_sync_bridge.mjs';
 export { DirectStorageLoader } from './direct_storage_loader.mjs';
@@ -23,6 +24,12 @@ export {
   applyDeclarativeMaterialFlags,
 } from './sync/material_declarative.mjs';
 export { CustomShaderBridge } from './custom_shader_bridge.mjs';
+export {
+  CasimirHLSLMaterial,
+  CasimirNodeMaterial,
+  NativeMaterialBridge,
+} from './materials/index.mjs';
+export * from './tsl/index.mjs';
 export { CasimirPMREMGenerator } from './pmrem_generator.mjs';
 export {
   SHADER_TRANSPILER_SECURITY,

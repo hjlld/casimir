@@ -84,6 +84,18 @@ export function vec4(...values: readonly (TslNode | number)[]): TslNode;
 export function uniform(name: string, type: TslValueType, slot: number): TslNode;
 export function varying(name: string, type: TslValueType, semantic: string): TslNode;
 export function attribute(name: string, type: TslValueType): TslNode;
+export function uv(index?: number): TslNode;
+export function positionWorld(): TslNode;
+export function positionLocal(): TslNode;
+export function normalWorld(): TslNode;
+export function normalLocal(): TslNode;
+export function cameraPosition(): TslNode;
+export function time(): TslNode;
+export function fresnel(
+  power?: number,
+  normalNode?: TslNode,
+  viewDirNode?: TslNode | null,
+): TslNode;
 export function dot(a: TslNode, b: TslNode): TslNode;
 export function normalize(value: TslNode): TslNode;
 export function clamp(value: TslNode, lower: TslNode | number, upper: TslNode | number): TslNode;
@@ -100,6 +112,11 @@ export function stage(
 export function bindlessTexture(
   descriptorIndex: TslNode,
   uv: TslNode,
+  options?: TslSamplerOptions,
+): TslNode;
+export function texture2D(
+  descriptorOrIndex: TslNode | number,
+  uvNode?: TslNode,
   options?: TslSamplerOptions,
 ): TslNode;
 export function rayQueryShadow(
