@@ -278,9 +278,13 @@ export class CasimirPMREMGenerator {
       Math.ceil(faceSize / 8),
       CUBE_FACE_COUNT,
     ];
+    const srvResource = source?.handle
+      ? source
+      : (source?.gpuTexture?.handle ? source.gpuTexture : null);
     return this.renderer.enqueuePrepassOps([{
       op: 'dispatchCompute',
       pipeline,
+      srvs: srvResource ? [srvResource] : [],
       uavs: [destination],
       workgroups,
       constants,
@@ -427,10 +431,26 @@ export class CasimirPMREMGenerator {
     constants[2] = 32;
     constants[3] = source.cubeXFlip === true ? 1 : 0;
     constants[4] = source.isCube ? 0 : 1;
+    const probeSrvs = [];
+    const seenSrvHandles = new Set();
+    const addProbeSrv = (candidate) => {
+      const resource = candidate?.handle
+        ? candidate
+        : (candidate?.gpuTexture?.handle ? candidate.gpuTexture : null);
+      if (resource?.handle && !seenSrvHandles.has(resource.handle)) {
+        seenSrvHandles.add(resource.handle);
+        probeSrvs.push(resource);
+      }
+    };
+    addProbeSrv(source);
+    if (Array.isArray(pmrem?.mips)) {
+      for (const mipTex of pmrem.mips) addProbeSrv(mipTex);
+    }
     const submitted = this.renderer.enqueuePrepassOps([
       {
         op: 'dispatchCompute',
         pipeline: this._pipelines.probe,
+        srvs: probeSrvs,
         uavs: [buffer],
         workgroups: [4, 4, CUBE_FACE_COUNT],
         constants,
@@ -477,6 +497,7 @@ export class CasimirPMREMGenerator {
     const request = this.requestProbe({
       __casimirPmrem: {
         probeSource: {
+          gpuTexture: destination,
           srv: destination.srv,
           isCube: true,
           cubeXFlip: false,
