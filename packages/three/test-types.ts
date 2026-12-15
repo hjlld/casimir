@@ -3,7 +3,9 @@ import {
   CasimirDirectorStage,
   CasimirHLSLMaterial,
   CasimirMeshletAsset,
+  CasimirMeshletMesh,
   CasimirNodeMaterial,
+  CasimirRaycaster,
   NativeMaterialBridge,
   CasimirOfflineExporter,
   CasimirPhysicsWorld,
@@ -40,6 +42,8 @@ import {
   type HLSLUniformLayout,
   type NativeMaterialDrawDescriptor,
   type CasimirDeformationMotionDiagnostics,
+  type CasimirMeshletStats,
+  type CasimirRaycastHit,
   type CasimirDirectorAsset,
   type CasimirDirectorAnchor,
   type CasimirDirectorEntity,
@@ -204,7 +208,13 @@ void instanceFlags;
 void createdRenderer;
 
 const bridge = new SceneSyncBridge();
-bridge.sync(scene, camera);
+const syncFrame = bridge.sync(scene, camera);
+const syncedMeshlets: readonly (CasimirMeshletAsset | CasimirMeshletMesh)[] =
+  syncFrame.meshletAssets;
+const primaryMeshlet: CasimirMeshletAsset | CasimirMeshletMesh | null =
+  syncFrame.meshletAsset;
+void syncedMeshlets;
+void primaryMeshlet;
 bridge.dispose();
 
 const loader = new DirectStorageLoader(null, {
@@ -220,7 +230,49 @@ const uri = validateCasimirAssetUri(
   'casimir-asset://demo-pack/main.scene.json',
 );
 const pendingAsset: Promise<CasimirMeshletAsset> = loader.loadScene(uri);
+const meshlet = new CasimirMeshletMesh({
+  meshletCount: 12,
+  triangleCount: 640,
+  position: { x: 1, y: 2, z: 3 },
+  lodErrorThreshold: 0.5,
+});
+meshlet.add(new CasimirMeshletMesh());
+meshlet.updateMatrix();
+meshlet.updateMatrixWorld(true);
+const meshletStats: CasimirMeshletStats = meshlet.getMeshletStats();
+const pendingMeshlet: Promise<CasimirMeshletMesh> = loader.loadMeshlet(uri, {
+  name: 'native meshlet',
+  position: { x: 1 },
+  rotation: { y: 0.5 },
+  scale: { x: 2, y: 2, z: 2 },
+  lodErrorThreshold: 0.75,
+  frustumCulled: true,
+  hiZCulling: true,
+});
 void pendingAsset;
+void meshletStats;
+void pendingMeshlet;
+
+const raycaster = new CasimirRaycaster(
+  { x: 0, y: 1, z: 4 },
+  { x: 0, y: 0, z: -1 },
+  0.1,
+  100,
+);
+const raycasterHits: CasimirRaycastHit[] = raycaster.intersectObject(
+  { isMesh: true },
+  true,
+);
+const batchHits: CasimirRaycastHit[][] = raycaster.raycastBatch([
+  {
+    origin: { x: 0, y: 1, z: 4 },
+    direction: { x: 0, y: 0, z: -1 },
+    near: 0.1,
+    far: 100,
+  },
+]);
+void raycasterHits;
+void batchHits;
 
 const writer = new BinaryFrameCommandWriter();
 writer.createBlas({
@@ -249,6 +301,11 @@ const physics = new CasimirPhysicsWorld({
   maxContactEvents: 1024,
   gravity: [0, -9.81, 0],
 });
+raycaster.setPhysicsWorld(physics);
+const physicsNative: boolean = physics.isNative;
+const physicsBodyCount: number = physics.bodyCount;
+void physicsNative;
+void physicsBodyCount;
 const director = new CasimirDirectorStage({
   renderer,
   scene,

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Casimir Meshlets and Hardware Raycasting</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #071018; color: #dceaf5; font: 14px system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+    #hud { position: fixed; left: 18px; top: 18px; max-width: min(520px, calc(100vw - 64px)); padding: 12px 14px; background: #071018dd; border: 1px solid #66d9cd55; border-radius: 9px; line-height: 1.45; }
+    #hud strong { color: #6fe6d8; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "@casimir-gpu/gpu": "casimir://open-sdk/packages/gpu/index.mjs",
+        "@casimir-gpu/three": "casimir://open-sdk/packages/three/index.mjs"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="hud"><strong>Casimir meshlet showcase</strong><br><span id="status">Preparing renderer…</span></div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { requestCasimirGpuDevice } from '@casimir-gpu/gpu';
+    import {
+      CasimirMeshletMesh,
+      CasimirRaycaster,
+      DirectStorageLoader,
+      createCasimirRenderer,
+    } from '@casimir-gpu/three';
+
+    const canvas = document.querySelector('#view');
+    const status = document.querySelector('#status');
+    const params = new URLSearchParams(location.search);
+    const sceneUri = params.get('scene')
+      ?? 'casimir-asset://samples/09_meshlet_showcase.scene.json';
+
+    const renderer = await createCasimirRenderer({
+      canvas,
+      width: innerWidth,
+      height: innerHeight,
+      fallback: ({ canvas: fallbackCanvas }) => new THREE.WebGLRenderer({
+        canvas: fallbackCanvas,
+        antialias: true,
+      }),
+    });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x071018);
+    const camera = new THREE.PerspectiveCamera(
+      42,
+      innerWidth / innerHeight,
+      0.1,
+      200,
+    );
+    camera.position.set(0, 1.25, 7.5);
+    camera.lookAt(0, 0.4, 0);
+    scene.add(new THREE.HemisphereLight(0xb9dcff, 0x18202b, 2.4));
+    const key = new THREE.DirectionalLight(0xffd3a6, 4);
+    key.position.set(4, 7, 5);
+    scene.add(key);
+
+    // A real Three.js parent demonstrates that a native meshlet participates
+    // in the ordinary scene transform hierarchy without a browser proxy.
+    const rig = new THREE.Group();
+    rig.name = 'meshlet-rig';
+    rig.position.set(0, 0.35, 0);
+    scene.add(rig);
+
+    // Explicit capability branch: only the native runtime performs cooked
+    // DirectStorage loads. The same loadMeshlet API stays constructible safely
+    // in Node and standard browsers.
+    const gpu = renderer.isNative ? requestCasimirGpuDevice() : null;
+    const loader = new DirectStorageLoader(gpu);
+    let meshlet;
+    try {
+      meshlet = await loader.loadMeshlet(sceneUri, {
+        name: 'showcase meshlet',
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: params.has('yaw') ? Number(params.get('yaw')) : 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        lodErrorThreshold: 1.0,
+        frustumCulled: true,
+        hiZCulling: true,
+      });
+      rig.add(meshlet);
+    } catch (error) {
+      console.warn('[Casimir sample] meshlet load failed', error);
+      meshlet = new CasimirMeshletMesh({ name: 'meshlet descriptor fallback' });
+      rig.add(meshlet);
+    }
+
+    // The standard-browser fallback still gets a useful visual and exercises
+    // the transform-bearing CasimirMeshletMesh object.
+    let browserPreview = null;
+    if (!renderer.isNative) {
+      browserPreview = new THREE.Mesh(
+        new THREE.TorusKnotGeometry(1.15, 0.32, 128, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0x2fc9ba,
+          roughness: 0.28,
+          metalness: 0.45,
+        }),
+      );
+      rig.add(browserPreview);
+    }
+
+    // This low-opacity pick proxy gives native and browser sessions the same
+    // inexpensive pointer target. CasimirRaycaster performs the camera
+    // unprojection and returns results using Three.js intersection shapes.
+    const pickMaterial = new THREE.MeshBasicMaterial({
+      color: 0x5fe5d5,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
+    });
+    const pickProxy = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 12), pickMaterial);
+    pickProxy.name = 'meshlet-pick-proxy';
+    rig.add(pickProxy);
+
+    const raycaster = new CasimirRaycaster(
+      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: -1 },
+      0,
+      Infinity,
+      { fallbackRaycaster: new THREE.Raycaster() },
+    );
+    let picked = false;
+    canvas.addEventListener('pointermove', (event) => {
+      const rect = canvas.getBoundingClientRect();
+      raycaster.setFromCamera({
+        x: ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        y: -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      }, camera);
+      const hits = raycaster.intersectScene(scene);
+      picked = hits.length > 0 && hits[0].object === pickProxy;
+      pickMaterial.opacity = picked ? 0.26 : 0.08;
+      status.textContent = picked
+        ? `Picked meshlet proxy · ${hits[0].backend} · ${hits[0].distance.toFixed(2)} units`
+        : `${renderer.isNative ? 'Native AS + MS' : 'Standard browser fallback'} · move over the meshlet`;
+    });
+
+    if (renderer.isNative) {
+      renderer.configure({ preset: 'cinematic' });
+      status.textContent = `Native AS + MS · ${meshlet.getMeshletStats().meshletCount} meshlets · move to raycast`;
+    } else {
+      status.textContent = 'Standard browser fallback · CasimirMeshletMesh imports safely';
+    }
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop(() => {
+      const seconds = clock.getElapsedTime();
+      rig.rotation.y = seconds * 0.14;
+      rig.position.y = 0.35 + Math.sin(seconds * 0.8) * 0.08;
+      // Lowering the pixel-error threshold selects higher-detail native
+      // meshlets through the AS culling path.
+      meshlet.lodErrorThreshold = params.has('lod')
+        ? Number(params.get('lod'))
+        : 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(seconds * 0.6));
+      meshlet.updateMatrixWorld();
+      renderer.render(scene, camera);
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>

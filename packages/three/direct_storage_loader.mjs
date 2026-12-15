@@ -2,7 +2,9 @@ import {
   CASIMIR_GPU_USAGE,
   CASIMIR_TEXTURE_USAGE,
 } from '../gpu/index.mjs';
-import { CasimirMeshletAsset, validateCasimirAssetUri } from './scene_sync_bridge.mjs';
+import { validateCasimirAssetUri } from './scene_sync_bridge.mjs';
+import { CasimirMeshletAsset } from './meshlet/meshlet_asset.mjs';
+import { CasimirMeshletMesh } from './meshlet/meshlet_mesh.mjs';
 import {
   INSTANCE_FLAG,
   MATERIAL_FLAG,
@@ -1614,6 +1616,50 @@ export class DirectStorageLoader {
     asset.cpuHeaderBytesRead = this.stats.cpuHeaderBytesRead;
     this._progress('complete');
     return asset;
+  }
+
+  async loadMeshlet(sceneJsonUri, options = {}) {
+    const loaded = await this.loadScene(sceneJsonUri);
+    const mesh = new CasimirMeshletMesh(loaded);
+    if (options.name !== undefined) mesh.name = String(options.name);
+    if (options.position) {
+      mesh.position.set(
+        options.position.x ?? mesh.position.x,
+        options.position.y ?? mesh.position.y,
+        options.position.z ?? mesh.position.z,
+      );
+    }
+    if (options.rotation) {
+      mesh.rotation.set(
+        options.rotation.x ?? mesh.rotation.x,
+        options.rotation.y ?? mesh.rotation.y,
+        options.rotation.z ?? mesh.rotation.z,
+      );
+    }
+    if (options.scale) {
+      mesh.scale.set(
+        options.scale.x ?? mesh.scale.x,
+        options.scale.y ?? mesh.scale.y,
+        options.scale.z ?? mesh.scale.z,
+      );
+    }
+    if (options.lodErrorThreshold !== undefined) {
+      const threshold = Number(options.lodErrorThreshold);
+      if (!Number.isFinite(threshold) || threshold < 0) {
+        throw new RangeError(
+          'DirectStorageLoader.loadMeshlet: lodErrorThreshold must be a non-negative finite number',
+        );
+      }
+      mesh.lodErrorThreshold = threshold;
+    }
+    if (options.frustumCulled !== undefined) {
+      mesh.frustumCulled = options.frustumCulled !== false;
+    }
+    if (options.hiZCulling !== undefined) {
+      mesh.hiZCulling = options.hiZCulling !== false;
+    }
+    mesh.updateMatrixWorld(true);
+    return mesh;
   }
 }
 

@@ -42,6 +42,18 @@ import {
   normalize3,
   packGeometry,
 } from './sync/geometry_packer.mjs';
+import {
+  collectBatchedMeshEntries,
+} from './sync/batched_mesh_collector.mjs';
+import {
+  LIGHT_STRIDE,
+  lightPropertySignature,
+  packLights,
+} from './sync/light_collector.mjs';
+import {
+  CasimirMeshletAsset,
+  collectVisibleMeshletAssets,
+} from './meshlet/meshlet_asset.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -52,7 +64,6 @@ import {
 
 const INSTANCE_STRIDE = 240;
 const MATERIAL_STRIDE = 64;
-const LIGHT_STRIDE = 64;
 const RT_INSTANCE_META_STRIDE = 32;
 const LOCAL_CLIP_PLANE_CAPACITY = 15;
 const LOCAL_CLIP_PROFILE_STRIDE = 256;
@@ -182,20 +193,6 @@ function encodeInstanceColor(instanceColor, instanceIndex) {
     (component(1, 1) << 8) |
     (component(2, 1) << 16) |
     (component(3, 1) << 24)
-  ) >>> 0;
-}
-
-function encodeBatchColor(colorData, instanceIndex) {
-  const offset = instanceIndex * 4;
-  if (!colorData || offset + 3 >= colorData.length) return 0xffffffff;
-  const component = (index) => Math.round(
-    Math.max(0, Math.min(1, finite(colorData[offset + index], 1))) * 255,
-  );
-  return (
-    component(0) |
-    (component(1) << 8) |
-    (component(2) << 16) |
-    (component(3) << 24)
   ) >>> 0;
 }
 
@@ -401,21 +398,6 @@ function matrixRangeEqual(a, aOffset, b, bOffset, length) {
   return true;
 }
 
-function objectWorldPosition(object, fallback = [0, 0, 0]) {
-  const elements = object?.matrixWorld?.elements;
-  if (elements?.length >= 16 &&
-      Number.isFinite(elements[12]) &&
-      Number.isFinite(elements[13]) &&
-      Number.isFinite(elements[14])) {
-    return [elements[12], elements[13], elements[14]];
-  }
-  return [
-    finite(object?.position?.x, fallback[0]),
-    finite(object?.position?.y, fallback[1]),
-    finite(object?.position?.z, fallback[2]),
-  ];
-}
-
 function objectFeatureType(object) {
   if (!object) return 'Object3D';
   if (object.isClippingGroup === true ||
@@ -509,63 +491,6 @@ function geometryRevisionKey(geometry) {
     attributeRevision(attributes.tangent),
     attributeRevision(geometry?.index),
   ].join('|');
-}
-
-function rangedAttribute(attribute, start, count) {
-  if (!attribute?.array || count <= 0) return null;
-  return {
-    array: attribute.array,
-    itemSize: Math.max(1, Math.trunc(Number(attribute.itemSize) || 1)),
-    normalized: attribute.normalized === true,
-    count,
-    version: Number(attribute.version) || 0,
-    getX(index) { return attribute.getX(start + index); },
-    getY(index) { return attribute.getY(start + index); },
-    getZ(index) { return attribute.getZ(start + index); },
-    getW(index) {
-      return typeof attribute.getW === 'function'
-        ? attribute.getW(start + index)
-        : attribute.array[(start + index) * attribute.itemSize + 3];
-    },
-  };
-}
-
-function batchedSliceGeometry(geometry, range) {
-  const vertexStart = Math.max(0, Math.trunc(Number(range?.vertexStart) || 0));
-  const vertexCount = Math.max(0, Math.trunc(Number(range?.vertexCount) || 0));
-  if (!geometry?.attributes?.position || vertexCount <= 0) return null;
-  const attributes = {};
-  for (const [name, attribute] of Object.entries(geometry.attributes)) {
-    const sliced = rangedAttribute(attribute, vertexStart, vertexCount);
-    if (sliced) attributes[name] = sliced;
-  }
-  let index = null;
-  if (geometry.index?.array) {
-    const indexStart = Math.max(0, Math.trunc(Number(range?.indexStart) || 0));
-    const indexCount = Math.max(
-      0,
-      Math.trunc(Number(range?.indexCount) || 0),
-    );
-    const adjusted = new Uint32Array(indexCount);
-    for (let entry = 0; entry < indexCount; entry++) {
-      adjusted[entry] = Math.max(
-        0,
-        Number(geometry.index.array[indexStart + entry] || 0) - vertexStart,
-      );
-    }
-    index = {
-      array: adjusted,
-      count: adjusted.length,
-      itemSize: 1,
-      version: 0,
-    };
-  }
-  return {
-    attributes,
-    index,
-    groups: [],
-    userData: { casimirBatchedSlice: true },
-  };
 }
 
 function numericTransformHash(matrix, objectId = 0) {
@@ -700,50 +625,6 @@ export function validateCasimirAssetUri(uri) {
     throw new Error('Casimir security policy: invalid virtual asset URI');
   }
   return uri;
-}
-
-export class CasimirMeshletAsset {
-  constructor(descriptor = {}) {
-    this.isObject3D = true;
-    this.isCasimirMeshletAsset = true;
-    this.type = 'CasimirMeshletAsset';
-    this.visible = true;
-    this.name = typeof descriptor.name === 'string' ? descriptor.name : '';
-    this.matrix = { elements: identityMatrix() };
-    this.matrixWorld = { elements: identityMatrix() };
-    this.position = { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
-    this.quaternion = { x: 0, y: 0, z: 0, w: 1 };
-    this.scale = { x: 1, y: 1, z: 1, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
-    this.children = [];
-    this.parent = null;
-    this.meshletCount = finite(descriptor.meshletCount);
-    this.triangleCount = finite(descriptor.triangleCount);
-    this.textureCount = finite(descriptor.textureCount);
-    this.instanceCount = finite(descriptor.instanceCount);
-    this.allTexturesReady = false;
-    this.staticVersion = 0;
-    this.worldBounds = descriptor.worldBounds ?? null;
-    this.resources = descriptor.resources ?? null;
-    this.assetDirty = true;
-    this._disposed = false;
-  }
-
-  add(object) {
-    if (!object) return this;
-    object.parent = this;
-    this.children.push(object);
-    return this;
-  }
-
-  updateMatrixWorld() {
-    return this.matrixWorld;
-  }
-
-  dispose() {
-    if (this._disposed) return;
-    this._disposed = true;
-    this.resources?.dispose?.();
-  }
 }
 
 function packFromMeshoptClusters(geometry, clusters) {
@@ -1870,320 +1751,9 @@ export class SceneSyncBridge {
     return index;
   }
 
-  _batchGeometryAt(object, state, geometryId) {
-    if (typeof object.getGeometryAt === 'function') {
-      return object.getGeometryAt(geometryId);
-    }
-    const range = typeof object.getGeometryRangeAt === 'function'
-      ? object.getGeometryRangeAt(geometryId, {})
-      : object._geometryInfo?.[geometryId] ??
-        object._reservedRanges?.[geometryId];
-    if (!range) return null;
-    const revision = geometryRevisionKey(object.geometry);
-    const key = [
-      geometryId,
-      range.vertexStart,
-      range.vertexCount,
-      range.indexStart,
-      range.indexCount,
-      revision,
-    ].join(':');
-    let geometry = state.geometrySlices.get(key);
-    if (!geometry) {
-      geometry = batchedSliceGeometry(object.geometry, range);
-      if (geometry) state.geometrySlices.set(key, geometry);
-    }
-    return geometry;
-  }
-
   _collectBatchedMeshEntries(object, addEntry, updates, entries) {
-    const matrixData = object._matricesTexture?.image?.data;
-    const count = Math.max(
-      0,
-      Math.trunc(finite(object.instanceCount, object.count)),
-    );
-    if (!this.gpu?.isNative ||
-        !matrixData ||
-        count <= 0 ||
-        typeof object.customSort === 'function') {
-      const fallbackState = { geometrySlices: new Map() };
-      const objectWorld = matrixElements(object.matrixWorld);
-      const matrixElementsBuf = new Float32Array(16);
-      const matrixTarget = {
-        elements: matrixElementsBuf,
-        fromArray(source, offset = 0) {
-          for (let index = 0; index < 16; index++) {
-            matrixElementsBuf[index] = source[offset + index];
-          }
-          return this;
-        },
-      };
-      const world = new Float32Array(16);
-      for (let instanceId = 0; instanceId < count; instanceId++) {
-        if (typeof object.getVisibleAt === 'function' &&
-            object.getVisibleAt(instanceId) === false) {
-          continue;
-        }
-        const geometryId = typeof object.getGeometryIdAt === 'function'
-          ? object.getGeometryIdAt(instanceId)
-          : instanceId;
-        const geometry = this._batchGeometryAt(
-          object,
-          fallbackState,
-          geometryId,
-        );
-        if (!geometry ||
-            object.getMatrixAt(instanceId, matrixTarget) === false) {
-          continue;
-        }
-        multiplyColumnMajorInto(
-          world,
-          0,
-          objectWorld,
-          0,
-          matrixElementsBuf,
-          0,
-        );
-        addEntry({
-          object,
-          geometry: this._geometry(geometry, object),
-          material: Array.isArray(object.material)
-            ? object.material[0]
-            : object.material,
-          world,
-          sourceInstanceIndex: instanceId,
-          instanceColor: encodeInstanceColor(object.instanceColor, instanceId),
-        });
-      }
-      return;
-    }
-
-    let state = this._batchedMeshCache.get(object);
-    if (!state) {
-      state = {
-        geometryRevision: '',
-        instanceCount: -1,
-        geometrySlices: new Map(),
-        entries: [],
-        matrixVersion: -1,
-        colorVersion: -1,
-        matrixDataLength: 0,
-        colorDataLength: 0,
-        matrixBuffer: null,
-        matrixSrv: 0,
-        colorBuffer: null,
-        colorSrv: 0,
-        objectWorldBuffer: null,
-        objectWorldSrv: 0,
-        objectWorld: new Float32Array(16),
-        lastDispatchObjectWorld: new Float32Array(16),
-        lastDispatchMatrixVersion: -1,
-        lastDispatchColorVersion: -1,
-        updateInputReady: false,
-        unchangedInputFrames: 0,
-        metaBuffer: null,
-        metaSrv: 0,
-        metaCapacity: 0,
-      };
-      this._batchedMeshCache.set(object, state);
-    }
-
-    const geometryRevision = geometryRevisionKey(object.geometry);
-    const rebuild = object._visibilityChanged === true ||
-      state.instanceCount !== count ||
-      state.geometryRevision !== geometryRevision ||
-      state.entries.length === 0;
-    if (rebuild) {
-      if (state.geometryRevision !== geometryRevision) {
-        state.geometrySlices.clear();
-      }
-      state.entries.length = 0;
-      const metadata = [];
-      for (let instanceId = 0; instanceId < count; instanceId++) {
-        const instanceInfo = object._instanceInfo?.[instanceId];
-        if (instanceInfo?.active === false) continue;
-        if (typeof object.getVisibleAt === 'function') {
-          let visible = false;
-          try {
-            visible = object.getVisibleAt(instanceId) !== false;
-          } catch {
-            visible = false;
-          }
-          if (!visible) continue;
-        }
-        const geometryId = typeof object.getGeometryIdAt === 'function'
-          ? object.getGeometryIdAt(instanceId)
-          : instanceInfo?.geometryIndex ?? instanceId;
-        const geometry = this._batchGeometryAt(
-          object,
-          state,
-          geometryId,
-        );
-        if (!geometry) continue;
-        const world = new Float32Array(16);
-        multiplyColumnMajorInto(
-          world,
-          0,
-          object.matrixWorld.elements,
-          0,
-          matrixData,
-          instanceId * 16,
-        );
-        const entry = addEntry({
-          object,
-          geometry: this._geometry(geometry, object),
-          material: Array.isArray(object.material)
-            ? object.material[0]
-            : object.material,
-          world,
-          sourceInstanceIndex: instanceId,
-          instanceColor: encodeBatchColor(
-            object._colorsTexture?.image?.data ?? object.instanceColor?.array,
-            instanceId,
-          ),
-        });
-        if (!entry) continue;
-        entry.gpuDrivenBatch = true;
-        entry.batchState = state;
-        entry.batchInstanceId = instanceId;
-        state.entries.push(entry);
-        metadata.push(entry.instanceIndex, instanceId);
-      }
-      state.instanceCount = count;
-      state.geometryRevision = geometryRevision;
-      state.updateInputReady = false;
-      object._visibilityChanged = false;
-      const metaBytes = new Uint8Array(
-        Math.max(8, metadata.length * Uint32Array.BYTES_PER_ELEMENT),
-      );
-      new Uint32Array(metaBytes.buffer).set(metadata);
-      if (!state.metaBuffer || state.metaCapacity < metaBytes.byteLength) {
-        if (state.metaBuffer) this.gpu.destroy(state.metaBuffer);
-        state.metaCapacity = Math.max(
-          64,
-          1 << Math.ceil(Math.log2(Math.max(64, metaBytes.byteLength))),
-        );
-        state.metaBuffer = this.gpu.createBuffer({
-          size: state.metaCapacity,
-          usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-          data: new Uint8Array(state.metaCapacity),
-        });
-        state.metaSrv = state.metaBuffer?.handle
-          ? this.gpu.getDescriptorIndex(state.metaBuffer, 'srv')
-          : 0;
-        this._resources.push(state.metaBuffer);
-      }
-      if (metaBytes.byteLength > 0) {
-        this.gpu.writeBuffer(state.metaBuffer, 0, metaBytes);
-      }
-    } else {
-      for (const entry of state.entries) {
-        entry.instanceIndex = entries.length;
-        entries.push(entry);
-      }
-    }
-
-    const matrixVersion = Number(object._matricesTexture?.version) || 0;
-    if (!state.matrixBuffer ||
-        state.matrixDataLength !== matrixData.byteLength) {
-      if (state.matrixBuffer) this.gpu.destroy(state.matrixBuffer);
-      state.matrixDataLength = matrixData.byteLength;
-      state.matrixBuffer = this.gpu.createBuffer({
-        size: Math.max(64, matrixData.byteLength),
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: matrixData,
-      });
-      state.matrixSrv = state.matrixBuffer?.handle
-        ? this.gpu.getDescriptorIndex(state.matrixBuffer, 'srv')
-        : 0;
-      state.matrixVersion = matrixVersion;
-      this._resources.push(state.matrixBuffer);
-    } else if (state.matrixVersion !== matrixVersion) {
-      this.gpu.writeBuffer(state.matrixBuffer, 0, matrixData);
-      state.matrixVersion = matrixVersion;
-    }
-
-    const colorData = object._colorsTexture?.image?.data ?? null;
-    if (colorData) {
-      const colorVersion = Number(object._colorsTexture?.version) || 0;
-      if (!state.colorBuffer ||
-          state.colorDataLength !== colorData.byteLength) {
-        if (state.colorBuffer) this.gpu.destroy(state.colorBuffer);
-        state.colorDataLength = colorData.byteLength;
-        state.colorBuffer = this.gpu.createBuffer({
-          size: Math.max(16, colorData.byteLength),
-          usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-          data: colorData,
-        });
-        state.colorSrv = state.colorBuffer?.handle
-          ? this.gpu.getDescriptorIndex(state.colorBuffer, 'srv')
-          : 0;
-        state.colorVersion = colorVersion;
-        this._resources.push(state.colorBuffer);
-      } else if (state.colorVersion !== colorVersion) {
-        this.gpu.writeBuffer(state.colorBuffer, 0, colorData);
-        state.colorVersion = colorVersion;
-      }
-    }
-
-    if (!state.objectWorldBuffer) {
-      state.objectWorldBuffer = this.gpu.createBuffer({
-        size: 64,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: state.objectWorld,
-      });
-      state.objectWorldSrv = state.objectWorldBuffer?.handle
-        ? this.gpu.getDescriptorIndex(state.objectWorldBuffer, 'srv')
-        : 0;
-      this._resources.push(state.objectWorldBuffer);
-    }
-    const worldSource = object.matrixWorld?.elements;
-    let objectWorldChanged = false;
-    if (worldSource?.length >= 16) {
-      for (let index = 0; index < 16; index++) {
-        const value = finite(worldSource[index]);
-        if (state.objectWorld[index] !== value) {
-          state.objectWorld[index] = value;
-          objectWorldChanged = true;
-        }
-      }
-      if (objectWorldChanged) {
-        this.gpu.writeBuffer(
-          state.objectWorldBuffer,
-          0,
-          state.objectWorld,
-        );
-      }
-    }
-    const colorVersion = Number(object._colorsTexture?.version) || 0;
-    const dispatchInputsChanged =
-      !state.updateInputReady ||
-      state.lastDispatchMatrixVersion !== matrixVersion ||
-      state.lastDispatchColorVersion !== colorVersion ||
-      !matrixEqual(state.lastDispatchObjectWorld, state.objectWorld);
-    if (dispatchInputsChanged) {
-      state.lastDispatchMatrixVersion = matrixVersion;
-      state.lastDispatchColorVersion = colorVersion;
-      state.lastDispatchObjectWorld.set(state.objectWorld);
-      state.unchangedInputFrames = 0;
-      state.updateInputReady = true;
-    } else {
-      state.unchangedInputFrames = Math.min(
-        2,
-        state.unchangedInputFrames + 1,
-      );
-    }
-    if (state.entries.length > 0 &&
-        state.matrixSrv && state.metaSrv && state.objectWorldSrv) {
-      updates.push({
-        state,
-        count: state.entries.length,
-        customSort: typeof object.customSort === 'function',
-        idleSkip: state.unchangedInputFrames >= 2,
-      });
-    }
+    collectBatchedMeshEntries(this, object, addEntry, updates, entries);
   }
-
   _flushPendingGeometryUploads(maxBytes = 1024 * 1024) {
     if (!this.gpu?.isNative || this._pendingGeometryUploads.length === 0) {
       return true;
@@ -3903,115 +3473,9 @@ export class SceneSyncBridge {
       );
     }
 
-    const lightBytes = new Uint8Array(Math.max(1, lights.length) * LIGHT_STRIDE);
-    const lightView = new DataView(lightBytes.buffer);
-    for (let index = 0; index < lights.length; index++) {
-      const light = lights[index];
-      const offset = index * LIGHT_STRIDE;
-      light.updateMatrixWorld?.(true);
-      const position = objectWorldPosition(light);
-      const color = light.color ?? { r: 1, g: 1, b: 1 };
-      const type = light.isDirectionalLight
-        ? 2
-        : light.isRectAreaLight
-          ? 3
-          : light.isSpotLight
-            ? 1
-            : light.isIesLight
-              ? 4
-              : 0;
-      let direction = [0, -1, 0];
-      if (light.target) {
-        light.target.updateMatrixWorld?.(true);
-        const targetPosition = objectWorldPosition(
-          light.target,
-          [light.target.position?.x, light.target.position?.y,
-            light.target.position?.z],
-        );
-        direction = normalize3(
-          targetPosition[0] - position[0],
-          targetPosition[1] - position[1],
-          targetPosition[2] - position[2],
-        );
-      }
-      lightView.setFloat32(offset, position[0], true);
-      lightView.setFloat32(offset + 4, position[1], true);
-      lightView.setFloat32(offset + 8, position[2], true);
-      lightView.setFloat32(offset + 12, type, true);
-      lightView.setFloat32(offset + 16, direction[0], true);
-      lightView.setFloat32(offset + 20, direction[1], true);
-      lightView.setFloat32(offset + 24, direction[2], true);
-      // Three.js uses distance === 0 for the standard physically-correct
-      // inverse-square light with no cutoff. Encoding that as 1e-4 made every
-      // un-ranged point/spot light fail the range test and emitted black direct
-      // lighting. Use a finite sentinel large enough to preserve falloff while
-      // keeping cluster bounds valid.
-      const authoredRange = finite(light.distance, 0);
-      const lightRange = authoredRange > 1e-4 ? authoredRange : 1e6;
-      lightView.setFloat32(offset + 28, lightRange, true);
-      lightView.setFloat32(offset + 32, finite(color.r, 1), true);
-      lightView.setFloat32(offset + 36, finite(color.g, 1), true);
-      lightView.setFloat32(offset + 40, finite(color.b, 1), true);
-      lightView.setFloat32(
-        offset + 44,
-        Math.max(0, finite(light.intensity)) *
-          Math.max(0, finite(this.legacyLightCompensation, 1)),
-        true,
-      );
-      lightView.setFloat32(offset + 48, Math.cos(finite(light.angle, Math.PI / 8)), true);
-      lightView.setFloat32(offset + 52, Math.cos(finite(light.angle, Math.PI / 4)), true);
-      const radius = light.isRectAreaLight
-        ? Math.max(finite(light.width, 0), finite(light.height, 0)) * 0.5
-        : Math.max(
-          0,
-          finite(
-            light.radius,
-            finite(light.sourceRadius, Math.min(
-              0.35,
-              Math.max(0.025, finite(light.distance, 25) * 0.03),
-            )),
-          ),
-        );
-      lightView.setFloat32(offset + 56, Math.max(0, radius), true);
-      const iesLobe = {
-        none: 0,
-        'vertical-bicone': 1,
-        downward: 2,
-        symmetric: 3,
-      }[light.iesLobe] ?? (Number.isFinite(light.iesLobe)
-        ? light.iesLobe
-        : light.isIesLight
-          ? 1
-          : light.isSpotLight
-            ? 2
-            : light.isRectAreaLight
-              ? 3
-              : 0);
-      const scatter = Math.max(
-        0,
-        Math.min(
-          1,
-          finite(
-            light.volumetricScatter,
-            light.isDirectionalLight ? 0 : 0.12,
-          ),
-        ),
-      );
-      const decay = Number.isFinite(Number(light.decay))
-        ? Math.max(0, Math.min(8, Number(light.decay)))
-        : 2;
-      const decayEncoded = Math.round(decay * 31) & 0xff;
-      const packedConeParameters =
-        Math.max(0, Math.min(3, iesLobe)) |
-        (Math.round(scatter * 15) << 4) |
-        (decayEncoded << 8) |
-        (1 << 16);
-      lightView.setUint32(
-        offset + 60,
-        packedConeParameters >>> 0,
-        true,
-      );
-    }
+    const { bytes: lightBytes } = packLights(lights, {
+      legacyLightCompensation: this.legacyLightCompensation,
+    });
     const lightTable = ensureTableCapacity(
       this._lightBuffer,
       this._lightCapacity,
@@ -4374,21 +3838,8 @@ export class SceneSyncBridge {
       light.updateMatrixWorld?.(true);
       light.target?.updateMatrixWorld?.(true);
       if (this._fastSyncLights[index] !== light ||
-          numericPropertyHash([
-            light.color?.r,
-            light.color?.g,
-            light.color?.b,
-            light.intensity,
-            light.distance,
-            light.decay,
-            light.power,
-            light.visible === false ? 0 : 1,
-            light.target?.position?.x,
-            light.target?.position?.y,
-            light.target?.position?.z,
-            light.shadow?.radius,
-            light.shadow?.bias,
-          ]) !== this._fastSyncLightSignatures[index] ||
+          lightPropertySignature(light) !==
+            this._fastSyncLightSignatures[index] ||
           !matrixEqual(
             matrixElements(light.matrixWorld),
             this._fastSyncEnvironment.lightWorlds[index],
@@ -4652,21 +4103,7 @@ export class SceneSyncBridge {
       entries.map((entry) => materialFastSignature(entry.material));
     this._fastSyncLights = [...(frame.lights ?? [])];
     this._fastSyncLightSignatures = this._fastSyncLights.map((light) =>
-      numericPropertyHash([
-        light.color?.r,
-        light.color?.g,
-        light.color?.b,
-        light.intensity,
-        light.distance,
-        light.decay,
-        light.power,
-        light.visible === false ? 0 : 1,
-        light.target?.position?.x,
-        light.target?.position?.y,
-        light.target?.position?.z,
-        light.shadow?.radius,
-        light.shadow?.bias,
-      ])
+      lightPropertySignature(light)
     );
     this._fastSyncEnvironment = {
       environment: scene.environment ?? null,
@@ -4778,17 +4215,24 @@ export class SceneSyncBridge {
       }
       this._flatSceneSignature = structureSignature;
     }
-    const fastFrame = this._tryFastSync(
-      scene,
-      camera,
-      Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280)),
-      Math.max(1, Math.trunc(scene?._casimirHeight ?? 720)),
+    const staticAssets = collectVisibleMeshletAssets(scene);
+    const previousAssets = this._lastFrame?.meshletAssets ?? [];
+    const assetCollectionChanged =
+      previousAssets.length !== staticAssets.length ||
+      staticAssets.some((asset, index) => previousAssets[index] !== asset);
+    const assetInputDirty = staticAssets.some(
+      (asset) => asset.assetDirty === true,
     );
+    const fastFrame = assetCollectionChanged || assetInputDirty
+      ? null
+      : this._tryFastSync(
+          scene,
+          camera,
+          Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280)),
+          Math.max(1, Math.trunc(scene?._casimirHeight ?? 720)),
+        );
     if (fastFrame) return fastFrame;
     this._transformOnlyFallbacks++;
-    const staticAssets = directChildren.filter(
-      (object) => object?.visible !== false && object?.isCasimirMeshletAsset,
-    );
     const staticAssetWorld = staticAssets.length === 1
       ? matrixElements(staticAssets[0].matrixWorld)
       : null;
@@ -5718,13 +5162,14 @@ export class SceneSyncBridge {
       new Float32Array(currentCamera.unjitteredViewProj);
     this._previousStandardGlProjMatrix =
       new Float32Array(currentCamera.standardGlProjMatrix);
-    if (staticAssets.length === 1) {
-      staticAssets[0].assetDirty = false;
-      staticAssets[0].staticVersion++;
+    for (const asset of staticAssets) {
+      asset.assetDirty = false;
+      asset.staticVersion++;
     }
     const frame = {
       staticAssets,
-      meshletAsset: staticAssets.length === 1 ? staticAssets[0] : null,
+      meshletAssets: staticAssets,
+      meshletAsset: staticAssets[0] ?? null,
       dynamicObjects,
       entries,
       lights,
@@ -5927,4 +5372,9 @@ export class SceneSyncBridge {
   }
 }
 
-export { INSTANCE_STRIDE, LIGHT_STRIDE, MATERIAL_STRIDE };
+export {
+  CasimirMeshletAsset,
+  INSTANCE_STRIDE,
+  LIGHT_STRIDE,
+  MATERIAL_STRIDE,
+};

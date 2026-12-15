@@ -23,8 +23,15 @@ import type {
   CasimirPhysicsWorldId,
 } from '../jolt-physics/index.js';
 import type { CasimirRuntimeHealth } from '../sdk/index.js';
+import type {
+  CasimirMeshletAsset,
+  CasimirMeshletLoadOptions,
+  CasimirMeshletMesh,
+} from './meshlet/index.js';
 
 export type { CasimirRuntimeHealth } from '../sdk/index.js';
+export * from './meshlet/index.js';
+export * from './raytracing/index.js';
 export {
   CasimirHLSLMaterial,
   CasimirNodeMaterial,
@@ -598,47 +605,14 @@ export interface CasimirGpuResourceLike {
   destroy?: () => boolean;
 }
 
-export interface CasimirMeshletAssetDescriptor {
-  name?: string;
-  meshletCount?: number;
-  triangleCount?: number;
-  textureCount?: number;
-  instanceCount?: number;
-  worldBounds?: CasimirWorldBounds | null;
-  resources?: CasimirDisposableResourceGroup | null;
-}
-
 export interface CasimirDisposableResourceGroup {
-  dispose(): void;
-}
-
-export class CasimirMeshletAsset implements ThreeObjectLike {
-  constructor(descriptor?: CasimirMeshletAssetDescriptor);
-  readonly isObject3D: true;
-  readonly isCasimirMeshletAsset: true;
-  readonly type: 'CasimirMeshletAsset';
-  visible: boolean;
-  name: string;
-  matrix: MatrixElementsLike;
-  matrixWorld: MatrixElementsLike;
-  meshletCount: number;
-  triangleCount: number;
-  textureCount: number;
-  instanceCount: number;
-  allTexturesReady: boolean;
-  staticVersion: number;
-  worldBounds: CasimirWorldBounds | null;
-  resources: CasimirDisposableResourceGroup | null;
-  sceneUri?: `casimir-asset://${string}`;
-  scene?: Record<string, unknown>;
-  stats?: Readonly<DirectStorageLoaderStats>;
-  cpuHeaderBytesRead?: number;
-  updateMatrixWorld(): MatrixElementsLike;
   dispose(): void;
 }
 
 export interface SceneSyncFrame {
   staticAssets: readonly CasimirMeshletAsset[];
+  meshletAssets: readonly (CasimirMeshletAsset | CasimirMeshletMesh)[];
+  meshletAsset: CasimirMeshletAsset | CasimirMeshletMesh | null;
   dynamicObjects: readonly ThreeObjectLike[];
   lightCount: number;
   instanceCount?: number;
@@ -763,6 +737,10 @@ export class DirectStorageLoader {
     length: number,
   ): Promise<Uint8Array>;
   loadScene(sceneJsonUri: `casimir-asset://${string}`): Promise<CasimirMeshletAsset>;
+  loadMeshlet(
+    sceneJsonUri: `casimir-asset://${string}`,
+    options?: CasimirMeshletLoadOptions,
+  ): Promise<CasimirMeshletMesh>;
   static align4(value: number): number;
 }
 
@@ -2201,6 +2179,8 @@ export class CasimirPhysicsWorld {
   constructor(options?: CasimirPhysicsWorldOptions);
   readonly worldId: CasimirPhysicsWorldId;
   readonly disposed: boolean;
+  readonly isNative: boolean;
+  readonly bodyCount: number;
   readonly fixedTimeStep: number;
   readonly maxSubSteps: number;
   readonly raycastScratch: CasimirPhysicsRaycastScratch;
@@ -2220,6 +2200,10 @@ export class CasimirPhysicsWorld {
     mesh: CasimirPhysicsMeshLike,
   ): CasimirPhysicsMeshLike;
   unbindMesh(bodyId: CasimirPhysicsBodyId): boolean;
+  getBoundMesh(
+    bodyId: CasimirPhysicsBodyId | number,
+  ): CasimirPhysicsMeshLike | null;
+  getBoundMeshes(): CasimirPhysicsMeshLike[];
   removeBody(bodyId: CasimirPhysicsBodyId | number): void;
   setBodyTransform(
     bodyId: CasimirPhysicsBodyId,

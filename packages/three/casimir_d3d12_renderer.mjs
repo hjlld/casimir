@@ -145,6 +145,11 @@ import {
   writeVector2,
 } from './renderer/three_parity.mjs';
 
+function getMeshletAssets(frame) {
+  if (Array.isArray(frame?.meshletAssets)) return frame.meshletAssets;
+  return frame?.meshletAsset ? [frame.meshletAsset] : [];
+}
+
 function buildMeshletShaderSource({ amplification = false } = {}) {
   return `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
@@ -6265,7 +6270,8 @@ export class CasimirD3D12Renderer {
   }
 
   _prepareMergedRayTracing(frame, staticTables, dynamicTables) {
-    const asset = frame?.meshletAsset;
+    const meshletAssets = getMeshletAssets(frame);
+    const asset = meshletAssets[0] ?? null;
     const dynamicUpdate = frame?.tableState?.tlasUpdate;
     const staticInstances = Array.isArray(asset?.tlasInstances)
       ? asset.tlasInstances
@@ -6277,6 +6283,8 @@ export class CasimirD3D12Renderer {
         !(dynamicMetaBytes instanceof Uint8Array) ||
         !Array.isArray(dynamicUpdate.instances)) {
       return {
+        meshletAsset: asset,
+        meshletAssets,
         tlasSrv: staticTables?.tlasSrv ?? 0,
         rtInstanceMetaSrv: staticTables?.rtInstanceMetaSrv ?? 0,
         secondaryVertexSrv: 0,
@@ -6409,6 +6417,8 @@ export class CasimirD3D12Renderer {
     this._mergedTlasSignature = signature;
 
     return {
+      meshletAsset: asset,
+      meshletAssets,
       tlasSrv: this._mergedTlas
         ? this._gpu.getDescriptorIndex(this._mergedTlas, 'srv')
         : staticTables?.tlasSrv ?? 0,
@@ -6435,9 +6445,12 @@ export class CasimirD3D12Renderer {
   }
 
   _activeTables(frame) {
-    const asset = frame.meshletAsset;
+    const meshletAssets = getMeshletAssets(frame);
+    const asset = meshletAssets[0] ?? null;
     if (asset?.meshPack && asset?.sceneTables && asset?.materialTable) {
       return {
+        meshletAsset: asset,
+        meshletAssets,
         vertexSrv: asset.meshPack.srv.vertex,
         meshletDescSrv: asset.meshPack.srv.meshletDesc,
         meshletVertexSrv: asset.meshPack.srv.meshletVertex,
@@ -6457,6 +6470,8 @@ export class CasimirD3D12Renderer {
     const tables = frame.tableState;
     if (!tables) return null;
     return {
+      meshletAsset: asset,
+      meshletAssets,
       vertexSrv: tables.vertexSrv,
       previousVertexSrv: tables.previousVertexSrv ?? tables.vertexSrv,
       deformedVertexOffsetSrv: tables.deformedVertexOffsetSrv ?? 0,
@@ -6493,13 +6508,17 @@ export class CasimirD3D12Renderer {
   }
 
   _dynamicTables(frame) {
-    if (!frame?.meshletAsset || !frame.tableState) return null;
+    const meshletAssets = getMeshletAssets(frame);
+    const meshletAsset = meshletAssets[0] ?? null;
+    if (!meshletAsset || !frame.tableState) return null;
     const tables = frame.tableState;
     if (!tables.drawCount || !tables.vertexSrv || !tables.materialSrv ||
         !tables.instanceSrv || !tables.drawTableSrv) {
       return null;
     }
     return {
+      meshletAsset,
+      meshletAssets,
       vertexSrv: tables.vertexSrv,
       previousVertexSrv: tables.previousVertexSrv ?? tables.vertexSrv,
       deformedVertexOffsetSrv: tables.deformedVertexOffsetSrv ?? 0,
@@ -9911,13 +9930,14 @@ export class CasimirD3D12Renderer {
       return this._gpu.createCommandEncoder().submit(true);
     }
     const dynamicTables = this._dynamicTables(frame);
+    const primaryMeshletAsset = getMeshletAssets(frame)[0] ?? null;
     this._stats.staticDeformedVertexOffsetSrv =
-      frame?.meshletAsset
+      primaryMeshletAsset
         ? tables.deformedVertexOffsetSrv ?? 0
         : 0;
     this._stats.dynamicDeformedVertexOffsetSrv =
       dynamicTables?.deformedVertexOffsetSrv ??
-      (frame?.meshletAsset
+      (primaryMeshletAsset
         ? 0
         : tables.deformedVertexOffsetSrv ?? 0);
     const mergedRayTracing = this._prepareMergedRayTracing(

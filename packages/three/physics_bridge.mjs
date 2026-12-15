@@ -162,6 +162,22 @@ export class CasimirPhysicsWorld {
     return this._disposed;
   }
 
+  get isNative() {
+    return this._world?.isNative === true;
+  }
+
+  get bodyCount() {
+    return this._bindings.size;
+  }
+
+  getBoundMesh(bodyId) {
+    return this._bindings.get(Number(bodyId)) ?? null;
+  }
+
+  getBoundMeshes() {
+    return Array.from(this._bindings.values());
+  }
+
   _ensureCapacity(required) {
     if (!Number.isFinite(required) || required <= this._bodyIds.length) return;
     let capacity = Math.max(1, this._bodyIds.length);

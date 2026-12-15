@@ -18,6 +18,14 @@
       "types": "./materials/index.d.ts",
       "default": "./materials/index.mjs"
     },
+    "./meshlet": {
+      "types": "./meshlet/index.d.ts",
+      "default": "./meshlet/index.mjs"
+    },
+    "./raytracing": {
+      "types": "./raytracing/index.d.ts",
+      "default": "./raytracing/index.mjs"
+    },
     "./loader": {
       "types": "./index.d.ts",
       "default": "./direct_storage_loader.mjs"
@@ -54,7 +62,11 @@
     "index.d.ts",
     "materials/*.mjs",
     "materials/index.d.ts",
+    "meshlet/*.mjs",
+    "meshlet/*.d.ts",
     "passes/*.mjs",
+    "raytracing/*.mjs",
+    "raytracing/*.d.ts",
     "renderer/*.mjs",
     "sync/*.mjs",
     "tsl/*.mjs",

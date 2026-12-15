@@ -5,11 +5,12 @@ export {
   ChromeUnlimitedThreeAdapter,
 } from './compat_pipeline.mjs';
 export {
-  CasimirMeshletAsset,
   SceneSyncBridge,
   isCustomMaterialForGbuffer,
   validateCasimirAssetUri,
 } from './scene_sync_bridge.mjs';
+export * from './meshlet/index.mjs';
+export * from './raytracing/index.mjs';
 export { DirectStorageLoader } from './direct_storage_loader.mjs';
 export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
 export {
