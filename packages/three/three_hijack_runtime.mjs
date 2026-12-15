@@ -883,6 +883,59 @@ export class ThreeHijackController {
     return signal;
   }
 
+  _latchWebGlFallback(entry, reason) {
+    if (!entry || entry.disposed) return;
+    if (entry.stickyWebglFallback !== true) {
+      entry.stickyWebglFallback = true;
+      entry.stickyWebglFallbackReason = String(reason || 'native-unsupported-pass');
+    }
+    entry.steadyFastPathActive = false;
+    entry.stateDirty = true;
+    entry.activeBackend = 'webgl-h7-protected';
+    entry.fallbackReason = entry.stickyWebglFallbackReason;
+    try {
+      entry.casimirRenderer?.discardPresentation?.();
+    } catch {}
+    try {
+      this._releaseCasimirRenderer(entry);
+    } catch {}
+    this._reportStableFallback(entry, entry.stickyWebglFallbackReason);
+  }
+
+  _scheduleStickyWebglRepaint(entry, scene, camera) {
+    if (!entry || entry.disposed || entry.stickyWebglRepaintPending) return;
+    // Never replay a single sub-scene on a multi-pass/composite page:
+    // replaying only the final overlay scene (e.g. a hair/HUD pass) with
+    // autoClear=true wipes out earlier render-target/post-process passes.
+    if (entry.observedMultiPassFrame ||
+        entry.observedCompositePass ||
+        entry.observedDepthTextureTarget ||
+        entry.observedOverrideMaterial) {
+      return;
+    }
+    const requestFrame = this._window.requestAnimationFrame?.bind(this._window);
+    if (!requestFrame || !scene || !camera) return;
+    entry.stickyWebglRepaintPending = true;
+    requestFrame(() => {
+      entry.stickyWebglRepaintPending = false;
+      if (entry.disposed || entry.stickyWebglFallback !== true) return;
+      const original = entry.originalMethods.get('render');
+      if (typeof original !== 'function') return;
+      try {
+        entry.casimirRenderer?.discardPresentation?.();
+        this._releaseCasimirRenderer(entry);
+        this._releaseNativeCanvasState(entry);
+        original.call(entry.renderer, scene, camera);
+        entry.webglFrames++;
+        entry.stickyWebglRepaintCount =
+          Number(entry.stickyWebglRepaintCount || 0) + 1;
+        entry.activeBackend = 'webgl-h7-protected';
+      } catch (error) {
+        recordRenderError(entry, 'sticky-webgl-repaint', error);
+      }
+    });
+  }
+
   install() {
     this._installCanvasContextGate();
     const document = this._window.document;
@@ -1064,6 +1117,17 @@ export class ThreeHijackController {
           entry.stateDirty = true;
           entry.fallbackReason = null;
         }
+        if (entry.observedDepthTextureTarget ||
+            entry.observedOverrideMaterial ||
+            entry.observedCompositePass) {
+          const reason = entry.observedDepthTextureTarget
+            ? 'depth-texture-render-target'
+            : (entry.observedOverrideMaterial
+              ? 'override-material-pass'
+              : 'composite-viewport-native');
+          this._latchWebGlFallback(entry, reason);
+          continue;
+        }
         this._startDemandWarmupDriver(entry);
       }
     }
@@ -1072,6 +1136,13 @@ export class ThreeHijackController {
 
   _startDemandWarmupDriver(entry) {
     if (entry.demandWarmupDriver || entry.disposed) return;
+    if (entry.stickyWebglFallback === true ||
+        entry.observedMultiPassFrame === true ||
+        entry.observedCompositePass === true ||
+        entry.observedDepthTextureTarget === true ||
+        entry.observedOverrideMaterial === true) {
+      return;
+    }
     const requestFrame =
       this._window.requestAnimationFrame?.bind(this._window);
     if (!requestFrame) return;
@@ -1080,6 +1151,11 @@ export class ThreeHijackController {
     const tick = () => {
       if (entry.disposed || this._mode === 'off' ||
           entry.nativePassthrough === true ||
+          entry.stickyWebglFallback === true ||
+          entry.observedMultiPassFrame === true ||
+          entry.observedCompositePass === true ||
+          entry.observedDepthTextureTarget === true ||
+          entry.observedOverrideMaterial === true ||
           entry.initializedFallback === true ||
           (entry.warmupReady && entry.hotSwapSucceeded && entry.d3d12Frames > 0)) {
         entry.demandWarmupDriver = false;
@@ -1146,6 +1222,9 @@ export class ThreeHijackController {
         track1CameraSubmitCount: entry.track1CameraSubmitCount,
         nativeBudgetAllowed: entry.nativeBudgetAllowed,
         fallbackReason: entry.fallbackReason,
+        stickyWebglFallback: entry.stickyWebglFallback === true,
+        stickyWebglFallbackReason: entry.stickyWebglFallbackReason || null,
+        stickyWebglRepaintCount: Number(entry.stickyWebglRepaintCount || 0),
         renderErrorCount: entry.renderErrorCount,
         errors: entry.renderErrors.map((error) => ({ ...error })),
         baselineFps: entry.baselineFps,
@@ -1265,6 +1344,17 @@ export class ThreeHijackController {
       postProcessBypassCount: 0,
       track1CameraSubmitCount: 0,
       fallbackReason: null,
+      stickyWebglFallback: false,
+      stickyWebglFallbackReason: null,
+      stickyWebglRepaintCount: 0,
+      observedCompositePass: renderer.__casimirObservedComposite === true,
+      observedDepthTextureTarget:
+        renderer.__casimirObservedDepthTextureTarget === true,
+      observedOverrideMaterial:
+        renderer.__casimirObservedOverrideMaterial === true,
+      observedMultiPassFrame: renderer.__casimirObservedMultiPass === true,
+      lastRenderSceneInTick: null,
+      lastRenderTickStamp: -Infinity,
       renderErrorCount: 0,
       renderErrors: [],
       frameCount: 0,
@@ -1529,12 +1619,16 @@ export class ThreeHijackController {
         .catch((error) => {
           if (entry.casimirRenderer !== createdRenderer) return;
           entry.initializedFallback = true;
+          entry.stickyWebglFallback = true;
+          entry.stickyWebglFallbackReason = 'd3d12-init-error';
           entry.fallbackReason = 'd3d12-init-error';
           entry.activeBackend = 'webgl-passthrough';
           recordRenderError(entry, 'd3d12-init', error);
         });
     } catch (error) {
       entry.initializedFallback = true;
+      entry.stickyWebglFallback = true;
+      entry.stickyWebglFallbackReason = 'd3d12-init-error';
       entry.fallbackReason = 'd3d12-init-error';
       recordRenderError(entry, 'd3d12-init', error);
     }
@@ -1750,6 +1844,9 @@ export class ThreeHijackController {
           const result = entry.originalMethods.get('setRenderTarget')
             .call(entry.renderer, target, face, mip);
           entry.cachedRenderTarget = target ?? null;
+          if (target?.depthTexture != null) {
+            entry.observedDepthTextureTarget = true;
+          }
           entry.casimirRenderer?.setRenderTarget?.(
             target ?? null,
             entry.renderTargetFace,
@@ -1994,6 +2091,8 @@ export class ThreeHijackController {
     this._releaseNativeCanvasState(entry);
     entry.activeBackend = 'webgl-passthrough';
     entry.fallbackReason = null;
+    entry.stickyWebglFallback = false;
+    entry.stickyWebglFallbackReason = null;
     entry.stateDirty = true;
     entry.steadyFastPathActive = false;
     entry.fastPathScene = null;
@@ -2193,12 +2292,66 @@ export class ThreeHijackController {
       entry.webglFrames++;
       return originalRender.call(entry.renderer, scene, camera);
     }
+    if (entry.stickyWebglFallback === true) {
+      entry.activeBackend = 'webgl-h7-protected';
+      return this._renderWebGl(entry, scene, camera, false);
+    }
     if (scene) entry.captureScene = scene;
     if (camera) entry.captureCamera = camera;
     if (scene && entry.capturedScenes &&
         !entry.capturedScenes.includes(scene) &&
         entry.capturedScenes.length < 64) {
       entry.capturedScenes.push(scene);
+    }
+    // autoClear=false is commonly toggled only around an overlay pass. It is
+    // state outside the cached fast-path signature, so inspect it before the
+    // steady fast path can present another native frame over the WebGL pass.
+    if (entry.casimirRenderer) {
+      let liveViewport = null;
+      let liveScissor = null;
+      let liveScissorTest = false;
+      try {
+        liveViewport = entry.renderer.getViewport?.() || null;
+        liveScissor = entry.renderer.getScissor?.() || null;
+        liveScissorTest = entry.renderer.getScissorTest?.() === true;
+      } catch {
+        liveViewport = null;
+        liveScissor = null;
+      }
+      const drawingWidth = Number(
+        entry.renderer.getContext?.().drawingBufferWidth ||
+        entry.renderer.domElement?.width || 0,
+      );
+      const drawingHeight = Number(
+        entry.renderer.getContext?.().drawingBufferHeight ||
+        entry.renderer.domElement?.height || 0,
+      );
+      const liveCompositePass =
+        entry.renderer.autoClear === false ||
+        liveScissorTest ||
+        (liveViewport && (
+          liveViewport.x !== 0 || liveViewport.y !== 0 ||
+          liveViewport.width !== drawingWidth ||
+          liveViewport.height !== drawingHeight
+        )) ||
+        (liveScissor && (
+          liveScissor.x !== 0 || liveScissor.y !== 0 ||
+          liveScissor.width !== drawingWidth ||
+          liveScissor.height !== drawingHeight
+        ));
+      if (liveCompositePass) {
+        entry.observedCompositePass = true;
+        this._signalUnsupported(
+          entry,
+          'compositeViewport',
+          'Manual viewport/scissor or autoClear=false requires a compositor; falling back to one stable WebGL renderer.',
+          { objectType: 'WebGLRenderer' },
+        );
+        this._latchWebGlFallback(entry, 'composite-viewport-native');
+        const result = this._renderWebGl(entry, scene, camera, false);
+        this._scheduleStickyWebglRepaint(entry, scene, camera);
+        return result;
+      }
     }
     const structureSignature = sceneStructureSignature(scene);
     const nativeFrame = entry.casimirRenderer?.getLastFrame?.() || null;
@@ -2254,13 +2407,27 @@ export class ThreeHijackController {
           scene,
           camera,
         );
+        if (entry.casimirRenderer?._customShaderBridge?.permanentFailure === true) {
+          this._signalUnsupported(
+            entry,
+            'customShaderResource',
+            entry.casimirRenderer._customShaderBridge.permanentFailureReason ||
+              'Custom shader requires an unsupported GPU-only texture binding.',
+            { objectType: 'ShaderMaterial' },
+          );
+          this._latchWebGlFallback(entry, 'custom-shader-unsupported-resource');
+          return this._renderWebGl(entry, scene, camera, false);
+        }
         entry.d3d12Frames++;
         return result;
       } catch (error) {
         entry.stateDirty = true;
         entry.steadyFastPathActive = false;
         recordRenderError(entry, 'steady-fast-path', error);
-        return this._renderWebGl(entry, scene, camera, false);
+        this._latchWebGlFallback(entry, 'd3d12-render-error');
+        const result = this._renderWebGl(entry, scene, camera, false);
+        this._scheduleStickyWebglRepaint(entry, scene, camera);
+        return result;
       }
     }
     entry.frameCount++;
@@ -2315,7 +2482,31 @@ export class ThreeHijackController {
         scissor.width !== drawingWidth ||
         scissor.height !== drawingHeight
       ));
+    if (compositeViewport) entry.observedCompositePass = true;
+    if (scene?.overrideMaterial != null) entry.observedOverrideMaterial = true;
+    if (renderTarget?.depthTexture != null) entry.observedDepthTextureTarget = true;
+    const renderTickNow = performance.now();
+    if (entry.lastRenderSceneInTick &&
+        entry.lastRenderSceneInTick !== scene &&
+        (renderTickNow - entry.lastRenderTickStamp) < 8) {
+      entry.observedMultiPassFrame = true;
+    }
+    entry.lastRenderSceneInTick = scene ?? null;
+    entry.lastRenderTickStamp = renderTickNow;
     if (this._mode === 'off') {
+      return this._renderWebGl(entry, scene, camera, false);
+    }
+    if (entry.observedDepthTextureTarget || entry.observedOverrideMaterial) {
+      const reason = entry.observedDepthTextureTarget
+        ? 'depth-texture-render-target'
+        : 'override-material-pass';
+      this._signalUnsupported(
+        entry,
+        reason,
+        'Offscreen DepthTexture render targets or scene.overrideMaterial passes require WebGL/H7 protection.',
+        { objectType: 'WebGLRenderer' },
+      );
+      this._latchWebGlFallback(entry, reason);
       return this._renderWebGl(entry, scene, camera, false);
     }
     if (renderTarget != null && entry.rendererApi === 'webgpu') {
@@ -2340,6 +2531,7 @@ export class ThreeHijackController {
       );
       entry.activeBackend = 'webgl-h7-protected';
       entry.fallbackReason = 'composite-viewport-native';
+      this._latchWebGlFallback(entry, entry.fallbackReason);
       return this._renderWebGl(entry, scene, camera, false);
     }
     const cameraType = runtimeCameraType(camera);
@@ -2554,6 +2746,17 @@ export class ThreeHijackController {
       const stats = this._nativeStats(entry);
       const after = asFiniteNumber(stats?.framesExecuted, before);
       invokeRenderCallbacks(entry, 'onAfterRender', frame, scene, camera);
+      if (entry.casimirRenderer?._customShaderBridge?.permanentFailure === true) {
+        this._signalUnsupported(
+          entry,
+          'customShaderResource',
+          entry.casimirRenderer._customShaderBridge.permanentFailureReason ||
+            'Custom shader requires an unsupported GPU-only texture binding.',
+          { objectType: 'ShaderMaterial' },
+        );
+        this._latchWebGlFallback(entry, 'custom-shader-unsupported-resource');
+        return this._renderWebGl(entry, scene, camera, false);
+      }
       if (after > before) {
         entry.lastStatsFramesExecuted = after;
         entry.d3d12Frames++;
@@ -2577,8 +2780,10 @@ export class ThreeHijackController {
     } catch (error) {
       recordRenderError(entry, 'd3d12-render', error);
       entry.fallbackReason = 'd3d12-render-error';
-      entry.activeBackend = 'webgl-fallback';
-      return this._renderWebGl(entry, scene, camera, false);
+      this._latchWebGlFallback(entry, entry.fallbackReason);
+      const result = this._renderWebGl(entry, scene, camera, false);
+      this._scheduleStickyWebglRepaint(entry, scene, camera);
+      return result;
     }
   }
 
@@ -2691,7 +2896,8 @@ export class ThreeHijackController {
       entry.nativeWarmStarted = true;
       entry.nativeWarmUntil = performance.now() + 20000;
     }
-    if (entry.casimirRenderer?.primeFrame &&
+    if (entry.stickyWebglFallback !== true &&
+        entry.casimirRenderer?.primeFrame &&
         entry.activeBackend !== 'd3d12' &&
         !entry.casimirRenderer?._dryRunPending &&
         performance.now() <= entry.nativeWarmUntil) {

@@ -11,7 +11,7 @@ const DISPATCH_COMPUTE_BYTES = 340;
 const DISPATCH_MESH_BYTES = 276;
 const EXECUTE_INDIRECT_BYTES = 288;
 const COMPOSITE_CANVAS_BYTES = 16;
-const RUN_DENOISER_BYTES = 336;
+const RUN_DENOISER_BYTES = 340;
 const TIMESTAMP_MARKER_BYTES = 40;
 const TRANSIENT_TEXTURE_BYTES = 8;
 const SET_VIEWPORT_SCISSOR_BYTES = 40;
@@ -405,6 +405,8 @@ export class BinaryFrameCommandWriter {
     );
     const backend = desc.backend === 'dlss_rr'
       ? 2
+      : desc.backend === 'dlss_sr'
+        ? 3
       : desc.backend === 'fsr3'
         ? 1
         : 0;
@@ -436,6 +438,7 @@ export class BinaryFrameCommandWriter {
     for (let index = 0; index < 4; index++) {
       this.writeF32(desc.cameraPos?.[index]);
     }
+    this.writeF32(desc.sharpness ?? 0);
     this._finish(
       CASIMIR_GPU_FRAME_OP.RUN_DENOISER,
       offset,

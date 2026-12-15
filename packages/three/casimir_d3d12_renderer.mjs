@@ -50,6 +50,13 @@ import {
   RENDER_PROFILE,
 } from './three_parity.mjs';
 
+export function redactHostPaths(value) {
+  return String(value ?? '').replace(
+    /(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\|(?<![A-Za-z0-9])\/(?:Users|home)\/)[^\r\n\t"'<>|)\]},;]*/g,
+    (match) => '<redacted-path>' + (/[.,;:]+$/.exec(match)?.[0] || ''),
+  );
+}
+
 const DRY_RUN_VALIDATOR_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
@@ -3287,6 +3294,9 @@ export class CasimirD3D12Renderer {
     )
       ? options.upscalerQuality
       : 'auto';
+    this._requestedRenderScale = null;
+    this._upscalerSharpness = 0.30;
+    this._denoiserMode = 'auto';
     if (Number.isInteger(Number(options.dlssMode))) {
       this._upscalerQuality = Number(options.dlssMode) === 1
         ? 'native'
@@ -3309,6 +3319,9 @@ export class CasimirD3D12Renderer {
     this._dlssRrAvailable =
       this.isNative && this._enableDlssRayReconstruction;
     this._useDlssRrThisFrame = false;
+    this._useDlssSrThisFrame = false;
+    this._useFsr3ThisFrame = false;
+    this._useAtrousThisFrame = false;
     this._dlssResetHistory = true;
     this._dlssPreviousView = null;
     this._dlssPreviousProjection = null;
@@ -5464,9 +5477,9 @@ export class CasimirD3D12Renderer {
         seq,
         code: String(error.code || 'E_UNKNOWN'),
         category: String(error.category || 'internal'),
-        phase: String(error.phase || ''),
-        context: String(error.context || ''),
-        message: String(error.message || ''),
+        phase: redactHostPaths(error.phase),
+        context: redactHostPaths(error.context),
+        message: redactHostPaths(error.message),
         timestampMs: Number(error.timestampMs || 0),
       });
       bySequence.set(seq, normalized);
@@ -6476,7 +6489,7 @@ export class CasimirD3D12Renderer {
       typeof settings.layer2 === 'object'
       ? settings.layer2
       : settings;
-    return this.setLayer2({
+    const layer = this.setLayer2({
       dxrReflections: explicit.dxrReflections != null
         ? explicit.dxrReflections === true
         : settings.reflections === 'dxr' ||
@@ -6501,6 +6514,48 @@ export class CasimirD3D12Renderer {
           ? explicit.dlssRr === true
           : settings.dlssRr != null && settings.dlssRr !== 'off',
     });
+    const denoiser = ['auto', 'atrous', 'dlss_rr', 'off']
+      .includes(settings.denoiser)
+      ? settings.denoiser
+      : settings.dlssRr != null && settings.dlssRr !== 'off'
+        ? 'dlss_rr' : 'auto';
+    this._denoiserMode = denoiser;
+    if (settings.upscaler != null) {
+      let upscaler = {
+        off: 'off',
+        fsr: 'fsr3',
+        dlss: 'dlss_sr',
+      }[settings.upscaler] || (
+        ['auto', 'dlss_rr', 'fsr3', 'off'].includes(settings.upscaler)
+          ? settings.upscaler : 'auto'
+      );
+      if (upscaler === 'dlss_sr' && denoiser === 'dlss_rr') {
+        upscaler = 'dlss_rr';
+      }
+      this.setUpscaler(upscaler);
+    } else if (denoiser === 'dlss_rr' && this._upscaler === 'off') {
+      this.setUpscaler('dlss_rr');
+    }
+    this._setHostGraphicsTuning(
+      settings.renderScale, settings.sharpness,
+    );
+    return { ...layer };
+  }
+
+  _setHostGraphicsTuning(renderScale, sharpness) {
+    const scale = Number(renderScale);
+    const nextScale = Number.isFinite(scale)
+      ? Math.max(0.5, Math.min(1, scale)) : null;
+    const nextSharpness = Number(sharpness);
+    if (Number.isFinite(nextSharpness)) {
+      this._upscalerSharpness = Math.max(0, Math.min(1, nextSharpness));
+    }
+    if (nextScale == null ||
+        this._requestedRenderScale === nextScale) return;
+    this._requestedRenderScale = nextScale;
+    if (this._initialized && this._upscaler !== 'off') {
+      this.setUpscaler(this._upscaler);
+    }
   }
 
   _refreshLayer2FromHost() {
@@ -6514,6 +6569,9 @@ export class CasimirD3D12Renderer {
       settings.gi,
       settings.reflections,
       settings.upscaler,
+      settings.renderScale,
+      settings.sharpness,
+      settings.denoiser,
       settings.dlssRr,
       settings.dxrReflections,
       settings.dxrShadows,
@@ -6535,6 +6593,8 @@ export class CasimirD3D12Renderer {
       settings.reflections === 'ssr' ||
       settings.upscaler === 'dlss' ||
       settings.upscaler === 'fsr' ||
+      settings.denoiser === 'atrous' ||
+      settings.denoiser === 'dlss_rr' ||
       (settings.dlssRr != null && settings.dlssRr !== 'off') ||
       settings.dxrReflections === true ||
       settings.dxrShadows === true ||
@@ -6598,7 +6658,9 @@ export class CasimirD3D12Renderer {
   }
 
   setUpscaler(mode, quality = this._upscalerQuality) {
-    const nextUpscaler = ['auto', 'dlss_rr', 'fsr3', 'off'].includes(mode)
+    const nextUpscaler = [
+      'auto', 'dlss_sr', 'dlss_rr', 'fsr3', 'off',
+    ].includes(mode)
       ? mode
       : 'auto';
     if (nextUpscaler !== 'off' && !this._layer2.superResolution) {
@@ -7165,7 +7227,9 @@ export class CasimirD3D12Renderer {
     }[this._resolvedUpscalerQuality];
     const renderScale = this._upscaler === 'off'
       ? 1.0
-      : UPSCALER_QUALITY_SCALE[this._resolvedUpscalerQuality];
+      : (Number.isFinite(this._requestedRenderScale)
+          ? this._requestedRenderScale
+          : UPSCALER_QUALITY_SCALE[this._resolvedUpscalerQuality]);
     const width = Math.max(1, Math.round(outputWidth * renderScale));
     const height = Math.max(1, Math.round(outputHeight * renderScale));
     this._outputWidth = outputWidth;
@@ -9883,7 +9947,7 @@ export class CasimirD3D12Renderer {
       clusteredLightFastPathSkipCount: 0,
       asMeshletPipelineActive: false,
     };
-    if (!this._useDlssRrThisFrame) this._ensureAtrousTargets();
+    if (this._useAtrousThisFrame) this._ensureAtrousTargets();
     const acquireTransient = (texture) => {
       if (!this._transientTextures.has(texture)) return;
       if (binary) this._writer.acquireTransientTexture(texture);
@@ -10123,6 +10187,7 @@ export class CasimirD3D12Renderer {
         jitterX: this._frameJitterX,
         jitterY: this._frameJitterY,
         frameTimeDeltaMs: this._dlssFrameTimeMs,
+        sharpness: this._upscalerSharpness,
         viewMatrix: this._dlssViewMatrix,
         projMatrix: this._dlssProjectionMatrix,
         prevViewMatrix: this._dlssPreviousViewForFrame,
@@ -10130,6 +10195,29 @@ export class CasimirD3D12Renderer {
         cameraPos: this._frameCameraPosition,
       };
       recordDenoiserPass(descriptor);
+      releaseUpscalerGuides();
+    };
+    const dispatchDlssSr = () => {
+      dispatchUpscalerGuides();
+      recordDenoiserPass({
+        backend: 'dlss_sr',
+        colorIn: this._compositeOut,
+        colorOut: this._dlssColorOut,
+        depth: this._dlssDepth,
+        mvec: this._dlssMotion,
+        depthInverted: true,
+        dlssMode: this._dlssMode,
+        resetHistory: this._dlssResetHistory,
+        jitterX: this._frameJitterX,
+        jitterY: this._frameJitterY,
+        frameTimeDeltaMs: this._dlssFrameTimeMs,
+        sharpness: this._upscalerSharpness,
+        viewMatrix: this._dlssViewMatrix,
+        projMatrix: this._dlssProjectionMatrix,
+        prevViewMatrix: this._dlssPreviousViewForFrame,
+        prevProjMatrix: this._dlssPreviousProjectionForFrame,
+        cameraPos: this._frameCameraPosition,
+      });
       releaseUpscalerGuides();
     };
     const dispatchFsr3 = () => {
@@ -10146,6 +10234,7 @@ export class CasimirD3D12Renderer {
         jitterX: this._frameJitterX,
         jitterY: this._frameJitterY,
         frameTimeDeltaMs: this._dlssFrameTimeMs,
+        sharpness: this._upscalerSharpness,
         viewMatrix: this._dlssViewMatrix,
         projMatrix: this._dlssProjectionMatrix,
         prevViewMatrix: this._dlssPreviousViewForFrame,
@@ -10167,15 +10256,15 @@ export class CasimirD3D12Renderer {
           this._descriptorIndex(this._lightingOut, 'srv'),
           capturingPairDetails ? this._directPairCoordSrv : 0,
           this._descriptorIndex(
-            this._useDlssRrThisFrame
-              ? this._denoiseGiSource
-              : this._giDenoiseA,
+            this._useAtrousThisFrame
+              ? this._giDenoiseA
+              : this._denoiseGiSource,
             'srv',
           ),
           this._descriptorIndex(
-            this._useDlssRrThisFrame
-              ? this._denoiseDirectSource
-              : this._directDenoiseA,
+            this._useAtrousThisFrame
+              ? this._directDenoiseA
+              : this._denoiseDirectSource,
             'srv',
           ),
           this._directStaticScope ? 1 : 0,
@@ -10568,7 +10657,7 @@ export class CasimirD3D12Renderer {
       });
       this._writer.timestampMarker(3, 1, 'RayTracing_Lighting');
       this._writer.timestampMarker(4, 0, 'ATrous_Denoise');
-      if (!this._useDlssRrThisFrame && !lightweightRaster) {
+      if (this._useAtrousThisFrame && !lightweightRaster) {
         dispatchCompute(
         this._atrousPipeline,
         [
@@ -10589,7 +10678,7 @@ export class CasimirD3D12Renderer {
         [this._giDenoiseA, this._reflectionDenoiseA, this._directDenoiseA],
       );
       }
-      if (!this._useDlssRrThisFrame && !lightweightRaster) {
+      if (this._useAtrousThisFrame && !lightweightRaster) {
         dispatchCompute(
         this._atrousPipeline,
         [
@@ -10610,7 +10699,7 @@ export class CasimirD3D12Renderer {
         [this._giDenoiseB, this._reflectionDenoiseB, this._directDenoiseB],
       );
       }
-      if (!this._useDlssRrThisFrame && !lightweightRaster) {
+      if (this._useAtrousThisFrame && !lightweightRaster) {
         dispatchCompute(
         this._atrousPipeline,
         [
@@ -10639,19 +10728,22 @@ export class CasimirD3D12Renderer {
           this._frameSrv,
           this._compositeUav,
           this._descriptorIndex(
-            this._useDlssRrThisFrame || lightweightRaster
+            this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+              lightweightRaster || !this._useAtrousThisFrame
               ? this._denoiseGiSource
               : this._giDenoiseA,
             'srv',
           ),
           this._descriptorIndex(
-            this._useDlssRrThisFrame || lightweightRaster
+            this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+              lightweightRaster || !this._useAtrousThisFrame
               ? this._denoiseReflectionSource
               : this._reflectionDenoiseA,
             'srv',
           ),
           this._descriptorIndex(
-            this._useDlssRrThisFrame || lightweightRaster
+            this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+              lightweightRaster || !this._useAtrousThisFrame
               ? this._denoiseDirectSource
               : this._directDenoiseA,
             'srv',
@@ -10912,6 +11004,7 @@ export class CasimirD3D12Renderer {
       this._writer.timestampMarker(5, 1, 'Composite_Transparent');
       this._writer.timestampMarker(6, 0, 'Upscaler_DLSS_FSR');
       if (this._useDlssRrThisFrame) dispatchDlssRr();
+      else if (this._useDlssSrThisFrame) dispatchDlssSr();
       else if (this._useFsr3ThisFrame) dispatchFsr3();
       this._writer.timestampMarker(6, 1, 'Upscaler_DLSS_FSR');
       this._writer.timestampMarker(7, 0, 'Volumetric_Fog');
@@ -11076,7 +11169,7 @@ export class CasimirD3D12Renderer {
       ],
       uavs: [this._lightingOut],
     });
-    if (!this._useDlssRrThisFrame && !lightweightRaster) {
+    if (this._useAtrousThisFrame && !lightweightRaster) {
       dispatchCompute(
       this._atrousPipeline,
       [
@@ -11097,7 +11190,7 @@ export class CasimirD3D12Renderer {
       [this._giDenoiseA, this._reflectionDenoiseA, this._directDenoiseA],
     );
     }
-    if (!this._useDlssRrThisFrame && !lightweightRaster) {
+    if (this._useAtrousThisFrame && !lightweightRaster) {
       dispatchCompute(
       this._atrousPipeline,
       [
@@ -11118,7 +11211,7 @@ export class CasimirD3D12Renderer {
       [this._giDenoiseB, this._reflectionDenoiseB, this._directDenoiseB],
     );
     }
-    if (!this._useDlssRrThisFrame && !lightweightRaster) {
+    if (this._useAtrousThisFrame && !lightweightRaster) {
       dispatchCompute(
       this._atrousPipeline,
       [
@@ -11145,19 +11238,22 @@ export class CasimirD3D12Renderer {
         this._frameSrv,
         this._compositeUav,
         this._descriptorIndex(
-          this._useDlssRrThisFrame || lightweightRaster
+          this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+            lightweightRaster || !this._useAtrousThisFrame
             ? this._denoiseGiSource
             : this._giDenoiseA,
           'srv',
         ),
         this._descriptorIndex(
-          this._useDlssRrThisFrame || lightweightRaster
+          this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+            lightweightRaster || !this._useAtrousThisFrame
             ? this._denoiseReflectionSource
             : this._reflectionDenoiseA,
           'srv',
         ),
         this._descriptorIndex(
-          this._useDlssRrThisFrame || lightweightRaster
+          this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+            lightweightRaster || !this._useAtrousThisFrame
             ? this._denoiseDirectSource
             : this._directDenoiseA,
           'srv',
@@ -11412,6 +11508,7 @@ export class CasimirD3D12Renderer {
       dispatchDirectStats();
     }
     if (this._useDlssRrThisFrame) dispatchDlssRr();
+    else if (this._useDlssSrThisFrame) dispatchDlssSr();
     else if (this._useFsr3ThisFrame) dispatchFsr3();
     if (this._enableVolumetric && !rawDebugOutput) {
       acquireTransient(this._volumetricTexture);
@@ -11710,20 +11807,37 @@ export class CasimirD3D12Renderer {
       (frame.tableState?.gpuParticleSystems ?? [])
         .map((system) => system._getFrameState?.(particleDelta))
         .filter(Boolean);
+    const capabilities = this._host?.getCapabilities?.() ?? {};
+    const dlssRrCapable = capabilities.dlssRR !== false;
+    const dlssSrCapable = capabilities.dlssSr !== false;
     const requestsDlss = this._upscaler === 'auto' ||
-        this._upscaler === 'dlss_rr';
+        this._upscaler === 'dlss_sr' || this._upscaler === 'dlss_rr';
+    const wantsRr = this._denoiserMode === 'dlss_rr' ||
+        (this._denoiserMode === 'auto' && dlssRrCapable);
     this._useDlssRrThisFrame =
         this._scenePassTier === 'full' &&
         this._dlssRrAvailable && requestsDlss &&
+        wantsRr && dlssRrCapable &&
         this._debugView === 'final';
-    this._useFsr3ThisFrame =
+    this._useDlssSrThisFrame =
         !this._useDlssRrThisFrame &&
         this._scenePassTier === 'full' &&
+        this.isNative && requestsDlss && dlssSrCapable &&
+        this._upscaler !== 'dlss_rr' &&
+        this._debugView === 'final';
+    this._useFsr3ThisFrame =
+        !this._useDlssRrThisFrame && !this._useDlssSrThisFrame &&
+        this._scenePassTier === 'full' &&
         (this._upscaler === 'fsr3' ||
-         (this._upscaler === 'auto' && !this._dlssRrAvailable)) &&
+         (this._upscaler === 'auto' &&
+          !this._useDlssRrThisFrame && !this._useDlssSrThisFrame)) &&
         this._debugView === 'final';
     this._useUpscalerThisFrame =
-        this._useDlssRrThisFrame || this._useFsr3ThisFrame;
+        this._useDlssRrThisFrame || this._useDlssSrThisFrame ||
+        this._useFsr3ThisFrame;
+    this._useAtrousThisFrame =
+        this._denoiserMode === 'atrous' ||
+        (this._denoiserMode === 'auto' && !this._useDlssRrThisFrame);
     if (this._useUpscalerThisFrame) {
       const view = camera.matrixWorldInverse?.elements
         ? new Float32Array(camera.matrixWorldInverse.elements)
@@ -12617,9 +12731,14 @@ export class CasimirD3D12Renderer {
       warmupState: this.getWarmupState(),
       activeUpscaler: this._useDlssRrThisFrame
         ? 'dlss_rr'
-        : this._useFsr3ThisFrame
-          ? 'fsr3'
-          : 'off',
+        : this._useDlssSrThisFrame
+          ? 'dlss_sr'
+          : this._useFsr3ThisFrame ? 'fsr3' : 'off',
+      denoiser: this._denoiserMode,
+      atrousActive: this._useAtrousThisFrame &&
+        !String(this._scenePassTier || '').includes('raster_light'),
+      requestedRenderScale: this._requestedRenderScale,
+      upscalerSharpness: this._upscalerSharpness,
       dlssRrEvaluated: Boolean(
         this._host.getCapabilities?.().dlssRrEvaluated,
       ),

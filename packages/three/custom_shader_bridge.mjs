@@ -378,6 +378,8 @@ function packMatrix4(view, offset, value) {
 function packVariable(view, variable, value, type = '') {
   if (value == null || variable.startOffset + 4 > view.byteLength) return;
   const offset = variable.startOffset;
+  const arrayMatch = /\[[^\]]*\]/.exec(type);
+  const elementType = type.replace(/\[[^\]]*\]/g, '').trim();
   const kind = /(?:^|\s)(?:i?vec|ivec|bool|int)/.test(type) &&
     !/float|vec[234]\s*$/i.test(type) ? 'int' : 'float';
   if (/mat3/.test(type) || value?.isMatrix3 === true ||
@@ -394,13 +396,42 @@ function packVariable(view, variable, value, type = '') {
     packLinearArray(view, offset, [value.x, value.y, value.z], 'float', variable.sizeBytes);
   } else if (value?.isVector4 === true) {
     packLinearArray(view, offset, [value.x, value.y, value.z, value.w], 'float', variable.sizeBytes);
-  } else if (Array.isArray(value)) {
-    for (let index = 0; index < value.length; index++) {
-      const item = value[index];
-      const itemOffset = offset + Math.floor(index * variable.sizeBytes / value.length);
-      packVariable(view, { ...variable, startOffset: itemOffset, sizeBytes: 16 },
-        item, type.replace(/\[[^\]]*\]/, ''));
+  } else if (arrayMatch && (Array.isArray(value) || ArrayBuffer.isView(value))) {
+    // HLSL constant-buffer arrays use the element type's register stride.
+    // A vec3[21] therefore occupies 336 bytes (21 * 16), not 21 packed
+    // 12-byte vectors.
+    const matrix3 = /\bmat3\b/.test(elementType);
+    const matrix4 = /\bmat4\b/.test(elementType);
+    const components = matrix4 ? 16
+      : matrix3 ? 9
+        : /\bvec4\b|\bivec4\b|\buvec4\b/.test(elementType) ? 4
+          : /\bvec3\b|\bivec3\b|\buvec3\b/.test(elementType) ? 3
+            : /\bvec2\b|\bivec2\b|\buvec2\b/.test(elementType) ? 2 : 1;
+    const stride = matrix4 ? 64 : matrix3 ? 48 : 16;
+    const itemBytes = matrix4 ? 64 : matrix3 ? 48 : components * 4;
+    const typed = ArrayBuffer.isView(value);
+    const count = typed && components > 1
+      ? Math.floor(value.length / components) : value.length;
+    for (let index = 0; index < count; index++) {
+      const itemOffset = offset + index * stride;
+      if (itemOffset + itemBytes > view.byteLength) break;
+      if (typed && components > 1) {
+        const first = index * components;
+        packLinearArray(
+          view, itemOffset, Array.from(value.subarray(first, first + components)),
+          'float', itemBytes,
+        );
+      } else {
+        packVariable(
+          view,
+          { ...variable, startOffset: itemOffset, sizeBytes: itemBytes },
+          value[index],
+          elementType,
+        );
+      }
     }
+  } else if (Array.isArray(value)) {
+    packLinearArray(view, offset, value, kind, variable.sizeBytes);
   } else if (ArrayBuffer.isView(value) && !value?.elements) {
     packLinearArray(view, offset, value, kind, variable.sizeBytes);
   } else if (typeof value === 'boolean') {
@@ -413,10 +444,21 @@ function packVariable(view, variable, value, type = '') {
 
 export function uniformTypeMap(glsl) {
   const types = Object.create(null);
-  const pattern = /\buniform\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*(?:\[[^\]]+\])?\s*;/g;
+  const pattern = /\buniform\s+([^;{}]+);/g;
   let match;
   while ((match = pattern.exec(String(glsl || '')))) {
-    types[match[2]] = match[1];
+    let body = match[1].replace(/\blayout\s*\([^)]*\)/g, ' ').trim();
+    let previous;
+    do {
+      previous = body;
+      body = body.replace(/^(?:highp|mediump|lowp)\b\s*/, '').trim();
+    } while (body !== previous);
+    const head = /^([A-Za-z_]\w*)\s+([\s\S]+)$/.exec(body);
+    if (!head) continue;
+    for (const declarator of head[2].split(',')) {
+      const parsed = /^\s*([A-Za-z_]\w*)\s*(\[[^\]]*\])?/.exec(declarator);
+      if (parsed) types[parsed[1]] = head[1] + (parsed[2] || '');
+    }
   }
   return types;
 }
@@ -464,11 +506,24 @@ function semanticForAttribute(name, fallback) {
   return `TEXCOORD${4 + fallback}`;
 }
 
-function declaredVertexInputs(source) {
+export function declaredVertexInputs(source) {
   const names = [];
-  const pattern = /\bin\s+(?:highp\s+|mediump\s+|lowp\s+)?[A-Za-z_]\w*\s+([A-Za-z_]\w*)\s*;/g;
+  const pattern = /\b(?:in|attribute)\s+([^;{}]+);/g;
   let match;
-  while ((match = pattern.exec(source || ''))) names.push(match[1]);
+  while ((match = pattern.exec(source || ''))) {
+    let body = match[1].replace(/\blayout\s*\([^)]*\)/g, ' ').trim();
+    let previous;
+    do {
+      previous = body;
+      body = body.replace(/^(?:highp|mediump|lowp)\b\s*/, '').trim();
+    } while (body !== previous);
+    const head = /^([A-Za-z_]\w*)\s+([\s\S]+)$/.exec(body);
+    if (!head) continue;
+    for (const declarator of head[2].split(',')) {
+      const name = /^\s*([A-Za-z_]\w*)/.exec(declarator)?.[1];
+      if (name) names.push(name);
+    }
+  }
   return names;
 }
 
@@ -995,17 +1050,29 @@ export class CustomShaderBridge {
     this._normalScratch = new Float32Array(9);
     this.lastTranspilerBackend = 'none';
     this.diagnostics = [];
+    this.permanentFailure = false;
+    this.permanentFailureReason = '';
     this.stats = { customDrawCount: 0, customShaderMaterials: 0 };
   }
 
-  _fail(material, message) {
+  _fail(material, message, permanent = false) {
     const diagnostic = {
       ok: false,
       material: material?.type || 'ShaderMaterial',
       message: String(message || 'custom shader compilation failed'),
     };
-    this.diagnostics.push(diagnostic);
-    if (this.diagnostics.length > 256) this.diagnostics.shift();
+    const exists = this.diagnostics.some(
+      (entry) => entry.material === diagnostic.material &&
+        entry.message === diagnostic.message,
+    );
+    if (!exists) {
+      this.diagnostics.push(diagnostic);
+      if (this.diagnostics.length > 32) this.diagnostics.shift();
+    }
+    if (permanent) {
+      this.permanentFailure = true;
+      this.permanentFailureReason = diagnostic.message;
+    }
     return diagnostic;
   }
 
@@ -1574,8 +1641,11 @@ export class CustomShaderBridge {
         const texture = binding.texture;
         const upload = this.resolveTexture(texture);
         if (!upload?.gpuTexture) {
+          const gpuOnlyTexture = texture?.isRenderTargetTexture === true ||
+            (!texture?.image && !texture?.source?.data);
           this._fail(material,
-            `WebGPU texture @group(${entry.group}) @binding(${entry.binding}) could not be uploaded`);
+            `WebGPU texture @group(${entry.group}) @binding(${entry.binding}) could not be uploaded`,
+            gpuOnlyTexture);
           return null;
         }
         srvTextures[entry.slot] = handleOf(upload.gpuTexture);

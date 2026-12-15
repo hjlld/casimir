@@ -927,6 +927,7 @@ export function requestCasimirGpuDevice() {
             jitterX: desc.jitterX || 0,
             jitterY: desc.jitterY || 0,
             frameTimeDeltaMs: desc.frameTimeDeltaMs || 16.67,
+            sharpness: desc.sharpness || 0,
             specHitDist: unwrap(desc.specHitDist),
             depthInverted: desc.depthInverted ? 1 : 0,
             dlssMode: desc.dlssMode || 1,
