@@ -382,7 +382,7 @@ test('texture upload cache resolves native video directly to its Bindless SRV', 
   texture.dispose();
 });
 
-test('Wave 4 modules and package subpath exports load as clean ESM', async () => {
+test('compute and video modules and package subpath exports load as clean ESM', async () => {
   const modules = await Promise.all([
     importModule('compute/storage_buffer.mjs'),
     importModule('compute/compute_pass.mjs'),

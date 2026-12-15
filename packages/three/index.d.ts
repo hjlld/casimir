@@ -595,8 +595,6 @@ export class CasimirThreePipeline {
   dispose(): void;
 }
 
-export const ChromeUnlimitedThreeAdapter: typeof CasimirThreeAdapter;
-
 export interface CasimirWorldBounds {
   min: readonly [number, number, number];
   max: readonly [number, number, number];
@@ -943,107 +941,6 @@ export function applyDeclarativeInstanceFlags(
   baseFlags?: number,
 ): number;
 
-export type ThreeHijackMode =
-  | 'auto'
-  | 'force-d3d12'
-  | 'track1-only'
-  | 'off';
-
-export type ThreeHijackCaptureChannel =
-  | 'devtools'
-  | 'window-three';
-
-export type ThreeHijackBackend =
-  | 'd3d12'
-  | 'd3d12-warmup'
-  | 'webgl-track1'
-  | 'webgl-passthrough'
-  | 'webgl-fallback';
-
-export interface ThreeHijackEligibility {
-  readonly revision: number;
-  readonly inspectedAtFrame: number;
-  readonly sceneNodeCount: number;
-  readonly supportedObjectCount: number;
-  readonly supportedMaterialCount: number;
-  readonly customShaderMaterialCount: number;
-  readonly customOnBeforeCompileCount: number;
-  readonly unknownMaterialCount: number;
-}
-
-export interface ThreeHijackRenderError {
-  readonly phase: string;
-  readonly message: string;
-}
-
-export interface ThreeHijackRendererStatus {
-  readonly id: number;
-  readonly captureChannel: ThreeHijackCaptureChannel;
-  readonly activeBackend: ThreeHijackBackend;
-  readonly eligibility: ThreeHijackEligibility;
-  readonly d3d12Frames: number;
-  readonly webglFrames: number;
-  readonly renderTargetPassthroughCount: number;
-  readonly postProcessBypassCount: number;
-  readonly track1CameraSubmitCount: number;
-  readonly nativeBudgetAllowed: boolean;
-  readonly fallbackReason: string | null;
-  readonly renderErrorCount: number;
-  readonly errors: readonly ThreeHijackRenderError[];
-  readonly stats:
-    | CasimirRendererStats
-    | Record<string, unknown>
-    | null;
-}
-
-export interface ThreeHijackStatus {
-  readonly installed: boolean;
-  readonly mode: ThreeHijackMode;
-  readonly options: {
-    readonly ignoreOnBeforeCompile: boolean;
-    readonly bypassPostProcessing: boolean;
-    readonly maxNativeRenderers: number;
-    readonly customShaderThreshold: number;
-  };
-  readonly renderers: readonly ThreeHijackRendererStatus[];
-}
-
-export interface ThreeHijackOptions {
-  mode?: ThreeHijackMode;
-  captureChannels?: readonly ThreeHijackCaptureChannel[];
-  customShaderThreshold?: number;
-  reinspectEveryFrames?: number;
-  ignoreOnBeforeCompile?: boolean;
-  bypassPostProcessing?: boolean;
-  maxNativeRenderers?: number;
-  casimirRendererOptions?: Omit<
-    CasimirD3D12RendererOptions,
-    'canvas' | 'width' | 'height' | 'presentationContext'
-  >;
-}
-
-export class ThreeHijackController {
-  constructor(options?: ThreeHijackOptions);
-  readonly installed: boolean;
-  getMode(): ThreeHijackMode;
-  setMode(mode: ThreeHijackMode): this;
-  setOptions(options: ThreeHijackOptions): this;
-  getStatus(): ThreeHijackStatus;
-  attachRenderer(
-    renderer: ThreeRendererLike,
-    captureChannel?: ThreeHijackCaptureChannel,
-  ): unknown;
-  uninstall(): void;
-}
-
-export function installThreeHijack(
-  options?: ThreeHijackOptions,
-): ThreeHijackController;
-
-export const THREE_HIJACK_MODES: readonly ThreeHijackMode[];
-export const THREE_HIJACK_CAPTURE_CHANNELS:
-  readonly ThreeHijackCaptureChannel[];
-
 export interface CasimirWarmupState {
   active: boolean;
   phase: 'idle' | 'shaders' | 'pipelines' | 'ready';
@@ -1226,16 +1123,6 @@ export interface CasimirRendererStats {
   dlssFgSupported?: boolean;
   fsr3FgSupported?: boolean;
   motionMean?: number;
-}
-
-export interface CasimirDeformationMotionDiagnostics {
-  status: number;
-  requestId: number;
-  checkedVertexCount: number;
-  nonzeroVertexCount: number;
-  nonFiniteVertexCount: number;
-  maxMotion?: number;
-  nonzeroDeformedVertexCount: number;
 }
 
 export interface CasimirOfflineExportOptions {
@@ -1915,16 +1802,6 @@ export class CasimirD3D12Renderer {
     scene: ThreeSceneLike,
     camera: ThreeCameraLike,
   ): Promise<unknown>;
-  requestDeformationMotionDiagnostics(): number;
-  getDeformationMotionDiagnostics():
-    CasimirDeformationMotionDiagnostics | {
-      valid: boolean;
-      seq: number;
-      requestId: number;
-      status: number;
-      dataBytes: number;
-      data: Uint8Array;
-    } | null;
   getStats(): CasimirRendererStats;
   getRuntimeHealth(): CasimirRuntimeHealth;
   dispose(options?: { discardGpuResources?: boolean }): void;

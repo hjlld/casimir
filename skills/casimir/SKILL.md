@@ -18,7 +18,7 @@ For Tier 1, read both capability layers from `gpu.getAdapterInfo()`:
 - `features` is hardware and driver truth.
 - `apiSupport` is what this Casimir build actually implements.
 
-Use a Phase G path only when both the physical feature and its `apiSupport` entry are true. Do not
+Use an optional GPU path only when both the physical feature and its `apiSupport` entry are true. Do not
 infer an exposed API from the GPU model.
 
 ## 1. Never code a 3D scene blind
@@ -118,10 +118,10 @@ Call `commit()` after the scene changes, not every frame. Call `deactivate()` wh
 
 ## 4. Author with `@casimir-gpu/three` or an engine adapter
 
-The package surface is split into Wave 1 renderer/runtime parity, Wave 2
-`materials` + `tsl`, Wave 3 `meshlet` + `raytracing`, and Wave 4 `compute` +
-`video`. Each focused subpath is exported from `@casimir-gpu/three`; use the
-root import when one page combines several waves.
+The package surface is split into renderer/runtime parity, `materials` + `tsl`,
+`meshlet` + `raytracing`, and `compute` + `video`. Each focused subpath is
+exported from `@casimir-gpu/three`; use the root import when one page combines
+several feature areas.
 
 ### New Three.js pages (recommended): `CasimirD3D12Renderer` + WebGPU presentation shell
 
@@ -152,7 +152,7 @@ requestAnimationFrame(animate);
   the page stays on the native D3D12 top-down path without a D3D12-to-D3D11 bridge.
 - Reference template: `casimir://examples/18_three_webgpu_native_renderer.html`.
 
-### Native compute and hardware video (Wave 4)
+### Native compute and hardware video
 
 Use the focused `@casimir-gpu/three/compute` and `@casimir-gpu/three/video`
 entry points, or import from the package root:
@@ -197,7 +197,7 @@ in the renderer's native prepass.
 
 Geometry culling and meshlets are native-first D3D12 AS + MS work through
 `CasimirMeshletMesh`; do not replace them with compute-emulated meshlets.
-Wave 4 imports remain safe in Node and standard browsers. Guard native work
+Optional compute and video imports remain safe in Node and standard browsers. Guard native work
 with `renderer.isNative` / `gpu.isNative`; fallback compute methods return
 `false`. `CasimirVideoTexture` requires an authorized `casimir-asset://` URI in
 native mode and binds its hardware-decoded NVDEC frame directly as a Bindless
@@ -371,7 +371,7 @@ Automated regression runs should use offline captures or pre-authorized
 non-elevated tooling, and must leave no `pixtool` processes behind.
 
 Outputs and capture inputs stay inside the configured `CAPTURE_DIR`. Launch
-mode accepts only an existing `Casimir.exe` or `cu_browser.exe` from approved
+mode accepts only an existing `Casimir.exe` from approved
 repository/install locations. Query tools inspect timing metadata only and do
 not require viewing screenshots or texture images.
 

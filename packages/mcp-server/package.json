@@ -23,7 +23,7 @@
   "homepage": "https://casimir.graphics",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hjlld/open_sdk.git",
+    "url": "git+https://github.com/hjlld/casimir.git",
     "directory": "packages/mcp-server"
   },
   "publishConfig": {

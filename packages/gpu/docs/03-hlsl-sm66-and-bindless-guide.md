@@ -63,7 +63,7 @@ dummy descriptors and the token can be reused.
 
 ## 64-bit atomics
 
-Visibility-buffer packing requires typed 64-bit atomic support. The Phase G test packs depth and
+Visibility-buffer packing requires typed 64-bit atomic support. The packing path combines depth and
 triangle ID into `RG32_UINT` and uses `InterlockedMax` on the 64-bit value. The implementation must
 report `E_UNSUPPORTED_FEATURE` when the hardware bit is false.
 

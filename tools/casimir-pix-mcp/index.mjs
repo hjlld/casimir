@@ -570,7 +570,6 @@ function allowedHostRoots() {
     path.join(REPOSITORY_ROOT, 'bin'),
     repositoryParent,
     path.join(repositoryParent, 'bin'),
-    path.join(repositoryParent, 'out', 'Release_GN_x64'),
   ];
   if (process.env.LOCALAPPDATA) {
     roots.push(
@@ -590,7 +589,7 @@ function allowedHostRoots() {
 
 function approvedHostExecutable(candidate, roots) {
   const basename = path.basename(candidate).toLowerCase();
-  if (basename !== 'casimir.exe' && basename !== 'cu_browser.exe') {
+  if (basename !== 'casimir.exe') {
     return null;
   }
   try {
@@ -615,7 +614,6 @@ export function discoverHostPath(explicitPath = '') {
     process.env.CASIMIR_HOST_PATH,
     ...roots.flatMap((root) => [
       path.join(root, 'Casimir.exe'),
-      path.join(root, 'cu_browser.exe'),
     ]),
   ].filter(Boolean);
   for (const candidate of candidates) {

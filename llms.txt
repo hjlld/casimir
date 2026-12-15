@@ -26,14 +26,14 @@ returns one authoritative snapshot containing `isNative`,
 `physicsErrorSeq`, and `consoleErrors`. DXR activity is derived from active GPU
 passes, including `RayTracing_Lighting`.
 
-## Three.js waves 1–4
+## Three.js package surface
 
-- Wave 1: `CasimirD3D12Renderer`, `/renderer`, renderer/GPU parity,
+- Renderer: `CasimirD3D12Renderer`, `/renderer`, renderer/GPU parity,
   WebGPU presentation, and explicit safe fallback.
-- Wave 2: `/materials`, `/tsl`, native materials and HLSL interoperability.
-- Wave 3: `/meshlet`, `/raytracing`, `CasimirMeshletMesh`, `CasimirRaycaster`,
+- Materials: `/materials`, `/tsl`, native materials and HLSL interoperability.
+- Meshlets and ray tracing: `/meshlet`, `/raytracing`, `CasimirMeshletMesh`, `CasimirRaycaster`,
   and native D3D12 ray tracing.
-- Wave 4: `/compute`, `/video`, `CasimirStorageBuffer`,
+- Compute and video: `/compute`, `/video`, `CasimirStorageBuffer`,
   `CasimirComputePass`, and `CasimirVideoTexture`.
 
 Native-first compute is for real GPU workloads: particles, boids, cloth,
@@ -42,7 +42,7 @@ supports fixed SRV/UAV slots, SM 6.6 Bindless constants, indirect compute, and
 async-queue dispatch with `queueSignal`/`queueWait`. Meshlet geometry culling
 does not use compute emulation; it stays on the native D3D12 AS + MS path.
 
-All Wave 4 modules are safe to import and construct in Node and standard
+All optional compute and video modules are safe to import and construct in Node and standard
 browsers. Check `renderer.isNative` and `gpu.isNative`; `renderer.compute()` and
 `renderer.computeAsync()` return `false` without a native host.
 `CasimirVideoTexture` accepts mounted `casimir-asset://` URIs and exposes the

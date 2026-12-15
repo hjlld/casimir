@@ -464,5 +464,4 @@ export class CasimirThreePipeline {
   }
 }
 
-export const ChromeUnlimitedThreeAdapter = CasimirThreeAdapter;
 export default CasimirThreeAdapter;

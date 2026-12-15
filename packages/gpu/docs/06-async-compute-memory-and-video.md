@@ -1,7 +1,7 @@
 # Async compute, transient memory, DirectStorage, and video
 
-This chapter records the Phase G3 and G4 contract. G3 queue, memory, and mounted-asset APIs are
-enabled only when their corresponding `apiSupport` entry is true.
+This chapter describes the async queue, memory, and mounted-asset APIs. They are enabled only when
+their corresponding `apiSupport` entry is true.
 
 ## Timeline fences and async compute
 

@@ -93,7 +93,7 @@ function camera() {
   };
 }
 
-test('CasimirHLSLMaterial packs uniforms, injects a preamble, and keeps raw HLSL exact', () => {
+test('CasimirHLSLMaterial packs uniforms, injects a preamble, and keeps raw HLSL unchanged', () => {
   const material = new CasimirHLSLMaterial({
     uniforms: {
       tint: { type: 'vec4', value: [0.2, 0.4, 0.6, 1] },

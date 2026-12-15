@@ -1,6 +1,6 @@
 # Tier 1 API reference
 
-This reference describes the current Phase G API contract. A method is usable only when its
+This reference describes the current GPU API contract. A method is usable only when its
 corresponding `apiSupport` entry is true.
 
 ## Module exports

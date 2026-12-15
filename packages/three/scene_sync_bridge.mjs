@@ -54,9 +54,6 @@ import {
   CasimirMeshletAsset,
   collectVisibleMeshletAssets,
 } from './meshlet/meshlet_asset.mjs';
-import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
-  type: 'json',
-};
 import {
   extractThreeSkyParameters,
   isThreeSkyObject,
@@ -81,9 +78,19 @@ const TEXTURE_SRV_FIELDS = Object.freeze([
   'metallicAoSrv',
   'emissiveSrv',
 ]);
-const TIER_A_NODES = new Set(
-  tierACapabilityManifest.supported?.nodes ?? [],
-);
+const TIER_A_NODES = new Set([
+  'Mesh',
+  'InstancedMesh',
+  'BatchedMesh',
+  'SkinnedMesh',
+  'Points',
+  'Line',
+  'LineSegments',
+  'LineLoop',
+  'Sprite',
+  'LOD',
+  'ClippingGroup',
+]);
 for (const directBridgeNode of [
   'Points',
   'Line',
@@ -92,12 +99,32 @@ for (const directBridgeNode of [
 ]) {
   TIER_A_NODES.add(directBridgeNode);
 }
-const TIER_A_MATERIALS = new Set(
-  tierACapabilityManifest.supported?.materials ?? [],
-);
-const TIER_A_CAMERAS = new Set(
-  tierACapabilityManifest.supported?.cameras ?? [],
-);
+const TIER_A_MATERIALS = new Set([
+  'MeshStandardMaterial',
+  'MeshPhysicalMaterial',
+  'MeshLambertMaterial',
+  'MeshPhongMaterial',
+  'MeshBasicMaterial',
+  'MeshToonMaterial',
+  'MeshMatcapMaterial',
+  'MeshNormalMaterial',
+  'MeshDepthMaterial',
+  'MeshDistanceMaterial',
+  'ShadowMaterial',
+  'ShaderMaterial',
+  'RawShaderMaterial',
+  'PointsMaterial',
+  'LineBasicMaterial',
+  'LineDashedMaterial',
+  'SpriteMaterial',
+]);
+const TIER_A_CAMERAS = new Set([
+  'PerspectiveCamera',
+  'OrthographicCamera',
+  'CubeCamera',
+  'ArrayCamera',
+  'StereoCamera',
+]);
 const STENCIL_COMPARE = new Map([
   [512, 1], [513, 2], [514, 3], [515, 4],
   [516, 5], [517, 6], [518, 7], [519, 8],

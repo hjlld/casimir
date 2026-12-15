@@ -26,24 +26,24 @@ The alpha packages are published under npm's `alpha` tag. Import from this repos
 Inside Casimir, pages can import over the app protocol:
 `import { CasimirD3D12Renderer } from 'casimir://open-sdk/packages/three/index.mjs'`.
 
-### Three.js SDK waves
+### Three.js SDK feature areas
 
-| Wave | Entry | Scope |
+| Area | Entry | Scope |
 | :--- | :--- | :--- |
-| 1 | `@casimir-gpu/three`, `/renderer` | `CasimirD3D12Renderer`, renderer/GPU parity, WebGPU presentation, explicit fallback |
-| 2 | `@casimir-gpu/three/materials`, `/tsl` | Native materials, TSL nodes, and HLSL material bridges |
-| 3 | `@casimir-gpu/three/meshlet`, `/raytracing` | Native D3D12 AS + MS meshlets and ray tracing; `CasimirRaycaster` |
-| 4 | `@casimir-gpu/three/compute`, `/video` | `CasimirStorageBuffer`, `CasimirComputePass`, and NVDEC `CasimirVideoTexture` |
+| Renderer | `@casimir-gpu/three`, `/renderer` | `CasimirD3D12Renderer`, renderer/GPU parity, WebGPU presentation, explicit fallback |
+| Materials | `@casimir-gpu/three/materials`, `/tsl` | Native materials, TSL nodes, and HLSL material bridges |
+| Meshlets and ray tracing | `@casimir-gpu/three/meshlet`, `/raytracing` | Native D3D12 AS + MS meshlets and ray tracing; `CasimirRaycaster` |
+| Compute and video | `@casimir-gpu/three/compute`, `/video` | `CasimirStorageBuffer`, `CasimirComputePass`, and NVDEC `CasimirVideoTexture` |
 
 The native-first rule is deliberate: storage buffers and compute passes are
 for genuine GPU compute such as particles, boids, cloth, fluid, simulation,
 and post-processing. Geometry culling and meshlets use native D3D12 AS + MS
-through `CasimirMeshletMesh`; they are not compute-emulated. Wave 4 objects
+through `CasimirMeshletMesh`; they are not compute-emulated. Optional compute and video objects
 remain safe to import and construct in Node or a standard browser. Gate native
 work with `renderer.isNative` / `gpu.isNative`; fallback compute calls return
 `false`.
 
-See [`packages/three/README.md`](packages/three/README.md) for the Wave 4 API
+See [`packages/three/README.md`](packages/three/README.md) for the compute and video API
 and [`samples/10_compute_and_video_texture.html`](samples/10_compute_and_video_texture.html)
 for a native GPU wave simulation and PBR hardware-video screen.
 
@@ -59,8 +59,7 @@ keep your existing render loop untouched.
 
 ## 1. The native global
 
-`Casimir.exe` injects `window.casimir` into every frame through V8 bindings. `window.chromeUnlimited`
-points at the same object and is kept only for compatibility; new code must use `window.casimir`.
+`Casimir.exe` injects `window.casimir` into every frame through V8 bindings.
 
 | Member | Signature | Notes |
 | :--- | :--- | :--- |
@@ -156,7 +155,7 @@ Denoiser backends are `dlss_rr`, `fsr3` and `temporal`. `dlss_rr` needs an RTX G
 falls back to FSR 3.1 or the temporal filter.
 
 `features` describes hardware and driver capability. `apiSupport` describes methods that this
-Casimir build actually implements. Check `apiSupport` before selecting a Phase G path. The complete
+Casimir build actually implements. Check `apiSupport` before selecting an optional GPU path. The complete
 GPU package guide and WebGPU migration chapters are in
 [`packages/gpu/README.md`](packages/gpu/README.md).
 
@@ -297,9 +296,7 @@ that engine.
 
 | Import | Classes |
 | :--- | :--- |
-| `@casimir-gpu/three/compat` | `CasimirThreeAdapter`, `CasimirThreePipeline`, `ChromeUnlimitedThreeAdapter` |
-`ChromeUnlimitedThreeAdapter` is still exported as an alias of `CasimirThreeAdapter`. It is not a
-second implementation.
+| `@casimir-gpu/three/compat` | `CasimirThreeAdapter`, `CasimirThreePipeline` |
 
 ### CasimirThreeAdapter
 

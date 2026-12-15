@@ -11,10 +11,10 @@ import {
   NativeMaterialBridge,
   CasimirOfflineExporter,
   CasimirPhysicsWorld,
+  CasimirThreeAdapter,
   CasimirThreePipeline,
   CasimirVideoTexture,
   BinaryFrameCommandWriter,
-  ChromeUnlimitedThreeAdapter,
   DirectStorageLoader,
   SceneSyncBridge,
   applyDeclarativeInstanceFlags,
@@ -44,7 +44,6 @@ import {
   type CreateCasimirRendererOptions,
   type HLSLUniformLayout,
   type NativeMaterialDrawDescriptor,
-  type CasimirDeformationMotionDiagnostics,
   type CasimirMeshletStats,
   type CasimirRaycastHit,
   type CasimirDirectorAsset,
@@ -124,19 +123,6 @@ renderer.setGiMode('custom');
 renderer.registerCustomGiPass((frame) => frame.lightCount > 0);
 renderer.render(scene, camera);
 const stats: CasimirRendererStats = renderer.getStats();
-const motionRequestId: number =
-  renderer.requestDeformationMotionDiagnostics();
-const motionDiagnostics =
-  renderer.getDeformationMotionDiagnostics();
-if (motionDiagnostics && 'checkedVertexCount' in motionDiagnostics) {
-  const completed: CasimirDeformationMotionDiagnostics =
-    motionDiagnostics;
-  const checkedVertices: number = completed.checkedVertexCount;
-  const nonzeroVertices: number =
-    completed.nonzeroDeformedVertexCount;
-  void checkedVertices;
-  void nonzeroVertices;
-}
 const morphMeshCount: number = stats.morphMeshCount;
 const deformedMeshCount: number = stats.deformedMeshCount;
 const deformedVertexSlotCount: number =
@@ -148,7 +134,6 @@ const dynamicOffsetSrv: number =
   stats.dynamicDeformedVertexOffsetSrv;
 const blasUpdateCount: number =
   stats.blasUpdateEnabledGeometryCount;
-void motionRequestId;
 void morphMeshCount;
 void deformedMeshCount;
 void deformedVertexSlotCount;
@@ -320,7 +305,7 @@ writer.updateBlas({
   geometryFlags: 0,
 });
 
-const adapter = new ChromeUnlimitedThreeAdapter();
+const adapter = new CasimirThreeAdapter();
 void adapter.isNative;
 
 const physics = new CasimirPhysicsWorld({

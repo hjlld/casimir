@@ -702,7 +702,7 @@ test('light collector packs all light families and exposes shadow parameters', (
   );
 });
 
-test('wave3 modules, package subpaths, and root SDK exports import cleanly', async () => {
+test('meshlet modules, package subpaths, and root SDK exports import cleanly', async () => {
   const modules = [];
   for (const directory of ['meshlet', 'raytracing', 'sync']) {
     const absolute = path.join(packageRoot, directory);

@@ -73,14 +73,14 @@ snapshot. The result uses active GPU passes as the authority for `dxrActive`.
 Call `await renderer.init()` before the first render so the renderer can choose
 the native WebGPU presentation shell when it is available.
 
-## Wave 1–4 Surface
+## Modular Subpath Exports
 
-| Wave | Public surface | Native path |
+| Area | Public surface | Native path |
 | :--- | :--- | :--- |
-| 1 | `CasimirD3D12Renderer`, `createCasimirRenderer`, runtime parity | D3D12 renderer and WebGPU presentation, with safe fallback |
-| 2 | `materials`, TSL, and HLSL material bridges | Native material and shader integration |
-| 3 | `meshlet`, `raytracing` | Native D3D12 AS + MS culling and meshlets, DXR ray tracing |
-| 4 | `compute`, `video` | True GPU compute and hardware NVDEC video textures |
+| Renderer | `CasimirD3D12Renderer`, `createCasimirRenderer`, runtime parity | D3D12 renderer and WebGPU presentation, with safe fallback |
+| Materials | `materials`, TSL, and HLSL material bridges | Native material and shader integration |
+| Meshlets and ray tracing | `meshlet`, `raytracing` | Native D3D12 AS + MS culling and meshlets, DXR ray tracing |
+| Compute and video | `compute`, `video` | True GPU compute and hardware NVDEC video textures |
 
 Geometry culling and meshlets use the native D3D12 amplification/mesh-shader
 path in `CasimirMeshletMesh`; they are not compute-emulated. Storage buffers
@@ -128,7 +128,7 @@ fences. `renderer.computeAsync()` selects the async queue; pass
 `CasimirVideoTexture` validates mounted `casimir-asset://` URIs and resolves
 its native Bindless SRV without CPU readback or a staging copy.
 
-All Wave 4 modules are safe to import and construct in Node and standard
+All optional compute and video modules are safe to import and construct in Node and standard
 browsers. Check `renderer.isNative` or `gpu.isNative` before scheduling native
 work; `compute()` and `computeAsync()` return `false` on the fallback path.
 

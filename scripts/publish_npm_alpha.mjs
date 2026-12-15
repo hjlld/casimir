@@ -21,6 +21,7 @@ const PACKAGES = Object.freeze([
 ]);
 const VERSION = '0.1.0-alpha.2';
 const WEBSITE = 'https://casimir.graphics';
+const REPOSITORY_URL = 'git+https://github.com/hjlld/casimir.git';
 const STAGE_ROOT = path.join(OPEN_SDK, '.npm-stage');
 const PUBLISH_STATE_PATH = path.join(STAGE_ROOT, '.publish-state.json');
 const CLI_ARGS = process.argv.slice(2);
@@ -48,7 +49,9 @@ const TSC_CLI = path.join(
 const CJK_PATTERN =
   /[\u3400-\u9FFF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF]/g;
 const INTERNAL_TERMS = Object.freeze([
-  ['phase_label', /\bPhase\s+[A-Z]\b/gi],
+  ['phase_label', /\bPhase\s+[A-Z0-9]/g],
+  ['wave_label', /\bWave\s+[1-4]\b/gi],
+  ['three_hijack_runtime', /\bthree_hijack_runtime\b/gi],
   ['stage_label', /\bStage\s+[A-Z]\b/gi],
   ['gate_label', /\bGate\s+[A-D]\b/gi],
   ['c_milestone', /\bC-(?:1|2|3\.5|3|4)\b/gi],
@@ -191,7 +194,7 @@ function auditPackageMetadata() {
     assert.equal(metadata.homepage, WEBSITE, `${pkg.name} homepage`);
     assert.equal(metadata.license, 'MIT OR Apache-2.0', `${pkg.name} license`);
     assert.equal(metadata.publishConfig?.access, 'public', `${pkg.name} publishConfig`);
-    assert.equal(metadata.repository?.url, 'git+https://github.com/hjlld/open_sdk.git');
+    assert.equal(metadata.repository?.url, REPOSITORY_URL);
     assert(metadata.repository?.directory, `${pkg.name} repository.directory`);
     assert(Array.isArray(metadata.files), `${pkg.name} files whitelist`);
     assert(metadata.files.includes('README.md'), `${pkg.name} files README`);
@@ -204,14 +207,6 @@ function auditPackageMetadata() {
     });
   }
 
-  const adapters = JSON.parse(fs.readFileSync(
-    path.join(OPEN_SDK, 'packages', 'adapters', 'package.json'),
-    'utf8',
-  ));
-  assert.equal(
-    adapters.exports?.['./rt_shadow_pass'],
-    './rt_shadow_pass.mjs',
-  );
   const three = JSON.parse(fs.readFileSync(
     path.join(OPEN_SDK, 'packages', 'three', 'package.json'),
     'utf8',
@@ -313,6 +308,40 @@ function rewriteStagedImports() {
   return replacements;
 }
 
+function auditPackedText(pkg, cwd, files) {
+  const textExtensions = new Set([
+    '.cjs',
+    '.js',
+    '.json',
+    '.md',
+    '.mjs',
+    '.ts',
+    '.txt',
+  ]);
+  const termCounts = {};
+  let internalMatches = 0;
+  for (const relativePath of files) {
+    const absolutePath = path.join(cwd, relativePath);
+    if (!textExtensions.has(path.extname(relativePath))) continue;
+    assert(fs.existsSync(absolutePath), `Missing packed source ${absolutePath}`);
+    const text = fs.readFileSync(absolutePath, 'utf8');
+    for (const [name, pattern] of INTERNAL_TERMS) {
+      const count = [...text.matchAll(pattern)].length;
+      if (count === 0) continue;
+      termCounts[name] = (termCounts[name] || 0) + count;
+      internalMatches += count;
+    }
+  }
+  assert.equal(
+    internalMatches,
+    0,
+    `${pkg.name} tarball contains internal terms: ${
+      JSON.stringify(termCounts)
+    }`,
+  );
+  return internalMatches;
+}
+
 function packPackages(packRoot) {
   fs.mkdirSync(packRoot, { recursive: true });
   const packs = [];
@@ -346,6 +375,20 @@ function packPackages(packRoot) {
       !files.some((file) => /test-types\.ts|tsconfig\.check\.json/.test(file)),
       `${pkg.name} tarball contains development-only files`,
     );
+    if (pkg.name === '@casimir-gpu/three') {
+      for (const forbidden of [
+        'three_hijack_runtime.mjs',
+        'tier_a_capability_manifest.json',
+      ]) {
+        assert(
+          !files.some((file) =>
+            file === forbidden || file.endsWith(`/${forbidden}`)
+          ),
+          `${pkg.name} tarball contains ${forbidden}`,
+        );
+      }
+    }
+    const internalTermMatches = auditPackedText(pkg, cwd, files);
     packs.push({
       name: pkg.name,
       folder: pkg.folder,
@@ -355,6 +398,7 @@ function packPackages(packRoot) {
       unpackedSize: packed.unpackedSize,
       fileCount: files.length,
       files,
+      internalTermMatches,
     });
   }
   return packs;
@@ -831,6 +875,9 @@ async function main() {
     `readmes=${packs.filter((pack) =>
       pack.files.some((file) => /(?:^|\/)README\.md$/.test(file))
     ).length}`,
+  );
+  console.log(
+    `C3_5_PACKAGE_LEAK_AUDIT PASS packages=${packs.length} terms=0`,
   );
   console.log(`C3_5_ESM_IMPORT PASS`);
   console.log(`C3_5_TYPES PASS`);

@@ -22,7 +22,7 @@ function createRenderer(options = {}) {
   });
 }
 
-test('setAnimationLoop starts, ticks, stops, validates, and disposes', () => {
+test('setAnimationLoop starts, ticks, stops, validates, and disposes cleanly', () => {
   const originalRequest = globalThis.requestAnimationFrame;
   const originalCancel = globalThis.cancelAnimationFrame;
   const queue = new Map();

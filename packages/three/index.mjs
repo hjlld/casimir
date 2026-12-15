@@ -2,7 +2,6 @@
 export {
   CasimirThreeAdapter,
   CasimirThreePipeline,
-  ChromeUnlimitedThreeAdapter,
 } from './compat_pipeline.mjs';
 export {
   SceneSyncBridge,
@@ -47,25 +46,6 @@ export {
   PMREM_ROUGHNESS_LODS,
   createPmremDispatchPlan,
 } from './passes/pmrem_compute_pass.mjs';
-export {
-  installThreeHijack,
-  ThreeHijackController,
-  THREE_HIJACK_CAPTURE_CHANNELS,
-  THREE_HIJACK_MODES,
-} from './three_hijack_runtime.mjs';
-export {
-  ThreeDialectExtractor,
-  classifyThreeSupport,
-  extractMaterialTextures,
-  extractThreeCamera,
-  extractThreeLight,
-  extractThreeMaterial,
-  extractThreeObject,
-  materialFamily,
-  parseThreeRevision,
-  WEBGL_MIN_REVISION,
-  WEBGPU_MIN_REVISION,
-} from './three_dialect_extractor.mjs';
 export {
   CasimirFpsWatchdog,
   PROFILE_CONFIG,

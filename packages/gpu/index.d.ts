@@ -265,7 +265,7 @@ export interface CasimirGpuAdapterFeatures {
  * APIs actually implemented by the current Casimir build.
  *
  * @remarks A `false` value is authoritative even if the matching hardware feature is
- * `true`. Phase G capabilities become true only when their complete JS path exists.
+ * `true`. Optional capabilities become true only when their complete JS path exists.
  */
 export interface CasimirApiSupport {
   /** Legacy fixed-slot compute pipeline path. */
@@ -315,11 +315,11 @@ export interface CasimirApiSupport {
   gdeflateSupported: boolean;
 }
 
-/** Device limits relevant to Tier 1 dispatch and Phase G expansions. */
+/** Device limits relevant to Tier 1 dispatch and optional device capabilities. */
 export interface CasimirDeviceLimits {
   /** Legacy buffer-size limit reported by the host. */
   maxBufferBytesMB: number;
-  /** Maximum root-constant DWORD count. Phase G1.0 standardizes this to 64. */
+  /** Maximum root-constant DWORD count. The current device contract uses 64. */
   maxConstantDwords: number;
   /** D3D12 resource-binding tier as an integer. */
   resourceBindingTier: number;
@@ -1425,8 +1425,6 @@ declare global {
   interface Window {
     /** Present only when the page is running inside Casimir. */
     casimir?: CasimirGlobalNamespace;
-    /** Legacy alias retained for compatibility. */
-    chromeUnlimited?: CasimirGlobalNamespace;
   }
 }
 
