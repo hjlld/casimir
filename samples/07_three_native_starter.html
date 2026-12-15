@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Casimir Three.js Starter</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #071018; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "@casimir-gpu/three": "casimir://open-sdk/packages/three/index.mjs"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <script type="module">
+    import * as THREE from 'three';
+    import { createCasimirRenderer } from '@casimir-gpu/three';
+
+    const canvas = document.querySelector('#view');
+    const renderer = await createCasimirRenderer({
+      canvas,
+      width: innerWidth,
+      height: innerHeight,
+      fallback: ({ canvas }) => new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+      }),
+    });
+
+    // Native capabilities are explicit; browser fallback stays ordinary Three.js.
+    if (renderer.isNative) {
+      renderer.configure({ preset: 'cinematic' });
+    }
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x091522);
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      innerWidth / innerHeight,
+      0.1,
+      100,
+    );
+    camera.position.set(0, 1.5, 5);
+
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x20b8a7,
+      roughness: 0.28,
+      metalness: 0.35,
+    });
+    material.casimir = {
+      doubleSided: true,
+      dynamicReceiver: true,
+    };
+
+    const mesh = new THREE.Mesh(new THREE.TorusKnotGeometry(1, 0.32, 128, 24),
+      material);
+    scene.add(mesh, new THREE.HemisphereLight(0xb9dcff, 0x18202b, 2));
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    renderer.setAnimationLoop((time) => {
+      mesh.rotation.y = time * 0.00025;
+      mesh.rotation.x = time * 0.0001;
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>

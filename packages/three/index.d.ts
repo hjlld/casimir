@@ -244,8 +244,10 @@ export interface ThreeMaterialLike {
     flags?: number;
   };
   casimirInstanceFlags?: number;
+  casimir?: CasimirDeclarativeMaterialOptions & CasimirDeclarativeInstanceOptions;
   userData?: {
     casimirInstanceFlags?: number;
+    casimir?: CasimirDeclarativeMaterialOptions & CasimirDeclarativeInstanceOptions;
   };
 }
 
@@ -398,6 +400,10 @@ export interface ThreeObjectLike {
   isLineSegments?: boolean;
   isLineLoop?: boolean;
   isCasimirGpuParticleSystem?: boolean;
+  casimir?: CasimirDeclarativeInstanceOptions;
+  userData?: {
+    casimir?: CasimirDeclarativeInstanceOptions;
+  };
 }
 
 export interface CasimirGpuParticleOptions {
@@ -755,8 +761,18 @@ export type CasimirDebugView =
   | 'meshlet'
   | 'direct'
   | 'gi'
-  | 'reflections';
+  | 'reflections'
+  | 'indirect'
+  | 'environmentAmbient'
+  | 'giIndirect';
 export type CasimirGiMode = 'auto' | 'custom' | 'engine-auto' | 'off';
+export type CasimirConfiguredGiMode = CasimirGiMode | 'pathtrace';
+export type CasimirRenderPreset =
+  | 'cinematic'
+  | 'balanced'
+  | 'performance'
+  | 'pathtrace'
+  | 'native';
 export type CasimirResolvedGiMode =
   | 'mode-a-custom'
   | 'mode-b-engine-auto'
@@ -781,6 +797,7 @@ export interface CasimirD3D12RendererOptions {
   width?: number;
   height?: number;
   alpha?: boolean;
+  autoClear?: boolean;
   presentationContext?: CasimirPresentationContext;
   giMode?: CasimirGiMode;
   renderMode?: CasimirRenderMode;
@@ -806,6 +823,121 @@ export interface CasimirD3D12RendererOptions {
   fallbackRendererFactory?: (canvas: RenderCanvasLike | null) => ThreeRendererLike;
   onWarmupProgress?: (state: CasimirWarmupState) => void;
 }
+
+export interface CasimirRendererInfo {
+  readonly render: {
+    readonly frame: number;
+    readonly calls: number;
+    readonly triangles: number;
+    readonly points: number;
+    readonly lines: number;
+  };
+  readonly memory: {
+    readonly geometries: number;
+    readonly textures: number;
+  };
+  readonly programs: null;
+}
+
+export interface CasimirRendererCapabilities {
+  readonly isWebGL2: false;
+  readonly isCasimirD3D12: boolean;
+  readonly precision: 'highp';
+  readonly logarithmicDepthBuffer: false;
+  readonly reverseDepthBuffer: true;
+  readonly floatFragmentTextures: true;
+  readonly floatVertexTextures: true;
+  readonly maxTextures: number;
+  readonly maxVertexTextures: number;
+  readonly maxTextureSize: number;
+  readonly maxCubemapSize: number;
+  readonly maxAttributes: number;
+  readonly maxSamples: number;
+  readonly casimir: {
+    readonly isNative: boolean;
+    readonly dxr11: boolean;
+    readonly pathTracing: boolean;
+    readonly meshShaders: boolean;
+    readonly bindlessSm66: boolean;
+    readonly dlssSr: boolean;
+    readonly dlssRR: boolean;
+    readonly dlssFrameGeneration: boolean;
+    readonly fsr31: boolean;
+    readonly fsr31FrameGen: boolean;
+    readonly directStorage: boolean;
+    readonly nvenc: boolean;
+  };
+}
+
+export interface CasimirRenderConfiguration {
+  preset?: CasimirRenderPreset;
+  renderMode?: CasimirRenderMode;
+  debugView?: CasimirDebugView;
+  gi?: CasimirConfiguredGiMode;
+  upscaler?: 'auto' | 'dlss_rr' | 'dlss_sr' | 'fsr3' | 'off';
+  upscalerQuality?: 'auto' | 'native' | 'quality' | 'balanced' | 'performance';
+  frameGen?: 'off' | 'auto' | 'dlss_fg' | 'fsr3_fg';
+  renderProfile?: 'A' | 'B' | 'C';
+  toneMapping?: number;
+  toneMappingExposure?: number;
+  outputColorSpace?: 'srgb' | 'srgb-linear';
+  bloom?: CasimirBloomOptions;
+  postProcess?: CasimirPostProcessOptions;
+  colorGrading?: CasimirColorGradingOptions;
+  atmosphere?: CasimirAtmosphereOptions;
+}
+
+export interface CasimirDeclarativeMaterialOptions {
+  doubleSided?: boolean;
+  unlit?: boolean;
+  flatShading?: boolean;
+  wireframe?: boolean;
+  diffuseWrap?: boolean;
+  subsurfaceTint?: boolean;
+  normalGreenFlip?: boolean;
+  normalXFlip?: boolean;
+  invertMetallicAlpha?: boolean;
+  metallicAlphaSss?: boolean;
+  depthTest?: boolean;
+}
+
+export interface CasimirDeclarativeInstanceOptions {
+  dynamicReceiver?: boolean;
+  disableDynamicSelfShadow?: boolean;
+  selfShadow?: boolean;
+  depthTest?: boolean;
+}
+
+export interface CreateCasimirRendererOptions<
+  FallbackRenderer = CasimirD3D12Renderer,
+> extends CasimirD3D12RendererOptions {
+  fallback?: (
+    options: CasimirD3D12RendererOptions,
+  ) => FallbackRenderer | PromiseLike<FallbackRenderer>;
+}
+
+export const CASIMIR_RENDER_PRESETS: Readonly<
+  Record<CasimirRenderPreset, Readonly<CasimirRenderConfiguration>>
+>;
+
+export function isCasimirNativeRuntime(): boolean;
+
+export function createCasimirRenderer<
+  FallbackRenderer = CasimirD3D12Renderer,
+>(
+  options?: CreateCasimirRendererOptions<FallbackRenderer>,
+): Promise<CasimirD3D12Renderer | FallbackRenderer>;
+
+export function applyDeclarativeMaterialFlags(
+  material: ThreeMaterialLike,
+  baseFlags?: number,
+): number;
+
+export function applyDeclarativeInstanceFlags(
+  object: ThreeObjectLike,
+  material?: ThreeMaterialLike | null,
+  baseFlags?: number,
+): number;
 
 export type ThreeHijackMode =
   | 'auto'
@@ -1664,9 +1796,12 @@ export class CasimirD3D12Renderer {
   constructor(options?: CasimirD3D12RendererOptions);
   readonly domElement: RenderCanvasLike | null;
   readonly isNative: boolean;
+  autoClear: boolean;
   readonly presentationBackend: CasimirPresentationBackend;
   readonly nativeRenderTargetSupported: boolean;
   readonly nativeCubeCameraSupported: boolean;
+  readonly info: CasimirRendererInfo;
+  readonly capabilities: CasimirRendererCapabilities;
   clippingPlanes: readonly unknown[];
   localClippingEnabled: boolean;
   readonly exposureEv100: number;
@@ -1683,7 +1818,17 @@ export class CasimirD3D12Renderer {
   primeFrame(): boolean;
   setSize(width: number, height: number): void;
   setPixelRatio(pixelRatio: number): void;
+  getSize(): Vec2Like;
+  getSize<
+    Target extends Vec2Like | { set(x: number, y: number): unknown },
+  >(target: Target): Target;
+  getPixelRatio(): number;
+  getDrawingBufferSize(): Vec2Like;
+  getDrawingBufferSize<
+    Target extends Vec2Like | { set(x: number, y: number): unknown },
+  >(target: Target): Target;
   setClearColor(color: ColorLike | number | string, alpha?: number): void;
+  clear(color?: boolean, depth?: boolean, stencil?: boolean): void;
   setRenderTarget(
     target?: {
       width?: number;
@@ -1702,6 +1847,9 @@ export class CasimirD3D12Renderer {
     readonly [number, number, number, number] | Record<string, number>;
   setScissorTest(enabled: boolean): this;
   getScissorTest(): boolean;
+  setAnimationLoop(
+    callback: ((time: number, frame?: unknown) => void) | null,
+  ): void;
   requestCubeCameraUpdate(
     renderer: ThreeRendererLike,
     scene: ThreeSceneLike,
@@ -1721,6 +1869,8 @@ export class CasimirD3D12Renderer {
   compileAsync(scene: ThreeSceneLike, camera?: ThreeCameraLike): Promise<this>;
   setRenderMode(mode: CasimirRenderMode): void;
   setDebugView(view: CasimirDebugView): void;
+  configure(config?: CasimirRenderConfiguration): CasimirRenderConfiguration;
+  getConfiguration(): CasimirRenderConfiguration;
   setGiMode(mode: CasimirGiMode): void;
   setUpscaler(
     mode: 'auto' | 'dlss_rr' | 'fsr3' | 'off',
@@ -1749,6 +1899,10 @@ export class CasimirD3D12Renderer {
     passFn: ((frame: SceneSyncFrame) => boolean | void) | null,
   ): void;
   render(scene: ThreeSceneLike, camera: ThreeCameraLike): unknown;
+  renderAsync(
+    scene: ThreeSceneLike,
+    camera: ThreeCameraLike,
+  ): Promise<unknown>;
   requestDeformationMotionDiagnostics(): number;
   getDeformationMotionDiagnostics():
     CasimirDeformationMotionDiagnostics | {

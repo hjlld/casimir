@@ -14,7 +14,14 @@ export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
 export {
   CasimirD3D12Renderer,
   CasimirD3D12Renderer as CasimirRenderer,
+  createCasimirRenderer,
 } from './casimir_d3d12_renderer.mjs';
+export { isCasimirNativeRuntime } from './renderer/three_parity.mjs';
+export { CASIMIR_RENDER_PRESETS } from './renderer/declarative_config.mjs';
+export {
+  applyDeclarativeInstanceFlags,
+  applyDeclarativeMaterialFlags,
+} from './sync/material_declarative.mjs';
 export { CustomShaderBridge } from './custom_shader_bridge.mjs';
 export { CasimirPMREMGenerator } from './pmrem_generator.mjs';
 export {

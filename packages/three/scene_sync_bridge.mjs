@@ -22,6 +22,10 @@ import {
 import {
   createReversedZOrthographicProjection,
 } from './three_parity.mjs';
+import {
+  applyDeclarativeInstanceFlags,
+  applyDeclarativeMaterialFlags,
+} from './sync/material_declarative.mjs';
 import tierACapabilityManifest from './tier_a_capability_manifest.json' with {
   type: 'json',
 };
@@ -253,7 +257,7 @@ function deriveMaterialFlags(material, automaticFlags = 0) {
   if (isForwardDecalMaterial(material)) {
     flags = (flags & ~3) | 3;
   }
-  return flags >>> 0;
+  return applyDeclarativeMaterialFlags(material, flags);
 }
 
 function encodeInstanceColor(instanceColor, instanceIndex) {
@@ -347,7 +351,11 @@ function explicitInstanceFlags(object, material) {
   const value = sources.find((candidate) =>
     Number.isFinite(Number(candidate))
   );
-  return Number(value) >>> 0;
+  return applyDeclarativeInstanceFlags(
+    object,
+    material,
+    Number(value) >>> 0,
+  );
 }
 
 function finite(value, fallback = 0) {

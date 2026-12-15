@@ -49,6 +49,8 @@
     "tier_a_capability_manifest.json",
     "index.d.ts",
     "passes/*.mjs",
+    "renderer/*.mjs",
+    "sync/*.mjs",
     "tsl/*.mjs",
     "tsl/index.d.ts",
     "README.md"

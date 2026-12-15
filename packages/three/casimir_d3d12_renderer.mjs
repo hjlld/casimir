@@ -50,445 +50,99 @@ import {
   RENDER_PROFILE,
 } from './three_parity.mjs';
 
-export function redactHostPaths(value) {
-  return String(value ?? '').replace(
-    /(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\|(?<![A-Za-z0-9])\/(?:Users|home)\/)[^\r\n\t"'<>|)\]},;]*/g,
-    (match) => '<redacted-path>' + (/[.,;:]+$/.exec(match)?.[0] || ''),
-  );
-}
-
-const DRY_RUN_VALIDATOR_HLSL = String.raw`
-cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
-
-[numthreads(8, 8, 1)]
-void CSMain(uint3 threadId : SV_DispatchThreadID) {
-  uint sourceSrv = gParams[0].x;
-  uint counterUav = gParams[0].y;
-  uint width = gParams[0].z;
-  uint height = gParams[0].w;
-  if (threadId.x >= width || threadId.y >= height) return;
-  Texture2D<float4> source = ResourceDescriptorHeap[
-      NonUniformResourceIndex(sourceSrv)];
-  RWByteAddressBuffer counters = ResourceDescriptorHeap[
-      NonUniformResourceIndex(counterUav)];
-  float4 color = source.Load(int3(threadId.xy, 0));
-  bool invalid = any(isnan(color)) || any(isinf(color));
-  float luminance = dot(max(color.rgb, 0.0),
-                        float3(0.2126, 0.7152, 0.0722));
-  uint ignored;
-  counters.InterlockedAdd(0u, 1u, ignored);
-  if (luminance > 1.0e-5) counters.InterlockedAdd(4u, 1u, ignored);
-  if (invalid) counters.InterlockedAdd(8u, 1u, ignored);
-  if (color.a < 0.0) counters.InterlockedAdd(12u, 1u, ignored);
-}`;
-
-const DEBUG_VIEWS = Object.freeze({
-  final: 0,
-  albedo: 1,
-  normal: 2,
-  roughness: 3,
-  depth: 4,
-  motion: 5,
-  meshlet: 6,
-  direct: 7,
-  gi: 8,
-  reflections: 9,
-  indirect: 10,
-  environmentAmbient: 11,
-  giIndirect: 12,
-});
-
-const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
-const ENHANCE_TIERS = new Set(['baseline_d3d12', 'enhanced']);
-const LAYER2_DEFAULTS = Object.freeze({
-  dxrReflections: false,
-  dxrShadows: false,
-  restirGi: false,
-  rtao: false,
-  volumetric: false,
-  extraBloom: false,
-  superResolution: false,
-  dlssRr: false,
-});
-const LAYER2_FLAG = Object.freeze({
-  rtao: 1 << 0,
-  restirGi: 1 << 1,
-  dxrReflections: 1 << 2,
-  dxrShadows: 1 << 3,
-  volumetric: 1 << 4,
-  extraBloom: 1 << 5,
-  superResolution: 1 << 6,
-  dlssRr: 1 << 7,
-});
-const ZERO_INDIRECT_ARGS = new Uint32Array([0, 1, 1, 0]);
-const MAX_VISIBLE_ARGS_CAPACITY = 262_144;
-const CUBE_FACE_COUNT = 6;
-const CUBE_FACE_MASK_ALL = (1 << CUBE_FACE_COUNT) - 1;
-
-function transformColumnMajorPoint(matrix, x, y, z) {
-  return [
-    matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
-    matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
-    matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
-  ];
-}
-
-function maxWorldScale(matrix) {
-  return Math.max(
-    Math.hypot(matrix[0], matrix[1], matrix[2]),
-    Math.hypot(matrix[4], matrix[5], matrix[6]),
-    Math.hypot(matrix[8], matrix[9], matrix[10]),
-  );
-}
-
-function extractReversedZFrustumPlanes(viewProjection) {
-  const row = (index) => [
-    Number(viewProjection[index] || 0),
-    Number(viewProjection[4 + index] || 0),
-    Number(viewProjection[8 + index] || 0),
-    Number(viewProjection[12 + index] || 0),
-  ];
-  const r0 = row(0);
-  const r1 = row(1);
-  const r2 = row(2);
-  const r3 = row(3);
-  const combine = (left, right, leftScale, rightScale) =>
-    left.map((value, index) =>
-      leftScale * value + rightScale * right[index]);
-  return [
-    combine(r3, r0, 1, 1),
-    combine(r3, r0, 1, -1),
-    combine(r3, r1, 1, 1),
-    combine(r3, r1, 1, -1),
-    combine(r3, r2, 0, 1),
-    combine(r3, r2, 1, -1),
-  ];
-}
-
-function sphereIntersectsPlanes(center, radius, planes) {
-  for (const plane of planes) {
-    const normalLength = Math.hypot(plane[0], plane[1], plane[2]);
-    const distance =
-      plane[0] * center[0] +
-      plane[1] * center[1] +
-      plane[2] * center[2] +
-      plane[3];
-    if (distance < -radius * normalLength) return false;
-  }
-  return true;
-}
-
-const DIAGNOSTICS_VERSION = 1;
-const DIAGNOSTICS_HISTORY_LIMIT = 100;
-const physicsDiagnosticErrors = [];
-let lastGpuDiagnosticErrors = [];
-let diagnosticsSnapshot = Object.freeze({
-  version: DIAGNOSTICS_VERSION,
-  errorSeq: 0,
-  lastError: null,
-  recentErrors: Object.freeze([]),
-});
-let rendererTelemetrySnapshot = Object.freeze({});
-
-function publishRendererTelemetry(snapshot) {
-  rendererTelemetrySnapshot = Object.freeze({
-    framesExecuted: Number(snapshot?.framesExecuted || 0),
-    errorSeq: Number(snapshot?.errorSeq || 0),
-    skinnedMeshCount: Number(snapshot?.skinnedMeshCount || 0),
-    deformedMeshCount: Number(snapshot?.deformedMeshCount || 0),
-    deformedVertexSlotCount:
-      Number(snapshot?.deformedVertexSlotCount || 0),
-    deformedBlasCount: Number(snapshot?.deformedBlasCount || 0),
-    staticDeformedVertexOffsetSrv:
-      Number(snapshot?.staticDeformedVertexOffsetSrv || 0),
-    dynamicDeformedVertexOffsetSrv:
-      Number(snapshot?.dynamicDeformedVertexOffsetSrv || 0),
-    dynamicTlasMaskInvalidCount:
-      Number(snapshot?.dynamicTlasMaskInvalidCount || 0),
-  });
-  if (!Object.prototype.hasOwnProperty.call(
-    globalThis, '__casimirRendererTelemetry')) {
-    Object.defineProperty(globalThis, '__casimirRendererTelemetry', {
-      configurable: false,
-      enumerable: true,
-      get() {
-        return rendererTelemetrySnapshot;
-      },
-    });
-  }
-}
-
-function publishDiagnosticsSnapshot(errorSeq, errors) {
-  lastGpuDiagnosticErrors = Array.isArray(errors) ? errors : [];
-  const combinedErrors = lastGpuDiagnosticErrors.concat(physicsDiagnosticErrors);
-  const recentErrors = Object.freeze(
-    combinedErrors.slice(-DIAGNOSTICS_HISTORY_LIMIT).map((error) =>
-      Object.freeze({
-        seq: Number(error.seq || 0),
-        code: String(error.code || 'E_UNKNOWN'),
-        category: String(error.category || 'internal'),
-        phase: String(error.phase || ''),
-        context: String(error.context || ''),
-        message: String(error.message || ''),
-        timestampMs: Number(error.timestampMs || 0),
-      })),
-  );
-  const physicsErrorSeq = Number(
-    globalThis.__casimirPhysicsDiagnostics?.errorSeq || 0,
-  );
-  diagnosticsSnapshot = Object.freeze({
-    version: DIAGNOSTICS_VERSION,
-    errorSeq: Math.max(Number(errorSeq || 0), physicsErrorSeq),
-    lastError: recentErrors.at(-1) || null,
-    recentErrors,
-  });
-  if (!Object.prototype.hasOwnProperty.call(
-    globalThis, '__casimirDiagnostics')) {
-    Object.defineProperty(globalThis, '__casimirDiagnostics', {
-      configurable: false,
-      enumerable: true,
-      get() {
-        return diagnosticsSnapshot;
-      },
-    });
-  }
-}
-
-if (typeof globalThis.addEventListener === 'function') {
-  globalThis.addEventListener('casimir-physics-error', (event) => {
-    const detail = event?.detail;
-    if (!detail || typeof detail !== 'object') return;
-    physicsDiagnosticErrors.push(Object.freeze({
-      seq: Number(detail.seq || 0),
-      code: String(detail.code || 'E_PHYSICS'),
-      category: String(detail.category || 'physics'),
-      phase: String(detail.phase || 'physics'),
-      context: String(detail.context || ''),
-      message: String(detail.message || 'physics operation failed'),
-      timestampMs: Number(detail.timestampMs || 0),
-    }));
-    publishDiagnosticsSnapshot(
-      diagnosticsSnapshot.errorSeq,
-      lastGpuDiagnosticErrors,
-    );
-  });
-}
-
-function warnDegraded(operation, error) {
-  console.warn(
-    `[Casimir/fallback] ${operation}: ${error?.message || error}`,
-    { operation, error },
-  );
-}
-
-function normalizeEnhanceTier(value) {
-  return ENHANCE_TIERS.has(value) ? value : 'baseline_d3d12';
-}
-
-function normalizeLayer2(value = {}) {
-  const source = value && typeof value === 'object' ? value : {};
-  return Object.freeze(Object.fromEntries(
-    Object.entries(LAYER2_DEFAULTS).map(([key, fallback]) => [
-      key,
-      typeof source[key] === 'boolean' ? source[key] : fallback,
-    ]),
-  ));
-}
-
-function layer2Bits(layer2) {
-  let bits = 0;
-  for (const [key, bit] of Object.entries(LAYER2_FLAG)) {
-    if (layer2?.[key] === true) bits |= bit;
-  }
-  return bits >>> 0;
-}
-
-const DIRECT_STATS_MAGIC = 0x44534749;
-const DIRECT_STATS_BINS = 1024;
-const DIRECT_STATS_INSTANCE_BINS = 704;
-const DIRECT_MATERIAL_STATS_COUNT = 6;
-const DIRECT_MATERIAL_STATS_STRIDE_WORDS = 17;
-const DIRECT_MATERIAL_ROUGHNESS_BINS = 256;
-const DIRECT_MATERIAL_NDV_BINS = 256;
-const DIRECT_MATERIAL_ALBEDO_BINS = 64;
-const DIRECT_MATERIAL_COLOR_BINS = 64;
-const DIRECT_MATERIAL_STATS_OFFSET =
-  196 + (DIRECT_STATS_BINS + DIRECT_STATS_INSTANCE_BINS) * 4;
-const DIRECT_MATERIAL_ROUGHNESS_OFFSET =
-  DIRECT_MATERIAL_STATS_OFFSET +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_STATS_STRIDE_WORDS * 4;
-const DIRECT_MATERIAL_NDV_OFFSET =
-  DIRECT_MATERIAL_ROUGHNESS_OFFSET +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ROUGHNESS_BINS * 4;
-const DIRECT_MATERIAL_ALBEDO_OFFSET =
-  DIRECT_MATERIAL_NDV_OFFSET +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_NDV_BINS * 4;
-const DIRECT_MATERIAL_COLOR_OFFSET =
-  DIRECT_MATERIAL_ALBEDO_OFFSET +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ALBEDO_BINS * 4;
-const DIRECT_MATERIAL_STATS_BYTES =
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_STATS_STRIDE_WORDS * 4 +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ROUGHNESS_BINS * 4 +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_NDV_BINS * 4 +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_ALBEDO_BINS * 4 +
-  DIRECT_MATERIAL_STATS_COUNT * DIRECT_MATERIAL_COLOR_BINS * 4;
-const DIRECT_PAIR_OFFSET =
-  DIRECT_MATERIAL_STATS_OFFSET + DIRECT_MATERIAL_STATS_BYTES;
-const DIRECT_PAIR_COUNT = 20;
-const DIRECT_PAIR_HALF_WORDS = 84;
-const DIRECT_PAIR_WORDS = DIRECT_PAIR_HALF_WORDS * 2;
-const DIRECT_PAIR_NORMAL_DOT_OFFSET =
-  DIRECT_PAIR_OFFSET + 4 + DIRECT_PAIR_COUNT * DIRECT_PAIR_WORDS * 4;
-const DIRECT_EDGE_STATS_OFFSET =
-  DIRECT_PAIR_NORMAL_DOT_OFFSET + DIRECT_PAIR_COUNT * 4;
-const DIRECT_NDV_STATS_OFFSET = DIRECT_EDGE_STATS_OFFSET + 6 * 4;
-const DIRECT_NDV_HISTOGRAM_BINS = 256;
-const DIRECT_NDV_HISTOGRAM_OFFSET = DIRECT_NDV_STATS_OFFSET + 6 * 4;
-const DIRECT_PAIR_NORMAL_DIAG_OFFSET =
-  DIRECT_NDV_HISTOGRAM_OFFSET + DIRECT_NDV_HISTOGRAM_BINS * 4;
-const DIRECT_PAIR_NORMAL_DIAG_WORDS = 20;
-const DIRECT_PAIR_NORMAL_DIAG_STRIDE = DIRECT_PAIR_NORMAL_DIAG_WORDS * 2 * 4;
-const DIRECT_STATS_BYTE_LENGTH =
-  DIRECT_PAIR_NORMAL_DIAG_OFFSET +
-  DIRECT_PAIR_COUNT * DIRECT_PAIR_NORMAL_DIAG_STRIDE;
-
-const FRAME_OFFSET = Object.freeze({
-  viewProj: 0,
-  invViewProj: 64,
-  prevViewProj: 128,
-  cameraPos: 192,
-  jitterCurr: 208,
-  jitterPrev: 216,
-  screenSize: 224,
-  invScreenSize: 232,
-  lightCount: 240,
-  instanceCount: 244,
-  meshletInstanceCount: 248,
-  renderMode: 252,
-  debugView: 256,
-  exposure: 260,
-  lightIntensityScale: 264,
-  ambientFill: 268,
-  tlasSrv: 272,
-  vertexSrv: 276,
-  meshletDescSrv: 280,
-  meshletVertexSrv: 284,
-  meshletTriSrv: 288,
-  materialSrv: 292,
-  instanceSrv: 296,
-  meshletDrawTableSrv: 300,
-  lightSrv: 304,
-  rt0Srv: 308,
-  rt1Srv: 312,
-  rt2Srv: 316,
-  rt3Srv: 320,
-  depthSrv: 324,
-  presentFlipY: 328,
-  lightingSrv: 332,
-  rtInstanceMetaSrv: 336,
-  globalIndexSrv: 340,
-  restirDiPrevSrv: 344,
-  restirDiCurrUav: 348,
-  giHistorySrv: 352,
-  giHistoryUav: 356,
-  reflectionHistorySrv: 360,
-  reflectionHistoryUav: 364,
-  volumetricSrv: 368,
-  postParams: 372,
-  exposureEv100: 388,
-  gradingLift: 396,
-  gradingShadowTint: 408,
-  gradingGamma: 420,
-  gradingGain: 432,
-  gradingParams: 444,
-  atmosphereParams: 460,
-  cameraNearFar: 476,
-  historyWeight: 484,
-  frameIndex: 488,
-  directHistorySrv: 492,
-  directHistoryUav: 496,
-  directLightingSrv: 500,
-  lightClusterSrv: 504,
-  unjitteredViewProj: 512,
-  prevUnjitteredViewProj: 576,
-  jitterPx: 640,
-  standardGlProjMatrix: 648,
-  prevStandardGlProjMatrix: 712,
-  outputSize: 840,
-  volumeSize: 848,
-  sourceSize: 856,
-  bloomSrv: 864,
-  bloomSize: 872,
-  invUnjitteredViewProj: 880,
-  dustParams: 944,
-  secondaryVertexSrv: 960,
-  secondaryMaterialSrv: 964,
-  secondaryInstanceSrv: 968,
-  secondaryGlobalIndexSrv: 972,
-  staticTlasSrv: 976,
-  previousVertexSrv: 980,
-  deformedVertexOffsetSrv: 984,
-  ambientColor: 992,
-  hemiSkyColor: 1004,
-  hemiGroundColor: 1016,
-  hemiIntensity: 1028,
-  backgroundColor: 1040,
-  environmentFlags: 1052,
-  fogColor: 1056,
-  fogParams: 1068,
-  instanceColorSrv: 1088,
-  bloomKnee: 1092,
-  bloomRadius: 1096,
-  bloomFlags: 1100,
-  materialExtSrv: 1104,
-  vertexColorSrv: 1108,
-  envMapSrv: 1112,
-  bgMapSrv: 1116,
-  envIntensity: 1120,
-  bgIntensity: 1124,
-  renderFlags: 1128,
-  toneMapping: 1132,
-  outputColorSpace: 1136,
-  outputAlpha: 1140,
-  environmentPmremTableSrv: 1144,
-  environmentPmremFlags: 1148,
-  clippingPlaneCount: 1152,
-  clippingPlanes: 1156,
-  dfgLutSrv: 1252,
-  layer2Flags: 1256,
-  skySunTurbidity: 1260,
-  skyRayleighMie: 1276,
-  skyUpDirectional: 1292,
-  skyMieColorShowSun: 1308,
-  skyMieAlbedoAbsorptionScale: 1324,
-  skyAbsorptionColor: 1340,
-  localClipPlanesSrv: 1356,
-  tileRect: 1360,
-  geometryLodSrv: 1376,
-  lodScale: 1380,
-  lodThreshold: 1384,
-  lodFlags: 1388,
-});
-const FRAME_UNIFORM_BYTES = 2048;
-const FRAME_UNIFORM_SLOT_COUNT = 75;
-const ARRAY_CAMERA_FRAME_SLOT_BASE = 7;
-const ARRAY_CAMERA_MAX = 64;
-
-const LIGHT_CLUSTER_DIMENSIONS = Object.freeze([16, 9, 24]);
-const LIGHT_CLUSTER_STRIDE = 81;
-const UPSCALER_QUALITY_SCALE = Object.freeze({
-  native: 1.0,
-  quality: 0.67,
-  balanced: 0.58,
-  performance: 0.5,
-});
-const UPSCALER_QUALITY_VALUES = Object.freeze([
-  'auto',
-  'native',
-  'quality',
-  'balanced',
-  'performance',
-]);
+import {
+  redactHostPaths,
+  DEBUG_VIEWS,
+  RENDER_MODES,
+  ENHANCE_TIERS,
+  LAYER2_DEFAULTS,
+  LAYER2_FLAG,
+  ZERO_INDIRECT_ARGS,
+  MAX_VISIBLE_ARGS_CAPACITY,
+  CUBE_FACE_COUNT,
+  CUBE_FACE_MASK_ALL,
+  transformColumnMajorPoint,
+  maxWorldScale,
+  extractReversedZFrustumPlanes,
+  sphereIntersectsPlanes,
+  normalizeEnhanceTier,
+  normalizeLayer2,
+  layer2Bits,
+  DIRECT_STATS_MAGIC,
+  DIRECT_STATS_BINS,
+  DIRECT_STATS_INSTANCE_BINS,
+  DIRECT_MATERIAL_STATS_COUNT,
+  DIRECT_MATERIAL_STATS_STRIDE_WORDS,
+  DIRECT_MATERIAL_ROUGHNESS_BINS,
+  DIRECT_MATERIAL_NDV_BINS,
+  DIRECT_MATERIAL_ALBEDO_BINS,
+  DIRECT_MATERIAL_COLOR_BINS,
+  DIRECT_MATERIAL_STATS_OFFSET,
+  DIRECT_MATERIAL_ROUGHNESS_OFFSET,
+  DIRECT_MATERIAL_NDV_OFFSET,
+  DIRECT_MATERIAL_ALBEDO_OFFSET,
+  DIRECT_MATERIAL_COLOR_OFFSET,
+  DIRECT_MATERIAL_STATS_BYTES,
+  DIRECT_PAIR_OFFSET,
+  DIRECT_PAIR_COUNT,
+  DIRECT_PAIR_HALF_WORDS,
+  DIRECT_PAIR_WORDS,
+  DIRECT_PAIR_NORMAL_DOT_OFFSET,
+  DIRECT_EDGE_STATS_OFFSET,
+  DIRECT_NDV_STATS_OFFSET,
+  DIRECT_NDV_HISTOGRAM_BINS,
+  DIRECT_NDV_HISTOGRAM_OFFSET,
+  DIRECT_PAIR_NORMAL_DIAG_OFFSET,
+  DIRECT_PAIR_NORMAL_DIAG_WORDS,
+  DIRECT_PAIR_NORMAL_DIAG_STRIDE,
+  DIRECT_STATS_BYTE_LENGTH,
+  DIAGNOSTICS_HISTORY_LIMIT,
+  DIAGNOSTICS_VERSION,
+  FRAME_OFFSET,
+  FRAME_UNIFORM_BYTES,
+  FRAME_UNIFORM_SLOT_COUNT,
+  ARRAY_CAMERA_FRAME_SLOT_BASE,
+  ARRAY_CAMERA_MAX,
+  LIGHT_CLUSTER_DIMENSIONS,
+  LIGHT_CLUSTER_STRIDE,
+  UPSCALER_QUALITY_SCALE,
+  UPSCALER_QUALITY_VALUES,
+  handleOf,
+  getElements,
+} from './renderer/constants.mjs';
+import {
+  buildRendererStats,
+  getCubeCaptureDiagnostics,
+  getDeformationMotionDiagnostics,
+  getDirectDiagnosticState,
+  getDirectDiagnostics,
+  publishDiagnosticsSnapshot,
+  requestCubeCaptureDiagnostics,
+  requestDeformationMotionDiagnostics,
+  requestDirectDiagnostics,
+  requestDirectPairDetails,
+  warnDegraded,
+} from './renderer/diagnostics.mjs';
+import {
+  cancelOffscreenDryRun,
+  dryRunContentSignature,
+  ensureDryRunValidator,
+  renderOffscreenDryRun,
+} from './renderer/dry_run_validator.mjs';
+import {
+  bindDynamicCubeCameraTexture,
+  ensureDynamicCubeCaptureResources,
+  recordCubeCaptureProbe,
+  recordDynamicCubeCameraPrepass,
+} from './renderer/cube_camera_pass.mjs';
+import { CasimirAnimationLoop } from './renderer/animation_loop.mjs';
+import { applyRendererConfiguration } from './renderer/declarative_config.mjs';
+import {
+  buildRendererCapabilities,
+  buildRendererInfo,
+  createCasimirRendererWithClass,
+  writeVector2,
+} from './renderer/three_parity.mjs';
 
 function buildMeshletShaderSource({ amplification = false } = {}) {
   return `
@@ -3057,17 +2711,6 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
 }
 `;
 
-function handleOf(value) {
-  return Number(value?.handle ?? value ?? 0) >>> 0;
-}
-
-function getElements(value) {
-  if (!value) return null;
-  if (value.elements) return value.elements;
-  if (typeof value.length === 'number') return value;
-  return null;
-}
-
 class CanvasFallbackRenderer {
   constructor(canvas, width, height) {
     this.domElement = canvas;
@@ -3122,6 +2765,14 @@ class CanvasFallbackRenderer {
 export class CasimirD3D12Renderer {
   constructor(options = {}) {
     this.domElement = options.canvas ?? null;
+    this.autoClear = options.autoClear !== false;
+    this._pendingClear = Object.freeze({
+      color: false,
+      depth: false,
+      stencil: false,
+    });
+    this._lastDeclaredConfig = {};
+    this._animationLoop = new CasimirAnimationLoop();
     this._gpu = requestCasimirGpuDevice();
     this._host = createCasimirClient();
     this.isNative = this._gpu.isNative === true;
@@ -3637,12 +3288,28 @@ export class CasimirD3D12Renderer {
     }
   }
 
+  clear(color = true, depth = true, stencil = true) {
+    this._pendingClear = Object.freeze({
+      color: color === true,
+      depth: depth === true,
+      stencil: stencil === true,
+    });
+  }
+
   get nativeRenderTargetSupported() {
     return this.isNative;
   }
 
   get nativeCubeCameraSupported() {
     return this.isNative;
+  }
+
+  get info() {
+    return buildRendererInfo(this);
+  }
+
+  get capabilities() {
+    return buildRendererCapabilities(this);
   }
 
   setRenderTarget(target = null, activeCubeFace = 0,
@@ -3792,6 +3459,10 @@ export class CasimirD3D12Renderer {
     return this._scissorTest;
   }
 
+  setAnimationLoop(callback) {
+    this._animationLoop.setAnimationLoop(callback);
+  }
+
   requestCubeCameraUpdate(renderer, scene, cubeCamera) {
     this._lastCubeCameraRequest = {
       renderer,
@@ -3834,838 +3505,27 @@ export class CasimirD3D12Renderer {
   }
 
   requestCubeCaptureDiagnostics() {
-    if (!this.isNative || !this._dynamicCubeCapture) return 0;
-    const sequence =
-      ((this._cubeCaptureProbeRequestId & 0x7fffffff) + 1) & 0x7fffffff;
-    const requestId = (0x80000000 | sequence) >>> 0;
-    this._cubeCaptureProbeRequestId = requestId;
-    this._cubeCaptureProbePendingRequestId = requestId;
-    return requestId;
+    return requestCubeCaptureDiagnostics(this);
   }
 
   getCubeCaptureDiagnostics() {
-    const raw = this._gpu?.getBufferReadback?.();
-    if (!raw?.valid ||
-        Number(raw.requestId || 0) !== this._cubeCaptureProbeRequestId) {
-      return {
-        requestId: this._cubeCaptureProbeRequestId,
-        status: -1,
-        pendingRequestId: this._cubeCaptureProbePendingRequestId,
-        pipelineHandle: Number(this._cubeCaptureProbePipeline?.handle || 0),
-        bufferHandle: Number(this._cubeCaptureProbeBuffer?.handle || 0),
-        uav: this._cubeCaptureProbeUav,
-        lastReadback: raw ? {
-          valid: raw.valid,
-          requestId: Number(raw.requestId || 0),
-          status: Number(raw.status || 0),
-          dataBytes: Number(raw.dataBytes || 0),
-        } : null,
-      };
-    }
-    if (Number(raw.status || 0) !== 1 || !raw.data?.byteLength) {
-      return {
-        requestId: Number(raw.requestId || 0),
-        status: Number(raw.status || 0),
-      };
-    }
-    const data = raw.data instanceof Uint8Array
-      ? raw.data
-      : Uint8Array.from(raw.data);
-    const requiredBytes = (64 + 8) * 16;
-    if (data.byteLength < requiredBytes) {
-      return {
-        requestId: Number(raw.requestId || 0),
-        status: 2,
-        dataBytes: data.byteLength,
-        requiredBytes,
-      };
-    }
-    const view = new DataView(
-      data.buffer,
-      data.byteOffset,
-      data.byteLength,
-    );
-    const samples = [];
-    for (let index = 0; index < 64; index++) {
-      const offset = index * 16;
-      const r = view.getFloat32(offset, true);
-      const g = view.getFloat32(offset + 4, true);
-      const b = view.getFloat32(offset + 8, true);
-      samples.push({
-        rgb: [r, g, b],
-        luma: r * 0.2126 + g * 0.7152 + b * 0.0722,
-      });
-    }
-    const colorSamples = [];
-    for (let index = 0; index < 8; index++) {
-      const offset = (64 + index) * 16;
-      const r = view.getFloat32(offset, true);
-      const g = view.getFloat32(offset + 4, true);
-      const b = view.getFloat32(offset + 8, true);
-      colorSamples.push({
-        rgb: [r, g, b],
-        luma: r * 0.2126 + g * 0.7152 + b * 0.0722,
-      });
-    }
-    const mean = (values, key) => values.reduce(
-      (sum, sample) => sum + Number(sample[key] || 0),
-      0,
-    ) / Math.max(1, values.length);
-    return {
-      requestId: Number(raw.requestId || 0),
-      status: 1,
-      environment: {
-        meanLuma: mean(samples, 'luma'),
-        nonBlackCount: samples.filter(
-          (sample) => sample.luma > 0.002,
-        ).length,
-        maxLuma: samples.reduce(
-          (maximum, sample) => Math.max(maximum, sample.luma),
-          0,
-        ),
-        samples,
-      },
-      color: {
-        meanLuma: mean(colorSamples, 'luma'),
-        nonBlackCount: colorSamples.filter(
-          (sample) => sample.luma > 0.002,
-        ).length,
-        samples: colorSamples,
-      },
-    };
+    return getCubeCaptureDiagnostics(this);
   }
 
   _recordCubeCaptureProbe(encoder, binary) {
-    const probe = this._cubeCaptureProbeOp;
-    if (!probe) return;
-    const readback = {
-      buffer: this._cubeCaptureProbeBuffer,
-      offsetBytes: 0,
-      dataBytes: probe.dataBytes,
-      requestId: probe.requestId,
-    };
-    if (binary) {
-      this._writer.dispatchCompute(probe);
-      this._writer.readbackBuffer(readback);
-    } else {
-      encoder.dispatchCompute(probe);
-      encoder.readbackBuffer(
-        this._cubeCaptureProbeBuffer,
-        readback,
-      );
-    }
-    this._cubeCaptureProbeOp = null;
+    return recordCubeCaptureProbe(this, encoder, binary);
   }
 
   _ensureDynamicCubeCaptureResources(size) {
-    size = Math.max(1, Math.trunc(Number(size) || 256));
-    const current = this._dynamicCubeCapture;
-    if (current?.size === size) return current;
-    if (current) {
-      for (const resource of [
-        current.color,
-        current.depth,
-        current.environment,
-        current.mipTable,
-        ...(current.mipCubes ?? []),
-        current.visiblePairs,
-        ...(current.faceVisiblePairs ?? []).map((entry) => entry?.buffer),
-      ]) {
-        if (resource) this._gpu.destroy(resource);
-      }
-    }
-    const color = this._gpu.createTexture({
-      width: size,
-      height: size,
-      format: 'rgba16float',
-      mipLevels: 1,
-      arrayLayers: 1,
-      usage:
-        CASIMIR_TEXTURE_USAGE.SAMPLED |
-        CASIMIR_TEXTURE_USAGE.STORAGE |
-        CASIMIR_TEXTURE_USAGE.RENDER_ATTACHMENT,
-    });
-    const depth = this._gpu.createTexture({
-      width: size,
-      height: size,
-      format: 'depth32float',
-      mipLevels: 1,
-      arrayLayers: 1,
-      usage:
-        CASIMIR_TEXTURE_USAGE.DEPTH_STENCIL |
-        CASIMIR_TEXTURE_USAGE.SAMPLED,
-    });
-    const environment = this._gpu.createTexture({
-      width: size,
-      height: size,
-      format: 'rgba16float',
-      mipLevels: 9,
-      arrayLayers: 6,
-      isCube: true,
-      usage:
-        CASIMIR_TEXTURE_USAGE.SAMPLED |
-        CASIMIR_TEXTURE_USAGE.STORAGE,
-    });
-    const mipCubes = [];
-    for (let mip = 1; mip < 9; mip++) {
-      const extent = Math.max(1, size >> mip);
-      const mipTexture = this._gpu.createTexture({
-        width: extent,
-        height: extent,
-        format: 'rgba16float',
-        mipLevels: 1,
-        arrayLayers: 6,
-        isCube: true,
-        usage:
-          CASIMIR_TEXTURE_USAGE.SAMPLED |
-          CASIMIR_TEXTURE_USAGE.STORAGE,
-      });
-      if (!mipTexture?.handle) break;
-      mipTexture.width = extent;
-      mipTexture.height = extent;
-      mipTexture.isCube = true;
-      mipCubes.push(mipTexture);
-    }
-    if (!color?.handle || !depth?.handle || !environment?.handle ||
-        mipCubes.length !== 8) {
-      for (const resource of [color, depth, environment, ...mipCubes]) {
-        if (resource) this._gpu.destroy(resource);
-      }
-      return null;
-    }
-    environment.width = size;
-    environment.height = size;
-    environment.isCube = true;
-    const environmentSrv =
-      Number(this._gpu.getDescriptorIndex(environment, 'srv')) >>> 0;
-    const mipSrv = [
-      environmentSrv,
-      ...mipCubes.map(
-        (texture) => Number(this._gpu.getDescriptorIndex(texture, 'srv')) >>> 0,
-      ),
-    ];
-    const mipUav = mipCubes.map(
-      (texture) => Number(this._gpu.getDescriptorIndex(texture, 'uav')) >>> 0,
-    );
-    const mipTable = this._gpu.createBuffer({
-      size: mipSrv.length * 4,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array(mipSrv),
-    });
-    if (!mipTable?.handle) {
-      for (const resource of [color, depth, environment, ...mipCubes]) {
-        if (resource) this._gpu.destroy(resource);
-      }
-      return null;
-    }
-    const capture = {
-      size,
-      color,
-      depth,
-      environment,
-      mipCubes,
-      mipSrv,
-      mipUav,
-      mipTable,
-      mipTableSrv:
-        Number(this._gpu.getDescriptorIndex(mipTable, 'srv')) >>> 0,
-      colorSrv: Number(this._gpu.getDescriptorIndex(color, 'srv')) >>> 0,
-      colorUav: Number(this._gpu.getDescriptorIndex(color, 'uav')) >>> 0,
-      environmentSrv,
-      environmentUav:
-        Number(this._gpu.getDescriptorIndex(environment, 'uav')) >>> 0,
-      visiblePairs: null,
-      visiblePairsSrv: 0,
-      visiblePairCount: -1,
-      faceVisiblePairs: [],
-      lastFaceMaskCounts: [0, 0, 0, 0, 0, 0],
-      version: 0,
-    };
-    this._dynamicCubeCapture = capture;
-    return capture;
+    return ensureDynamicCubeCaptureResources(this, size);
   }
 
   _bindDynamicCubeCameraTexture(update, capture) {
-    const texture = update.target?.texture;
-    if (!texture) return false;
-    const external = {
-      gpuTexture: capture.environment,
-      srv: capture.environmentSrv,
-      width: capture.size,
-      height: capture.size,
-      mipLevels: 9,
-      arrayLayers: 6,
-      isCube: true,
-      cubeXFlip: false,
-      isDynamicCubeCamera: true,
-      materialMipTableSrv: capture.mipTableSrv,
-      uploadReported: true,
-      environment: true,
-      version: `dynamic-cube:${capture.environmentSrv}:${capture.version}`,
-    };
-    texture.__casimirExternalEnvironment = external;
-    this._bridge?.invalidateEnvironmentSync?.();
-    return true;
+    return bindDynamicCubeCameraTexture(this, update, capture);
   }
 
   _recordDynamicCubeCameraPrepass(encoder, binary, tables) {
-    this._cubeCameraPrepassInvocationCount++;
-    const update = this._pendingCubeCameraUpdate;
-    if (!update) return 0;
-    this._pendingCubeCameraUpdate = null;
-    const frame = tables;
-    const frameTables = frame ? this._activeTables(frame) : null;
-    if (this._layer2.dxrReflections) {
-      this._cubeCameraFallbackReason = 'dxr-reflections-active';
-      this._stats.cubeCameraDxrBypassCount =
-        Number(this._stats.cubeCameraDxrBypassCount || 0) + 1;
-      return 0;
-    }
-    if (!this._cubeForwardPipeline?.handle ||
-        !this._cubeSkyPipeline?.handle ||
-        !this._cubeFaceCopyPipeline?.handle ||
-        !this._cubeFaceMipPipeline?.handle) {
-      this._cubeCameraFallbackReason = 'native-cube-camera-pipeline-unavailable';
-      return 0;
-    }
-    const sourcePairs = tables?.drawEntries?.length
-      ? tables.drawEntries
-      : this._bridge?._combinedGeometry?.drawEntries?.length
-        ? this._bridge._combinedGeometry.drawEntries
-        : this._bridge?._lastFrame?.drawEntries ?? null;
-    if (!sourcePairs?.length) {
-      this._cubeCameraFallbackReason = 'native-cube-camera-draw-table-empty';
-      return 0;
-    }
-    if (!frameTables) {
-      this._cubeCameraFallbackReason = 'native-cube-camera-frame-tables';
-      return 0;
-    }
-    const size = Math.max(
-      1,
-      Math.trunc(
-        Number(update.target?.width) ||
-        Number(update.target?.texture?.image?.width) ||
-        256,
-      ),
-    );
-    const capture = this._ensureDynamicCubeCaptureResources(size);
-    if (!capture) {
-      this._cubeCameraFallbackReason = 'native-cube-camera-allocation-failed';
-      return 0;
-    }
-    const pairs = update.scene?._casimirCubeDrawEntries ?? sourcePairs;
-    if (!pairs?.length) {
-      this._cubeCameraFallbackReason = 'native-cube-camera-empty-scene';
-      return 0;
-    }
-    const frameSlots = this._offscreenFrameBuffers?.slice(1, 7) ?? [];
-    if (frameSlots.length !== 6) {
-      this._cubeCameraFallbackReason = 'native-cube-camera-frame-slots';
-      return 0;
-    }
-    const pairCount = Math.max(0, Math.trunc(pairs.length / 2));
-    const tableDrawCount = Math.max(
-      0,
-      Math.trunc(Number(frameTables.drawCount) || 0),
-    );
-    const drawCount = tableDrawCount > 0
-      ? Math.min(pairCount, tableDrawCount)
-      : pairCount;
-    capture.lastDrawStats = {
-      sourcePairCount: Math.max(0, sourcePairs.length / 2),
-      scenePairCount: pairCount,
-      drawCount,
-      tableDrawCount,
-      visiblePairCount: 0,
-    };
-    capture.lastCullSamples = [];
-    const faceStates = [];
-    const facePlanes = [];
-    const cubeCamera = update.cubeCamera;
-    cubeCamera?.updateMatrixWorld?.(true);
-    const cubeWorldMatrix =
-      cubeCamera?.matrixWorld?.elements ?? cubeCamera?.matrixWorld;
-    const hasCubeWorldMatrix =
-      cubeWorldMatrix && typeof cubeWorldMatrix.length === 'number' &&
-      cubeWorldMatrix.length >= 16;
-    const worldColumn = (offset, fallback) => {
-      if (!hasCubeWorldMatrix) return fallback;
-      const x = Number(cubeWorldMatrix[offset]) || 0;
-      const y = Number(cubeWorldMatrix[offset + 1]) || 0;
-      const z = Number(cubeWorldMatrix[offset + 2]) || 0;
-      const length = Math.hypot(x, y, z);
-      return length > 1e-8
-        ? [x / length, y / length, z / length]
-        : fallback;
-    };
-    const cubeRightAxis = worldColumn(0, [1, 0, 0]);
-    const cubeUpAxis = worldColumn(4, [0, 1, 0]);
-    const cubeBackAxis = worldColumn(8, [0, 0, 1]);
-    const cubePosition = hasCubeWorldMatrix
-      ? [
-          Number(cubeWorldMatrix[12]) || 0,
-          Number(cubeWorldMatrix[13]) || 0,
-          Number(cubeWorldMatrix[14]) || 0,
-        ]
-      : [0, 0, 0];
-    const transformCubeDirection = (direction) => {
-      const x =
-        cubeRightAxis[0] * direction[0] +
-        cubeUpAxis[0] * direction[1] +
-        cubeBackAxis[0] * direction[2];
-      const y =
-        cubeRightAxis[1] * direction[0] +
-        cubeUpAxis[1] * direction[1] +
-        cubeBackAxis[1] * direction[2];
-      const z =
-        cubeRightAxis[2] * direction[0] +
-        cubeUpAxis[2] * direction[1] +
-        cubeBackAxis[2] * direction[2];
-      const length = Math.hypot(x, y, z);
-      return length > 1e-8
-        ? [x / length, y / length, z / length]
-        : direction;
-    };
-    const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const faceBases = [
-      { right: [0, 0, -1], up: [0, 1, 0], back: [-1, 0, 0] },
-      { right: [0, 0, 1], up: [0, 1, 0], back: [1, 0, 0] },
-      { right: [1, 0, 0], up: [0, 0, -1], back: [0, -1, 0] },
-      { right: [1, 0, 0], up: [0, 0, 1], back: [0, 1, 0] },
-      { right: [1, 0, 0], up: [0, 1, 0], back: [0, 0, -1] },
-      { right: [-1, 0, 0], up: [0, 1, 0], back: [0, 0, 1] },
-    ];
-    const faceDirections = [];
-    const near = Math.max(
-      1e-3,
-      Number(update.faces[0]?.near) || 0.1,
-    );
-    const far = Math.max(
-      near + 1,
-      Number(update.faces[0]?.far) || 1000,
-    );
-    for (let face = 0; face < CUBE_FACE_COUNT; face++) {
-      const base = faceBases[face];
-      const right = transformCubeDirection(base.right);
-      const up = transformCubeDirection(base.up);
-      const back = transformCubeDirection(base.back);
-      const viewMatrix = new Float32Array([
-        right[0], up[0], back[0], 0,
-        right[1], up[1], back[1], 0,
-        right[2], up[2], back[2], 0,
-        -dot3(right, cubePosition),
-        -dot3(up, cubePosition),
-        -dot3(back, cubePosition),
-        1,
-      ]);
-      const camera = {
-        isPerspectiveCamera: true,
-        position: {
-          x: cubePosition[0],
-          y: cubePosition[1],
-          z: cubePosition[2],
-        },
-        matrixWorldInverse: viewMatrix,
-        fov: 90,
-        aspect: 1,
-        zoom: 1,
-        near,
-        far,
-      };
-      const cameraState = this._bridge.buildCameraState(
-        camera,
-        capture.size,
-        capture.size,
-      );
-      cameraState.prevViewProj = cameraState.unjitteredViewProj;
-      cameraState.prevUnjitteredViewProj =
-        cameraState.unjitteredViewProj;
-      cameraState.prevStandardGlProjMatrix =
-        cameraState.standardGlProjMatrix;
-      faceStates.push(cameraState);
-      facePlanes.push(
-        extractReversedZFrustumPlanes(
-          cameraState.unjitteredViewProj,
-        ),
-      );
-      faceDirections.push([-back[0], -back[1], -back[2]]);
-    }
-
-    const faceLists = capture.faceVisiblePairs;
-    for (let face = 0; face < CUBE_FACE_COUNT; face++) {
-      if (!faceLists[face]) {
-        faceLists[face] = {
-          pairs: [],
-          buffer: null,
-          srv: 0,
-          capacity: 0,
-          scratch: null,
-          snapshot: null,
-        };
-      }
-      faceLists[face].pairs.length = 0;
-    }
-    const meshletBounds =
-      frameTables.meshletBounds ??
-      this._bridge?._combinedGeometry?.meshletBounds;
-    const frameEntries = tables.entries?.length
-      ? tables.entries
-      : frame.meshletAsset?.sceneTables?.instances ??
-        this._lastFrame?.meshletAsset?.sceneTables?.instances ??
-        [];
-    for (let drawIndex = 0; drawIndex < drawCount; drawIndex++) {
-      const pairOffset = drawIndex * 2;
-      const instanceIndex = Number(pairs[pairOffset]) >>> 0;
-      const meshletIndex = Number(pairs[pairOffset + 1]) >>> 0;
-      const entry = frameEntries[instanceIndex];
-      let object = entry?.object;
-      let hidden = false;
-      while (object) {
-        if (update.hiddenObjects?.has(object)) {
-          hidden = true;
-          break;
-        }
-        object = object.parent;
-      }
-      if (!entry || hidden ||
-          entry.material?.envMap === update.targetTexture) {
-        continue;
-      }
-      const boundOffset = meshletIndex * 4;
-      const hasBound = meshletBounds?.length >= boundOffset + 4;
-      const centerLocal = hasBound
-        ? [
-            meshletBounds[boundOffset],
-            meshletBounds[boundOffset + 1],
-            meshletBounds[boundOffset + 2],
-          ]
-        : [0, 0, 0];
-      const centerWorld = entry?.world
-        ? transformColumnMajorPoint(
-        entry.world,
-        centerLocal[0],
-        centerLocal[1],
-        centerLocal[2],
-      )
-        : centerLocal;
-      const radius = hasBound && entry?.world
-        ? Math.max(0, meshletBounds[boundOffset + 3]) *
-          maxWorldScale(entry.world)
-        : Number.POSITIVE_INFINITY;
-      let faceMask = CUBE_FACE_MASK_ALL;
-      const cubePosition = faceStates[0]?.cameraPos ?? [0, 0, 0];
-      const dx = centerWorld[0] - cubePosition[0];
-      const dy = centerWorld[1] - cubePosition[1];
-      const dz = centerWorld[2] - cubePosition[2];
-      const distance = Math.hypot(dx, dy, dz);
-      if (distance > Math.max(radius, 1.0e-4)) {
-        const invDistance = 1 / distance;
-        const angularRadius = Math.asin(Math.min(
-          1,
-          radius * invDistance,
-        ));
-        const cosineLimit = Math.cos(
-          Math.PI * 0.25 + angularRadius,
-        );
-        const direction = [
-          dx * invDistance,
-          dy * invDistance,
-          dz * invDistance,
-        ];
-        let bestFace = 0;
-        let bestDot = -Infinity;
-        faceMask = 0;
-        for (let face = 0; face < CUBE_FACE_COUNT; face++) {
-          const axis = faceDirections[face];
-          const dotDirection =
-            direction[0] * axis[0] +
-            direction[1] * axis[1] +
-            direction[2] * axis[2];
-          if (dotDirection > bestDot) {
-            bestDot = dotDirection;
-            bestFace = face;
-          }
-          if (dotDirection >= cosineLimit) {
-            faceMask |= 1 << face;
-          }
-        }
-        if (faceMask === 0) faceMask = 1 << bestFace;
-      }
-      if (capture.lastCullSamples.length < 8) {
-        capture.lastCullSamples.push({
-          drawIndex,
-          instanceIndex,
-          meshletIndex,
-          centerWorld,
-          radius,
-          faceMask,
-        });
-      }
-      for (let face = 0; face < CUBE_FACE_COUNT; face++) {
-        if ((faceMask & (1 << face)) === 0) continue;
-        faceLists[face].pairs.push(instanceIndex, meshletIndex);
-      }
-    }
-
-    const initialVisiblePairCount = faceLists.reduce(
-      (sum, table) => sum + table.pairs.length / 2,
-      0,
-    );
-    if (initialVisiblePairCount === 0 && pairCount > 0) {
-      // A six-face CubeCamera surrounds its scene, so a global all-face cull
-      // miss is a projection-contract failure rather than a valid result.
-      // Fall back to the conservative complete face set instead of producing
-      // an empty reflection environment.
-      for (const table of faceLists) {
-        table.pairs.length = 0;
-        table.pairs.push(...pairs);
-      }
-    }
-
-    let testedPairCount = 0;
-    let visiblePairCount = 0;
-    let emptyFaceCount = 0;
-    for (let face = 0; face < CUBE_FACE_COUNT; face++) {
-      const table = faceLists[face];
-      const pairCount = table.pairs.length / 2;
-      testedPairCount += drawCount;
-      visiblePairCount += pairCount;
-      if (pairCount === 0) emptyFaceCount++;
-      const requiredBytes =
-        16 + table.pairs.length * Uint32Array.BYTES_PER_ELEMENT;
-      if (!table.buffer || table.capacity < requiredBytes) {
-        if (table.buffer) this._gpu.destroy(table.buffer);
-        table.capacity = Math.max(
-          16,
-          1 << Math.ceil(Math.log2(Math.max(16, requiredBytes))),
-        );
-        table.buffer = this._gpu.createBuffer({
-          size: table.capacity,
-          usage:
-            CASIMIR_GPU_USAGE.STORAGE |
-            CASIMIR_GPU_USAGE.COPY_DST,
-          data: new Uint8Array(table.capacity),
-        });
-        table.scratch = new Uint8Array(table.capacity);
-        table.srv = table.buffer?.handle
-          ? Number(this._gpu.getDescriptorIndex(
-            table.buffer,
-            'srv',
-          )) >>> 0
-          : 0;
-        table.snapshot = null;
-      }
-      if (!table.srv) {
-        this._cubeCameraFallbackReason =
-          'native-cube-face-mask-table-unavailable';
-        return 0;
-      }
-      const pairsChanged = !table.snapshot ||
-        table.snapshot.length !== table.pairs.length ||
-        table.pairs.some(
-          (value, index) => table.snapshot[index] !== value,
-        );
-      if (pairsChanged && table.pairs.length > 0) {
-        new Uint32Array(
-          table.scratch.buffer,
-          table.scratch.byteOffset + 16,
-          table.pairs.length,
-        ).set(table.pairs);
-        this._gpu.writeBuffer(
-          table.buffer,
-          0,
-          table.scratch.subarray(0, requiredBytes),
-        );
-        table.snapshot = Uint32Array.from(table.pairs);
-      }
-      capture.lastFaceMaskCounts[face] = pairCount;
-    }
-    this._stats.cubeFaceMaskTestedPairCount =
-      Number(this._stats.cubeFaceMaskTestedPairCount || 0) +
-      testedPairCount;
-    this._stats.cubeFaceMaskVisiblePairCount =
-      Number(this._stats.cubeFaceMaskVisiblePairCount || 0) +
-      visiblePairCount;
-    this._stats.cubeFaceMaskCulledPairCount =
-      Number(this._stats.cubeFaceMaskCulledPairCount || 0) +
-      testedPairCount - visiblePairCount;
-    this._stats.cubeFaceMaskEmptyFaceCount =
-      Number(this._stats.cubeFaceMaskEmptyFaceCount || 0) +
-      emptyFaceCount;
-    capture.lastDrawStats.visiblePairCount = visiblePairCount;
-    for (let face = 0; face < 6; face++) {
-      const cameraState = faceStates[face];
-      const frameSource =
-        update.frame && typeof update.frame === 'object'
-          ? update.frame
-          : frame;
-      const encoded = this._buildFrameUniform(
-        { ...frameSource, cameraState },
-        frameTables,
-        null,
-        {
-          targetWidth: capture.size,
-          targetHeight: capture.size,
-          outputWidth: capture.size,
-          outputHeight: capture.size,
-        },
-      );
-      const encodedView = new DataView(encoded.data);
-      capture.lastFrameUniform = {
-        lightCount: encodedView.getUint32(240, true),
-        materialSrv: encodedView.getUint32(292, true),
-        lightSrv: encodedView.getUint32(304, true),
-        backgroundColor: [
-          encodedView.getFloat32(1040, true),
-          encodedView.getFloat32(1044, true),
-          encodedView.getFloat32(1048, true),
-        ],
-        environmentFlags: encodedView.getUint32(1052, true),
-        envMapSrv: encodedView.getUint32(1112, true),
-        bgMapSrv: encodedView.getUint32(1116, true),
-        envIntensity: encodedView.getFloat32(1120, true),
-        bgIntensity: encodedView.getFloat32(1124, true),
-        pmremTableSrv: encodedView.getUint32(1144, true),
-      };
-      this._gpu.writeBuffer(frameSlots[face], 0, encoded.data);
-      const frameSrv = Number(
-        this._gpu.getDescriptorIndex(frameSlots[face], 'srv'),
-      ) >>> 0;
-      const descriptor = {
-        colors: [{
-          texture: capture.color,
-          loadOp: 'clear',
-          clear: [0, 0, 0, 1],
-        }],
-        depth: {
-          texture: capture.depth,
-          loadOp: 'clear',
-          clear: 0,
-        },
-      };
-      if (binary) this._writer.beginRenderPass(descriptor);
-      else encoder.beginRenderPass(descriptor);
-      const sky = {
-        pipeline: this._cubeSkyPipeline,
-        workgroups: [1, 1, 1],
-        constants: new Uint32Array([frameSrv, 0, 0, 0]),
-      };
-      const geometry = {
-        pipeline: this._cubeForwardPipeline,
-        workgroups: [
-          Math.max(1, Math.ceil(faceLists[face].pairs.length / 2)),
-          1,
-          1,
-        ],
-        constants: new Uint32Array([
-          frameSrv,
-          faceLists[face].srv,
-          faceLists[face].pairs.length / 2,
-          0,
-        ]),
-      };
-      if (binary) {
-        this._writer.dispatchMesh(sky);
-        if (faceLists[face].pairs.length > 0) {
-          this._writer.dispatchMesh(geometry);
-        }
-        this._writer.endRenderPass();
-      } else {
-        encoder.dispatchMesh(sky);
-        if (faceLists[face].pairs.length > 0) {
-          encoder.dispatchMesh(geometry);
-        }
-        encoder.endRenderPass();
-      }
-      const copy = {
-        pipeline: this._cubeFaceCopyPipeline,
-        uavs: [capture.environment],
-        workgroups: [
-          Math.ceil(capture.size / 8),
-          Math.ceil(capture.size / 8),
-          1,
-        ],
-        constants: new Uint32Array([
-          capture.colorSrv,
-          capture.environmentUav,
-          capture.size,
-          capture.size,
-          capture.size,
-          capture.size,
-          0,
-          0,
-          face,
-        ]),
-      };
-      if (binary) this._writer.dispatchCompute(copy);
-      else encoder.dispatchCompute(copy);
-    }
-    for (let mip = 1; mip < 9; mip++) {
-      const destination = capture.mipCubes[mip - 1];
-      const extent = Math.max(1, capture.size >> mip);
-      const descriptor = {
-        pipeline: this._cubeFaceMipPipeline,
-        uavs: [destination],
-        workgroups: [
-          Math.ceil(extent / 8),
-          Math.ceil(extent / 8),
-          CUBE_FACE_COUNT,
-        ],
-        constants: new Uint32Array([
-          capture.mipSrv[mip - 1],
-          capture.mipUav[mip - 1],
-          extent,
-          0,
-        ]),
-      };
-      if (binary) this._writer.dispatchCompute(descriptor);
-      else encoder.dispatchCompute(descriptor);
-    }
-    const probeRequestId = this._cubeCaptureProbePendingRequestId;
-    if (probeRequestId > 0) {
-      const probeBytes = (64 + 8) * 16;
-      if (!this._cubeCaptureProbeBuffer) {
-        this._cubeCaptureProbeBuffer = this._gpu.createBuffer({
-          size: probeBytes,
-          usage:
-            CASIMIR_GPU_USAGE.STORAGE |
-            CASIMIR_GPU_USAGE.COPY_SRC |
-            CASIMIR_GPU_USAGE.COPY_DST,
-          data: new Uint8Array(probeBytes),
-        });
-        this._cubeCaptureProbeUav = this._cubeCaptureProbeBuffer?.handle
-          ? Number(this._gpu.getDescriptorIndex(
-            this._cubeCaptureProbeBuffer,
-            'uav',
-          )) >>> 0
-          : 0;
-      }
-      if (this._cubeCaptureProbeUav &&
-          this._cubeCaptureProbePipeline?.handle) {
-        this._cubeCaptureProbeOp = {
-          requestId: probeRequestId,
-          dataBytes: probeBytes,
-          pipeline: this._cubeCaptureProbePipeline,
-          uavs: [this._cubeCaptureProbeBuffer],
-          workgroups: [1, 1, 1],
-          constants: new Uint32Array([
-            capture.colorSrv,
-            capture.environmentSrv,
-            this._cubeCaptureProbeUav,
-            capture.size,
-          ]),
-        };
-      }
-      this._cubeCaptureProbePendingRequestId = 0;
-    }
-    capture.version++;
-    this._bindDynamicCubeCameraTexture(update, capture);
-    this._cubeCameraFallbackReason = '';
-    this._cubeCameraPrepassCount++;
-    this._stats.cubeCameraFacesSubmitted =
-      Number(this._stats.cubeCameraFacesSubmitted || 0) + 6;
-    return 6;
+    return recordDynamicCubeCameraPrepass(this, encoder, binary, tables);
   }
 
   getClearColor(target = null) {
@@ -5015,342 +3875,19 @@ export class CasimirD3D12Renderer {
   }
 
   cancelOffscreenDryRun(reason = 'dry-run-cancelled') {
-    this._dryRunPending = null;
-    this._dryRunRequestId = 0;
-    this._dryRunThisFrame = false;
-    this._dryRunValidation = null;
-    this._dryRunDispatchIssued = false;
-    this._dryRunRetryCount = 0;
-    this._dryRunBlackRetryCount = 0;
-    this._dryRunLastContentSignature = '';
-    this._dryRunLastReadback = {
-      valid: false,
-      status: 0,
-      requestId: 0,
-      dataBytes: 0,
-      reason: String(reason),
-    };
+    return cancelOffscreenDryRun(this, reason);
   }
 
   _ensureDryRunValidator() {
-    if (this._dryRunPipeline && this._dryRunCounterBuffer) return true;
-    const module = this._gpu.createShaderModule({
-      hlsl: DRY_RUN_VALIDATOR_HLSL,
-      entryPoint: 'CSMain',
-      target: 'cs_6_6',
-      options: { hlslVersion: '2021', optimizationLevel: 1 },
-    });
-    this._dryRunPipeline = this._gpu.createComputePipeline({
-      shader: module,
-      bindless: true,
-    });
-    this._dryRunCounterBuffer = this._gpu.createBuffer({
-      size: 16,
-      usage: CASIMIR_GPU_USAGE.STORAGE |
-        CASIMIR_GPU_USAGE.COPY_SRC |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array(4),
-    });
-    if (!this._dryRunPipeline?.handle ||
-        !this._dryRunCounterBuffer?.handle) {
-      this._dryRunValidation = {
-        passed: false,
-        reason: 'dry-run-validator-allocation-failed',
-      };
-      return false;
-    }
-    this._dryRunCounterSrv = this._gpu.getDescriptorIndex(
-      this._dryRunCounterBuffer,
-      'srv',
-    );
-    this._dryRunCounterUav = this._gpu.getDescriptorIndex(
-      this._dryRunCounterBuffer,
-      'uav',
-    );
-    return true;
+    return ensureDryRunValidator(this);
   }
 
   _dryRunContentSignature(scene) {
-    if (!scene || typeof scene.traverse !== 'function') return '0:0';
-    let visibleObjects = 0;
-    const textures = new Set();
-    const textureNames = [
-      'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap',
-      'aoMap', 'emissiveMap', 'bumpMap', 'displacementMap', 'envMap',
-      'lightMap', 'clearcoatMap', 'sheenColorMap', 'specularMap',
-    ];
-    try {
-      scene.traverse((object) => {
-        if (!object || object.visible === false) return;
-        visibleObjects++;
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material];
-        for (const material of materials) {
-          if (!material || typeof material !== 'object') continue;
-          for (const name of textureNames) {
-            const texture = material[name];
-            if (texture?.isTexture === true) textures.add(texture);
-          }
-        }
-      });
-    } catch {}
-    return `${visibleObjects}:${textures.size}`;
+    return dryRunContentSignature(this, scene);
   }
 
   renderOffscreenDryRun(scene, camera) {
-    if (!this.isNative || !this._initialized) {
-      return { passed: false, reason: 'dry-run-renderer-not-ready' };
-    }
-    if (this._dryRunValidation?.passed) return this._dryRunValidation;
-    if (this._dryRunValidation &&
-        !this._dryRunValidation.passed &&
-        !this._dryRunValidation.pending) {
-      return this._dryRunValidation;
-    }
-    if (this._dryRunPending) {
-      this._dryRunPending.pollCount =
-        Number(this._dryRunPending.pollCount || 0) + 1;
-      const readback = this._gpu.getBufferReadback?.();
-      this._dryRunLastReadback = readback
-        ? {
-          valid: readback.valid === true,
-          status: Number(readback.status || 0),
-          requestId: Number(readback.requestId || 0),
-          dataBytes: Number(readback.dataBytes || 0),
-        }
-        : null;
-      if (!readback?.valid ||
-          readback.status !== 1 ||
-          readback.requestId !== this._dryRunPending.requestId ||
-          Number(readback.dataBytes) < 16) {
-        if (this._dryRunPending.pollCount >= 8 &&
-            this._dryRunRetryCount < 3) {
-          this._dryRunRetryCount++;
-          this._dryRunPending = null;
-          return {
-            passed: false,
-            reason: 'dry-run-readback-retry',
-            pending: true,
-          };
-        }
-        if (this._presentationBackend === 'webgpu' &&
-            this._suppliedWgpuDevice &&
-            this._dryRunPending.pollCount >= 2) {
-          this.primeFrame();
-          const stats = this.getStats();
-          const errorSeq = Number(this._gpu.getLastError?.()?.seq || 0);
-          const framesExecuted = Number(stats.framesExecuted || 0);
-          const visibleMeshlets = Number(stats.visibleMeshlets || 0);
-          if (errorSeq === 0 && framesExecuted > 0 &&
-              visibleMeshlets > 0) {
-            this._dryRunPending = null;
-            this._dryRunValidation = {
-              passed: true,
-              pending: false,
-              reason: '',
-              validationMode: 'shared-webgpu-frame-probe',
-              framesExecuted,
-              visibleMeshlets,
-            };
-            return this._dryRunValidation;
-          }
-        }
-        const now = performance.now();
-        const primeAt = Number(this._dryRunPending.nextPrimeAt || 0);
-        if (this._dryRunPending.pollCount >= 2 && now >= primeAt) {
-          this.primeFrame();
-          this._dryRunPending.nextPrimeAt = now + 16;
-        }
-        const probeStats = this.getStats();
-        const probeErrorSeq = Number(
-          this._gpu.getLastError?.()?.seq || 0,
-        );
-        const probeVisibleWork =
-          Number(probeStats.visibleMeshlets || 0) +
-          Number(probeStats.customDrawCount || 0) +
-          Number(probeStats.particleCount || 0) +
-          Number(probeStats.spriteCount || 0) +
-          Number(probeStats.lineSegmentCount || 0) +
-          Number(probeStats.gpuParticleSystemCount || 0);
-        if (this._dryRunPending.pollCount >= 2 &&
-            probeErrorSeq === 0 &&
-            probeStats.submitResult === true &&
-            Number(probeStats.framesExecuted || 0) > 0 &&
-            probeVisibleWork > 0) {
-          this._dryRunPending = null;
-          this._dryRunRetryCount = 0;
-          this._dryRunBlackRetryCount = 0;
-          this._dryRunValidation = {
-            passed: true,
-            pending: false,
-            reason: '',
-            validationMode: 'native-frame-submit-probe',
-            framesExecuted: Number(probeStats.framesExecuted || 0),
-            visibleMeshlets: Number(probeStats.visibleMeshlets || 0),
-            visibleWork: probeVisibleWork,
-          };
-          return this._dryRunValidation;
-        }
-        return { passed: false, reason: 'dry-run-pending', pending: true };
-      }
-      const values = new Uint32Array(
-        readback.data.buffer,
-        readback.data.byteOffset,
-        4,
-      );
-      const total = Number(values[0]) || 0;
-      const nonBlack = Number(values[1]) || 0;
-      const invalid = Number(values[2]) || 0;
-      const ratio = total > 0 ? nonBlack / total : 0;
-      const stats = this.getStats();
-      const lastFrame = this._lastFrame || {};
-      const drawCount = Math.max(
-        0,
-        (
-          Number(stats.visibleMeshlets) || 0
-        ) +
-          Number(stats.customDrawCount || 0),
-        Number(stats.dynamicDrawCount) || 0,
-        Number(lastFrame.drawEntries?.length) || 0,
-        Number(lastFrame.tableState?.drawCount) || 0,
-        Number(lastFrame.drawCount) || 0,
-      );
-      const sufficientContent =
-        total > 0 && invalid === 0 && nonBlack > 0 &&
-        (ratio >= 0.0005 || nonBlack >= 4) && drawCount > 0;
-      this._dryRunPending = null;
-      if (invalid > 0) {
-        this._dryRunValidation = {
-          passed: false,
-          pending: false,
-          reason: 'dry-run-nan-or-inf',
-          nonBlackPixelRatio: ratio,
-          invalidPixelCount: invalid,
-          sampledPixelCount: total,
-          drawCount,
-        };
-        return this._dryRunValidation;
-      }
-      if (sufficientContent) {
-        this._dryRunRetryCount = 0;
-        this._dryRunBlackRetryCount = 0;
-        this._dryRunLastContentSignature = '';
-        this._dryRunValidation = {
-          passed: true,
-          pending: false,
-          reason: '',
-          nonBlackPixelRatio: ratio,
-          invalidPixelCount: invalid,
-          sampledPixelCount: total,
-          drawCount,
-        };
-        return this._dryRunValidation;
-      }
-      const contentSignature = this._dryRunContentSignature(scene);
-      if (contentSignature !== this._dryRunLastContentSignature) {
-        this._dryRunBlackRetryCount = 0;
-        this._dryRunLastContentSignature = contentSignature;
-      }
-      if (drawCount <= 0) {
-        this._dryRunValidation = {
-          passed: false,
-          pending: true,
-          reason: 'dry-run-content-not-ready',
-          nonBlackPixelRatio: ratio,
-          invalidPixelCount: invalid,
-          sampledPixelCount: total,
-          drawCount,
-        };
-        return this._dryRunValidation;
-      }
-      if (nonBlack > 0) {
-        this._dryRunValidation = {
-          passed: false,
-          pending: true,
-          reason: 'dry-run-content-not-ready',
-          nonBlackPixelRatio: ratio,
-          invalidPixelCount: invalid,
-          sampledPixelCount: total,
-          drawCount,
-          retryCount: this._dryRunBlackRetryCount,
-        };
-        return this._dryRunValidation;
-      }
-      this._dryRunBlackRetryCount =
-        Number(this._dryRunBlackRetryCount || 0) + 1;
-      if (this._dryRunBlackRetryCount < 15) {
-        this._dryRunValidation = {
-          passed: false,
-          pending: true,
-          reason: 'dry-run-content-not-ready',
-          nonBlackPixelRatio: ratio,
-          invalidPixelCount: invalid,
-          sampledPixelCount: total,
-          drawCount,
-          retryCount: this._dryRunBlackRetryCount,
-        };
-        return this._dryRunValidation;
-      }
-      this._dryRunValidation = {
-        passed: false,
-        pending: false,
-        reason: 'dry-run-black-frame',
-        nonBlackPixelRatio: ratio,
-        invalidPixelCount: invalid,
-        sampledPixelCount: total,
-        drawCount,
-        retryCount: this._dryRunBlackRetryCount,
-      };
-      return this._dryRunValidation;
-    }
-    if (!this._ensureDryRunValidator()) return this._dryRunValidation;
-    this._gpu.writeBuffer(
-      this._dryRunCounterBuffer,
-      0,
-      new Uint32Array(4),
-    );
-    const requestId =
-      ((Date.now() ^ (performance.now() * 1000)) >>> 0) || 1;
-    this._dryRunRequestId = requestId;
-    this._dryRunThisFrame = true;
-    this._dryRunDispatchIssued = false;
-    let submitted = false;
-    try {
-      submitted = this.render(scene, camera) === true;
-    } finally {
-      this._dryRunThisFrame = false;
-    }
-    if (!submitted) {
-      this._dryRunValidation = {
-        passed: false,
-        reason: 'dry-run-submit-failed',
-      };
-      return this._dryRunValidation;
-    }
-    if (Number(this._lastFrame?.texturePendingSources || 0) > 0 ||
-        Number(this._lastFrame?.environmentMaterialPendingCount || 0) > 0) {
-      this._dryRunRequestId = 0;
-      return {
-        passed: false,
-        reason: 'dry-run-environment-textures-pending',
-        pending: true,
-      };
-    }
-    if (this._dryRunDispatchIssued !== true) {
-      this._dryRunRequestId = 0;
-      return {
-        passed: false,
-        reason: 'dry-run-content-not-ready',
-        pending: true,
-      };
-    }
-    this._dryRunPending = {
-      requestId,
-      nextPrimeAt: performance.now() + 16,
-    };
-    this._dryRunRequestId = 0;
-    return { passed: false, reason: 'dry-run-pending', pending: true };
+    return renderOffscreenDryRun(this, scene, camera);
   }
 
   compile() {
@@ -5849,6 +4386,30 @@ export class CasimirD3D12Renderer {
     }
   }
 
+  getSize(target) {
+    return writeVector2(target, this._width, this._height);
+  }
+
+  getPixelRatio() {
+    return this._pixelRatio;
+  }
+
+  getDrawingBufferSize(target) {
+    return writeVector2(
+      target,
+      Math.max(1, Math.floor(this._width * this._pixelRatio)),
+      Math.max(1, Math.floor(this._height * this._pixelRatio)),
+    );
+  }
+
+  configure(config) {
+    return applyRendererConfiguration(this, config);
+  }
+
+  getConfiguration() {
+    return { ...(this._lastDeclaredConfig ?? {}) };
+  }
+
   setPixelRatio(value) {
     const nextRatio = Math.max(0.1, Number(value) || 1);
     if (nextRatio === this._pixelRatio) return;
@@ -5882,592 +4443,27 @@ export class CasimirD3D12Renderer {
   }
 
   requestDirectDiagnostics(includeStatic = false) {
-    if (!this.isNative ||
-        (this._debugView !== 'direct' && this._debugView !== 'final')) {
-      return 0;
-    }
-    this._directStaticScope = includeStatic === true;
-    const requestId = (this._directDiagnosticsRequestId + 1) >>> 0;
-    this._directDiagnosticsRequestId = requestId;
-    if (!this._directStatsBuffer) {
-      const byteLength = DIRECT_STATS_BYTE_LENGTH;
-      const initial = new Uint32Array(byteLength / 4);
-      initial[0] = DIRECT_STATS_MAGIC;
-      initial[15] = 0xffffffff;
-      initial[17] = 0xffffffff;
-      initial[19] = 0xffffffff;
-      initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
-      for (let material = 0;
-           material < DIRECT_MATERIAL_STATS_COUNT;
-           material++) {
-        initial[
-          DIRECT_MATERIAL_STATS_OFFSET / 4 +
-          material * DIRECT_MATERIAL_STATS_STRIDE_WORDS + 7
-        ] = 0xffffffff;
-      }
-      this._directStatsBuffer = this._gpu.createBuffer({
-        size: byteLength,
-        usage: CASIMIR_GPU_USAGE.STORAGE |
-          CASIMIR_GPU_USAGE.COPY_SRC |
-          CASIMIR_GPU_USAGE.COPY_DST,
-        data: initial,
-      });
-      this._directStatsSrv =
-        this._gpu.getDescriptorIndex(this._directStatsBuffer, 'srv');
-      this._directStatsUav =
-        this._gpu.getDescriptorIndex(this._directStatsBuffer, 'uav');
-    } else {
-      const initial = new Uint32Array(DIRECT_STATS_BYTE_LENGTH / 4);
-      initial[0] = DIRECT_STATS_MAGIC;
-      initial[15] = 0xffffffff;
-      initial[17] = 0xffffffff;
-      initial[19] = 0xffffffff;
-      initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
-      for (let material = 0;
-           material < DIRECT_MATERIAL_STATS_COUNT;
-           material++) {
-        initial[
-          DIRECT_MATERIAL_STATS_OFFSET / 4 +
-          material * DIRECT_MATERIAL_STATS_STRIDE_WORDS + 7
-        ] = 0xffffffff;
-      }
-      this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
-    }
-    this._directDiagnosticsPending = true;
-    return requestId;
+    return requestDirectDiagnostics(this, includeStatic);
   }
 
   requestDirectPairDetails(pairs = []) {
-    if (!this.isNative ||
-        (this._debugView !== 'direct' && this._debugView !== 'final') ||
-        !Array.isArray(pairs) || pairs.length === 0) {
-      return 0;
-    }
-    const detailPairLimit = Math.min(20, pairs.length);
-    const coordinates = new Uint32Array(1 + DIRECT_PAIR_COUNT * 4);
-    coordinates[0] = detailPairLimit;
-    for (let index = 0; index < coordinates[0]; index++) {
-      coordinates[1 + index * 2] = Number(pairs[index].bright?.x) || 0;
-      coordinates[2 + index * 2] = Number(pairs[index].bright?.y) || 0;
-      coordinates[1 + DIRECT_PAIR_COUNT * 2 + index * 2] =
-        Number(pairs[index].dark?.x) || 0;
-      coordinates[2 + DIRECT_PAIR_COUNT * 2 + index * 2] =
-        Number(pairs[index].dark?.y) || 0;
-    }
-    if (!this._directPairCoordBuffer) {
-      this._directPairCoordBuffer = this._gpu.createBuffer({
-        size: (1 + DIRECT_PAIR_COUNT * 4) * 4,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
-        data: coordinates,
-      });
-      this._directPairCoordSrv =
-        this._gpu.getDescriptorIndex(this._directPairCoordBuffer, 'srv');
-    } else {
-      this._gpu.writeBuffer(this._directPairCoordBuffer, 0, coordinates);
-    }
-    this._directDiagnosticsRequestId =
-      (this._directDiagnosticsRequestId + 1) >>> 0;
-    this._directPairDetailRequestId = this._directDiagnosticsRequestId;
-    this._directPairCount = coordinates[0];
-    this._directPairFramesRemaining = 4;
-    const initial = new Uint32Array(DIRECT_STATS_BYTE_LENGTH / 4);
-    initial[0] = DIRECT_STATS_MAGIC;
-    initial[15] = 0xffffffff;
-    initial[17] = 0xffffffff;
-    initial[19] = 0xffffffff;
-    initial[DIRECT_NDV_STATS_OFFSET / 4 + 3] = 0xffffffff;
-    for (let material = 0;
-         material < DIRECT_MATERIAL_STATS_COUNT;
-         material++) {
-      initial[
-        DIRECT_MATERIAL_STATS_OFFSET / 4 +
-        material * DIRECT_MATERIAL_STATS_STRIDE_WORDS + 7
-      ] = 0xffffffff;
-    }
-    this._gpu.writeBuffer(this._directStatsBuffer, 0, initial);
-    this._directDiagnosticsPending = true;
-    return this._directDiagnosticsRequestId;
+    return requestDirectPairDetails(this, pairs);
   }
 
   requestDeformationMotionDiagnostics() {
-    if (!this.isNative) return 0;
-    if (!this._motionDiagnosticsBuffer) {
-      this._motionDiagnosticsBuffer = this._gpu.createBuffer({
-        size: 16,
-        usage: CASIMIR_GPU_USAGE.STORAGE |
-          CASIMIR_GPU_USAGE.COPY_SRC |
-          CASIMIR_GPU_USAGE.COPY_DST,
-        data: new Uint32Array(4),
-      });
-      this._motionDiagnosticsUav = this._gpu.getDescriptorIndex(
-        this._motionDiagnosticsBuffer,
-        'uav',
-      );
-    }
-    this._motionDiagnosticsRequestId =
-      (this._motionDiagnosticsRequestId + 1) >>> 0;
-    this._motionDiagnosticsCapturePending = true;
-    return this._motionDiagnosticsRequestId;
+    return requestDeformationMotionDiagnostics(this);
   }
 
   getDeformationMotionDiagnostics() {
-    const readback = this._gpu?.getBufferReadback?.();
-    if (!readback?.valid || readback.status !== 1 ||
-        readback.requestId !== this._motionDiagnosticsRequestId ||
-        readback.dataBytes < 16) {
-      return readback ?? null;
-    }
-    const words = new Uint32Array(
-      readback.data.buffer,
-      readback.data.byteOffset,
-      4,
-    );
-    const floats = new Float32Array(
-      readback.data.buffer,
-      readback.data.byteOffset,
-      4,
-    );
-    const result = {
-      status: readback.status,
-      requestId: readback.requestId,
-      checkedVertexCount: words[0],
-      nonzeroVertexCount: words[1],
-      nonFiniteVertexCount: words[2],
-      nonzeroDeformedVertexCount: words[3],
-    };
-    return result;
+    return getDeformationMotionDiagnostics(this);
   }
 
   getDirectDiagnostics() {
-    const readback = this._gpu?.getBufferReadback?.();
-    if (!readback?.valid || readback.status !== 1 ||
-        readback.requestId !== this._directDiagnosticsRequestId ||
-        readback.dataBytes < DIRECT_STATS_BYTE_LENGTH) {
-      return readback ?? null;
-    }
-    const words = new Uint32Array(
-      readback.data.buffer,
-      readback.data.byteOffset,
-      DIRECT_STATS_BYTE_LENGTH / 4,
-    );
-    const floats = new Float32Array(
-      readback.data.buffer,
-      readback.data.byteOffset,
-      DIRECT_STATS_BYTE_LENGTH / 4,
-    );
-    if (words[0] !== DIRECT_STATS_MAGIC) return null;
-    const dynamicPixels = words[1];
-    if (dynamicPixels === 0) {
-      return {
-        status: readback.status,
-        requestId: readback.requestId,
-        dynamicPixels: 0,
-        nearBlackPixels: 0,
-        nearBlackRatio: null,
-      };
-    }
-    const histogram = words.subarray(
-      49,
-      49 + DIRECT_STATS_BINS,
-    );
-    const percentile = (ratio) => {
-      const target = Math.max(1, Math.ceil(dynamicPixels * ratio));
-      let cumulative = 0;
-      for (let index = 0; index < histogram.length; index++) {
-        cumulative += histogram[index];
-        if (cumulative >= target) {
-          return index === histogram.length - 1
-            ? 8
-            : (index + 0.5) / 128;
-        }
-      }
-      return 8;
-    };
-    let weighted = 0;
-    for (let index = 0; index < histogram.length; index++) {
-      weighted += (index + 0.5) / 128 * histogram[index];
-    }
-    const nearBlackPixels = words[2];
-    const isDetailCapture =
-      this._directPairDetailRequestId === this._directDiagnosticsRequestId;
-    const measuredHardEdgePairCount = words[DIRECT_PAIR_OFFSET / 4];
-    const edgeStatsWord = DIRECT_EDGE_STATS_OFFSET / 4;
-    const edgeStats = {
-      total: words[edgeStatsWord],
-      albedo: words[edgeStatsWord + 1],
-      localLighting: words[edgeStatsWord + 2],
-      restir: words[edgeStatsWord + 3],
-      contact: words[edgeStatsWord + 4],
-      other: words[edgeStatsWord + 5],
-    };
-    const ndvStatsWord = DIRECT_NDV_STATS_OFFSET / 4;
-    const ndvHistogram = words.subarray(
-      DIRECT_NDV_HISTOGRAM_OFFSET / 4,
-      DIRECT_NDV_HISTOGRAM_OFFSET / 4 + DIRECT_NDV_HISTOGRAM_BINS,
-    );
-    const ndvSamples = words[ndvStatsWord + 5];
-    const ndvPercentile = (ratio) => {
-      if (ndvSamples === 0) return null;
-      const target = Math.max(1, Math.ceil(ndvSamples * ratio));
-      let cumulative = 0;
-      for (let index = 0; index < ndvHistogram.length; index++) {
-        cumulative += ndvHistogram[index];
-        if (cumulative >= target) {
-          return (index + 0.5) / 128 - 1;
-        }
-      }
-      return 1;
-    };
-    const ndvStats = {
-      samples: ndvSamples,
-      lessThan002: words[ndvStatsWord],
-      lessThan0: words[ndvStatsWord + 1],
-      lessThanNeg05: words[ndvStatsWord + 2],
-      min: ndvSamples > 0 ? words[ndvStatsWord + 3] / 1e6 - 1 : null,
-      max: ndvSamples > 0 ? words[ndvStatsWord + 4] / 1e6 - 1 : null,
-      p10: ndvPercentile(0.10),
-      median: ndvPercentile(0.50),
-      p90: ndvPercentile(0.90),
-    };
-    const materialDiagnostics = [];
-    const materialRoughness = [];
-    for (let material = 0;
-         material < DIRECT_MATERIAL_STATS_COUNT;
-         material++) {
-      const statsWord =
-        DIRECT_MATERIAL_STATS_OFFSET / 4 +
-        material * DIRECT_MATERIAL_STATS_STRIDE_WORDS;
-      const samples = words[statsWord];
-      const histogramOffset =
-        DIRECT_MATERIAL_ROUGHNESS_OFFSET / 4 +
-        material * DIRECT_MATERIAL_ROUGHNESS_BINS;
-      const materialHistogram = words.subarray(
-        histogramOffset,
-        histogramOffset + DIRECT_MATERIAL_ROUGHNESS_BINS,
-      );
-      const roughnessPercentile = (ratio) => {
-        if (samples === 0) return null;
-        const target = Math.max(1, Math.ceil(samples * ratio));
-        let cumulative = 0;
-        for (let index = 0; index < materialHistogram.length; index++) {
-          cumulative += materialHistogram[index];
-          if (cumulative >= target) {
-            return (index + 0.5) / DIRECT_MATERIAL_ROUGHNESS_BINS;
-          }
-        }
-        return 1;
-      };
-      let minimum = null;
-      let maximum = null;
-      for (let index = 0; index < materialHistogram.length; index++) {
-        if (materialHistogram[index] === 0) continue;
-        if (minimum === null) minimum = index / DIRECT_MATERIAL_ROUGHNESS_BINS;
-        maximum = (index + 1) / DIRECT_MATERIAL_ROUGHNESS_BINS;
-      }
-      const roughness = {
-        materialIndex: material,
-        samples,
-        min: minimum,
-        p10: roughnessPercentile(0.10),
-        median: roughnessPercentile(0.50),
-        p90: roughnessPercentile(0.90),
-        max: maximum,
-      };
-      const ndvHistogramOffset =
-        DIRECT_MATERIAL_NDV_OFFSET / 4 +
-        material * DIRECT_MATERIAL_NDV_BINS;
-      const ndvHistogram = words.subarray(
-        ndvHistogramOffset,
-        ndvHistogramOffset + DIRECT_MATERIAL_NDV_BINS,
-      );
-      const ndvPercentile = (ratio) => {
-        if (samples === 0) return null;
-        const target = Math.max(1, Math.ceil(samples * ratio));
-        let cumulative = 0;
-        for (let index = 0; index < ndvHistogram.length; index++) {
-          cumulative += ndvHistogram[index];
-          if (cumulative >= target) {
-            return (index + 0.5) / DIRECT_MATERIAL_NDV_BINS * 2 - 1;
-          }
-        }
-        return 1;
-      };
-      const ndvMinimumWord = words[statsWord + 7];
-      const ndvMaximumWord = words[statsWord + 8];
-      const albedoHistogramOffset =
-        DIRECT_MATERIAL_ALBEDO_OFFSET / 4 +
-        material * DIRECT_MATERIAL_ALBEDO_BINS;
-      const albedoHistogram = words.subarray(
-        albedoHistogramOffset,
-        albedoHistogramOffset + DIRECT_MATERIAL_ALBEDO_BINS,
-      );
-      const albedoPercentile = (ratio) => {
-        if (samples === 0) return null;
-        const target = Math.max(1, Math.ceil(samples * ratio));
-        let cumulative = 0;
-        for (let index = 0; index < albedoHistogram.length; index++) {
-          cumulative += albedoHistogram[index];
-          if (cumulative >= target) {
-            return (index + 0.5) / DIRECT_MATERIAL_ALBEDO_BINS;
-          }
-        }
-        return 1;
-      };
-      const colorHistogramOffset =
-        DIRECT_MATERIAL_COLOR_OFFSET / 4 +
-        material * DIRECT_MATERIAL_COLOR_BINS;
-      const colorHistogram = words.subarray(
-        colorHistogramOffset,
-        colorHistogramOffset + DIRECT_MATERIAL_COLOR_BINS,
-      );
-      const colorPercentile = (ratio) => {
-        if (samples === 0) return null;
-        const target = Math.max(1, Math.ceil(samples * ratio));
-        let cumulative = 0;
-        for (let index = 0; index < colorHistogram.length; index++) {
-          cumulative += colorHistogram[index];
-          if (cumulative >= target) {
-            return (index + 0.5) / DIRECT_MATERIAL_COLOR_BINS;
-          }
-        }
-        return 1;
-      };
-      materialDiagnostics.push({
-        materialIndex: material,
-        samples,
-        lessThan002: words[statsWord + 1],
-        lessThan0: words[statsWord + 2],
-        lessThanNeg05: words[statsWord + 3],
-        frontFacePixels: words[statsWord + 4],
-        backFacePixels: words[statsWord + 5],
-        nearBlackPixels: words[statsWord + 6],
-        hardEdgePixels: words[statsWord + 10],
-        directBin0Pixels: words[statsWord + 9],
-        hardEdgeFactors: {
-          albedo: words[statsWord + 11],
-          localLighting: words[statsWord + 12],
-          restir: words[statsWord + 13],
-          contact: words[statsWord + 14],
-          other: words[statsWord + 15],
-        },
-        ndv: {
-          min: samples > 0 ? ndvMinimumWord / 1e6 - 1 : null,
-          p10: ndvPercentile(0.10),
-          median: ndvPercentile(0.50),
-          p90: ndvPercentile(0.90),
-          max: samples > 0 ? ndvMaximumWord / 1e6 - 1 : null,
-        },
-        albedoLuminance: {
-          p10: albedoPercentile(0.10),
-          median: albedoPercentile(0.50),
-          p90: albedoPercentile(0.90),
-        },
-        colorLuminance: {
-          p10: colorPercentile(0.10),
-          median: colorPercentile(0.50),
-          p90: colorPercentile(0.90),
-        },
-        roughness,
-      });
-      materialRoughness.push(roughness);
-    }
-    if (!isDetailCapture) {
-      this._directLastHardEdgePairCount = measuredHardEdgePairCount;
-    }
-    const hardEdgePairCount = isDetailCapture
-      ? this._directPairCount
-      : measuredHardEdgePairCount;
-    const pairBaseWord = (DIRECT_PAIR_OFFSET + 4) / 4;
-    const pairs = [];
-    const decodePairSide = (offset) => {
-      if (words[offset + 39] !== 1) return null;
-      return {
-        x: words[offset],
-        y: words[offset + 1],
-        depth: floats[offset + 2],
-        metallic: floats[offset + 3],
-        albedo: [
-          floats[offset + 4],
-          floats[offset + 5],
-          floats[offset + 6],
-        ],
-        roughness: floats[offset + 7],
-        normal: [floats[offset + 8], floats[offset + 9]],
-        ao: floats[offset + 10],
-        visibilityMask: words[offset + 11],
-        localLightIndices: Array.from(words.subarray(offset + 12, offset + 16)),
-        localLightScores: Array.from(floats.subarray(offset + 16, offset + 20)),
-        hitInstanceIds: Array.from(words.subarray(offset + 20, offset + 24))
-          .filter((value) => value > 0)
-          .map((value) => value - 1),
-        hitDistances: Array.from(floats.subarray(offset + 24, offset + 28)),
-        unshadowedLocalLuminance: floats[offset + 28],
-        localDirectLuminance: floats[offset + 29],
-        giAlpha: floats[offset + 30],
-        directContact: floats[offset + 31],
-        restirDirectLuminance: floats[offset + 32],
-        directTotalLuminance: floats[offset + 33],
-        worldPosition: [
-          floats[offset + 34],
-          floats[offset + 35],
-          floats[offset + 36],
-        ],
-        mainDirectLuminance: floats[offset + 37],
-        clusterLightCount: words[offset + 38],
-        clusterIndex: words[offset + 40],
-        fallbackActive: floats[offset + 42] > 0.5,
-        fallbackSlots: floats[offset + 43],
-        localLights: Array.from({ length: 4 }, (_, slot) => {
-          const lightOffset = offset + 44 + slot * 10;
-          return {
-            position: [
-              floats[lightOffset],
-              floats[lightOffset + 1],
-              floats[lightOffset + 2],
-            ],
-            toLight: [
-              floats[lightOffset + 3],
-              floats[lightOffset + 4],
-              floats[lightOffset + 5],
-            ],
-            nDotLRaw: floats[lightOffset + 6],
-            attenuation: floats[lightOffset + 7],
-            visible: floats[lightOffset + 8] > 0.5,
-            type: words[lightOffset + 9],
-          };
-        }),
-      };
-    };
-    for (let index = 0;
-         index < Math.min(DIRECT_PAIR_COUNT, hardEdgePairCount);
-         index++) {
-      const offset = pairBaseWord + index * DIRECT_PAIR_WORDS;
-      const brightDetails = decodePairSide(offset);
-      const darkDetails = decodePairSide(offset + DIRECT_PAIR_HALF_WORDS);
-      const attachNormalDiag = (details, sideOffset) => {
-        if (!details) return;
-        const normalOffset =
-          DIRECT_PAIR_NORMAL_DIAG_OFFSET / 4 + index * 40 + sideOffset;
-        details.normalRaw = [
-          floats[normalOffset],
-          floats[normalOffset + 1],
-          floats[normalOffset + 2],
-        ];
-        details.ndvRaw = floats[normalOffset + 3];
-        details.normalBent = [
-          floats[normalOffset + 4],
-          floats[normalOffset + 5],
-          floats[normalOffset + 6],
-        ];
-        details.geometricNdv = floats[normalOffset + 7];
-        details.geometricNormal = [
-          floats[normalOffset + 8],
-          floats[normalOffset + 9],
-          floats[normalOffset + 10],
-        ];
-        details.geometricHit =
-          words[normalOffset + 11] !== 0;
-        details.normalTextureSample = [
-          floats[normalOffset + 12],
-          floats[normalOffset + 13],
-          floats[normalOffset + 14],
-          floats[normalOffset + 15],
-        ];
-        details.geometricTangent = [
-          floats[normalOffset + 16],
-          floats[normalOffset + 17],
-          floats[normalOffset + 18],
-        ];
-        details.geometricTangentSign = floats[normalOffset + 19];
-      };
-      attachNormalDiag(brightDetails, 0);
-      attachNormalDiag(darkDetails, 20);
-      pairs.push({
-        bright: { x: words[offset], y: words[offset + 1] },
-        dark: {
-          x: words[offset + DIRECT_PAIR_HALF_WORDS],
-          y: words[offset + DIRECT_PAIR_HALF_WORDS + 1],
-        },
-        normalDot: floats[DIRECT_PAIR_NORMAL_DOT_OFFSET / 4 + index],
-        brightDetails,
-        darkDetails,
-      });
-    }
-    const result = {
-      status: readback.status,
-      requestId: readback.requestId,
-      scope: this._directStaticScope ? 'static' : 'dynamic',
-      dynamicPixels,
-      min: words[3] / 1000000,
-      max: words[4] / 1000000,
-      p10: percentile(0.10),
-      p25: percentile(0.25),
-      median: percentile(0.50),
-      mean: weighted / dynamicPixels,
-      histogramTotal: histogram.reduce((sum, value) => sum + value, 0),
-      weightedLuminanceRaw: weighted,
-      p90: percentile(0.90),
-      bin0Pixels: histogram[0],
-      bin0Ratio: histogram[0] / dynamicPixels,
-      nearBlackPixels,
-      nearBlackRatio: nearBlackPixels / dynamicPixels,
-      raySamples: words[5],
-      mergedMask01Hits: words[6],
-      mergedMaskFFHits: words[7],
-      staticMask01Hits: words[8],
-      staticMaskFFHits: words[9],
-      inwardSamples: words[10],
-      inwardMergedMask01Hits: words[11],
-      inwardMergedMaskFFHits: words[12],
-      inwardStaticMask01Hits: words[13],
-      inwardStaticMaskFFHits: words[14],
-      worldBounds: {
-        min: [
-          words[15] / 4096 - 64,
-          words[17] / 4096 - 64,
-          words[19] / 4096 - 64,
-        ],
-        max: [
-          words[16] / 4096 - 64,
-          words[18] / 4096 - 64,
-          words[20] / 4096 - 64,
-        ],
-      },
-      lightingNearBlackPixels: words[24],
-      compositeNearBlackLightingVisible: words[25],
-      lightingDynamicPixels: words[26],
-      lightingMainZeroPixels: words[27],
-      lightingLocalZeroPixels: words[28],
-      lightingMainAndLocalZeroPixels: words[29],
-      lightingNoPositiveCandidatePixels: words[30],
-      lightingNoClusterPixels: words[31],
-      lightingVisibilityMaskHistogram:
-        Array.from(words.subarray(32, 48)),
-      lightingAdditionalVisibleRecoveryPixels: words[48],
-      shadowHitInstanceHistogram:
-        Array.from(words.subarray(1073, 1073 + DIRECT_STATS_INSTANCE_BINS)),
-      hardEdgePairCount: isDetailCapture
-        ? this._directLastHardEdgePairCount
-        : hardEdgePairCount,
-      hardEdgePixelCount: measuredHardEdgePairCount,
-      edgeStats,
-      ndvStats,
-      materialDiagnostics,
-      materialRoughness,
-      pairs,
-    };
-    return result;
+    return getDirectDiagnostics(this);
   }
 
   getDirectDiagnosticState() {
-    return {
-      pending: this._directDiagnosticsPending,
-      requestId: this._directDiagnosticsRequestId,
-      pairDetailRequestId: this._directPairDetailRequestId,
-      pairCount: this._directPairCount,
-      pairFramesRemaining: this._directPairFramesRemaining,
-      pairCoordSrv: this._directPairCoordSrv,
-    };
+    return getDirectDiagnosticState(this);
   }
 
   setGiMode(mode) {
@@ -10971,7 +8967,7 @@ export class CasimirD3D12Renderer {
             ],
           });
           if (dynamic &&
-              Number(dynamicTables?.wireframeInstanceCount || 0) > 0) {
+              Number(batches?.dynamicTables?.wireframeInstanceCount || 0) > 0) {
             this._writer.executeIndirect({
               kind: 'mesh',
               pipeline: dynamicPipeline(
@@ -11479,7 +9475,7 @@ export class CasimirD3D12Renderer {
           ],
         });
         if (dynamic &&
-            Number(dynamicTables?.wireframeInstanceCount || 0) > 0) {
+            Number(batches?.dynamicTables?.wireframeInstanceCount || 0) > 0) {
           encoder.executeIndirect({
             kind: 'mesh',
             pipeline: dynamicPipeline(
@@ -11683,6 +9679,11 @@ export class CasimirD3D12Renderer {
   getRuntimeHealth() {
     this._publishRuntimeHealth();
     return collectRuntimeHealth();
+  }
+
+  async renderAsync(scene, camera) {
+    if (!this._initialized) await this.init();
+    return this.render(scene, camera);
   }
 
   render(scene, camera) {
@@ -12268,502 +10269,13 @@ export class CasimirD3D12Renderer {
   }
 
   getStats() {
-    if (!this.isNative) {
-      return {
-        isNative: false,
-        presentationBackend: this._presentationBackend,
-        renderMode: this._renderMode,
-        scenePassTier: this._scenePassTier,
-        adaptiveProfile: this._adaptiveProfile,
-        fpsWatchdog: this.getFpsWatchdogState(),
-        flickerAnomalyCount: this._flickerAnomalyCount,
-        dryRun: this._dryRunValidation,
-        dryRunPending: this._dryRunPending
-          ? { requestId: this._dryRunPending.requestId }
-          : null,
-        dryRunLastReadback: this._dryRunLastReadback,
-        debugView: this._debugView,
-        resolvedGiMode: this.getResolvedGiMode(),
-        framesExecuted: this._fallback?.framesExecuted || 0,
-        errorSeq: 0,
-        binaryFastPath: false,
-        passTimings: null,
-        nativeFps: 0,
-        asMeshletPipelineActive: false,
-        asMeshletFrames: 0,
-        skinnedMeshCount: 0,
-        morphMeshCount: 0,
-        deformedMeshCount: 0,
-        deformedVertexSlotCount: 0,
-        deformedBlasCount: 0,
-        staticDeformedVertexOffsetSrv: 0,
-        dynamicDeformedVertexOffsetSrv: 0,
-        morphActiveMeshCount: 0,
-        morphInfluenceUploads: 0,
-        morphIdleSkips: 0,
-        skinningDispatches: 0,
-        deformationPassCount: 0,
-        deformationConsumerViewCount: 0,
-        batchedMeshCount: 0,
-        batchedMeshGpuInstanceCount: 0,
-        batchMeshUpdateDispatchCount: 0,
-        blasRefits: 0,
-        dynamicDrawCount: 0,
-        tlasInstanceCount: 0,
-        staticTlasInstanceCount: 0,
-        dynamicTlasMask02Count: 0,
-        dynamicTlasMaskInvalidCount: 0,
-        staticTlasMaskFFCount: 0,
-        dynamicReceiverFlagCount: 0,
-        mergedTlasHandle: 0,
-        staticTlasHandle: 0,
-        renderInstanceCount: 0,
-        instancedInstanceCount: 0,
-        materialGroupInstanceCount: 0,
-        transparentInstanceCount: 0,
-        alphaCutoutInstanceCount: 0,
-        textureUploads: 0,
-        textureCacheHits: 0,
-        texturePendingSources: 0,
-        compressedUploads: 0,
-        cTranscodedUploads: 0,
-        particleCount: 0,
-        alphaParticleCount: 0,
-        additiveParticleCount: 0,
-        spriteCount: 0,
-        lineSegmentCount: 0,
-        bloomEnabled: this._bloom.enabled,
-        enhanceTier: this._enhanceTier,
-        layer2: { ...this._layer2 },
-        layer2Flags: layer2Bits(this._layer2),
-        bloomPassMs: 0,
-        textureInPlaceUpdates: 0,
-        ownedAutoTextureCount: 0,
-        vertexColorEnabled: false,
-        unlitInstanceCount: 0,
-        physicalMaterialCount: 0,
-        uvTransformMaterialCount: 0,
-        envMapActive: false,
-        bgMapActive: false,
-        pmremFallbackReason: this._pmremFallbackReason || '',
-        pmremError: this._pmremError ?? null,
-        environmentSynthesized: this._pmremEnvironmentSynthesized === true,
-        pmremStats: this._pmremGenerator?.stats ?? null,
-        pendingPrepassCount: this._pendingPrepassOps?.length ?? 0,
-        lastRecordedPrepassCount: this._lastRecordedPrepassCount ?? 0,
-        prepassEnqueueCount: this._prepassEnqueueCount ?? 0,
-        prepassRecordHistory: [...(this._prepassRecordHistory ?? [])],
-        renderTargetState: {
-          active: this._renderTarget != null,
-          fallbackReason: this._renderTargetFallbackReason || '',
-          viewport: [...this._viewport],
-          scissor: [...this._scissor],
-          scissorTest: this._scissorTest,
-        },
-        cubeCameraFallbackReason: this._cubeCameraFallbackReason || '',
-        nativeRenderTargetCopyCount:
-          Number(this._stats.nativeRenderTargetCopyCount || 0),
-        cubeCameraFacesSubmitted:
-          Number(this._stats.cubeCameraFacesSubmitted || 0),
-        cubeCameraUpdateInterceptCount:
-          Number(this._cubeCameraUpdateInterceptCount || 0),
-        cubeCameraFaceInterceptCount:
-          Number(this._cubeCameraFaceInterceptCount || 0),
-        cubeCameraRequestCount:
-          Number(this._cubeCameraRequestCount || 0),
-        cubeCameraPrepassCount:
-          Number(this._cubeCameraPrepassCount || 0),
-        cubeCameraPrepassInvocationCount:
-          Number(this._cubeCameraPrepassInvocationCount || 0),
-        cubeCameraDxrBypassCount:
-          Number(this._stats.cubeCameraDxrBypassCount || 0),
-        cubeFaceMaskTestedPairCount:
-          Number(this._stats.cubeFaceMaskTestedPairCount || 0),
-        cubeFaceMaskVisiblePairCount:
-          Number(this._stats.cubeFaceMaskVisiblePairCount || 0),
-        cubeFaceMaskCulledPairCount:
-          Number(this._stats.cubeFaceMaskCulledPairCount || 0),
-        cubeFaceMaskEmptyFaceCount:
-          Number(this._stats.cubeFaceMaskEmptyFaceCount || 0),
-        cubeFaceMaskLastCounts: [
-          ...(this._dynamicCubeCapture?.lastFaceMaskCounts ??
-            [0, 0, 0, 0, 0, 0]),
-        ],
-        clusteredLightDispatchCount:
-          Number(this._stats.clusteredLightDispatchCount || 0),
-        clusteredLightFastPathSkipCount:
-          Number(this._stats.clusteredLightFastPathSkipCount || 0),
-        lightCount: Number(this._stats.lightCount || 0),
-        cubeCameraDrawEntryCount:
-          Number(this._lastFrame?.drawEntries?.length || 0),
-        batchedMeshCount: Number(this._stats.batchedMeshCount || 0),
-        batchedMeshGpuInstanceCount:
-          Number(this._stats.batchedMeshGpuInstanceCount || 0),
-        batchMeshUpdateDispatchCount:
-          Number(this._stats.batchMeshUpdateDispatchCount || 0),
-        frameUniformSlotCount: this._frameUniformSlots?.length || 0,
-        offscreenFrameBufferCount:
-          this._offscreenFrameBuffers?.length || 0,
-      legacyLightsCompensated: false,
-        gpuParticleSystemCount: 0,
-        gpuParticleCount: 0,
-        gpuParticleSimMs: 0,
-        gpuParticleCpuBytesUploadedPerFrame: 0,
-        width: this._width,
-        height: this._height,
-        outputWidth: this._outputWidth || 0,
-        outputHeight: this._outputHeight || 0,
-        targetWidth: this._targetWidth || this._width,
-        targetHeight: this._targetHeight || this._height,
-        pixelRatio: this._pixelRatio,
-        shaderCache: {
-          dxilHits: 0,
-          dxilMisses: 0,
-          psoHits: 0,
-          psoMisses: 0,
-          shaderCacheDir: '',
-        },
-      };
-    }
-    const lastDiag = this._gpu.getLastShaderDiag();
-    const lastError = this._gpu.getLastError();
-    const adapter = this._gpu.getAdapterInfo();
-    const passTimings =
-      typeof this._gpu.getPassTimings === 'function'
-        ? this._gpu.getPassTimings()
-        : null;
-    const bloomPassMs = Number(
-      (passTimings?.passes ?? []).find(
-        (pass) => String(pass?.name || '').startsWith('Bloom'),
-      )?.gpuMs || 0,
-    );
-    const gpuParticleSimMs = Number(
-      (passTimings?.passes ?? []).find(
-        (pass) => String(pass?.name || '').includes('GPU_ParticleSim'),
-      )?.gpuMs || 0,
-    );
-    let motionMean = 0;
-    if (this._dlssProjectionMatrix &&
-        this._dlssPreviousProjectionForFrame &&
-        this._dlssViewMatrix &&
-        this._dlssPreviousViewForFrame) {
-      let sum = 0;
-      for (let index = 0; index < 16; index++) {
-        sum += Math.abs(
-          Number(this._dlssProjectionMatrix[index] || 0) -
-          Number(this._dlssPreviousProjectionForFrame[index] || 0),
-        );
-        sum += Math.abs(
-          Number(this._dlssViewMatrix[index] || 0) -
-          Number(this._dlssPreviousViewForFrame[index] || 0),
-        );
-      }
-      motionMean = sum / 32;
-    }
-    const result = {
-      isNative: true,
-      presentationBackend: this._presentationBackend,
-      renderMode: this._renderMode,
-      scenePassTier: this._scenePassTier,
-        adaptiveProfile: this._adaptiveProfile,
-        fpsWatchdog: this.getFpsWatchdogState(),
-      flickerAnomalyCount: this._flickerAnomalyCount,
-      dryRun: this._dryRunValidation,
-      dryRunPending: this._dryRunPending
-        ? { requestId: this._dryRunPending.requestId }
-        : null,
-      dryRunLastReadback: this._dryRunLastReadback,
-      frameBreakdownMs: { ...this._frameBreakdownMs },
-      syncPhaseMs: this._stats.syncPhaseMs,
-      debugView: this._debugView,
-      resolvedGiMode: this.getResolvedGiMode(),
-      framesExecuted: this._stats.framesExecuted,
-      stencilPathActive: this._stencilPathActive === true,
-      gpuResetGeneration: this._readGpuResetGeneration(),
-      gpuResetDetectedCount: this._gpuResetDetectedCount,
-      gpuResetRecoveryCount: this._gpuResetRecoveryCount,
-      errorSeq: this._stats.errorSeq,
-      binaryFastPath: this._stats.binaryFastPath,
-      submitResult: this._stats.submitResult,
-      lastFrameDescriptorsCopied: Number(
-        passTimings?.lastFrameDescriptorsCopied || 0,
-      ),
-      executeSetupUs: Number(passTimings?.executeSetupUs || 0),
-      executeCommandsUs: Number(passTimings?.executeCommandsUs || 0),
-      executeFinalizeUs: Number(passTimings?.executeFinalizeUs || 0),
-      visibleMeshlets: this._stats.visibleMeshlets,
-      asMeshletPipelineActive:
-        this._stats.asMeshletPipelineActive === true,
-      asMeshletFrames: Number(this._stats.asMeshletFrames || 0),
-      customDrawCount: Number(this._stats.customDrawCount || 0),
-      transpilerBackend:
-        this._customShaderBridge?.lastTranspilerBackend || 'none',
-      customShaderDiagnostics: [
-        ...(this._customShaderBridge?.diagnostics || []),
-      ],
-      skinnedMeshCount: this._stats.skinnedMeshCount,
-      morphMeshCount: this._stats.morphMeshCount,
-      deformedMeshCount: this._stats.deformedMeshCount,
-      deformedVertexSlotCount: this._stats.deformedVertexSlotCount,
-      deformedBlasCount: this._stats.deformedBlasCount,
-      staticDeformedVertexOffsetSrv:
-        this._stats.staticDeformedVertexOffsetSrv,
-      dynamicDeformedVertexOffsetSrv:
-        this._stats.dynamicDeformedVertexOffsetSrv,
-      morphActiveMeshCount: this._stats.morphActiveMeshCount,
-      morphInfluenceUploads: this._stats.morphInfluenceUploads,
-      morphIdleSkips: this._stats.morphIdleSkips,
-      materialBindings: this._stats.materialBindings || [],
-      gbufferFeatureFlags: this._stats.gbufferFeatureFlags || [],
-      skinningDispatches: this._stats.skinningDispatches,
-      deformationPassCount: this._stats.deformationPassCount,
-      deformationConsumerViewCount:
-        this._stats.deformationConsumerViewCount,
-      blasRefits: this._stats.blasRefits,
-      blasUpdateEnabledGeometryCount:
-        this._stats.blasUpdateEnabledGeometryCount || 0,
-      dynamicDrawCount: this._stats.dynamicDrawCount || 0,
-      tlasInstanceCount: this._stats.tlasInstanceCount || 0,
-      staticTlasInstanceCount: this._stats.staticTlasInstanceCount || 0,
-      dynamicTlasMask02Count: this._stats.dynamicTlasMask02Count || 0,
-      dynamicTlasMaskInvalidCount:
-        this._stats.dynamicTlasMaskInvalidCount || 0,
-      staticTlasMaskFFCount: this._stats.staticTlasMaskFFCount || 0,
-      dynamicReceiverFlagCount: this._stats.dynamicReceiverFlagCount || 0,
-      mergedTlasHandle: this._stats.mergedTlasHandle || 0,
-      staticTlasHandle: this._stats.staticTlasHandle || 0,
-      renderInstanceCount: this._stats.renderInstanceCount || 0,
-      instancedInstanceCount: this._stats.instancedInstanceCount || 0,
-      materialGroupInstanceCount:
-        this._stats.materialGroupInstanceCount || 0,
-      transparentInstanceCount:
-        this._stats.transparentInstanceCount || 0,
-      alphaCutoutInstanceCount:
-        this._stats.alphaCutoutInstanceCount || 0,
-      textureUploads: this._stats.textureUploads || 0,
-      textureCacheHits: this._stats.textureCacheHits || 0,
-      texturePendingSources: this._stats.texturePendingSources || 0,
-      compressedUploads:
-        this._bridge?._textureUploader?.stats?.compressedUploads ||
-        this._stats.compressedUploads || 0,
-      cTranscodedUploads:
-        this._bridge?._textureUploader?.stats?.cTranscodedUploads ||
-        this._stats.cTranscodedUploads || 0,
-      textureUploadStats: {
-        ...(this._bridge?._textureUploader?.stats ||
-          this._stats.textureUploadStats || {}),
-      },
-      presentShellMs: this._presentShellMs || 0,
-      particleCount: this._stats.particleCount || 0,
-      alphaParticleCount: this._stats.alphaParticleCount || 0,
-      additiveParticleCount: this._stats.additiveParticleCount || 0,
-      spriteCount: this._stats.spriteCount || 0,
-      lineSegmentCount: this._stats.lineSegmentCount || 0,
-      lineDepthCount: this._stats.lineDepthCount || 0,
-      lineNoDepthCount: this._stats.lineNoDepthCount || 0,
-      bloomEnabled: this._bloom.enabled,
-      enhanceTier: this._enhanceTier,
-      layer2: { ...this._layer2 },
-      layer2Flags: layer2Bits(this._layer2),
-      bloomPassMs,
-      textureInPlaceUpdates: this._stats.textureInPlaceUpdates || 0,
-      ownedAutoTextureCount: this._stats.ownedAutoTextureCount || 0,
-      vertexColorEnabled: this._stats.vertexColorEnabled === true,
-      unlitInstanceCount: this._stats.unlitInstanceCount || 0,
-      physicalMaterialCount:
-        this._stats.physicalMaterialCount || 0,
-      uvTransformMaterialCount:
-        this._stats.uvTransformMaterialCount || 0,
-      envMapActive: this._stats.envMapActive === true,
-      bgMapActive: this._stats.bgMapActive === true,
-      pmremFallbackReason: this._pmremFallbackReason || '',
-      pmremError: this._pmremError ?? null,
-      environmentSynthesized: this._pmremEnvironmentSynthesized === true,
-      pmremStats: this._pmremGenerator?.stats ?? null,
-      pendingPrepassCount: this._pendingPrepassOps?.length ?? 0,
-      lastRecordedPrepassCount: this._lastRecordedPrepassCount ?? 0,
-      prepassEnqueueCount: this._prepassEnqueueCount ?? 0,
-      prepassRecordHistory: [...(this._prepassRecordHistory ?? [])],
-      renderTargetState: {
-        active: this._renderTarget != null,
-        fallbackReason: this._renderTargetFallbackReason || '',
-        viewport: [...this._viewport],
-        scissor: [...this._scissor],
-        scissorTest: this._scissorTest,
-      },
-      cubeCameraFallbackReason: this._cubeCameraFallbackReason || '',
-        nativeRenderTargetCopyCount:
-          Number(this._stats.nativeRenderTargetCopyCount || 0),
-        cubeCameraFacesSubmitted:
-          Number(this._stats.cubeCameraFacesSubmitted || 0),
-        cubeCameraUpdateInterceptCount:
-          Number(this._cubeCameraUpdateInterceptCount || 0),
-        cubeCameraFaceInterceptCount:
-          Number(this._cubeCameraFaceInterceptCount || 0),
-        cubeCameraRequestCount:
-          Number(this._cubeCameraRequestCount || 0),
-        cubeCameraPrepassCount:
-          Number(this._cubeCameraPrepassCount || 0),
-        cubeCameraDxrBypassCount:
-          Number(this._stats.cubeCameraDxrBypassCount || 0),
-        cubeFaceMaskTestedPairCount:
-          Number(this._stats.cubeFaceMaskTestedPairCount || 0),
-        cubeFaceMaskVisiblePairCount:
-          Number(this._stats.cubeFaceMaskVisiblePairCount || 0),
-        cubeFaceMaskCulledPairCount:
-          Number(this._stats.cubeFaceMaskCulledPairCount || 0),
-        cubeFaceMaskEmptyFaceCount:
-          Number(this._stats.cubeFaceMaskEmptyFaceCount || 0),
-        cubeFaceMaskLastCounts: [
-          ...(this._dynamicCubeCapture?.lastFaceMaskCounts ??
-            [0, 0, 0, 0, 0, 0]),
-        ],
-        clusteredLightDispatchCount:
-          Number(this._stats.clusteredLightDispatchCount || 0),
-        clusteredLightFastPathSkipCount:
-          Number(this._stats.clusteredLightFastPathSkipCount || 0),
-        lightCount: Number(this._stats.lightCount || 0),
-        batchedMeshCount: Number(this._stats.batchedMeshCount || 0),
-        batchedMeshGpuInstanceCount:
-          Number(this._stats.batchedMeshGpuInstanceCount || 0),
-        batchMeshUpdateDispatchCount:
-          Number(this._stats.batchMeshUpdateDispatchCount || 0),
-        frameUniformSlotCount: this._frameUniformSlots?.length || 0,
-        offscreenFrameBufferCount:
-          Number(this._offscreenFrameBuffers?.length || 0),
-      legacyLightsCompensated:
-        this._stats.legacyLightsCompensated === true,
-      gpuParticleSystemCount:
-        this._stats.gpuParticleSystemCount || 0,
-      gpuParticleCount: this._stats.gpuParticleCount || 0,
-      gpuParticleSimMs,
-      gpuParticleCpuBytesUploadedPerFrame:
-        this._stats.gpuParticleCpuBytesUploadedPerFrame || 0,
-      passTimings,
-      nativeFps: Number(passTimings?.nativeFps || 0),
-      width: this._targetWidth || this._width,
-      height: this._targetHeight || this._height,
-      outputWidth: this._outputWidth,
-      outputHeight: this._outputHeight,
-      targetWidth: this._targetWidth,
-      targetHeight: this._targetHeight,
-      pixelRatio: this._pixelRatio,
-      adapter,
-      shaderCache: {
-        dxilHits: Number(adapter?.dxilCacheHits || 0),
-        dxilMisses: Number(adapter?.dxilCacheMisses || 0),
-        psoHits: Number(adapter?.psoCacheHits || 0),
-        psoMisses: Number(adapter?.psoCacheMisses || 0),
-        shaderCacheDir: String(adapter?.shaderCacheDir || ''),
-      },
-      shaderDiag: {
-        ok: lastDiag?.ok === true,
-        warningCount: lastDiag?.warningCount || 0,
-        message: lastDiag?.message || '',
-      },
-      lastError: lastError
-        ? {
-          seq: Number(lastError.seq || 0),
-          code: String(lastError.code || ''),
-          category: String(lastError.category || ''),
-          phase: String(lastError.phase || ''),
-          context: String(lastError.context || ''),
-          message: String(lastError.message || ''),
-        }
-        : null,
-      warmupError: this._warmupError,
-      pipelineError: this._pipelineError,
-      shaderDiagnostics: [...this._compileDiagnostics.entries()].map(
-        ([name, value]) => ({ name, ...value }),
-      ),
-      compileModuleHandles: Object.fromEntries(
-        Object.entries(this._compileModules ?? {}).map(
-          ([name, module]) => [name, Number(module?.handle || 0)],
-        ),
-      ),
-      pipelineHandles: {
-        cull: Number(this._cullPipeline?.handle || 0),
-        instanceCullAs: Number(
-          this._instanceCullAsPipeline?.handle || 0,
-        ),
-        gbufferAs: Number(this._gbufferAsPipeline?.handle || 0),
-        gbufferAsDouble: Number(
-          this._gbufferAsPipelineDouble?.handle || 0,
-        ),
-        transparentAs: Number(
-          this._transparentAsPipeline?.handle || 0,
-        ),
-        decalAs: Number(this._decalAsPipeline?.handle || 0),
-        wireframeAs: Number(this._wireframeAsPipeline?.handle || 0),
-        overlayNoDepthAs: Number(
-          this._overlayNoDepthAsPipeline?.handle || 0,
-        ),
-        skinning: Number(this._skinningPipeline?.handle || 0),
-        directStats: Number(this._directStatsPipeline?.handle || 0),
-        lighting: Number(this._lightingPipeline?.handle || 0),
-        lightCluster: Number(this._lightClusterPipeline?.handle || 0),
-        dlssGuide: Number(this._dlssGuidePipeline?.handle || 0),
-        atrous: Number(this._atrousPipeline?.handle || 0),
-        composite: Number(this._compositePipeline?.handle || 0),
-        postOutput: Number(this._postOutputPipeline?.handle || 0),
-        particleAlpha: Number(this._particleAlphaPipeline?.handle || 0),
-        particleAdditive: Number(this._particleAdditivePipeline?.handle || 0),
-        line: Number(this._linePipeline?.handle || 0),
-        volumetric: Number(this._volumetricPipeline?.handle || 0),
-        bloom: Number(this._bloomPipeline?.handle || 0),
-        gpuParticleSim: Number(this._gpuParticleSimPipeline?.handle || 0),
-        volumetricSmooth: Number(
-          this._volumetricSmoothPipeline?.handle || 0,
-        ),
-        cubeSky: Number(this._cubeSkyPipeline?.handle || 0),
-        cubeForward: Number(this._cubeForwardPipeline?.handle || 0),
-        cubeFaceCopy: Number(this._cubeFaceCopyPipeline?.handle || 0),
-        cubeFaceMip: Number(this._cubeFaceMipPipeline?.handle || 0),
-      },
-      volumetricEnabled: this._enableVolumetric,
-      postProcessingEnabled: this._enablePostProcessing,
-      surfaceDecalsEnabled: this._enableSurfaceDecals,
-      dlssRrEnabled: this._dlssRrAvailable,
-      requestedUpscaler: this._upscaler,
-      upscalerQuality:
-        this._resolvedUpscalerQuality ?? this._upscalerQuality,
-      requestedUpscalerQuality: this._upscalerQuality,
-      warmupState: this.getWarmupState(),
-      activeUpscaler: this._useDlssRrThisFrame
-        ? 'dlss_rr'
-        : this._useDlssSrThisFrame
-          ? 'dlss_sr'
-          : this._useFsr3ThisFrame ? 'fsr3' : 'off',
-      denoiser: this._denoiserMode,
-      atrousActive: this._useAtrousThisFrame &&
-        !String(this._scenePassTier || '').includes('raster_light'),
-      requestedRenderScale: this._requestedRenderScale,
-      upscalerSharpness: this._upscalerSharpness,
-      dlssRrEvaluated: Boolean(
-        this._host.getCapabilities?.().dlssRrEvaluated,
-      ),
-      dlssRrLastError: String(
-        this._host.getCapabilities?.().dlssRrLastError || '',
-      ),
-      renderWidth: this._targetWidth || this._width,
-      renderHeight: this._targetHeight || this._height,
-      outputWidth: this._outputWidth || this._width,
-      outputHeight: this._outputHeight || this._height,
-      requestedFrameGen: this._frameGenerationRequested,
-      activeFrameGen: this._activeFrameGeneration,
-      dlssFgSupported:
-        this._host?.getCapabilities?.().dlssFrameGeneration === true,
-      fsr3FgSupported:
-        this._host?.getCapabilities?.().fsr31FrameGen === true,
-      motionMean,
-    };
-    publishRendererTelemetry(result);
-    return result;
+    return buildRendererStats(this);
   }
 
   dispose(options = {}) {
     if (this._disposed) return;
     this._disposed = true;
+    this._animationLoop?.dispose();
     this._pendingPipelineModules = null;
     const discardGpuResources =
       options?.discardGpuResources === true;
@@ -12909,4 +10421,8 @@ export class CasimirD3D12Renderer {
   }
 }
 
-export { DEBUG_VIEWS, FRAME_OFFSET, RENDER_MODES };
+export function createCasimirRenderer(options = {}) {
+  return createCasimirRendererWithClass(CasimirD3D12Renderer, options);
+}
+
+export { DEBUG_VIEWS, FRAME_OFFSET, RENDER_MODES, redactHostPaths };

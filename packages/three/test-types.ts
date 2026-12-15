@@ -9,10 +9,21 @@ import {
   ChromeUnlimitedThreeAdapter,
   DirectStorageLoader,
   SceneSyncBridge,
+  applyDeclarativeInstanceFlags,
+  applyDeclarativeMaterialFlags,
   buildVisemeEnvelopeFromWav,
+  CASIMIR_RENDER_PRESETS,
+  createCasimirRenderer,
   getRuntimeHealth,
+  isCasimirNativeRuntime,
   sampleVisemeWeights,
   validateCasimirAssetUri,
+  type CasimirRendererCapabilities,
+  type CasimirRendererInfo,
+  type CasimirRenderConfiguration,
+  type CasimirDeclarativeInstanceOptions,
+  type CasimirDeclarativeMaterialOptions,
+  type CreateCasimirRendererOptions,
   type CasimirDeformationMotionDiagnostics,
   type CasimirDirectorAsset,
   type CasimirDirectorAnchor,
@@ -27,6 +38,8 @@ import {
   type CasimirRendererStats,
   type CasimirRuntimeHealth,
   type ThreeCameraLike,
+  type ThreeMaterialLike,
+  type ThreeObjectLike,
   type ThreeRendererLike,
   type ThreeSceneLike,
 } from './index.js';
@@ -99,6 +112,81 @@ void blasUpdateCount;
 const statsBackend: CasimirPresentationBackend = stats.presentationBackend;
 void stats;
 void statsBackend;
+
+const nativeRuntime: boolean = isCasimirNativeRuntime();
+const cinematicPreset: Readonly<CasimirRenderConfiguration> =
+  CASIMIR_RENDER_PRESETS.cinematic;
+const appliedConfiguration: CasimirRenderConfiguration = renderer.configure({
+  preset: 'cinematic',
+  upscalerQuality: 'quality',
+});
+const currentConfiguration: CasimirRenderConfiguration =
+  renderer.getConfiguration();
+const rendererInfo: CasimirRendererInfo = renderer.info;
+const rendererCapabilities: CasimirRendererCapabilities =
+  renderer.capabilities;
+renderer.autoClear = false;
+renderer.clear(true, true, false);
+const vectorTarget = {
+  x: 0,
+  y: 0,
+  set(x: number, y: number) {
+    this.x = x;
+    this.y = y;
+  },
+};
+const sameVectorTarget: typeof vectorTarget = renderer.getSize(vectorTarget);
+const drawingBufferTarget: typeof vectorTarget =
+  renderer.getDrawingBufferSize(vectorTarget);
+const pixelRatio: number = renderer.getPixelRatio();
+const renderedAsynchronously: Promise<unknown> =
+  renderer.renderAsync(scene, camera);
+renderer.setAnimationLoop((_time: number, _frame?: unknown) => {});
+renderer.setAnimationLoop(null);
+
+const materialOptions: CasimirDeclarativeMaterialOptions = {
+  doubleSided: true,
+  unlit: true,
+};
+const instanceOptions: CasimirDeclarativeInstanceOptions = {
+  dynamicReceiver: true,
+  selfShadow: false,
+};
+const declarativeMaterial: ThreeMaterialLike = {
+  casimir: { ...materialOptions, ...instanceOptions },
+};
+const declarativeObject: ThreeObjectLike = {
+  casimir: instanceOptions,
+};
+const materialFlags: number =
+  applyDeclarativeMaterialFlags(declarativeMaterial, 0);
+const instanceFlags: number = applyDeclarativeInstanceFlags(
+  declarativeObject,
+  declarativeMaterial,
+  0,
+);
+
+const fallbackRenderer: ThreeRendererLike = {};
+const factoryOptions: CreateCasimirRendererOptions<ThreeRendererLike> = {
+  canvas,
+  fallback: () => fallbackRenderer,
+};
+const createdRenderer: Promise<
+  CasimirD3D12Renderer | ThreeRendererLike
+> = createCasimirRenderer(factoryOptions);
+void nativeRuntime;
+void cinematicPreset;
+void appliedConfiguration;
+void currentConfiguration;
+void rendererInfo;
+void rendererCapabilities;
+void sameVectorTarget;
+void drawingBufferTarget;
+void pixelRatio;
+void renderedAsynchronously;
+void materialFlags;
+void instanceFlags;
+void createdRenderer;
 
 const bridge = new SceneSyncBridge();
 bridge.sync(scene, camera);
