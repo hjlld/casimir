@@ -176,10 +176,15 @@ export class CasimirPMREMGenerator {
     if (this._disposed || this._deferredJobs.length === 0) return;
     const nextJobs = [];
     for (const job of this._deferredJobs) {
-      if (job.sourceStagePending &&
-          this.renderer._frameIndex > job.createdFrame) {
-        job.sourceStagePending = false;
-        job.sourceDispatchedFrame = this.renderer._frameIndex;
+      if (this.renderer._frameIndex <= job.createdFrame) {
+        nextJobs.push(job);
+        continue;
+      }
+      // Execute source -> GGX prefilter -> irradiance in ONE atomic command
+      // list pass (with explicit UAV->SRV barriers on `base` via `srvs`) so a
+      // fast renderer frame can never overwrite the source pass in frameCmds
+      // before the GPU executes it.
+      if (job.sourceStagePending) {
         let dispatched = false;
         if (job.sourceKind === 'equirectangular') {
           dispatched = this._dispatch(
@@ -206,53 +211,86 @@ export class CasimirPMREMGenerator {
           );
           if (dispatched) this._stats.roomEnvironmentToCube++;
         }
-        if (!dispatched) this._stats.failures++;
-        nextJobs.push(job);
-        continue;
-      }
-      if (!job.sourceStagePending &&
-          this.renderer._frameIndex > (job.sourceDispatchedFrame ?? job.createdFrame)) {
-        for (let mip = 1; mip < job.mips.length; mip++) {
-          const destination = job.mips[mip];
-          if (this._dispatch(
-            this._pipelines.ggx,
-            job.base,
-            destination,
-            {
-              faceSize: destination.width,
-              destinationMip: mip,
-              sampleCount: this._plan.ggxLods[mip].sampleCount,
-              flags: job.flags,
-            },
-          )) {
-            continue;
-          }
+        if (!dispatched) {
           this._stats.failures++;
+          nextJobs.push(job);
+          continue;
         }
+        job.sourceStagePending = false;
+      }
+      for (let mip = 1; mip < job.mips.length; mip++) {
+        const destination = job.mips[mip];
         if (this._dispatch(
-          this._pipelines.irradiance,
+          this._pipelines.ggx,
           job.base,
-          job.irradiance,
+          destination,
           {
-            faceSize: job.irradiance.width,
-            sampleCount: this._plan.irradiance.sampleCount,
-            sourceMip: Math.min(3, job.mips.length - 1),
+            faceSize: destination.width,
+            destinationMip: mip,
+            sampleCount: this._plan.ggxLods[mip].sampleCount,
             flags: job.flags,
           },
         )) {
-          this._stats.irradianceConvolutions++;
-          if (job.facade?.__casimirPmrem) {
-            job.facade.__casimirPmrem.probeReady = true;
-          }
-        } else {
-          this._stats.failures++;
+          continue;
         }
-        this._stats.cubemapPrefilters++;
-        continue;
+        this._stats.failures++;
       }
-      nextJobs.push(job);
+      if (this._dispatch(
+        this._pipelines.irradiance,
+        job.base,
+        job.irradiance,
+        {
+          faceSize: job.irradiance.width,
+          sampleCount: this._plan.irradiance.sampleCount,
+          sourceMip: Math.min(3, job.mips.length - 1),
+          flags: job.flags,
+        },
+      )) {
+        this._stats.irradianceConvolutions++;
+        if (job.facade?.__casimirPmrem) {
+          job.facade.__casimirPmrem.probeReady = true;
+          job.facade.__casimirPmrem.jobSpec = {
+            base: job.base,
+            mips: job.mips,
+            irradiance: job.irradiance,
+            sourceKind: job.sourceKind,
+            sourceData: job.sourceData,
+            sourceConstants: job.sourceConstants,
+            faceSize: job.faceSize,
+            flags: job.flags,
+            needsSourceStage:
+              job.sourceKind === 'equirectangular' ||
+              job.sourceKind === 'sky' ||
+              job.sourceKind === 'room',
+          };
+        }
+      } else {
+        this._stats.failures++;
+      }
+      this._stats.cubemapPrefilters++;
     }
     this._deferredJobs = nextJobs;
+  }
+
+  requeueFacadePrepass(facade) {
+    const spec = facade?.__casimirPmrem?.jobSpec;
+    if (this._disposed || !spec) return false;
+    facade.__casimirPmrem.probeReady = false;
+    this._deferredJobs.push({
+      facade,
+      base: spec.base,
+      mips: spec.mips,
+      irradiance: spec.irradiance,
+      sourceKind: spec.sourceKind,
+      sourceData: spec.sourceData,
+      sourceConstants: spec.sourceConstants,
+      faceSize: spec.faceSize,
+      sourceStagePending: spec.needsSourceStage === true,
+      sourceDispatchedFrame: null,
+      flags: spec.flags,
+      createdFrame: this.renderer._frameIndex - 1,
+    });
+    return true;
   }
 
   _dispatch(pipeline, source, destination, {

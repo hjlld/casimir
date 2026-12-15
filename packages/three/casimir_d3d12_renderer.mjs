@@ -4731,6 +4731,15 @@ export class CasimirD3D12Renderer {
             };
           }
           this._pmremPendingPromotion = null;
+        } else if (promotion.checks % 15 === 0 &&
+            promotion.checks < 90 &&
+            typeof generator.requeueFacadePrepass === 'function') {
+          // If a faster renderer frame overwrote the single-slot frameCmds
+          // buffer before the GPU drained the one-shot PMREM prepass,
+          // re-dispatch the atomic PMREM prepass + probe cleanly.
+          if (generator.requeueFacadePrepass(promotion.facade)) {
+            promotion.request = null;
+          }
         }
       }
       if (promotion.checks >= 90) {
