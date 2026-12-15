@@ -268,9 +268,23 @@ export class CasimirPhysicsWorld {
     const frameCount = Math.min(
       Math.floor(controlsLength(origins) / 3),
       Math.floor(controlsLength(directions) / 3),
-      controlsLength(maxDistances),
       this.maxRays,
     );
+    if (controlsLength(maxDistances) < frameCount) {
+      throw new RangeError(
+        `raycastBatch maxDistances requires at least ${frameCount} entries`,
+      );
+    }
+    if (outBodyIds != null && outBodyIds.length < frameCount) {
+      throw new RangeError(
+        `raycastBatch outBodyIds requires at least ${frameCount} entries`,
+      );
+    }
+    if (outHits != null && outHits.length < frameCount * 8) {
+      throw new RangeError(
+        `raycastBatch outHits requires at least ${frameCount * 8} entries`,
+      );
+    }
     if (originBuffer.length !== frameCount * 3) {
       originBuffer = this.raycastScratch.origins;
       originBuffer.set(origins.subarray(0, frameCount * 3));
@@ -280,15 +294,10 @@ export class CasimirPhysicsWorld {
       directionBuffer.set(directions.subarray(0, frameCount * 3));
     }
     if (distanceBuffer.length !== frameCount) {
-      distanceBuffer = this.raycastScratch.maxDistances;
-      distanceBuffer.set(maxDistances.subarray(0, frameCount));
+      distanceBuffer = maxDistances.subarray(0, frameCount);
     }
-    const ids = outBodyIds?.length >= frameCount
-      ? outBodyIds
-      : this.raycastScratch.bodyIds;
-    const hits = outHits?.length >= frameCount * 8
-      ? outHits
-      : this.raycastScratch.hits;
+    const ids = outBodyIds ?? this.raycastScratch.bodyIds;
+    const hits = outHits ?? this.raycastScratch.hits;
     return Number(
       this._native.raycastBatch(
         this.id,

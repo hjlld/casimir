@@ -727,7 +727,7 @@ function makeSkinnedCharacter(material) {
   const skeleton = {
     bones,
     boneMatrices,
-    update(timeSec = 0, action = 'idle', gaze = null) {
+    evaluatePose(timeSec = 0, action = 'idle', gaze = null) {
       const actionPhase = action === 'walk' ? timeSec * 5.1 :
         action === 'wave' ? timeSec * 3.2 :
         action === 'talk' ? timeSec * 1.8 :
@@ -2143,7 +2143,7 @@ export class CasimirDirectorStage {
     }
     this._updateEntityWorld(entity);
     const gaze = this._updateGaze(entity, dt, force);
-    entity.parts.skeleton.update(actionTime, skeletonAction, gaze);
+    entity.parts.skeleton.evaluatePose(actionTime, skeletonAction, gaze);
     const visemes = this._resolveVisemes(entity);
     entity.visemes = visemes;
     const face = entity.parts.face;

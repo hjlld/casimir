@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
@@ -182,14 +182,63 @@ function timestampStem() {
   return new Date().toISOString().replace(/[:.]/g, '-');
 }
 
-function resolveOutputPath(value, fallbackName, extension) {
+function isPathWithin(root, candidate) {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative === '' || (
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+function assertPathWithinCaptureDirectory(candidate, label) {
+  if (!isPathWithin(CAPTURE_DIR, candidate)) {
+    throw new RangeError(
+      `${label} must stay within CAPTURE_DIR (${CAPTURE_DIR}): ${candidate}`,
+    );
+  }
+  return candidate;
+}
+
+export function resolveOutputPath(value, fallbackName, extension) {
   const candidate = value
     ? path.resolve(CAPTURE_DIR, String(value))
     : path.join(CAPTURE_DIR, `${fallbackName}_${timestampStem()}${extension}`);
-  if (path.extname(candidate).toLowerCase() !== extension) {
-    return `${candidate}${extension}`;
+  const output = path.extname(candidate).toLowerCase() !== extension
+    ? `${candidate}${extension}`
+    : candidate;
+  return assertPathWithinCaptureDirectory(output, 'Output path');
+}
+
+export function resolveCaptureInputPath(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new TypeError('capturePath must be a non-empty path');
   }
-  return candidate;
+  return assertPathWithinCaptureDirectory(
+    path.resolve(CAPTURE_DIR, value),
+    'capturePath',
+  );
+}
+
+async function assertCanonicalCaptureContainment(candidate, label) {
+  assertPathWithinCaptureDirectory(candidate, label);
+  const root = await fs.realpath(CAPTURE_DIR);
+  let existing = path.resolve(candidate);
+  while (!existsSync(existing)) {
+    const parent = path.dirname(existing);
+    if (parent === existing) break;
+    existing = parent;
+  }
+  const resolvedExisting = await fs.realpath(existing);
+  const canonical = path.resolve(
+    resolvedExisting,
+    path.relative(existing, path.resolve(candidate)),
+  );
+  if (!isPathWithin(root, canonical)) {
+    throw new RangeError(
+      `${label} resolves outside CAPTURE_DIR (${CAPTURE_DIR}): ${candidate}`,
+    );
+  }
 }
 
 async function findEntryCaseInsensitive(directory, expectedName) {
@@ -444,10 +493,34 @@ async function discoverPixEnvironment(installDirOverride = '') {
   };
 }
 
-function runProcess(executable, args, options = {}) {
+export function runProcess(executable, args, options = {}) {
   const timeoutMs = options.timeoutMs ?? 90000;
   return new Promise((resolve) => {
     const startedAt = Date.now();
+    let timedOut = false;
+    let completed = null;
+    let killer = null;
+    let settled = false;
+    const settle = async () => {
+      if (settled || !completed) return;
+      if (killer) await killer;
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const { error, stdout, stderr } = completed;
+      resolve({
+        executable,
+        args,
+        exitCode: error
+          ? (typeof error.code === 'number' ? error.code : 1)
+          : 0,
+        signal: error?.signal || null,
+        timedOut,
+        durationMs: Date.now() - startedAt,
+        stdout: String(stdout || ''),
+        stderr: String(stderr || '') || (error?.message || ''),
+      });
+    };
     const child = execFile(
       executable,
       args,
@@ -459,23 +532,30 @@ function runProcess(executable, args, options = {}) {
         env: options.env || process.env,
       },
       (error, stdout, stderr) => {
-        resolve({
-          executable,
-          args,
-          exitCode: error ? (typeof error.code === 'number' ? error.code : 1) : 0,
-          signal: error?.signal || null,
-          timedOut: Boolean(error?.killed && Date.now() - startedAt >= timeoutMs),
-          durationMs: Date.now() - startedAt,
-          stdout: String(stdout || ''),
-          stderr: String(stderr || '') || (error?.message || ''),
-        });
+        completed = { error, stdout, stderr };
+        settle();
       },
     );
     const timer = setTimeout(() => {
-      child.kill();
+      timedOut = true;
+      if (process.platform === 'win32' && child.pid) {
+        killer = new Promise((killed) => {
+          execFile(
+            'taskkill.exe',
+            ['/PID', String(child.pid), '/T', '/F'],
+            { windowsHide: true },
+            () => {
+              child.kill();
+              killed();
+            },
+          );
+        });
+      } else {
+        child.kill('SIGKILL');
+      }
+      settle();
     }, timeoutMs);
     timer.unref?.();
-    child.once('exit', () => clearTimeout(timer));
   });
 }
 
@@ -483,20 +563,66 @@ async function ensureCaptureDirectory() {
   await fs.mkdir(CAPTURE_DIR, { recursive: true });
 }
 
-function discoverHostPath(explicitPath = '') {
-  const genericCandidates = [
-    path.join(REPOSITORY_ROOT, 'bin', 'Casimir.exe'),
-    path.join(REPOSITORY_ROOT, 'Casimir.exe'),
-    path.resolve(process.cwd(), 'bin', 'Casimir.exe'),
-    path.resolve(process.cwd(), 'Casimir.exe'),
+function allowedHostRoots() {
+  const repositoryParent = path.dirname(REPOSITORY_ROOT);
+  const roots = [
+    REPOSITORY_ROOT,
+    path.join(REPOSITORY_ROOT, 'bin'),
+    repositoryParent,
+    path.join(repositoryParent, 'bin'),
+    path.join(repositoryParent, 'out', 'Release_GN_x64'),
   ];
-  const candidates = explicitPath
-    ? [path.resolve(explicitPath)]
-    : [
-        process.env.CASIMIR_HOST_PATH,
-        ...genericCandidates,
-      ].filter(Boolean);
-  return candidates.find((candidate) => existsSync(candidate)) || null;
+  if (process.env.LOCALAPPDATA) {
+    roots.push(
+      path.join(process.env.LOCALAPPDATA, 'Casimir'),
+      path.join(process.env.LOCALAPPDATA, 'Programs', 'Casimir'),
+    );
+  }
+  for (const programFiles of [
+    process.env.ProgramFiles,
+    process.env.ProgramW6432,
+    process.env['ProgramFiles(x86)'],
+  ]) {
+    if (programFiles) roots.push(path.join(programFiles, 'Casimir'));
+  }
+  return roots;
+}
+
+function approvedHostExecutable(candidate, roots) {
+  const basename = path.basename(candidate).toLowerCase();
+  if (basename !== 'casimir.exe' && basename !== 'cu_browser.exe') {
+    return null;
+  }
+  try {
+    const resolved = realpathSync(candidate);
+    if (!statSync(resolved).isFile()) return null;
+    const allowed = roots.some((root) => {
+      if (!existsSync(root)) return false;
+      return isPathWithin(realpathSync(root), resolved);
+    });
+    return allowed ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
+export function discoverHostPath(explicitPath = '') {
+  const roots = allowedHostRoots();
+  if (explicitPath) {
+    return approvedHostExecutable(path.resolve(String(explicitPath)), roots);
+  }
+  const candidates = [
+    process.env.CASIMIR_HOST_PATH,
+    ...roots.flatMap((root) => [
+      path.join(root, 'Casimir.exe'),
+      path.join(root, 'cu_browser.exe'),
+    ]),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    const approved = approvedHostExecutable(path.resolve(candidate), roots);
+    if (approved) return approved;
+  }
+  return null;
 }
 
 async function validateCaptureFile(capturePath) {
@@ -534,6 +660,7 @@ async function captureTiming(args) {
   }
   await ensureCaptureDirectory();
   const output = resolveOutputPath(args.output, 'casimir_timing', '.wpix');
+  await assertCanonicalCaptureContainment(output, 'Output path');
   await fs.mkdir(path.dirname(output), { recursive: true });
   const pixtool = environment.selected.pixtool;
   const commands = ['--log=off'];
@@ -600,6 +727,7 @@ async function captureGpuEvents(args) {
   }
   await ensureCaptureDirectory();
   const output = resolveOutputPath(args.output, 'casimir_gpu', '.wpix');
+  await assertCanonicalCaptureContainment(output, 'Output path');
   await fs.mkdir(path.dirname(output), { recursive: true });
   const pixtool = environment.selected.pixtool;
   const commands = ['--log=off'];
@@ -946,7 +1074,7 @@ async function exportAndSummarizeEvents({ capturePath, pixtool, kind, timeoutMs 
   };
 }
 
-function computeMarkerDurationMetrics(database, markerDefinitions) {
+export function computeMarkerDurationMetrics(database, markerDefinitions) {
   const endMarker = markerDefinitions.find((marker) =>
     /^\$END GPU EVENT$/i.test(String(marker.name || '').trim()),
   );
@@ -955,7 +1083,8 @@ function computeMarkerDurationMetrics(database, markerDefinitions) {
   try {
     const ranges = database
       .prepare(
-        'select Markers as markers from PixCpuMarkerRange where Count > 0',
+        'select ThreadId as threadId, Markers as markers ' +
+        'from PixCpuMarkerRange where Count > 0',
       )
       .all();
     for (const range of ranges) {
@@ -965,8 +1094,9 @@ function computeMarkerDurationMetrics(database, markerDefinitions) {
       // u64 timestampNs, u32 depth/data, u8 action.
       for (let offset = 0; offset + 21 <= buffer.length; offset += 21) {
         events.push({
+          threadId: String(range.threadId ?? 'unknown'),
           markerId: buffer.readUInt32LE(offset),
-          timestampNs: Number(buffer.readBigUInt64LE(offset + 8)),
+          timestampNs: buffer.readBigUInt64LE(offset + 8),
         });
       }
     }
@@ -979,23 +1109,32 @@ function computeMarkerDurationMetrics(database, markerDefinitions) {
     };
   }
 
-  events.sort((left, right) => left.timestampNs - right.timestampNs);
+  events.sort((left, right) => (
+    left.timestampNs < right.timestampNs ? -1 :
+      left.timestampNs > right.timestampNs ? 1 : 0
+  ));
   const definitions = new Map(
     markerDefinitions.map((marker) => [
       Number(marker.id),
       String(marker.name || ''),
     ]),
   );
-  const openScopes = [];
+  const openScopesByThread = new Map();
   const durationsByPass = new Map();
   for (const event of events) {
+    let openScopes = openScopesByThread.get(event.threadId);
+    if (!openScopes) {
+      openScopes = [];
+      openScopesByThread.set(event.threadId, openScopes);
+    }
     if (event.markerId === endMarkerId) {
       const scope = openScopes.pop();
       if (!scope) continue;
       const pass = canonicalPassName(definitions.get(scope.markerId));
       if (!pass) continue;
-      const milliseconds =
-        (event.timestampNs - scope.timestampNs) / 1_000_000;
+      const durationNs = event.timestampNs - scope.timestampNs;
+      if (durationNs < 0n) continue;
+      const milliseconds = Number(durationNs) / 1_000_000;
       if (!Number.isFinite(milliseconds) || milliseconds < 0) continue;
       if (!durationsByPass.has(pass)) durationsByPass.set(pass, []);
       durationsByPass.get(pass).push(milliseconds);
@@ -1028,7 +1167,10 @@ function computeMarkerDurationMetrics(database, markerDefinitions) {
     passCounts,
     passMetrics,
     markerDurationsAvailable: passMetrics.length > 0,
-    markerOpenScopeCount: openScopes.length,
+    markerOpenScopeCount: [...openScopesByThread.values()].reduce(
+      (total, scopes) => total + scopes.length,
+      0,
+    ),
   };
 }
 
@@ -1144,7 +1286,9 @@ async function queryTimingPasses(args) {
   if (!environment.ok) {
     return { isError: true, content: [{ type: 'text', text: JSON.stringify(environment, null, 2) }] };
   }
-  const capturePath = path.resolve(String(args.capturePath || ''));
+  await ensureCaptureDirectory();
+  const capturePath = resolveCaptureInputPath(args.capturePath);
+  await assertCanonicalCaptureContainment(capturePath, 'capturePath');
   const capture = await validateCaptureFile(capturePath);
   if (!capture.exists || capture.bytes === 0) {
     return {
@@ -1185,8 +1329,9 @@ async function queryTimingPasses(args) {
 
   const stem = safeFileStem(path.basename(capturePath, path.extname(capturePath)));
   const csvPath = args.outputCsv
-    ? path.resolve(CAPTURE_DIR, String(args.outputCsv))
+    ? resolveOutputPath(args.outputCsv, `${stem}_timing_events`, '.csv')
     : path.join(CAPTURE_DIR, `${stem}_timing_events_${timestampStem()}.csv`);
+  await assertCanonicalCaptureContainment(csvPath, 'outputCsv');
   await fs.mkdir(path.dirname(csvPath), { recursive: true });
   const timeoutMs = Math.max(1000, Number(args.timeoutMs) || 120000);
   const exported = await exportEventRows(
@@ -1312,7 +1457,25 @@ export async function handleJsonRpcMessage(message) {
 
 export function startStdioServer() {
   let input = '';
+  let queue = Promise.resolve();
   process.stdin.setEncoding('utf8');
+  const handleLine = async (line) => {
+    let request;
+    try {
+      request = JSON.parse(line);
+    } catch {
+      process.stdout.write(`${JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: 'Parse error' },
+      })}\n`);
+      return;
+    }
+    const response = await handleJsonRpcMessage(request);
+    if (response) {
+      process.stdout.write(`${JSON.stringify(response)}\n`);
+    }
+  };
   process.stdin.on('data', (chunk) => {
     input += chunk;
     let newline;
@@ -1320,19 +1483,10 @@ export function startStdioServer() {
       const line = input.slice(0, newline).trim();
       input = input.slice(newline + 1);
       if (!line) continue;
-      let request;
-      try {
-        request = JSON.parse(line);
-      } catch {
-        process.stdout.write(`${JSON.stringify({
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: -32700, message: 'Parse error' },
-        })}\n`);
-        continue;
-      }
-      handleJsonRpcMessage(request).then((response) => {
-        if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
+      queue = queue.then(() => handleLine(line)).catch((error) => {
+        process.stderr.write(
+          `[casimir-pix-mcp] ${error?.stack || error}\n`,
+        );
       });
     }
   });

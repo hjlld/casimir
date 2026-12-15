@@ -29,6 +29,51 @@ const DEBUG_VIEW_MAP = {
   ssr: 5,
 };
 
+const LOOPBACK_AUTHORITY =
+  /^(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?$/i;
+const LOOPBACK_ORIGIN =
+  /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?$/i;
+
+function validOptionalPort(port) {
+  return port == null || Number(port) <= 65535;
+}
+
+export function isAllowedHttpHost(value) {
+  if (typeof value !== 'string') return false;
+  const match = LOOPBACK_AUTHORITY.exec(value);
+  return Boolean(match) && validOptionalPort(match[1]);
+}
+
+export function loopbackCorsOrigin(value) {
+  if (typeof value !== 'string') return null;
+  const match = LOOPBACK_ORIGIN.exec(value);
+  return match && validOptionalPort(match[1]) ? value : null;
+}
+
+export function resolveHttpAccessToken(env = process.env) {
+  const configured = String(env?.CASIMIR_MCP_HTTP_TOKEN || '').trim();
+  return configured || crypto.randomBytes(24).toString('hex');
+}
+
+export function validateNavigationUrl(value) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) {
+    throw new TypeError('Navigation URL must be a non-empty string');
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new TypeError('Navigation URL is not a valid absolute URL');
+  }
+  if (!['http:', 'https:', 'casimir:'].includes(parsed.protocol)) {
+    throw new TypeError(
+      `Unsupported navigation URL scheme: ${parsed.protocol || '(none)'}`,
+    );
+  }
+  return raw;
+}
+
 const VEC3_SCHEMA = {
   type: 'array',
   items: { type: 'number' },
@@ -588,12 +633,13 @@ function validateAssetAudioUri(uri) {
 async function executeLegacyTool(name, args) {
   switch (name) {
     case 'casimir_open_scene': {
+      const url = validateNavigationUrl(args.url);
       if (args.mode) {
         await callCasimirPipe({ method: 'set_mode', mode: String(args.mode) });
       }
       const res = await callCasimirPipe({
         method: args.newTab ? 'open_tab' : 'navigate',
-        url: String(args.url),
+        url,
       });
       return textResult(res);
     }
@@ -818,12 +864,14 @@ async function executeDirectorTool(name, args) {
       }
       if (args.includeTelemetry === true) {
         const [pageTelemetry, hostStatus] = await Promise.all([
-          bridge.getRuntimeTelemetry(30000).catch((error) => ({
-            health: null,
-            page: null,
-            jolt: null,
-            error: String(error?.message || error),
-          })),
+          preview.runtimeTelemetry
+            ? Promise.resolve(preview.runtimeTelemetry)
+            : bridge.getRuntimeTelemetry(30000).catch((error) => ({
+              health: null,
+              page: null,
+              jolt: null,
+              error: String(error?.message || error),
+            })),
           callCasimirPipe({ method: 'status' }).catch((error) => ({
             error: String(error?.message || error),
           })),
@@ -1032,14 +1080,55 @@ export function startStdioServer() {
   return { shutdown };
 }
 
-export function startHttpServer(port = 3190, host = '127.0.0.1') {
+export function startHttpServer(
+  port = 3190,
+  host = '127.0.0.1',
+  options = {},
+) {
+  const configuredToken = String(
+    process.env.CASIMIR_MCP_HTTP_TOKEN || '',
+  ).trim();
+  const optionToken = String(options.token || '').trim();
+  const generatedToken = !configuredToken && !optionToken;
+  const accessToken =
+    optionToken || configuredToken || resolveHttpAccessToken(process.env);
+  const logAccessToken = options.logToken === true ||
+    (generatedToken && options.logToken !== false);
+  const requestIsAuthorized = (req) => {
+    const header = req.headers.authorization;
+    if (typeof header !== 'string' ||
+        header.slice(0, 7).toLowerCase() !== 'bearer ') {
+      return false;
+    }
+    const supplied = Buffer.from(header.slice(7));
+    const expected = Buffer.from(accessToken);
+    return supplied.length === expected.length &&
+      crypto.timingSafeEqual(supplied, expected);
+  };
   const server = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (!isAllowedHttpHost(req.headers.host)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+    const allowedOrigin = loopbackCorsOrigin(req.headers.origin);
+    if (allowedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Mcp-Session-Id',
+      'Authorization, Content-Type, Mcp-Session-Id',
     );
+    if (!requestIsAuthorized(req)) {
+      res.writeHead(401, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'WWW-Authenticate': 'Bearer',
+      });
+      res.end('Unauthorized');
+      return;
+    }
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
@@ -1084,8 +1173,17 @@ export function startHttpServer(port = 3190, host = '127.0.0.1') {
     res.writeHead(404);
     res.end('Not Found');
   });
-  return new Promise((resolve) => {
-    server.listen(port, host, () => resolve(server));
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.off('error', reject);
+      if (logAccessToken) {
+        process.stderr.write(
+          `[casimir-mcp] HTTP bearer token: ${accessToken}\n`,
+        );
+      }
+      resolve(server);
+    });
   });
 }
 

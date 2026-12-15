@@ -2226,6 +2226,7 @@ export class SceneSyncBridge {
         scratchMatrices: null,
         effectiveMatrices: null,
         boneCount: 0,
+        bindMatrixInitialized: false,
         matricesReady: false,
       };
       this._skinObjectCache.set(object, runtime);
@@ -2235,9 +2236,15 @@ export class SceneSyncBridge {
       runtime.bindInverseSnapshot = new Float32Array(16);
     }
     const hasBind = bind?.length === 16 && bindInverse?.length === 16;
+    const bindChanged = hasBind && (
+      !runtime.bindMatrixInitialized ||
+      !matrixEqual(runtime.bindSnapshot, bind) ||
+      !matrixEqual(runtime.bindInverseSnapshot, bindInverse)
+    );
     if (hasBind) {
       runtime.bindSnapshot.set(bind);
       runtime.bindInverseSnapshot.set(bindInverse);
+      runtime.bindMatrixInitialized = true;
     }
     if (runtime.scratchMatrices?.length !== source.length) {
       runtime.scratchMatrices = new Float32Array(source.length);
@@ -2283,7 +2290,12 @@ export class SceneSyncBridge {
     const requiredBytes = Math.max(64, boneMatrices.byteLength);
     const changed =
       !runtime.matricesReady || !matrixEqual(boneMatrices, scratchMatrices);
-    if (!runtime.boneBuffer || runtime.boneCapacityBytes < requiredBytes) {
+    const replaceBoneBuffer =
+      runtime.boneBuffer &&
+      (runtime.boneCapacityBytes < requiredBytes ||
+       runtime.boneCount !== boneCount ||
+       bindChanged);
+    if (!runtime.boneBuffer || replaceBoneBuffer) {
       if (runtime.boneBuffer) {
         this._destroyTrackedResource(runtime.boneBuffer);
       }
@@ -4496,11 +4508,7 @@ export class SceneSyncBridge {
         if (!entry.isDeformedMesh) continue;
         if (dispatchedObjects.has(entry.object)) continue;
         const base = geometryTables.unique.get(entry.geometry);
-        const deformedBlas = this._deformedBlasCache.get(entry.trackingKey);
-        if (!base ||
-            geometryTables.newBlasEntries.has(entry.object) ||
-            (deformedBlas &&
-             Number(deformedBlas.readyFrame || 0) > this._frameIndex)) {
+        if (!base) {
           continue;
         }
         dispatchedObjects.add(entry.object);
@@ -4522,10 +4530,38 @@ export class SceneSyncBridge {
         morphActiveMeshCount +=
           entry.isMorphTargetMesh && morphActive ? 1 : 0;
         activeByBuffer[parity] = skinned || morphActive;
-        const indexCount = entry.geometry.cpu.indices.length;
         const morphData = entry.morph?.morphData ??
           entry.geometry.cpu.morphData;
         const morphTargetCount = entry.morph?.targetCount ?? 0;
+        const blasUpdates = [];
+        if (!geometryTables.newBlasEntries.has(entry.object)) {
+          for (const groupEntry of entries) {
+            if (groupEntry.object !== entry.object ||
+                !groupEntry.isDeformedMesh ||
+                !groupEntry.rtBlas) {
+              continue;
+            }
+            const groupBase = geometryTables.unique.get(groupEntry.geometry);
+            const groupBlas =
+              this._deformedBlasCache.get(groupEntry.trackingKey);
+            if (!groupBase ||
+                (groupBlas &&
+                 Number(groupBlas.readyFrame || 0) > this._frameIndex)) {
+              continue;
+            }
+            blasUpdates.push({
+              handle: groupEntry.rtBlas,
+              vertexBuffer: geometryTables.currentSkinnedVertexBuffer,
+              vertexByteOffset: groupEntry.deformedVertexBase * 48,
+              vertexCount: groupEntry.geometry.cpu.vertexCount,
+              vertexStride: 48,
+              indexBuffer: geometryTables.globalIndexBuffer,
+              indexByteOffset: groupBase.indexBase,
+              indexCount: groupEntry.geometry.cpu.indices.length,
+              geometryFlags: 0,
+            });
+          }
+        }
         skinningDispatches.push({
           entry,
           sourceBuffer: geometryTables.vertexBuffer,
@@ -4553,17 +4589,8 @@ export class SceneSyncBridge {
           boneCount: entry.skin?.boneCount ?? 0,
           instanceIndex: entry.instanceIndex,
           blas: entry.rtBlas ?? null,
-          blasUpdate: entry.rtBlas ? {
-            handle: entry.rtBlas,
-            vertexBuffer: geometryTables.currentSkinnedVertexBuffer,
-            vertexByteOffset: entry.deformedVertexBase * 48,
-            vertexCount: entry.geometry.cpu.vertexCount,
-            vertexStride: 48,
-            indexBuffer: geometryTables.globalIndexBuffer,
-            indexByteOffset: base.indexBase,
-            indexCount,
-            geometryFlags: 0,
-          } : null,
+          blasUpdate: blasUpdates[0] ?? null,
+          blasUpdates,
         });
       }
     }
@@ -5835,6 +5862,9 @@ export class SceneSyncBridge {
             }
           } else {
             entry.changed = false;
+            if (!matrixEqual(entry.prevModelMatrix, entry.world)) {
+              entry.prevModelMatrix.set(entry.world);
+            }
           }
           if (updateColors) {
             entry.instanceColor = encodeInstanceColor(

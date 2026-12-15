@@ -361,15 +361,25 @@ export class CasimirPhysicsWorld {
         state.position[1],
         state.position[2],
       );
-      const yaw = Math.atan2(desiredVelocity[0], desiredVelocity[2]);
-      const halfYaw = yaw * 0.5;
-      setQuaternion(
-        mesh.quaternion,
-        0,
-        Math.sin(halfYaw),
-        0,
-        Math.cos(halfYaw),
+      const horizontalSpeed = Math.hypot(
+        Number(desiredVelocity[0]) || 0,
+        Number(desiredVelocity[2]) || 0,
       );
+      let qx = Number(mesh.quaternion?.x) || 0;
+      let qy = Number(mesh.quaternion?.y) || 0;
+      let qz = Number(mesh.quaternion?.z) || 0;
+      let qw = Number.isFinite(Number(mesh.quaternion?.w))
+        ? Number(mesh.quaternion.w)
+        : 1;
+      if (horizontalSpeed > 1e-6) {
+        const yaw = Math.atan2(desiredVelocity[0], desiredVelocity[2]);
+        const halfYaw = yaw * 0.5;
+        qx = 0;
+        qy = Math.sin(halfYaw);
+        qz = 0;
+        qw = Math.cos(halfYaw);
+        setQuaternion(mesh.quaternion, qx, qy, qz, qw);
+      }
       if (typeof mesh.updateMatrixWorld === 'function') {
         mesh.updateMatrixWorld(true);
       } else {
@@ -378,10 +388,10 @@ export class CasimirPhysicsWorld {
           state.position[0],
           state.position[1],
           state.position[2],
-          0,
-          Math.sin(halfYaw),
-          0,
-          Math.cos(halfYaw),
+          qx,
+          qy,
+          qz,
+          qw,
         );
       }
     }

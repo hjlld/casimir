@@ -69,6 +69,11 @@ export interface CasimirMcpServerHandle {
   shutdown(): Promise<void>;
 }
 
+export interface CasimirMcpHttpOptions {
+  token?: string;
+  logToken?: boolean;
+}
+
 export const PUBLIC_TOOLS: readonly CasimirMcpTool[];
 
 export function executeTool(
@@ -85,6 +90,14 @@ export function startStdioServer(): CasimirMcpServerHandle;
 export function startHttpServer(
   port?: number,
   host?: string,
+  options?: CasimirMcpHttpOptions,
 ): Promise<unknown>;
 
 export function closeMcpRuntime(): Promise<void>;
+
+export function isAllowedHttpHost(value: unknown): boolean;
+export function loopbackCorsOrigin(value: unknown): string | null;
+export function resolveHttpAccessToken(
+  env?: Record<string, string | undefined>,
+): string;
+export function validateNavigationUrl(value: unknown): string;

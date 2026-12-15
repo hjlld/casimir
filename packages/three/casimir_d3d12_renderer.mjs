@@ -10157,23 +10157,26 @@ export class CasimirD3D12Renderer {
       this._lastRecordedPassStats.skinningDispatches++;
     }
     for (const skinning of skinningDispatches) {
-      if (!skinning.blasUpdate) continue;
-      if (binary) {
-        this._writer.updateBlas(skinning.blasUpdate);
-      } else {
-        const update = skinning.blasUpdate;
-        encoder.updateBLAS(update.handle, {
-          vertexBuffer: update.vertexBuffer,
-          vertexByteOffset: update.vertexByteOffset,
-          vertexCount: update.vertexCount,
-          vertexStride: update.vertexStride,
-          indexBuffer: update.indexBuffer,
-          indexByteOffset: update.indexByteOffset,
-          indexCount: update.indexCount,
-          geometryFlags: update.geometryFlags,
-        });
+      const updates = skinning.blasUpdates ?? (
+        skinning.blasUpdate ? [skinning.blasUpdate] : []
+      );
+      for (const update of updates) {
+        if (binary) {
+          this._writer.updateBlas(update);
+        } else {
+          encoder.updateBLAS(update.handle, {
+            vertexBuffer: update.vertexBuffer,
+            vertexByteOffset: update.vertexByteOffset,
+            vertexCount: update.vertexCount,
+            vertexStride: update.vertexStride,
+            indexBuffer: update.indexBuffer,
+            indexByteOffset: update.indexByteOffset,
+            indexCount: update.indexCount,
+            geometryFlags: update.geometryFlags,
+          });
+        }
+        this._lastRecordedPassStats.blasRefits++;
       }
-      this._lastRecordedPassStats.blasRefits++;
     }
     if (captureMotionDiagnostics) {
       const descriptor = {

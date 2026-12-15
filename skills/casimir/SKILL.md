@@ -273,6 +273,52 @@ PCM plus 32-bit float WAV. Fetch only an authorized `casimir-asset://` WAV.
 For Jolt, use one world, a fixed `1/60` step, one `syncTransforms()` per frame,
 and reusable batched TypedArray buffers.
 
+### Jolt JavaScript bridge
+
+Use `@casimir-gpu/jolt-physics` directly for rigid bodies and characters, and
+use `CasimirPhysicsWorld` from `@casimir-gpu/three/physics_bridge` when physics
+must mirror Three.js objects. Check `isNative` to report acceleration status;
+the browser fallback keeps the same API and lifecycle.
+
+```js
+import { requestCasimirPhysics } from '@casimir-gpu/jolt-physics';
+
+const physics = requestCasimirPhysics();
+const world = physics.createWorld({ maxBodies: 256 });
+const origins = new Float32Array(12);
+const directions = new Float32Array(12);
+const distances = new Float32Array(4);
+const bodyIds = new Uint32Array(4);
+const hits = new Float32Array(32);
+
+function fixedStep() {
+  world.step(1 / 60);
+  world.raycastBatch(origins, directions, distances, bodyIds, hits);
+}
+// Destroy bodies and the world when leaving the scene.
+```
+
+Reuse one buffer per role. Supplied raycast outputs must cover the full ray
+count (`bodyIds`: rays, `hits`: eight floats per ray, `distances`: rays); a short
+buffer throws `RangeError`. Character updates preserve the previous horizontal
+facing when desired velocity is nearly zero. Keep simulation timesteps
+independent of render timing so interactive and offline runs agree.
+
+### PIX profiling MCP
+
+`casimir-pix-mcp` exposes `pix_check_environment`,
+`pix_capture_timing`, `pix_capture_gpu_events`, and
+`pix_query_timing_passes`. Prefer the offline query after a capture exists.
+Live capture may trigger a Windows UAC prompt: use it only with explicit user
+authorization, and never automate UAC approval in tests or agent loops.
+Automated regression runs should use offline captures or pre-authorized
+non-elevated tooling, and must leave no `pixtool` processes behind.
+
+Outputs and capture inputs stay inside the configured `CAPTURE_DIR`. Launch
+mode accepts only an existing `Casimir.exe` or `cu_browser.exe` from approved
+repository/install locations. Query tools inspect timing metadata only and do
+not require viewing screenshots or texture images.
+
 ### 11 director MCP tools
 
 Start Casimir with `--remote-debugging-port=19222`, then use:
