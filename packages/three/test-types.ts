@@ -1,15 +1,18 @@
 import {
   CasimirD3D12Renderer,
   CasimirDirectorStage,
+  CasimirComputePass,
   CasimirHLSLMaterial,
   CasimirMeshletAsset,
   CasimirMeshletMesh,
   CasimirNodeMaterial,
   CasimirRaycaster,
+  CasimirStorageBuffer,
   NativeMaterialBridge,
   CasimirOfflineExporter,
   CasimirPhysicsWorld,
   CasimirThreePipeline,
+  CasimirVideoTexture,
   BinaryFrameCommandWriter,
   ChromeUnlimitedThreeAdapter,
   DirectStorageLoader,
@@ -77,6 +80,31 @@ const renderer = new CasimirD3D12Renderer({
   presentationContext: 'auto',
   giMode: 'auto',
 });
+const storageBuffer = new CasimirStorageBuffer(
+  new Float32Array(64),
+  { itemSize: 4, vertex: true, label: 'simulation state' },
+);
+const computePass = new CasimirComputePass({
+  hlsl: '[numthreads(1, 1, 1)] void CSMain() {}',
+  entryPoint: 'CSMain',
+  target: 'cs_6_6',
+  workgroups: [8, 1, 1],
+  constants: new Uint32Array([1, 2, 3]),
+  uavs: [storageBuffer],
+});
+computePass.setBindings({ uavs: [storageBuffer] });
+const computeQueued: boolean = renderer.compute(computePass);
+const computeQueuedAsync: boolean = renderer.computeAsync(computePass, {
+  workgroups: [4, 1, 1],
+});
+const videoTexture = new CasimirVideoTexture(
+  'casimir-asset://media/screen.mp4',
+  { loop: true, autoplay: true, muted: true, name: 'screen video' },
+);
+const videoDescriptorIndex: number = videoTexture.getDescriptorIndex();
+void computeQueued;
+void computeQueuedAsync;
+void videoDescriptorIndex;
 const initPromise: Promise<CasimirD3D12Renderer> = renderer.init();
 const backend: CasimirPresentationBackend = renderer.presentationBackend;
 void initPromise;

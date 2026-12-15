@@ -14,7 +14,8 @@
   handles remain safe no-op objects.
 - `@casimir-gpu/three`: Tier 2 structural Three.js bridge. It includes
   `CasimirD3D12Renderer`, `CasimirPhysicsWorld`, `CasimirOfflineExporter`,
-  WAV visemes, and `CasimirDirectorStage`.
+  WAV visemes, `CasimirDirectorStage`, native compute, meshlets/ray tracing,
+  and hardware video textures.
 - `@casimir-gpu/mcp`: Zero-dependency MCP `2024-11-05` server. It connects to
   Casimir through a Named Pipe and, for director tools, CDP at
   `http://127.0.0.1:19222`.
@@ -24,6 +25,29 @@ returns one authoritative snapshot containing `isNative`,
 `presentationBackend`, `dxrActive`, `activeDxrPasses`, `rendererErrorSeq`,
 `physicsErrorSeq`, and `consoleErrors`. DXR activity is derived from active GPU
 passes, including `RayTracing_Lighting`.
+
+## Three.js waves 1–4
+
+- Wave 1: `CasimirD3D12Renderer`, `/renderer`, renderer/GPU parity,
+  WebGPU presentation, and explicit safe fallback.
+- Wave 2: `/materials`, `/tsl`, native materials and HLSL interoperability.
+- Wave 3: `/meshlet`, `/raytracing`, `CasimirMeshletMesh`, `CasimirRaycaster`,
+  and native D3D12 ray tracing.
+- Wave 4: `/compute`, `/video`, `CasimirStorageBuffer`,
+  `CasimirComputePass`, and `CasimirVideoTexture`.
+
+Native-first compute is for real GPU workloads: particles, boids, cloth,
+fluid, procedural simulation, and custom post-processing. `CasimirComputePass`
+supports fixed SRV/UAV slots, SM 6.6 Bindless constants, indirect compute, and
+async-queue dispatch with `queueSignal`/`queueWait`. Meshlet geometry culling
+does not use compute emulation; it stays on the native D3D12 AS + MS path.
+
+All Wave 4 modules are safe to import and construct in Node and standard
+browsers. Check `renderer.isNative` and `gpu.isNative`; `renderer.compute()` and
+`renderer.computeAsync()` return `false` without a native host.
+`CasimirVideoTexture` accepts mounted `casimir-asset://` URIs and exposes the
+NVDEC frame as a direct Bindless SRV for PBR materials, with no CPU readback or
+staging copy.
 
 ## Safe capability pattern
 
@@ -203,10 +227,14 @@ copyrighted models, textures, music, voices, or fonts.
 - `samples/04_character_raycast.html`
 - `samples/05_offline_4k60_av_export.html`
 - `samples/06_director_one_shot.html`
+- `samples/07_three_native_starter.html`
+- `samples/08_tsl_and_hlsl_materials.html`
+- `samples/09_meshlet_and_raycaster.html`
+- `samples/10_compute_and_video_texture.html`
 
-Load them as `casimir://open-sdk/samples/<file>`. Every sample is at most 100
-physical lines and exposes `window.__sample` with frame, error, and readiness
-metadata.
+Load them as `casimir://open-sdk/samples/<file>`. Keep samples focused on one
+workflow; pages used by automation should expose `window.__sample` with frame,
+error, and readiness metadata.
 
 ## Package entry points
 

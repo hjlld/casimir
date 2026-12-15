@@ -10,6 +10,10 @@ Dual-licensed under MIT OR Apache-2.0.
 ## Features
 
 - `CasimirD3D12Renderer` for native D3D12 rendering and WebGPU presentation.
+- `CasimirStorageBuffer` and `CasimirComputePass` for native particle, boid,
+  cloth, fluid, procedural simulation, and custom post-processing workloads.
+- `CasimirVideoTexture` for hardware-decoded NVDEC video bound directly as a
+  zero-copy PBR material texture.
 - Transparent multi-primitive GLB scene synchronization with per-material
   draws, shared skeletons, static instances, and BLAS refits.
 - `getRuntimeHealth()` with authoritative DXR pass and error-sequence data.
@@ -68,6 +72,65 @@ snapshot. The result uses active GPU passes as the authority for `dxrActive`.
 
 Call `await renderer.init()` before the first render so the renderer can choose
 the native WebGPU presentation shell when it is available.
+
+## Wave 1–4 Surface
+
+| Wave | Public surface | Native path |
+| :--- | :--- | :--- |
+| 1 | `CasimirD3D12Renderer`, `createCasimirRenderer`, runtime parity | D3D12 renderer and WebGPU presentation, with safe fallback |
+| 2 | `materials`, TSL, and HLSL material bridges | Native material and shader integration |
+| 3 | `meshlet`, `raytracing` | Native D3D12 AS + MS culling and meshlets, DXR ray tracing |
+| 4 | `compute`, `video` | True GPU compute and hardware NVDEC video textures |
+
+Geometry culling and meshlets use the native D3D12 amplification/mesh-shader
+path in `CasimirMeshletMesh`; they are not compute-emulated. Storage buffers
+and compute passes are for actual GPU compute and async-compute workloads.
+Import the focused entry points with `@casimir-gpu/three/compute` and
+`@casimir-gpu/three/video`, or from `@casimir-gpu/three`.
+
+## Native Compute and Hardware Video
+
+```js
+import {
+  CasimirComputePass,
+  CasimirStorageBuffer,
+  CasimirVideoTexture,
+} from '@casimir-gpu/three';
+import { requestCasimirGpuDevice } from '@casimir-gpu/gpu';
+
+const gpu = requestCasimirGpuDevice();
+if (renderer.isNative && gpu.isNative) {
+  const state = new CasimirStorageBuffer(new Float32Array(4096 * 4), {
+    gpu,
+    itemSize: 4,
+    vertex: true,
+  });
+  const pass = new CasimirComputePass({
+    hlsl,
+    bindless: false,
+    workgroups: [64, 1, 1],
+    uavs: [state],
+  });
+  renderer.compute(pass);
+
+  const screen = new CasimirVideoTexture(
+    'casimir-asset://media/screen.mp4',
+    { gpu, loop: true, autoplay: true, muted: true },
+  );
+  pbrMaterial.map = screen;
+}
+```
+
+`CasimirComputePass` supports fixed SRV/UAV slots, SM 6.6 Bindless descriptor
+indices through `constants`, indirect dispatch, and explicit async-queue
+fences. `renderer.computeAsync()` selects the async queue; pass
+`{ prepass: true }` to record it into the renderer's next native prepass.
+`CasimirVideoTexture` validates mounted `casimir-asset://` URIs and resolves
+its native Bindless SRV without CPU readback or a staging copy.
+
+All Wave 4 modules are safe to import and construct in Node and standard
+browsers. Check `renderer.isNative` or `gpu.isNative` before scheduling native
+work; `compute()` and `computeAsync()` return `false` on the fallback path.
 
 ## Director and Physics
 

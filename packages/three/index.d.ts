@@ -4,6 +4,10 @@ import type {
   CasimirTextureResource,
 } from '../gpu/index.js';
 import type {
+  CasimirComputeOverrides,
+  CasimirComputePass,
+} from './compute/index.js';
+import type {
   CasimirPhysics as AtomicCasimirPhysics,
   CasimirPhysicsBodyDesc as AtomicBodyDesc,
   CasimirPhysicsBodyId,
@@ -1802,6 +1806,14 @@ export class CasimirD3D12Renderer {
   readonly nativeCubeCameraSupported: boolean;
   readonly info: CasimirRendererInfo;
   readonly capabilities: CasimirRendererCapabilities;
+  compute(
+    pass: CasimirComputePass,
+    overrides?: CasimirComputeOverrides,
+  ): boolean;
+  computeAsync(
+    pass: CasimirComputePass,
+    overrides?: CasimirComputeOverrides,
+  ): boolean;
   clippingPlanes: readonly unknown[];
   localClippingEnabled: boolean;
   readonly exposureEv100: number;
@@ -2467,3 +2479,5 @@ export class CasimirEffectComposer {
 }
 
 export { CasimirEffectComposer as EffectComposer };
+export * from './compute/index.js';
+export * from './video/index.js';

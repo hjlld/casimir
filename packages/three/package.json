@@ -26,6 +26,14 @@
       "types": "./raytracing/index.d.ts",
       "default": "./raytracing/index.mjs"
     },
+    "./compute": {
+      "types": "./compute/index.d.ts",
+      "default": "./compute/index.mjs"
+    },
+    "./video": {
+      "types": "./video/index.d.ts",
+      "default": "./video/index.mjs"
+    },
     "./loader": {
       "types": "./index.d.ts",
       "default": "./direct_storage_loader.mjs"
@@ -58,6 +66,8 @@
   "files": [
     "*.mjs",
     "batched_mesh.d.ts",
+    "compute/*.mjs",
+    "compute/*.d.ts",
     "tier_a_capability_manifest.json",
     "index.d.ts",
     "materials/*.mjs",
@@ -71,6 +81,8 @@
     "sync/*.mjs",
     "tsl/*.mjs",
     "tsl/index.d.ts",
+    "video/*.mjs",
+    "video/*.d.ts",
     "README.md"
   ],
   "homepage": "https://casimir.graphics",

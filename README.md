@@ -17,7 +17,7 @@ known limitations.
 | :--- | :--- | :--- | :--- |
 | `@casimir-gpu/gpu` | 0.1.0-alpha.2 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
 | `@casimir-gpu/sdk` | 0.1.0-alpha.2 | `packages/sdk/index.mjs` | Track 2 scene, mounts, health diagnostics and graphics level control |
-| `@casimir-gpu/three` | 0.1.0-alpha.2 | `packages/three/index.mjs` | Native Three.js renderer, packed-asset loader, scene bridge, and TSL subset |
+| `@casimir-gpu/three` | 0.1.0-alpha.2 | `packages/three/index.mjs` | Native Three.js renderer, materials, meshlets/ray tracing, compute, video textures, and TSL |
 | `@casimir-gpu/mcp` | 0.1.0-alpha.2 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
 | `packages/asset-plugin-abi` | n/a | `protocol.md`, `asset_plugin_rpc.schema.json` | JSON-RPC v2 stdio subprocess protocol plus `.cmeshpack` / `.ctexpack` format headers for local archive importers |
 
@@ -25,6 +25,27 @@ The alpha packages are published under npm's `alpha` tag. Import from this repos
 `import { requestCasimirGpuDevice } from './open_sdk/packages/gpu/index.mjs'`.
 Inside Casimir, pages can import over the app protocol:
 `import { CasimirD3D12Renderer } from 'casimir://open-sdk/packages/three/index.mjs'`.
+
+### Three.js SDK waves
+
+| Wave | Entry | Scope |
+| :--- | :--- | :--- |
+| 1 | `@casimir-gpu/three`, `/renderer` | `CasimirD3D12Renderer`, renderer/GPU parity, WebGPU presentation, explicit fallback |
+| 2 | `@casimir-gpu/three/materials`, `/tsl` | Native materials, TSL nodes, and HLSL material bridges |
+| 3 | `@casimir-gpu/three/meshlet`, `/raytracing` | Native D3D12 AS + MS meshlets and ray tracing; `CasimirRaycaster` |
+| 4 | `@casimir-gpu/three/compute`, `/video` | `CasimirStorageBuffer`, `CasimirComputePass`, and NVDEC `CasimirVideoTexture` |
+
+The native-first rule is deliberate: storage buffers and compute passes are
+for genuine GPU compute such as particles, boids, cloth, fluid, simulation,
+and post-processing. Geometry culling and meshlets use native D3D12 AS + MS
+through `CasimirMeshletMesh`; they are not compute-emulated. Wave 4 objects
+remain safe to import and construct in Node or a standard browser. Gate native
+work with `renderer.isNative` / `gpu.isNative`; fallback compute calls return
+`false`.
+
+See [`packages/three/README.md`](packages/three/README.md) for the Wave 4 API
+and [`samples/10_compute_and_video_texture.html`](samples/10_compute_and_video_texture.html)
+for a native GPU wave simulation and PBR hardware-video screen.
 
 ## Running environment
 

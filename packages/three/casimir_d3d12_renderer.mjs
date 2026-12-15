@@ -3584,6 +3584,40 @@ export class CasimirD3D12Renderer {
       ?.resolveEnvironmentTexture(texture) ?? null;
   }
 
+  compute(pass, overrides = {}) {
+    if (!this.isNative || this._disposed || !this._gpu ||
+        (typeof pass?.record !== 'function' &&
+          typeof pass?.dispatch !== 'function')) {
+      return false;
+    }
+    const { prepass = false, ...recordOverrides } = overrides || {};
+    if (typeof pass.ensurePipeline === 'function') {
+      pass.ensurePipeline(this._gpu);
+    }
+    if (prepass === true) {
+      this._pendingPrepassOps.push({
+        op: 'casimirComputePass',
+        pass,
+        overrides: recordOverrides,
+      });
+      this._prepassEnqueueCount++;
+      return true;
+    }
+    if (typeof pass.dispatch === 'function') {
+      return pass.dispatch(this._gpu, recordOverrides) === true;
+    }
+    const encoder = this._gpu.createCommandEncoder();
+    pass.record(encoder, this._gpu, recordOverrides);
+    return encoder.submit(true) === true;
+  }
+
+  computeAsync(pass, overrides = {}) {
+    return this.compute(pass, {
+      ...(overrides || {}),
+      asyncQueue: true,
+    });
+  }
+
   createPmremGenerator(options = {}) {
     this._pmremGenerator ??= new CasimirPMREMGenerator(this, options);
     return this._pmremGenerator;
@@ -7925,7 +7959,18 @@ export class CasimirD3D12Renderer {
       }
     }
     for (const op of prepassOps) {
-      if (op.op === 'dispatchCompute') {
+      if (op.op === 'casimirComputePass') {
+        if (binary && op.overrides?.asyncQueue === true) {
+          throw new Error(
+            'Async compute prepasses require the live native command encoder',
+          );
+        }
+        op.pass.record(
+          binary ? this._writer : encoder,
+          this._gpu,
+          op.overrides,
+        );
+      } else if (op.op === 'dispatchCompute') {
         const descriptor = {
           pipeline: op.pipeline,
           srvs: op.srvs ?? [],

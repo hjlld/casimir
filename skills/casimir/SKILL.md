@@ -118,6 +118,11 @@ Call `commit()` after the scene changes, not every frame. Call `deactivate()` wh
 
 ## 4. Author with `@casimir-gpu/three` or an engine adapter
 
+The package surface is split into Wave 1 renderer/runtime parity, Wave 2
+`materials` + `tsl`, Wave 3 `meshlet` + `raytracing`, and Wave 4 `compute` +
+`video`. Each focused subpath is exported from `@casimir-gpu/three`; use the
+root import when one page combines several waves.
+
 ### New Three.js pages (recommended): `CasimirD3D12Renderer` + WebGPU presentation shell
 
 When building a new Three.js page for Casimir, **prefer `CasimirD3D12Renderer` with the WebGPU
@@ -146,6 +151,57 @@ requestAnimationFrame(animate);
 - Verify `renderer.presentationBackend === 'webgpu'` (or `stats.presentationBackend`) on Casimir so
   the page stays on the native D3D12 top-down path without a D3D12-to-D3D11 bridge.
 - Reference template: `casimir://examples/18_three_webgpu_native_renderer.html`.
+
+### Native compute and hardware video (Wave 4)
+
+Use the focused `@casimir-gpu/three/compute` and `@casimir-gpu/three/video`
+entry points, or import from the package root:
+
+```js
+import * as THREE from 'three';
+import { requestCasimirGpuDevice } from '@casimir-gpu/gpu';
+import {
+  CasimirComputePass,
+  CasimirStorageBuffer,
+  CasimirVideoTexture,
+} from '@casimir-gpu/three';
+
+const gpu = requestCasimirGpuDevice();
+const hlsl = `
+  RWStructuredBuffer<float4> State : register(u0);
+  [numthreads(64, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { }
+`;
+const pbrMaterial = new THREE.MeshStandardMaterial();
+if (renderer.isNative && gpu.isNative) {
+  const state = new CasimirStorageBuffer(new Float32Array(1024 * 4), {
+    gpu, itemSize: 4, vertex: true,
+  });
+  const pass = new CasimirComputePass({
+    hlsl, bindless: false, workgroups: [16, 1, 1], uavs: [state],
+  });
+  renderer.compute(pass); // or renderer.computeAsync(pass)
+
+  const video = new CasimirVideoTexture('casimir-asset://media/screen.mp4', {
+    gpu, loop: true, autoplay: true, muted: true,
+  });
+  pbrMaterial.map = video;
+}
+```
+
+`CasimirStorageBuffer` and `CasimirComputePass` are for true GPU compute:
+particles, boids, cloth, fluid, procedural simulation, and custom
+post-processing. Fixed-slot bindings and SM 6.6 Bindless descriptor indices are
+supported, as are indirect compute and async compute with explicit
+`queueSignal` / `queueWait` fences. Use `{ prepass: true }` to place a dispatch
+in the renderer's native prepass.
+
+Geometry culling and meshlets are native-first D3D12 AS + MS work through
+`CasimirMeshletMesh`; do not replace them with compute-emulated meshlets.
+Wave 4 imports remain safe in Node and standard browsers. Guard native work
+with `renderer.isNative` / `gpu.isNative`; fallback compute methods return
+`false`. `CasimirVideoTexture` requires an authorized `casimir-asset://` URI in
+native mode and binds its hardware-decoded NVDEC frame directly as a Bindless
+SRV, without CPU pixels or a staging copy.
 
 ### Existing WebGL2 Three.js scenes (compatibility pipeline)
 

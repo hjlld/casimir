@@ -1798,6 +1798,21 @@ export class StandardTextureUploadCache {
 
   _rgba(texture, colorTexture = false) {
     if (!texture || this._disposed) return null;
+    if (texture.isCasimirVideoTexture === true) {
+      const resource = texture.ensureGpu(this.gpu);
+      if (!resource) return null;
+      return {
+        gpuTexture: resource,
+        srv: Number(
+          this.gpu.getDescriptorIndex(resource, 'srv'),
+        ) >>> 0,
+        width: Math.max(1, Math.trunc(Number(texture.width) || 1)),
+        height: Math.max(1, Math.trunc(Number(texture.height) || 1)),
+        version: `native-video:${Number(texture.version) || 0}`,
+        external: true,
+        videoTexture: true,
+      };
+    }
     const external = texture.__casimirExternalColor;
     if (external && (Number(external.srv) >>> 0) !== 0) {
       return {

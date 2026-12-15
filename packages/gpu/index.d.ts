@@ -741,12 +741,18 @@ export interface CasimirVideoColorMetadata {
 
 /** Hardware video frame decode descriptor. */
 export interface CasimirVideoTextureDescriptor {
-  /** Output width in pixels. */
-  width: number;
-  /** Output height in pixels. */
-  height: number;
+  /** Requested output width; zero uses the decoded stream dimensions. */
+  width?: number;
+  /** Requested output height; zero uses the decoded stream dimensions. */
+  height?: number;
   /** Zero-based decoded frame index. Defaults to 0. */
   frameIndex?: number;
+  /** Whether native playback loops at the end of the media stream. */
+  loop?: boolean;
+  /** Whether playback starts when the native decoder becomes ready. */
+  autoplay?: boolean;
+  /** Whether the decoded stream is silent. Defaults to true. */
+  muted?: boolean;
   /** Optional HDR metadata retained by the JS texture wrapper. */
   colorMetadata?: CasimirVideoColorMetadata;
 }

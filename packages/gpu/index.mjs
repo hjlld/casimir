@@ -447,12 +447,21 @@ export function requestCasimirGpuDevice() {
     },
 
     createVideoTexture(assetUri, desc = {}) {
+      const descriptor = {
+        width: desc.width || 0,
+        height: desc.height || 0,
+        frameIndex: desc.frameIndex || 0,
+      };
+      if (desc.loop !== undefined) descriptor.loop = desc.loop === true;
+      if (desc.autoplay !== undefined) {
+        descriptor.autoplay = desc.autoplay === true;
+      }
+      if (desc.muted !== undefined) descriptor.muted = desc.muted === true;
+      if (desc.colorMetadata !== undefined) {
+        descriptor.colorMetadata = desc.colorMetadata;
+      }
       const h = raw && typeof raw.createVideoTexture === 'function'
-        ? raw.createVideoTexture(String(assetUri || ''), {
-            width: desc.width || 0,
-            height: desc.height || 0,
-            frameIndex: desc.frameIndex || 0,
-          })
+        ? raw.createVideoTexture(String(assetUri || ''), descriptor)
         : 0;
       return {
         ...makeResource(raw, 'texture', h),
