@@ -1,3 +1,5 @@
+import { CASIMIR_GPU_USAGE } from '../gpu/index.mjs';
+
 const GLSL_VERSION_PATTERN = /^\s*#version[^\n]*(?:\n|$)/gm;
 
 const STANDARD_UNIFORMS = Object.freeze({
@@ -938,6 +940,43 @@ function typedArrayBytes(value) {
   return null;
 }
 
+function bytesEqual(left, right) {
+  if (left === right) return true;
+  if (!left || !right || left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+function constantBuffersForReflection(reflection) {
+  const constantBuffers = reflection?.constantBuffers;
+  if (Array.isArray(constantBuffers) && constantBuffers.length > 0) {
+    return constantBuffers;
+  }
+  const cbuffers = reflection?.cbuffers;
+  if (Array.isArray(cbuffers) && cbuffers.length > 0) return cbuffers;
+  return constantBuffers ?? cbuffers ?? [];
+}
+
+function activeCbvSlots(record) {
+  const slots = [];
+  for (const [baseSlot, reflection] of [
+    [0, record.vertexReflection],
+    [4, record.fragmentReflection],
+  ]) {
+    for (const cbuffer of constantBuffersForReflection(reflection)) {
+      const bindPoint = Number(cbuffer?.bindPoint);
+      if (!Number.isInteger(bindPoint) || bindPoint < 0 || bindPoint >= 2) {
+        continue;
+      }
+      const slot = baseSlot + bindPoint;
+      if (!slots.includes(slot)) slots.push(slot);
+    }
+  }
+  return slots.sort((left, right) => left - right);
+}
+
 export class CustomShaderBridge {
   constructor(gpu, options = {}) {
     this.gpu = gpu;
@@ -952,6 +991,8 @@ export class CustomShaderBridge {
     this._geometry = new WeakMap();
     this._webgpuRuntime = new WeakMap();
     this._lastNodeFrameId = -1;
+    this._modelViewScratch = new Float32Array(16);
+    this._normalScratch = new Float32Array(9);
     this.lastTranspilerBackend = 'none';
     this.diagnostics = [];
     this.stats = { customDrawCount: 0, customShaderMaterials: 0 };
@@ -1035,7 +1076,8 @@ export class CustomShaderBridge {
         } else {
           const resource = this.gpu.createBuffer({
             size: packed.bytes.byteLength,
-            usage: 4,
+            usage: CASIMIR_GPU_USAGE.VERTEX |
+              CASIMIR_GPU_USAGE.COPY_DST,
             data: packed.bytes,
           });
           buffer = {
@@ -1069,7 +1111,8 @@ export class CustomShaderBridge {
       if (!record.index || record.index.version !== version) {
         const resource = this.gpu.createBuffer({
           size: source.byteLength,
-          usage: 2,
+          usage: CASIMIR_GPU_USAGE.INDEX |
+            CASIMIR_GPU_USAGE.COPY_DST,
           data: new Uint8Array(source.buffer, source.byteOffset, source.byteLength),
         });
         record.index = {
@@ -1233,6 +1276,7 @@ export class CustomShaderBridge {
         }
         record.vertexReflection = vertexReflection;
         record.fragmentReflection = fragmentReflection;
+        record.activeCbvSlots = activeCbvSlots(record);
         const transpilerDiag = this.gpu.getLastShaderDiag?.();
         const backend = /^transpiler=([^;]+)/.exec(
           String(transpilerDiag?.message || ''),
@@ -1278,15 +1322,12 @@ export class CustomShaderBridge {
           this._pipelines.set(key, pipeline);
         }
         record.pipeline = pipeline;
-        record.uniformBuffers = Array.from({ length: 8 }, () =>
-          this.gpu.createBuffer({ size: 4096, usage: 0 }));
+        record.uniformBuffers = new Array(8).fill(null);
+        record.uniformBufferSnapshots = new Array(8).fill(null);
+        record.objectUniformBuffers = new WeakMap();
         if (webgpu) {
           record.webgpuSeedRuntime = {
-            cbvs: record.uniformBuffers.map((resource) => ({
-              resource,
-              handle: handleOf(resource),
-              byteLength: 4096,
-            })),
+            cbvs: new Array(8).fill(null),
             storage: new WeakMap(),
             bindings: null,
             readyAt: performance.now() + 100,
@@ -1307,17 +1348,22 @@ export class CustomShaderBridge {
 
   _packStageBuffers(record, uniforms, builtins) {
     // Slots 0..1 bind VS b0..b1; slots 4..5 bind PS b0..b1.
-    const buffers = Array.from({ length: 8 }, () => new Uint8Array(4096));
+    const buffers = new Array(8).fill(null);
     for (const [stageName, baseSlot, reflection, types] of [
       ['vertex', 0, record.vertexReflection, record.types.vertex],
       ['fragment', 4, record.fragmentReflection, record.types.fragment],
     ]) {
-      for (const cbuffer of reflection.cbuffers || []) {
-        if (cbuffer.bindPoint >= 2) continue;
+      for (const cbuffer of constantBuffersForReflection(reflection)) {
+        const bindPoint = Number(cbuffer.bindPoint);
+        if (!Number.isInteger(bindPoint) || bindPoint < 0 || bindPoint >= 2) {
+          continue;
+        }
+        const slot = baseSlot + bindPoint;
+        buffers[slot] ??= new Uint8Array(4096);
         const packed = packCbuffer(cbuffer, uniforms, {
           types, builtins: { ...builtins, ...builtins[stageName] },
         });
-        buffers[baseSlot + cbuffer.bindPoint].set(packed, 0);
+        buffers[slot].set(packed, 0);
       }
     }
     return buffers;
@@ -1372,58 +1418,79 @@ export class CustomShaderBridge {
     const paddedLength = Math.max(256, Math.ceil(bytes.byteLength / 256) * 256);
     let entry = runtime.cbvs[slot];
     if (!entry || entry.byteLength < paddedLength) {
+      const scratch = new Uint8Array(paddedLength);
+      scratch.set(bytes);
       const resource = this.gpu.createBuffer({
         size: paddedLength,
-        usage: 0,
+        usage: CASIMIR_GPU_USAGE.COPY_DST,
+        data: scratch,
       });
       entry = {
         resource,
         handle: handleOf(resource),
         byteLength: paddedLength,
+        scratch,
+        uploaded: new Uint8Array(scratch),
       };
       runtime.cbvs[slot] = entry;
       runtime.readyAt = Math.max(
         Number(runtime.readyAt || 0), performance.now() + 64);
+    } else {
+      entry.scratch.fill(0);
+      entry.scratch.set(bytes);
+      if (!bytesEqual(entry.uploaded, entry.scratch)) {
+        this.gpu.writeBuffer(entry.resource, 0, entry.scratch);
+        entry.uploaded.set(entry.scratch);
+      }
     }
-    const padded = new Uint8Array(paddedLength);
-    padded.set(bytes);
-    this.gpu.writeBuffer(entry.resource, 0, padded);
     return entry.handle;
   }
 
   _uploadWebGpuStorage(runtime, binding) {
     const attribute = binding.attribute;
     const raw = attribute?.array ?? binding.buffer ?? binding.value;
-    let bytes = typedArrayBytes(raw);
+    const bytes = typedArrayBytes(raw);
     if (!bytes?.byteLength) return 0;
     const size = Math.max(256, Math.ceil(bytes.byteLength / 256) * 256);
     let entry = runtime.storage.get(binding);
-    const version = `${Number(attribute?.version ?? binding.version ?? 0)}:` +
-      `${Number(attribute?.data?.version ?? 0)}:${bytes.byteLength}`;
+    const version = Number.isInteger(attribute?.version)
+      ? attribute.version
+      : Number.isInteger(binding?.version)
+        ? binding.version
+        : null;
     if (!entry || entry.byteLength < size) {
-      const padded = new Uint8Array(size);
-      padded.set(bytes);
+      const scratch = new Uint8Array(size);
+      scratch.set(bytes);
       const resource = this.gpu.createBuffer({
         size,
-        usage: 1,
-        data: padded,
+        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.COPY_DST,
+        data: scratch,
       });
       entry = {
         resource,
         handle: handleOf(resource),
         byteLength: size,
+        dataLength: bytes.byteLength,
         version,
+        scratch,
+        uploaded: new Uint8Array(scratch),
       };
       runtime.storage.set(binding, entry);
       runtime.readyAt = Math.max(
         Number(runtime.readyAt || 0), performance.now() + 64);
     } else {
-      // StorageBufferAttribute may be mutated in place without a version bump,
-      // so keep the same native buffer and refresh its contents every draw.
-      const padded = new Uint8Array(entry.byteLength);
-      padded.set(bytes);
-      this.gpu.writeBuffer(entry.resource, 0, padded);
+      const staticVersion = version !== null &&
+        entry.version === version &&
+        entry.dataLength === bytes.byteLength;
+      if (staticVersion) return entry.handle;
+      entry.scratch.fill(0);
+      entry.scratch.set(bytes);
+      if (!bytesEqual(entry.uploaded, entry.scratch)) {
+        this.gpu.writeBuffer(entry.resource, 0, entry.scratch);
+        entry.uploaded.set(entry.scratch);
+      }
       entry.version = version;
+      entry.dataLength = bytes.byteLength;
     }
     return entry.handle;
   }
@@ -1583,8 +1650,7 @@ export class CustomShaderBridge {
     const world = object.matrixWorld?.elements || new Float32Array(16);
     const view = camera.matrixWorldInverse?.elements || new Float32Array(16);
     const projection = camera.projectionMatrix?.elements || new Float32Array(16);
-    const matrix = (a, b) => {
-      const result = new Float32Array(16);
+    const matrix = (a, b, result) => {
       for (let column = 0; column < 4; column++) {
         for (let row = 0; row < 4; row++) {
           let sum = 0;
@@ -1594,9 +1660,9 @@ export class CustomShaderBridge {
           result[column * 4 + row] = sum;
         }
       }
-      return result;
     };
-    const modelView = matrix(view, world);
+    const modelView = this._modelViewScratch;
+    matrix(view, world, modelView);
     // Compute proper 3x3 inverse-transpose of modelViewMatrix (column-major).
     const m00 = modelView[0], m10 = modelView[1], m20 = modelView[2];
     const m01 = modelView[4], m11 = modelView[5], m21 = modelView[6];
@@ -1613,11 +1679,16 @@ export class CustomShaderBridge {
     const det = m00 * c00 + m01 * c01 + m02 * c02;
     const invDet = Math.abs(det) > 1e-12 ? 1 / det : 1;
     // Column-major inverse-transpose = cofactor matrix scaled by invDet (stored column-major).
-    const normal = new Float32Array([
-      c00 * invDet, c01 * invDet, c02 * invDet,
-      c10 * invDet, c11 * invDet, c12 * invDet,
-      c20 * invDet, c21 * invDet, c22 * invDet,
-    ]);
+    const normal = this._normalScratch;
+    normal[0] = c00 * invDet;
+    normal[1] = c01 * invDet;
+    normal[2] = c02 * invDet;
+    normal[3] = c10 * invDet;
+    normal[4] = c11 * invDet;
+    normal[5] = c12 * invDet;
+    normal[6] = c20 * invDet;
+    normal[7] = c21 * invDet;
+    normal[8] = c22 * invDet;
     const builtins = {
       modelMatrix: world,
       viewMatrix: view,
@@ -1632,20 +1703,46 @@ export class CustomShaderBridge {
     };
     const packed = this._packStageBuffers(record, uniforms, builtins);
     if (!record.firstObject) record.firstObject = object;
-    let objectBuffers = record.uniformBuffers;
+    let objectState;
     if (record.firstObject !== object) {
-      if (!record.objectUniformBuffers) record.objectUniformBuffers = new WeakMap();
-      objectBuffers = record.objectUniformBuffers.get(object);
-      if (!objectBuffers) {
-        objectBuffers = Array.from({ length: 8 }, () =>
-          this.gpu.createBuffer({ size: 4096, usage: 0 }));
-        record.objectUniformBuffers.set(object, objectBuffers);
+      objectState = record.objectUniformBuffers.get(object);
+      if (!objectState) {
+        objectState = {
+          buffers: new Array(8).fill(null),
+          snapshots: new Array(8).fill(null),
+        };
+        record.objectUniformBuffers.set(object, objectState);
       }
+    } else {
+      objectState = {
+        buffers: record.uniformBuffers,
+        snapshots: record.uniformBufferSnapshots,
+      };
     }
-    const cbvHandles = [];
-    for (let index = 0; index < 8; index++) {
-      this.gpu.writeBuffer(objectBuffers[index], 0, packed[index]);
-      cbvHandles.push(handleOf(objectBuffers[index]));
+    const cbvHandles = new Array(8).fill(0);
+    for (const slot of record.activeCbvSlots) {
+      const bytes = packed[slot];
+      if (!bytes) continue;
+      let buffer = objectState.buffers[slot];
+      let snapshot = objectState.snapshots[slot];
+      if (!buffer) {
+        buffer = this.gpu.createBuffer({
+          size: bytes.byteLength,
+          usage: CASIMIR_GPU_USAGE.COPY_DST,
+          data: bytes,
+        });
+        objectState.buffers[slot] = buffer;
+        objectState.snapshots[slot] = new Uint8Array(bytes);
+      } else if (!bytesEqual(snapshot, bytes)) {
+        this.gpu.writeBuffer(buffer, 0, bytes);
+        if (snapshot?.byteLength === bytes.byteLength) {
+          snapshot.set(bytes);
+        } else {
+          snapshot = new Uint8Array(bytes);
+          objectState.snapshots[slot] = snapshot;
+        }
+      }
+      cbvHandles[slot] = handleOf(buffer);
     }
     const resources = [
       ...(record.vertexReflection.resources || []),

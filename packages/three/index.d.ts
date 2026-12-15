@@ -1620,6 +1620,46 @@ export class CasimirDirectorStage {
   dispose(): Promise<void>;
 }
 
+export interface CustomShaderBridgeDiagnostic {
+  ok: false;
+  material: string;
+  message: string;
+}
+
+export interface CustomShaderBridgeStats {
+  customDrawCount: number;
+  customShaderMaterials: number;
+}
+
+export interface CustomShaderBridgeOptions {
+  renderer?: unknown;
+  sourceRenderer?: unknown;
+  THREE?: unknown;
+  resolveTexture?: (texture: unknown) => unknown;
+  onFrame?: ((...args: unknown[]) => unknown) | null;
+  maxCompileFrames?: number;
+}
+
+export class CustomShaderBridge {
+  constructor(gpu: unknown, options?: CustomShaderBridgeOptions);
+  readonly gpu: unknown;
+  readonly renderer: unknown;
+  readonly sourceRenderer: unknown;
+  readonly stats: CustomShaderBridgeStats;
+  readonly diagnostics: CustomShaderBridgeDiagnostic[];
+  lastTranspilerBackend: string;
+  compile(
+    material: object,
+    geometry: object,
+    object?: object | null,
+  ): Promise<unknown>;
+  beginDraw(
+    material: object,
+    object: object,
+    camera: object | null,
+  ): Record<string, unknown> | null;
+}
+
 export class CasimirD3D12Renderer {
   constructor(options?: CasimirD3D12RendererOptions);
   readonly domElement: RenderCanvasLike | null;
@@ -1723,6 +1763,8 @@ export class CasimirD3D12Renderer {
   getRuntimeHealth(): CasimirRuntimeHealth;
   dispose(options?: { discardGpuResources?: boolean }): void;
 }
+
+export { CasimirD3D12Renderer as CasimirRenderer };
 
 export interface CasimirPmremOptions {
   faceSize?: number;

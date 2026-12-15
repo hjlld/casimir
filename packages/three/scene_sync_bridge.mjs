@@ -1782,6 +1782,9 @@ export class SceneSyncBridge {
   constructor(gpuDevice = null, options = {}) {
     this.gpu = gpuDevice;
     this.sourceRenderer = options.sourceRenderer ?? null;
+    this._isNativeAsActive = typeof options.isNativeAsActive === 'function'
+      ? options.isNativeAsActive
+      : () => false;
     this._dialectExtractor = new ThreeDialectExtractor(
       options.windowObject ?? globalThis.window ?? null,
     );
@@ -1833,6 +1836,7 @@ export class SceneSyncBridge {
     this._deformedVertexOffsetBuffer = null;
     this._deformedVertexOffsetCapacity = 0;
     this._deformedVertexOffsetSrv = 0;
+    this._deformedVertexOffsetWriteSnapshot = null;
     this._lightBuffer = null;
     this._particleAlphaBuffer = null;
     this._particleAdditiveBuffer = null;
@@ -1854,6 +1858,7 @@ export class SceneSyncBridge {
     this._clipPlaneIds = new WeakMap();
     this._nextClipPlaneId = 1;
     this._instanceWriteSnapshot = null;
+    this._instanceGpuOwnedSlots = new Uint8Array(0);
     this._instanceColorWriteSnapshot = null;
     this._lightWriteSnapshot = null;
     this._particleAlphaWriteSnapshot = null;
@@ -2223,10 +2228,12 @@ export class SceneSyncBridge {
         boneSrv: 0,
         boneCapacityBytes: 0,
         boneMatrices: null,
+        rawMatricesSnapshot: null,
         scratchMatrices: null,
         effectiveMatrices: null,
         boneCount: 0,
         bindMatrixInitialized: false,
+        hasBind: false,
         matricesReady: false,
       };
       this._skinObjectCache.set(object, runtime);
@@ -2236,11 +2243,13 @@ export class SceneSyncBridge {
       runtime.bindInverseSnapshot = new Float32Array(16);
     }
     const hasBind = bind?.length === 16 && bindInverse?.length === 16;
-    const bindChanged = hasBind && (
-      !runtime.bindMatrixInitialized ||
-      !matrixEqual(runtime.bindSnapshot, bind) ||
-      !matrixEqual(runtime.bindInverseSnapshot, bindInverse)
-    );
+    const bindChanged =
+      hasBind !== runtime.hasBind ||
+      (hasBind && (
+        !runtime.bindMatrixInitialized ||
+        !matrixEqual(runtime.bindSnapshot, bind) ||
+        !matrixEqual(runtime.bindInverseSnapshot, bindInverse)
+      ));
     if (hasBind) {
       runtime.bindSnapshot.set(bind);
       runtime.bindInverseSnapshot.set(bindInverse);
@@ -2249,10 +2258,14 @@ export class SceneSyncBridge {
     if (runtime.scratchMatrices?.length !== source.length) {
       runtime.scratchMatrices = new Float32Array(source.length);
       runtime.boneMatrices = new Float32Array(source.length);
+      runtime.rawMatricesSnapshot = new Float32Array(source.length);
       runtime.effectiveMatrices = hasBind
         ? new Float32Array(source.length)
         : null;
       runtime.matricesReady = false;
+    }
+    if (hasBind && runtime.effectiveMatrices?.length !== source.length) {
+      runtime.effectiveMatrices = new Float32Array(source.length);
     }
     const scratchMatrices = runtime.scratchMatrices;
     const boneMatrices = runtime.boneMatrices;
@@ -2264,7 +2277,14 @@ export class SceneSyncBridge {
       scratchMatrices[index] = value;
     }
 
-    if (hasBind) {
+    const rawMatricesSnapshot = runtime.rawMatricesSnapshot;
+    const rawChanged =
+      !runtime.matricesReady ||
+      !matrixEqual(rawMatricesSnapshot, scratchMatrices);
+    rawMatricesSnapshot.set(scratchMatrices);
+    const recomputeMatrices =
+      !runtime.matricesReady || rawChanged || bindChanged;
+    if (recomputeMatrices && hasBind) {
       const effective = runtime.effectiveMatrices;
       for (let bone = 0; bone < boneCount; bone++) {
         const start = bone * 16;
@@ -2288,13 +2308,12 @@ export class SceneSyncBridge {
     }
 
     const requiredBytes = Math.max(64, boneMatrices.byteLength);
-    const changed =
-      !runtime.matricesReady || !matrixEqual(boneMatrices, scratchMatrices);
+    const changed = recomputeMatrices &&
+      !matrixEqual(boneMatrices, scratchMatrices);
     const replaceBoneBuffer =
       runtime.boneBuffer &&
       (runtime.boneCapacityBytes < requiredBytes ||
-       runtime.boneCount !== boneCount ||
-       bindChanged);
+       runtime.boneCount !== boneCount);
     if (!runtime.boneBuffer || replaceBoneBuffer) {
       if (runtime.boneBuffer) {
         this._destroyTrackedResource(runtime.boneBuffer);
@@ -2316,11 +2335,12 @@ export class SceneSyncBridge {
     } else if (changed) {
       this.gpu.writeBuffer(runtime.boneBuffer, 0, scratchMatrices);
     }
-    if (changed || !runtime.matricesReady) {
+    if (recomputeMatrices) {
       boneMatrices.set(scratchMatrices);
     }
     runtime.matricesReady = true;
     runtime.boneCount = boneCount;
+    runtime.hasBind = hasBind;
     runtime.bindMode = object.bindMode;
     runtime.skeleton = skeleton;
     runtime.skinBuffer = geometry.gpu.skinBuffer;
@@ -2514,6 +2534,11 @@ export class SceneSyncBridge {
         objectWorldBuffer: null,
         objectWorldSrv: 0,
         objectWorld: new Float32Array(16),
+        lastDispatchObjectWorld: new Float32Array(16),
+        lastDispatchMatrixVersion: -1,
+        lastDispatchColorVersion: -1,
+        updateInputReady: false,
+        unchangedInputFrames: 0,
         metaBuffer: null,
         metaSrv: 0,
         metaCapacity: 0,
@@ -2584,6 +2609,7 @@ export class SceneSyncBridge {
       }
       state.instanceCount = count;
       state.geometryRevision = geometryRevision;
+      state.updateInputReady = false;
       object._visibilityChanged = false;
       const metaBytes = new Uint8Array(
         Math.max(8, metadata.length * Uint32Array.BYTES_PER_ELEMENT),
@@ -2670,16 +2696,16 @@ export class SceneSyncBridge {
       this._resources.push(state.objectWorldBuffer);
     }
     const worldSource = object.matrixWorld?.elements;
+    let objectWorldChanged = false;
     if (worldSource?.length >= 16) {
-      let worldChanged = false;
       for (let index = 0; index < 16; index++) {
         const value = finite(worldSource[index]);
         if (state.objectWorld[index] !== value) {
           state.objectWorld[index] = value;
-          worldChanged = true;
+          objectWorldChanged = true;
         }
       }
-      if (worldChanged) {
+      if (objectWorldChanged) {
         this.gpu.writeBuffer(
           state.objectWorldBuffer,
           0,
@@ -2687,12 +2713,31 @@ export class SceneSyncBridge {
         );
       }
     }
+    const colorVersion = Number(object._colorsTexture?.version) || 0;
+    const dispatchInputsChanged =
+      !state.updateInputReady ||
+      state.lastDispatchMatrixVersion !== matrixVersion ||
+      state.lastDispatchColorVersion !== colorVersion ||
+      !matrixEqual(state.lastDispatchObjectWorld, state.objectWorld);
+    if (dispatchInputsChanged) {
+      state.lastDispatchMatrixVersion = matrixVersion;
+      state.lastDispatchColorVersion = colorVersion;
+      state.lastDispatchObjectWorld.set(state.objectWorld);
+      state.unchangedInputFrames = 0;
+      state.updateInputReady = true;
+    } else {
+      state.unchangedInputFrames = Math.min(
+        2,
+        state.unchangedInputFrames + 1,
+      );
+    }
     if (state.entries.length > 0 &&
         state.matrixSrv && state.metaSrv && state.objectWorldSrv) {
       updates.push({
         state,
         count: state.entries.length,
         customSort: typeof object.customSort === 'function',
+        idleSkip: state.unchangedInputFrames >= 2,
       });
     }
   }
@@ -2736,7 +2781,7 @@ export class SceneSyncBridge {
     return this._pendingGeometryUploads.length === 0;
   }
 
-  _ensureCombinedGeometry(entries) {
+  _ensureCombinedGeometry(entries, options = {}) {
     if (!this.gpu?.isNative) return null;
     const hasDeformation = entries.some((entry) => entry.isDeformedMesh);
     const uniqueGeometryKey = [];
@@ -2765,7 +2810,9 @@ export class SceneSyncBridge {
         dynamicKey.every(
           (object, index) => object === previousDynamicKey[index],
         )) {
-      this._updateDynamicDrawTable(this._combinedGeometry, entries);
+      if (options.rebuildLegacyDrawTable !== false) {
+        this._updateDynamicDrawTable(this._combinedGeometry, entries);
+      }
       this._ensureSecondaryDeformedBuffer(this._combinedGeometry);
       this._bindDeformedSlots(this._combinedGeometry, entries);
       this._selectDeformedBuffers(this._combinedGeometry);
@@ -3714,7 +3761,7 @@ export class SceneSyncBridge {
   }
 
   _writeTables(entries, lights, environment = null, particles = null,
-    lineSegments = []) {
+    lineSegments = [], tableOptions = {}) {
     if (!this.gpu?.isNative) return null;
     const tablesStarted = performance.now();
     this._ensureDefaultTexture();
@@ -4230,7 +4277,7 @@ export class SceneSyncBridge {
 
     this._syncPhaseMs.materials = performance.now() - tablesStarted;
     const combinedStarted = performance.now();
-    const geometryTables = this._ensureCombinedGeometry(entries);
+    const geometryTables = this._ensureCombinedGeometry(entries, tableOptions);
     this._syncPhaseMs.combinedGeometry =
       performance.now() - combinedStarted;
     let deformedVertexOffsetSrv = 0;
@@ -4268,11 +4315,17 @@ export class SceneSyncBridge {
           this._deformedVertexOffsetBuffer,
           'srv',
         );
+        rememberBufferBytes(
+          this,
+          '_deformedVertexOffsetWriteSnapshot',
+          deformedVertexOffsets,
+        );
         this._resources.push(this._deformedVertexOffsetBuffer);
       } else {
-        this.gpu.writeBuffer(
+        writeBufferIfChanged(
+          this,
           this._deformedVertexOffsetBuffer,
-          0,
+          '_deformedVertexOffsetWriteSnapshot',
           deformedVertexOffsets,
         );
       }
@@ -4322,9 +4375,53 @@ export class SceneSyncBridge {
     );
     this._instanceBuffer = instanceTable.buffer;
     this._instanceCapacity = instanceTable.capacity;
+    const gpuOwnedSlots = new Uint8Array(entries.length);
+    let hasGpuDrivenBatch = false;
+    for (let index = 0; index < entries.length; index++) {
+      if (entries[index].gpuDrivenBatch === true) {
+        gpuOwnedSlots[index] = 1;
+        hasGpuDrivenBatch = true;
+      }
+    }
+    const previousGpuOwnedSlots = this._instanceGpuOwnedSlots;
     if (instanceTable.created) {
       rememberBufferBytes(this, '_instanceWriteSnapshot', instanceBytes);
       this._instanceSrv = this.gpu.getDescriptorIndex(this._instanceBuffer, 'srv');
+    } else if (hasGpuDrivenBatch || previousGpuOwnedSlots.length > 0) {
+      const sizeMismatch =
+        this._instanceWriteSnapshot?.byteLength !== instanceBytes.byteLength;
+      if (sizeMismatch) {
+        this._instanceWriteSnapshot = new Uint8Array(instanceBytes.byteLength);
+      }
+      const snapshot = this._instanceWriteSnapshot;
+      let start = 0;
+      while (start < entries.length) {
+        while (start < entries.length && gpuOwnedSlots[start] !== 0) start++;
+        let end = start;
+        while (end < entries.length && gpuOwnedSlots[end] === 0) end++;
+        if (end <= start) continue;
+        const startByte = start * INSTANCE_STRIDE;
+        const endByte = end * INSTANCE_STRIDE;
+        const slice = instanceBytes.subarray(startByte, endByte);
+        let changed =
+          sizeMismatch ||
+          !bytesEqual(
+            snapshot.subarray(startByte, endByte),
+            slice,
+          );
+        for (let index = start; index < end && !changed; index++) {
+          changed = previousGpuOwnedSlots[index] === 1;
+        }
+        if (changed) {
+          this.gpu.writeBuffer(
+            this._instanceBuffer,
+            startByte,
+            slice,
+          );
+          snapshot.set(slice, startByte);
+        }
+        start = end;
+      }
     } else {
       writeBufferIfChanged(
         this,
@@ -4333,6 +4430,7 @@ export class SceneSyncBridge {
         instanceBytes,
       );
     }
+    this._instanceGpuOwnedSlots = gpuOwnedSlots;
     const instanceColors = new Uint32Array(
       entries.map((entry) => entry.instanceColor ?? 0xffffffff),
     );
@@ -4596,8 +4694,16 @@ export class SceneSyncBridge {
     }
     geometryTables.newBlasEntries.clear();
     let dynamicReceiverFlagCount = 0;
+    let transparentInstanceCount = 0;
+    let surfaceDecalCount = 0;
+    let wireframeInstanceCount = 0;
+    let alphaCutoutInstanceCount = 0;
+    let unlitInstanceCount = 0;
+    let noDepthInstanceCount = 0;
+    let hasStencilMaterials = false;
     const gbufferFeatureFlags = [];
     for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
       const instanceFlags = instanceView.getUint32(
         index * INSTANCE_STRIDE + 172,
         true,
@@ -4606,9 +4712,7 @@ export class SceneSyncBridge {
         index * INSTANCE_STRIDE + 168,
         true,
       );
-      const materialFlags = materialBindings.find(
-        (binding) => binding.materialIndex === materialIndex,
-      )?.flags ?? 0;
+      const materialFlags = materialFlagsByIndex.get(materialIndex) ?? 0;
       const featureFlags = encodeGBufferFeatureFlags(
         instanceFlags,
         materialFlags,
@@ -4622,36 +4726,22 @@ export class SceneSyncBridge {
       if ((featureFlags & GBUFFER_FEATURE.DYNAMIC_RECEIVER) !== 0) {
         dynamicReceiverFlagCount++;
       }
+      const alphaMode =
+        (materialFlags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3;
+      if (alphaMode === ALPHA_MODE_BLEND) transparentInstanceCount++;
+      if (alphaMode === ALPHA_MODE_MASK) alphaCutoutInstanceCount++;
+      if ((materialFlags & 3) === 3) surfaceDecalCount++;
+      if ((materialFlags & MATERIAL_FLAG.WIREFRAME) !== 0) {
+        wireframeInstanceCount++;
+      }
+      if ((materialFlags & MATERIAL_FLAG.UNLIT) !== 0) {
+        unlitInstanceCount++;
+      }
+      if ((materialFlags & MATERIAL_FLAG.DEPTH_TEST_DISABLED) !== 0) {
+        noDepthInstanceCount++;
+      }
+      hasStencilMaterials ||= entry.stencilWrite === true;
     }
-    const transparentInstanceCount = entries.filter((entry) => {
-      const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
-      return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
-        ALPHA_MODE_BLEND;
-    }).length;
-    const surfaceDecalCount = entries.filter((entry) => {
-      const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
-      return (flags & 3) === 3;
-    }).length;
-    const wireframeInstanceCount = entries.filter((entry) => {
-      const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
-      return (flags & MATERIAL_FLAG.WIREFRAME) !== 0;
-    }).length;
-    const alphaCutoutInstanceCount = entries.filter((entry) => {
-      const flags = materialFlagsByIndex.get(entry.materialIndex) ?? 0;
-      return ((flags >>> MATERIAL_FLAG.ALPHA_SHIFT) & 3) ===
-        ALPHA_MODE_MASK;
-    }).length;
-    const unlitInstanceCount = entries.filter((entry) =>
-      ((materialFlagsByIndex.get(entry.materialIndex) ?? 0) &
-        MATERIAL_FLAG.UNLIT) !== 0
-    ).length;
-    const noDepthInstanceCount = entries.filter((entry) =>
-      ((materialFlagsByIndex.get(entry.materialIndex) ?? 0) &
-        MATERIAL_FLAG.DEPTH_TEST_DISABLED) !== 0
-    ).length;
-    const hasStencilMaterials = entries.some(
-      (entry) => entry.stencilWrite === true,
-    );
     const stencilPassEntries = hasStencilMaterials
       ? entries
         .filter((entry) => {
@@ -4726,8 +4816,10 @@ export class SceneSyncBridge {
       vertexColorSrv: geometryTables.vertexColorSrv ?? 0,
       instanceBuffer: this._instanceBuffer,
       instanceSrv: this._instanceSrv,
+      instanceBufferRecreated: instanceTable.created,
       instanceColorBuffer: this._instanceColorBuffer,
       instanceColorSrv: this._instanceColorSrv,
+      instanceColorBufferRecreated: instanceColorTable.created,
       lightBuffer: this._lightBuffer,
       lightSrv: this._lightSrv,
       lightCount: lights.length,
@@ -5814,57 +5906,69 @@ export class SceneSyncBridge {
       if (isInstanced &&
           !mutableClipping &&
           cachedInstances?.entries?.length &&
-          cachedInstances.objectWorld &&
-          matrixEqual(cachedInstances.objectWorld, objectWorld) &&
+          cachedInstances.lastObjectWorld &&
+          matrixEqual(cachedInstances.lastObjectWorld, objectWorld) &&
           cachedInstances.instanceCount === instanceCount &&
           cachedInstances.geometry === baseGeometry &&
           cachedInstances.material === structuralMaterial &&
           cachedInstances.groupCount === (groups?.length || 0)) {
-        const world = new Float32Array(16);
+        const matrixVersion = Number(object.instanceMatrix.version) || 0;
         const colorVersion = Number(object.instanceColor?.version) || 0;
         const updateColors =
-          cachedInstances.colorVersion !== colorVersion;
+          cachedInstances.lastInstanceColorVersion !== colorVersion;
+        const skipMatrixMath =
+          cachedInstances.lastInstanceMatrixVersion === matrixVersion &&
+          cachedInstances.instanceMatricesConverged === true;
+        const world = skipMatrixMath
+          ? null
+          : (this._instanceWorldScratch ??= new Float32Array(16));
+        let matricesConverged = true;
         for (const entry of cachedInstances.entries) {
           const sourceIndex = Math.max(
             0,
             Number(entry.sourceInstanceIndex) || 0,
           );
-          multiplyColumnMajorInto(
-            world,
-            0,
-            objectWorld,
-            0,
-            instanceMatrices,
-            sourceIndex * 16,
-          );
-          const changed = !matrixEqual(entry.world, world);
-          if (changed) {
-            entry.prevModelMatrix.set(entry.world);
-            const linearUnchanged =
-              entry.world[0] === world[0] &&
-              entry.world[1] === world[1] &&
-              entry.world[2] === world[2] &&
-              entry.world[4] === world[4] &&
-              entry.world[5] === world[5] &&
-              entry.world[6] === world[6] &&
-              entry.world[8] === world[8] &&
-              entry.world[9] === world[9] &&
-              entry.world[10] === world[10];
-            entry.world.set(world);
-            entry.changed = true;
-            if (!linearUnchanged) {
-              entry.inverseTranspose.set(
-                transposeColumnMajor(
-                  invertColumnMajor(entry.world),
-                  true,
-                ),
-              );
+          if (!skipMatrixMath) {
+            multiplyColumnMajorInto(
+              world,
+              0,
+              objectWorld,
+              0,
+              instanceMatrices,
+              sourceIndex * 16,
+            );
+            const changed = !matrixEqual(entry.world, world);
+            if (changed) {
+              matricesConverged = false;
+              entry.prevModelMatrix.set(entry.world);
+              const linearUnchanged =
+                entry.world[0] === world[0] &&
+                entry.world[1] === world[1] &&
+                entry.world[2] === world[2] &&
+                entry.world[4] === world[4] &&
+                entry.world[5] === world[5] &&
+                entry.world[6] === world[6] &&
+                entry.world[8] === world[8] &&
+                entry.world[9] === world[9] &&
+                entry.world[10] === world[10];
+              entry.world.set(world);
+              entry.changed = true;
+              if (!linearUnchanged) {
+                entry.inverseTranspose.set(
+                  transposeColumnMajor(
+                    invertColumnMajor(entry.world),
+                    true,
+                  ),
+                );
+              }
+            } else {
+              entry.changed = false;
+              if (!matrixEqual(entry.prevModelMatrix, entry.world)) {
+                entry.prevModelMatrix.set(entry.world);
+              }
             }
           } else {
             entry.changed = false;
-            if (!matrixEqual(entry.prevModelMatrix, entry.world)) {
-              entry.prevModelMatrix.set(entry.world);
-            }
           }
           if (updateColors) {
             entry.instanceColor = encodeInstanceColor(
@@ -5876,7 +5980,14 @@ export class SceneSyncBridge {
           entry.materialIndex = this._material(entry.material);
           entries.push(entry);
         }
+        cachedInstances.lastInstanceMatrixVersion = matrixVersion;
+        cachedInstances.lastInstanceColorVersion = colorVersion;
         cachedInstances.colorVersion = colorVersion;
+        if (!skipMatrixMath) {
+          cachedInstances.instanceMatricesConverged = matricesConverged;
+        }
+        cachedInstances.lastObjectWorld.set(objectWorld);
+        cachedInstances.objectWorld.set(objectWorld);
         rememberDynamic(object);
         return;
       }
@@ -5980,6 +6091,12 @@ export class SceneSyncBridge {
           items: preparedInstances,
           entries: entries.slice(entryStart),
           objectWorld: new Float32Array(objectWorld),
+          lastObjectWorld: new Float32Array(objectWorld),
+          lastInstanceMatrixVersion:
+            Number(object.instanceMatrix.version) || 0,
+          lastInstanceColorVersion:
+            Number(object.instanceColor?.version) || 0,
+          instanceMatricesConverged: false,
           instanceCount,
           geometry: baseGeometry,
           material: structuralMaterial,
@@ -6107,6 +6224,11 @@ export class SceneSyncBridge {
         : null,
     };
     const tablesStarted = performance.now();
+    const nativeAsActive =
+      this._isNativeAsActive(entries.length) === true;
+    const requiresLegacyDrawTable =
+      camera?.isCubeCamera === true ||
+      entries.some((entry) => entry.stencilWrite === true);
     const tableState = this._writeTables(
       entries,
       lights,
@@ -6118,6 +6240,10 @@ export class SceneSyncBridge {
         gpuParticleSystems,
       },
       lineSegments,
+      {
+        rebuildLegacyDrawTable:
+          !nativeAsActive || requiresLegacyDrawTable,
+      },
     );
     if (tableState) tableState.batchUpdates = batchUpdates;
     this._syncPhaseMs.tables = performance.now() - tablesStarted;

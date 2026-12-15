@@ -11,7 +11,11 @@ export {
 } from './scene_sync_bridge.mjs';
 export { DirectStorageLoader } from './direct_storage_loader.mjs';
 export { BinaryFrameCommandWriter } from './binary_frame_writer.mjs';
-export { CasimirD3D12Renderer } from './casimir_d3d12_renderer.mjs';
+export {
+  CasimirD3D12Renderer,
+  CasimirD3D12Renderer as CasimirRenderer,
+} from './casimir_d3d12_renderer.mjs';
+export { CustomShaderBridge } from './custom_shader_bridge.mjs';
 export { CasimirPMREMGenerator } from './pmrem_generator.mjs';
 export {
   SHADER_TRANSPILER_SECURITY,

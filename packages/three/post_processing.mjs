@@ -189,27 +189,14 @@ export class CasimirEffectComposer {
         'CasimirEffectComposer requires a Casimir D3D12 renderer',
       );
     }
-    let rendered = false;
+    let activeBloom = null;
+    this._fxaa = false;
+    this._smaa = false;
     for (const pass of this.passes) {
       if (!pass || pass.enabled === false) continue;
       const kind = passKind(pass);
-      if (kind === 'render') {
-        const scene = pass.scene ?? this._lastScene;
-        const camera = pass.camera ?? this._lastCamera;
-        if (!scene || !camera) {
-          throw new Error('RenderPass requires scene and camera');
-        }
-        this._lastScene = scene;
-        this._lastCamera = camera;
-        native.render(scene, camera);
-        rendered = true;
-      } else if (kind === 'bloom') {
-        native.setBloom?.({
-          enabled: true,
-          strength: pass.strength,
-          radius: pass.radius,
-          threshold: pass.threshold,
-        });
+      if (kind === 'bloom') {
+        activeBloom = pass;
       } else if (kind === 'output') {
         this._toneMapping = pass.toneMapping;
         this._toneMappingExposure = pass.toneMappingExposure;
@@ -220,22 +207,45 @@ export class CasimirEffectComposer {
         this._smaa = true;
       }
     }
+    if (activeBloom) {
+      native.setBloom?.({
+        enabled: true,
+        strength: activeBloom.strength,
+        radius: activeBloom.radius,
+        threshold: activeBloom.threshold,
+      });
+    }
     native.toneMapping = this._toneMapping;
     native.toneMappingExposure = this._toneMappingExposure;
     native.outputColorSpace = this._outputColorSpace;
     if (typeof native.setPostProcess === 'function') {
       native.setPostProcess({
-        bloomStrength: this._bloom?.strength ?? 0,
-        bloomThreshold: this._bloom?.threshold ?? 1,
+        bloomStrength: activeBloom?.strength ?? 0,
+        bloomThreshold: activeBloom?.threshold ?? 1,
       });
     }
     native.postEffects = Object.freeze({
       fxaa: this._fxaa,
       smaa: this._smaa,
-      bloom: this._bloom != null,
+      bloom: activeBloom != null,
       deltaTime: Math.max(0, finite(deltaTime, 0)),
       renderToScreen: renderToScreen === true,
     });
+    let rendered = false;
+    for (const pass of this.passes) {
+      if (!pass || pass.enabled === false || passKind(pass) !== 'render') {
+        continue;
+      }
+      const scene = pass.scene ?? this._lastScene;
+      const camera = pass.camera ?? this._lastCamera;
+      if (!scene || !camera) {
+        throw new Error('RenderPass requires scene and camera');
+      }
+      this._lastScene = scene;
+      this._lastCamera = camera;
+      native.render(scene, camera);
+      rendered = true;
+    }
     this._lastRenderResult = rendered;
     return this;
   }

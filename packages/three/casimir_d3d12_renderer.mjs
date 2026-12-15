@@ -1584,6 +1584,8 @@ void CSMain(uint3 dispatchThreadId : SV_DispatchThreadID) {
 }
 `;
 
+const CASIMIR_RASTER_FLAG_WIREFRAME = 4;
+
 const MESHLET_AMPLIFICATION_SHADER_HLSL = `
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
@@ -1715,13 +1717,24 @@ void ASMain(uint3 groupId : SV_GroupID,
   }
 
   if (lane == 0u) sPayload.instanceIndex = instanceIndex;
-  if (visible) {
-    uint outSlot;
-    InterlockedAdd(sVisibleCount, 1u, outSlot);
-    sPayload.meshletIds[outSlot] = meshletId;
+  uint dispatchCount;
+  if (WaveGetLaneCount() == 32u) {
+    const uint laneOffset = WavePrefixCountBits(visible);
+    const uint waveTotal = WaveActiveCountBits(visible);
+    if (visible) {
+      sPayload.meshletIds[laneOffset] = meshletId;
+    }
+    dispatchCount = waveTotal;
+  } else {
+    if (visible) {
+      uint outSlot;
+      InterlockedAdd(sVisibleCount, 1u, outSlot);
+      sPayload.meshletIds[outSlot] = meshletId;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    dispatchCount = sVisibleCount;
   }
-  GroupMemoryBarrierWithGroupSync();
-  DispatchMesh(sVisibleCount, 1u, 1u, sPayload);
+  DispatchMesh(dispatchCount, 1u, 1u, sPayload);
 }
 `;
 
@@ -3512,6 +3525,17 @@ export class CasimirD3D12Renderer {
       this._bridge = new SceneSyncBridge(this._gpu, {
         jitter: this._upscaler !== 'off',
         sourceRenderer: this._sourceRenderer,
+        isNativeAsActive: (instanceCount = 0) =>
+          instanceCount > 0 &&
+          [
+            this._instanceCullAsPipeline,
+            this._gbufferAsPipeline,
+            this._gbufferAsPipelineDouble,
+            this._transparentAsPipeline,
+            this._decalAsPipeline,
+            this._wireframeAsPipeline,
+            this._overlayNoDepthAsPipeline,
+          ].every((pipeline) => Number(pipeline?.handle || 0) !== 0),
         onUnsupportedFeature: (signal) => {
           try {
             this._unsupportedFeatureListener?.(signal);
@@ -7822,7 +7846,7 @@ export class CasimirD3D12Renderer {
       cullMode: 'none',
       depthWrite: false,
       depthCompare: 'greater-equal',
-      rasterFlags: 4,
+      rasterFlags: CASIMIR_RASTER_FLAG_WIREFRAME,
       depthBias: 4096,
       slopeScaledDepthBias: 4.0,
       depthBiasClamp: 0.02,
@@ -9157,31 +9181,95 @@ export class CasimirD3D12Renderer {
     const dynamic = batches?.dynamic ?? null;
     this._writer.reset();
     const list = binary ? this._writer : encoder;
-    list.dispatchCompute({
-      pipeline: this._cullPipeline,
-      constants: cullingConstants,
-      workgroups: [Math.max(1, Math.ceil(drawCount / 64)), 1, 1],
-      uavs: [
+    const dispatchArrayCull = (
+      nativeAs,
+      tableInfo,
+      constants,
+      count,
+      visibleBuffers,
+      visibleUavs,
+      frameSrv,
+      maxAsGroups,
+    ) => {
+      if (nativeAs) {
+        const instanceCount = Number(tableInfo?.instanceCount) >>> 0;
+        list.dispatchCompute({
+          pipeline: this._instanceCullAsPipeline,
+          constants: [
+            frameSrv >>> 0,
+            visibleUavs[0],
+            instanceCount,
+            visibleUavs[1],
+            visibleUavs[2],
+            visibleUavs[3],
+            this._enableSurfaceDecals ? 1 : 0,
+            visibleUavs[4],
+            Number(maxAsGroups) >>> 0,
+            0,
+            0,
+            0,
+          ],
+          workgroups: [Math.max(1, Math.ceil(instanceCount / 64)), 1, 1],
+          uavs: visibleBuffers,
+        });
+        if (this._lastRecordedPassStats) {
+          this._lastRecordedPassStats.asMeshletPipelineActive = true;
+        }
+        return;
+      }
+      if (count <= 0) return;
+      list.dispatchCompute({
+        pipeline: this._cullPipeline,
+        constants,
+        workgroups: [Math.max(1, Math.ceil(count / 64)), 1, 1],
+        uavs: visibleBuffers,
+      });
+    };
+    dispatchArrayCull(
+      staticAs,
+      batches?.tables,
+      cullingConstants,
+      drawCount,
+      [
         this._visibleArgsBuffer,
         this._visibleDoubleArgsBuffer,
         this._visibleTransparentArgsBuffer,
         this._visibleDecalArgsBuffer,
         this._visibleWireframeArgsBuffer,
       ],
-    });
+      [
+        this._visibleArgsUav,
+        this._visibleDoubleArgsUav,
+        this._visibleTransparentArgsUav,
+        this._visibleDecalArgsUav,
+        this._visibleWireframeArgsUav,
+      ],
+      this._frameSrv,
+      this._visibleArgsCapacity,
+    );
     if (dynamic) {
-      list.dispatchCompute({
-        pipeline: this._cullPipeline,
-        constants: dynamic.constants,
-        workgroups: [Math.max(1, Math.ceil(dynamic.drawCount / 64)), 1, 1],
-        uavs: [
+      dispatchArrayCull(
+        dynamicAs,
+        batches?.dynamicTables,
+        dynamic.constants,
+        dynamic.drawCount,
+        [
           this._dynamicVisibleArgsBuffer,
           this._dynamicVisibleDoubleArgsBuffer,
           this._dynamicVisibleTransparentArgsBuffer,
           this._dynamicVisibleDecalArgsBuffer,
           this._dynamicVisibleWireframeArgsBuffer,
         ],
-      });
+        [
+          this._dynamicVisibleArgsUav,
+          this._dynamicVisibleDoubleArgsUav,
+          this._dynamicVisibleTransparentArgsUav,
+          this._dynamicVisibleDecalArgsUav,
+          this._dynamicVisibleWireframeArgsUav,
+        ],
+        dynamic.frameSrv,
+        this._dynamicVisibleArgsCapacity,
+      );
     }
     list.beginRenderPass({
       colors: [{
@@ -10205,9 +10293,13 @@ export class CasimirD3D12Renderer {
       this._writer.timestampMarker(10, 1, 'Skinning');
     }
     const batchUpdates = frame?.tableState?.batchUpdates ?? [];
+    const refreshRecreatedBatchSlots =
+      frame?.tableState?.instanceBufferRecreated === true ||
+      frame?.tableState?.instanceColorBufferRecreated === true;
     if (this._batchMeshUpdatePipeline?.handle) {
       for (const update of batchUpdates) {
         if (update.customSort || update.count <= 0) continue;
+        if (update.idleSkip && !refreshRecreatedBatchSlots) continue;
         const state = update.state;
         dispatchCompute(
           this._batchMeshUpdatePipeline,
@@ -10300,7 +10392,9 @@ export class CasimirD3D12Renderer {
           [Math.max(1, Math.ceil(instanceCount / 64)), 1, 1],
           visibleBuffers,
         );
-        this._lastRecordedPassStats.asMeshletPipelineActive = true;
+        if (this._lastRecordedPassStats) {
+          this._lastRecordedPassStats.asMeshletPipelineActive = true;
+        }
         return;
       }
       if (count <= 0) return;
