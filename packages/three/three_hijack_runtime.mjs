@@ -891,6 +891,9 @@ export class ThreeHijackController {
     }
     entry.steadyFastPathActive = false;
     entry.stateDirty = true;
+    entry.demandWarmupDriver = false;
+    entry.demandWarmupDriverGeneration =
+      Number(entry.demandWarmupDriverGeneration || 0) + 1;
     entry.activeBackend = 'webgl-h7-protected';
     entry.fallbackReason = entry.stickyWebglFallbackReason;
     try {
@@ -1147,9 +1150,15 @@ export class ThreeHijackController {
       this._window.requestAnimationFrame?.bind(this._window);
     if (!requestFrame) return;
     entry.demandWarmupDriver = true;
+    const driverGeneration =
+      Number(entry.demandWarmupDriverGeneration || 0) + 1;
+    entry.demandWarmupDriverGeneration = driverGeneration;
     let observedFrame = entry.frameCount;
     const tick = () => {
-      if (entry.disposed || this._mode === 'off' ||
+      if (entry.disposed ||
+          entry.demandWarmupDriver !== true ||
+          entry.demandWarmupDriverGeneration !== driverGeneration ||
+          this._mode === 'off' ||
           entry.nativePassthrough === true ||
           entry.stickyWebglFallback === true ||
           entry.observedMultiPassFrame === true ||
@@ -1433,6 +1442,8 @@ export class ThreeHijackController {
       hybridImports: new Map(),
       hybridImportFailures: [],
       fallbackReported: false,
+      demandWarmupDriver: false,
+      demandWarmupDriverGeneration: 0,
     };
     if (entry.threeSupport.supported === false) {
       entry.nativePassthrough = true;
@@ -1618,19 +1629,13 @@ export class ThreeHijackController {
         })
         .catch((error) => {
           if (entry.casimirRenderer !== createdRenderer) return;
-          entry.initializedFallback = true;
-          entry.stickyWebglFallback = true;
-          entry.stickyWebglFallbackReason = 'd3d12-init-error';
-          entry.fallbackReason = 'd3d12-init-error';
-          entry.activeBackend = 'webgl-passthrough';
           recordRenderError(entry, 'd3d12-init', error);
+          entry.activeBackend = 'webgl-passthrough';
+          this._latchWebGlFallback(entry, 'd3d12-init-error');
         });
     } catch (error) {
-      entry.initializedFallback = true;
-      entry.stickyWebglFallback = true;
-      entry.stickyWebglFallbackReason = 'd3d12-init-error';
-      entry.fallbackReason = 'd3d12-init-error';
       recordRenderError(entry, 'd3d12-init', error);
+      this._latchWebGlFallback(entry, 'd3d12-init-error');
     }
   }
 
@@ -2721,10 +2726,14 @@ export class ThreeHijackController {
           ? ''
           : String(dryRun?.reason || 'dry-run-unavailable');
         if (!entry.dryRunPassed) {
-          entry.activeBackend = dryRun?.pending === true
+          const pending = dryRun?.pending === true;
+          entry.activeBackend = pending
             ? 'webgl-dry-run-pending'
             : 'webgl-dry-run-protected';
           entry.fallbackReason = entry.dryRunFailure;
+          if (!pending) {
+            this._latchWebGlFallback(entry, entry.dryRunFailure);
+          }
           return this._renderWebGl(entry, scene, camera, false);
         }
       }
