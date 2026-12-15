@@ -1,4 +1,7 @@
-import { CASIMIR_GPU_USAGE } from '../gpu/index.mjs';
+import {
+  CASIMIR_GPU_USAGE,
+  CASIMIR_TEXTURE_USAGE,
+} from '../gpu/index.mjs';
 
 const GLSL_VERSION_PATTERN = /^\s*#version[^\n]*(?:\n|$)/gm;
 
@@ -11,6 +14,18 @@ const STANDARD_UNIFORMS = Object.freeze({
   cameraPosition: 'vec3',
   toneMappingExposure: 'float',
 });
+
+// ANGLE sees the redirected b0 fields under their preserved cbuffer names.
+// They are supplied through the system roots when the GPU table path is used.
+const STANDARD_CBUFFER_FIELDS = new Set([
+  'cb_modelMatrix',
+  'cb_modelViewMatrix',
+  'cb_normalMatrix',
+  'cb_viewMatrix',
+  'cb_projectionMatrix',
+  'cb_cameraPosition',
+  'cb_toneMappingExposure',
+]);
 
 const STANDARD_ATTRIBUTES = Object.freeze({
   position: 'vec3',
@@ -46,14 +61,68 @@ void main() {
 }
 `;
   }
-  // Convert display-referred sRGB output from WebGL custom shaders into linear
-  // HDR for Casimir's rgba16float _compositeOut (which postOutput sRGB-encodes).
   return `${renamed}
 void main() {
   cu_user_main();
-  ${fragmentOutVar}.rgb = pow(max(${fragmentOutVar}.rgb, vec3(0.0)), vec3(2.2));
 }
 `;
+}
+
+function isOnBeforeCompileMaterial(material) {
+  if (!material || material.isShaderMaterial === true ||
+      material.isRawShaderMaterial === true) return false;
+  const current = material.onBeforeCompile;
+  const original = current?.__casimirOriginalOnBeforeCompile ?? current;
+  const prototype = material.constructor?.prototype?.onBeforeCompile;
+  return typeof original === 'function' && original !== prototype;
+}
+
+function rewritePmremSamplerCubeIfNeeded(source) {
+  let result = String(source ?? '');
+  if (!/\bENVMAP_TYPE_PMREM\b/.test(result) ||
+      !/\buniform\s+samplerCube\s+envMap\s*;/.test(result)) {
+    return result;
+  }
+  const helper = [
+    'uniform samplerCube envMap;',
+    'uniform samplerCube cu_envMip2;',
+    'uniform samplerCube cu_envMip4;',
+    'uniform samplerCube cu_envIrradiance;',
+    'vec4 cu_samplePmremCube(vec3 dir, float lod) {',
+    '  if (lod >= 7.5) return textureLod(cu_envIrradiance, dir, 0.0);',
+    '  float t = clamp(lod / 6.0, 0.0, 1.0);',
+    '  if (t <= 0.5) {',
+    '    return mix(textureLod(envMap, dir, 0.0), textureLod(cu_envMip2, dir, 0.0), t * 2.0);',
+    '  }',
+    '  return mix(textureLod(cu_envMip2, dir, 0.0), textureLod(cu_envMip4, dir, 0.0), (t - 0.5) * 2.0);',
+    '}',
+  ].join('\n');
+  result = result.replace(
+    /\btextureLod\s*\(\s*envMap\s*,/g,
+    'cu_samplePmremCube(',
+  );
+  result = result.replace(/\buniform\s+samplerCube\s+envMap\s*;/, helper);
+  return result;
+}
+
+function neutralizeOnBeforeCompileOutput(source) {
+  // Three.js expands tonemapping_fragment/colorspace_fragment before handing
+  // the source to WebGL. Casimir composites onBeforeCompile materials into a
+  // linear HDR target and performs the screen transfer once in POST_AGX.
+  // Remove only terminal identity wrappers; texture color-space operators in
+  // the body remain untouched.
+  const functions =
+    '(?:toneMapping|linearToOutputTexel|sRGBTransferOETF|' +
+    'ACESFilmicToneMapping|AgXToneMapping|NeutralToneMapping|' +
+    'ReinhardToneMapping|CineonToneMapping|LinearToneMapping)';
+  const pattern = new RegExp(
+    `(\\b[A-Za-z_]\\w*(?:\\s*\\.\\s*(?:rgb|xyz))?)\\s*=\\s*` +
+    `${functions}\\s*\\(\\s*\\1\\s*\\)\\s*;`,
+    'g',
+  );
+  return rewritePmremSamplerCubeIfNeeded(
+    String(source ?? '').replace(pattern, '$1 = $1;'),
+  );
 }
 
 export function expandShaderChunks(source, chunks, stack = []) {
@@ -89,6 +158,10 @@ function declarationsForStage(stage, raw, source) {
         declarations.push(`in ${type} ${name};`);
       }
     }
+    if (referenced(source, 'instanceMatrix') &&
+        !/\b(?:attribute|in|uniform|const)\s+(?:(?:highp|mediump|lowp)\s+)?mat4\s+instanceMatrix\b/.test(source)) {
+      declarations.push('const mat4 instanceMatrix = mat4(1.0);');
+    }
   }
   return declarations.join('\n');
 }
@@ -103,6 +176,12 @@ export function normalizeGlslEs300(source, options = {}) {
     let body300 = sourceText.replace(GLSL_VERSION_PATTERN, '');
     // Strip WebGL extension directives unsupported by strict ANGLE ES3 HLSL mode.
     body300 = body300.replace(/^\s*#extension[^\n]*(?:\n|$)/gm, '');
+    if (stage === 'vertex') {
+      body300 = body300.replace(
+        /\b(?:in|attribute)\s+(?:(?:highp|mediump|lowp)\s+)?mat4\s+instanceMatrix\s*;/g,
+        'const mat4 instanceMatrix = mat4(1.0);',
+      );
+    }
     // Detect Three.js's declared fragment output variable (usually pc_fragColor).
     let outVar = 'pc_fragColor';
     if (stage === 'fragment') {
@@ -118,6 +197,12 @@ export function normalizeGlslEs300(source, options = {}) {
   }
   let body = expandShaderChunks(sourceText, chunks);
   body = body.replace(GLSL_VERSION_PATTERN, '');
+  if (stage === 'vertex') {
+    body = body.replace(
+      /\b(?:in|attribute)\s+(?:(?:highp|mediump|lowp)\s+)?mat4\s+instanceMatrix\s*;/g,
+      'const mat4 instanceMatrix = mat4(1.0);',
+    );
+  }
   const defines = Object.entries(options.defines ?? {})
     .filter(([name]) => /^[A-Za-z_]\w*$/.test(name))
     .map(([name, value]) => `#define ${name} ${value === true ? 1 : value}`)
@@ -197,61 +282,132 @@ export function installOnBeforeCompileCapture(material) {
 
 function extractCompiledWebGlProgramSource(material, sourceRenderer) {
   const gl = sourceRenderer?.getContext?.();
+  if (!gl || typeof gl.getShaderSource !== 'function') return null;
+
+  // Direct O(1) lookup via Three.js WebGLProperties WeakMap:
+  // materialProperties holds both the exact compiled WebGLProgram and live
+  // parameters.uniforms (including custom uniforms mutated in onBeforeCompile).
+  const matProps = sourceRenderer?.properties?.get?.(material);
+  if (matProps) {
+    let program = matProps.currentProgram || null;
+    if (!program && matProps.programs instanceof Map && matProps.programs.size > 0) {
+      program = matProps.programs.values().next().value;
+    }
+    if (!program && matProps.programVariants instanceof Map &&
+        matProps.programVariants.size > 0) {
+      program = matProps.programVariants.values().next().value;
+    }
+    if (program?.vertexShader && program?.fragmentShader) {
+      const vs = gl.getShaderSource(program.vertexShader);
+      const fs = gl.getShaderSource(program.fragmentShader);
+      if (vs && fs) {
+        return {
+          vertexShader: vs,
+          fragmentShader: fs,
+          uniforms: matProps.uniforms || null,
+        };
+      }
+    }
+  }
+
+  // Never fall back to heuristic program scanning for plain ShaderMaterial /
+  // RawShaderMaterial that already carry their own explicit GLSL strings, as
+  // distinct passes sharing a common uniform header would collide.
+  if (!isOnBeforeCompileMaterial(material) &&
+      typeof material?.vertexShader === 'string' &&
+      typeof material?.fragmentShader === 'string' &&
+      material.vertexShader.length > 0 &&
+      material.fragmentShader.length > 0) {
+    return null;
+  }
+
   const programs = sourceRenderer?.info?.programs;
-  if (!gl || typeof gl.getShaderSource !== 'function' || !Array.isArray(programs) || programs.length === 0) {
+  if (!Array.isArray(programs) || programs.length === 0) {
     return null;
   }
   const customKey = typeof material?.customProgramCacheKey === 'function'
     ? String(material.customProgramCacheKey() || '')
     : '';
-  const matType = String(material?.type || '');
-  const matName = String(material?.name || '');
-  const rawFragSnippet = typeof material?.fragmentShader === 'string' && material.fragmentShader.length > 24
-    ? material.fragmentShader.trim().split('\n').map((l) => l.trim()).find((l) => l.length > 16 && !l.startsWith('//') && !l.startsWith('#')) || ''
-    : '';
+  if (!customKey) return null;
 
-  let best = null;
-  let bestScore = -1;
   for (const program of programs) {
     if (!program?.vertexShader || !program?.fragmentShader) continue;
+    const pKey = String(program.cacheKey || '');
+    if (!pKey.includes(customKey)) continue;
     const vs = gl.getShaderSource(program.vertexShader);
     const fs = gl.getShaderSource(program.fragmentShader);
-    if (!vs || !fs) continue;
-    let score = 0;
-    const pName = String(program.name || '');
-    const pKey = String(program.cacheKey || '');
-    if (customKey && pKey.includes(customKey)) score += 100;
-    if (matName && pName === matName) score += 50;
-    if (matType && pName === matType) score += 30;
-    if (rawFragSnippet && fs.includes(rawFragSnippet)) score += 80;
-    if (score > bestScore) {
-      bestScore = score;
-      best = { vertexShader: vs, fragmentShader: fs };
+    if (vs && fs) {
+      return {
+        vertexShader: vs,
+        fragmentShader: fs,
+        uniforms: matProps?.uniforms || null,
+      };
     }
   }
-  return bestScore > 0 ? best : null;
+  return null;
 }
 
 export function captureThreeShader(material, THREE = null, renderer = null, sourceRenderer = null) {
   if (!material) return null;
   const raw = material.isRawShaderMaterial === true;
-  const compiled = extractCompiledWebGlProgramSource(material, sourceRenderer);
-  const liveUniforms = material.userData?.shader?.uniforms ||
-    material.userData?.__casimirCompiledShader?.uniforms ||
-    material.uniforms || {};
+  const onBefore = isOnBeforeCompileMaterial(material);
+  const hasAuthorGlsl =
+    typeof material.vertexShader === 'string' &&
+    material.vertexShader.length > 0 &&
+    typeof material.fragmentShader === 'string' &&
+    material.fragmentShader.length > 0;
+
+  // A WebGL program has already resolved Three.js #include chunks and applied
+  // the material defines. Stock passes such as OutputPass are
+  // RawShaderMaterials whose author strings still contain tonemapping or
+  // colorspace includes. Keep plain author GLSL on its zero-copy path.
+  const needsResolvedIncludes = raw && hasAuthorGlsl &&
+    /^[ \t]*#include[ \t]+<[^>]+>[ \t]*$/m.test(
+      `${material.vertexShader}\n${material.fragmentShader}`,
+    );
+  const compiled = onBefore || needsResolvedIncludes
+    ? extractCompiledWebGlProgramSource(material, sourceRenderer)
+    : null;
   if (compiled) {
     return {
       raw,
-      kind: raw ? 'RawShaderMaterial' : (material.isShaderMaterial ? 'ShaderMaterial' : (material.type || 'ShaderMaterial')),
+      kind: raw
+        ? 'RawShaderMaterial'
+        : (material.isShaderMaterial
+          ? 'ShaderMaterial'
+          : (material.type || 'ShaderMaterial')),
       vertexShader: compiled.vertexShader,
       fragmentShader: compiled.fragmentShader,
-      uniforms: liveUniforms,
+      uniforms: material.userData?.shader?.uniforms ||
+        material.userData?.__casimirCompiledShader?.uniforms ||
+        compiled.uniforms ||
+        sourceRenderer?.properties?.get?.(material)?.uniforms ||
+        material.uniforms || {},
       defines: material.defines || {},
     };
   }
+
+  if (!onBefore && hasAuthorGlsl) {
+    return {
+      raw,
+      kind: raw ? 'RawShaderMaterial' : 'ShaderMaterial',
+      vertexShader: String(material.vertexShader),
+      fragmentShader: String(material.fragmentShader),
+      uniforms: material.uniforms || {},
+      defines: material.defines || {},
+    };
+  }
+
+  const compiledFallback = compiled ||
+    extractCompiledWebGlProgramSource(material, sourceRenderer);
+  const liveUniforms = material.userData?.shader?.uniforms ||
+    material.userData?.__casimirCompiledShader?.uniforms ||
+    compiledFallback?.uniforms ||
+    sourceRenderer?.properties?.get?.(material)?.uniforms ||
+    material.uniforms || {};
   let shader = material.userData?.__casimirCompiledShader ||
     material.userData?.shader || null;
-  if (!shader && (material.vertexShader || material.fragmentShader)) {
+  if (!shader && hasAuthorGlsl) {
     shader = {
       vertexShader: String(material.vertexShader || ''),
       fragmentShader: String(material.fragmentShader || ''),
@@ -288,6 +444,49 @@ export function captureThreeShader(material, THREE = null, renderer = null, sour
   };
 }
 
+function glslVaryingTypeToHlsl(glslType) {
+  switch (String(glslType || '').trim()) {
+    case 'float': return 'float';
+    case 'vec2': return 'float2';
+    case 'vec3': return 'float3';
+    case 'vec4': return 'float4';
+    case 'int': return 'int';
+    case 'ivec2': return 'int2';
+    case 'ivec3': return 'int3';
+    case 'ivec4': return 'int4';
+    case 'uint': return 'uint';
+    case 'uvec2': return 'uint2';
+    case 'uvec3': return 'uint3';
+    case 'uvec4': return 'uint4';
+    default: return '';
+  }
+}
+
+function extractVertexOutputVaryingsMarker(vertexGlsl300) {
+  const entries = [];
+  const seen = new Set();
+  const lines = String(vertexGlsl300 || '').split('\n');
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('//') || line.startsWith('#')) continue;
+    if (/\bvoid\s+(?:cu_user_main|main)\s*\(/.test(line)) break;
+    const match = /^(?:(?:flat|smooth|noperspective|centroid)\s+)*out\s+(?:(?:highp|mediump|lowp)\s+)?([A-Za-z_]\w*)\s+([^;]+);/.exec(line);
+    if (!match) continue;
+    const hlslType = glslVaryingTypeToHlsl(match[1]);
+    if (!hlslType) continue;
+    for (const part of match[2].split(',')) {
+      const name = /^\s*([A-Za-z_]\w*)\s*$/.exec(part)?.[1];
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        entries.push(`${hlslType}:${name}`);
+      }
+    }
+  }
+  return entries.length > 0
+    ? `// @@CASIMIR_VS_VARYINGS:${entries.join(',')}@@\n`
+    : '';
+}
+
 export function normalizeThreeShader(material, options = {}) {
   const captured = captureThreeShader(
     material,
@@ -297,20 +496,31 @@ export function normalizeThreeShader(material, options = {}) {
   );
   if (!captured) return null;
   const chunks = options.chunks ?? options.THREE?.ShaderChunk ?? null;
+  const fragmentShader = isOnBeforeCompileMaterial(material)
+    ? neutralizeOnBeforeCompileOutput(captured.fragmentShader)
+    : captured.fragmentShader;
+  const vertex = normalizeGlslEs300(captured.vertexShader, {
+    stage: 'vertex',
+    raw: captured.raw,
+    chunks,
+    defines: captured.defines,
+  });
+  const varyingMarker = extractVertexOutputVaryingsMarker(vertex);
+  const normalizedFragment = normalizeGlslEs300(fragmentShader, {
+    stage: 'fragment',
+    raw: captured.raw,
+    chunks,
+    defines: captured.defines,
+  });
   return {
     ...captured,
-    vertex: normalizeGlslEs300(captured.vertexShader, {
-      stage: 'vertex',
-      raw: captured.raw,
-      chunks,
-      defines: captured.defines,
-    }),
-    fragment: normalizeGlslEs300(captured.fragmentShader, {
-      stage: 'fragment',
-      raw: captured.raw,
-      chunks,
-      defines: captured.defines,
-    }),
+    vertex,
+    fragment: varyingMarker
+      ? normalizedFragment.replace(
+          /^(\s*#version\s+300\s+es[^\n]*\n)/,
+          `$1${varyingMarker}`,
+        )
+      : normalizedFragment,
   };
 }
 
@@ -378,6 +588,13 @@ function packMatrix4(view, offset, value) {
 function packVariable(view, variable, value, type = '') {
   if (value == null || variable.startOffset + 4 > view.byteLength) return;
   const offset = variable.startOffset;
+  if (value.__casimirPackedFloats) {
+    packLinearArray(
+      view, offset, value.__casimirPackedFloats,
+      'float', variable.sizeBytes,
+    );
+    return;
+  }
   const arrayMatch = /\[[^\]]*\]/.exec(type);
   const elementType = type.replace(/\[[^\]]*\]/g, '').trim();
   const kind = /(?:^|\s)(?:i?vec|ivec|bool|int)/.test(type) &&
@@ -463,13 +680,20 @@ export function uniformTypeMap(glsl) {
   return types;
 }
 
-export function packCbuffer(reflection, uniforms = {}, options = {}) {
+export function packCbufferInto(
+  reflection, uniforms = {}, options = {}, target = null, byteOffset = 0,
+) {
   const size = Math.max(16, Math.ceil(Number(reflection?.sizeBytes || 0) / 16) * 16);
-  const bytes = new Uint8Array(size);
-  const view = new DataView(bytes.buffer);
+  const bytes = target ?? new Uint8Array(size);
+  const view = new DataView(
+    bytes.buffer, bytes.byteOffset + byteOffset, size,
+  );
+  bytes.fill(0, byteOffset, byteOffset + size);
   const types = options.types || {};
+  const skipped = options.skipVariables || null;
   for (const variable of reflection?.vars || []) {
     const name = stripReflectionPrefix(variable.name);
+    if (skipped?.has(name)) continue;
     let value = bindingValue(uniforms, name);
     if (value == null) value = options.builtins?.[name];
     if (value == null && /^(viewport|depthRange)$/i.test(name)) {
@@ -481,6 +705,10 @@ export function packCbuffer(reflection, uniforms = {}, options = {}) {
     packVariable(view, variable, value, types[name] || '');
   }
   return bytes;
+}
+
+export function packCbuffer(reflection, uniforms = {}, options = {}) {
+  return packCbufferInto(reflection, uniforms, options);
 }
 
 export function encodeSamplerMode(texture) {
@@ -1042,17 +1270,53 @@ export class CustomShaderBridge {
     this.onFrame = options.onFrame ?? null;
     this.maxCompileFrames = Math.max(1, options.maxCompileFrames || 240);
     this._materials = new WeakMap();
+    this._shaderModules = new Map();
     this._pipelines = new Map();
     this._geometry = new WeakMap();
     this._webgpuRuntime = new WeakMap();
+    this._boneTextures = new WeakMap();
     this._lastNodeFrameId = -1;
     this._modelViewScratch = new Float32Array(16);
     this._normalScratch = new Float32Array(9);
+    this._callbackCache = new WeakMap();
+    this._geometryBatchIds = new WeakMap();
+    this._nextGeometryBatchId = 1;
+    this._ringFrameId = -1;
+    this._ringBatchToken = null;
+    this._instanceCapacity = 0;
+    this._cameraCapacity = 0;
+    this._uniformCapacity = 0;
+    this._instanceTableCpu = null;
+    this._instanceTableFloats = null;
+    this._instanceTableBuffer = null;
+    this._cameraRingCpu = null;
+    this._cameraRingBuffer = null;
+    this._uniformRingCpu = null;
+    this._uniformRingBuffer = null;
+    this._instanceCursor = 0;
+    this._cameraCursor = 0;
+    this._uniformCursor = 0;
+    this._retiredRingResources = [];
+    this._frameCustomObjects = 0;
+    this._frameCustomDrawCalls = 0;
+    this._frameUniformRingUploads = 0;
+    this._frameInstancedBatches = 0;
     this.lastTranspilerBackend = 'none';
+    this.lastPassDiagnostics = null;
     this.diagnostics = [];
     this.permanentFailure = false;
     this.permanentFailureReason = '';
-    this.stats = { customDrawCount: 0, customShaderMaterials: 0 };
+    this.stats = {
+      customDrawCount: 0,
+      customShaderMaterials: 0,
+      customObjectCount: 0,
+      lastFrameCustomObjects: 0,
+      customInstancedBatchCount: 0,
+      lastFrameCustomDrawCalls: 0,
+      customUniformRingWrites: 0,
+      lastFrameUniformRingUploads: 0,
+      customSyncMs: 0,
+    };
   }
 
   _fail(material, message, permanent = false) {
@@ -1076,6 +1340,287 @@ export class CustomShaderBridge {
     return diagnostic;
   }
 
+  _pipelineFor(record, material, colorFormat = 'rgba16float',
+               depthFormat = 'depth32float') {
+    const color = typeof colorFormat === 'number'
+      ? colorFormat
+      : ({ rgba8unorm: 0, rgba16float: 1, rgba32float: 23 }[
+          String(colorFormat).toLowerCase()
+        ] ?? 1);
+    const depth = typeof depthFormat === 'number'
+      ? depthFormat
+      : depthFormat === 'none' || depthFormat == null
+        ? 0xFFFFFFFF
+        : ({ depth32float: 8, 'depth32float-stencil8': 22 }[
+            String(depthFormat).toLowerCase()
+          ] ?? 8);
+    const depthEnabled =
+      depth !== 0xFFFFFFFF && material?.depthTest !== false;
+    const depthWrite = depthEnabled && material?.depthWrite !== false;
+    const state = {
+      ...record.state,
+      depthTest: depthEnabled ? 1 : 0,
+      depthWrite: depthWrite ? 1 : 0,
+      colorFormat: color,
+      depthFormat: depth,
+    };
+    const topology = material.isPoints ? 2
+      : (material.isLine || material.isLineSegments) ? 1 : 0;
+    const key = [
+      state.cullMode, state.depthTest, state.depthWrite, state.blendMode,
+      state.colorFormat, state.depthFormat, topology,
+    ].join(':');
+    let pipeline = record.pipelines?.get(key);
+    if (!pipeline) {
+      const streamKey = (record.geometry?.streams || [])
+        .map((s) => `${s.semanticName}${s.semanticIndex}:${s.format}:${s.stride}:${s.stepRate}`)
+        .join('|');
+      const globalKey = `${handleOf(record.vertexShader)}:${handleOf(record.fragmentShader)}:${key}:${streamKey}`;
+      pipeline = this._pipelines.get(globalKey);
+      if (!pipeline) {
+        pipeline = this.gpu.createGraphicsPipeline({
+          vertexShader: record.vertexShader,
+          fragmentShader: record.fragmentShader,
+          ...state,
+          depthFunc: 6,
+          topology,
+          inputStreams: record.geometry.streams,
+        });
+        if (!handleOf(pipeline)) return null;
+        this._pipelines.set(globalKey, pipeline);
+      }
+      record.pipelines ??= new Map();
+      record.pipelines.set(key, pipeline);
+    }
+    return pipeline;
+  }
+
+  _standardUniforms(material, object, camera, scene) {
+    const THREE = this.THREE;
+    const color = (value, intensity = 1) => {
+      const source = value?.isColor === true ? value : { r: 1, g: 1, b: 1 };
+      return new Float32Array([
+        Number(source.r || 0) * intensity,
+        Number(source.g || 0) * intensity,
+        Number(source.b || 0) * intensity,
+      ]);
+    };
+    const packed = (values, stride) => {
+      const result = new Float32Array(stride * values.length);
+      for (let index = 0; index < values.length; index++) {
+        result.set(values[index], index * stride);
+      }
+      return { __casimirPackedFloats: result };
+    };
+    const view = camera?.matrixWorldInverse?.elements;
+    const transformDirection = (value, normalize = true) => {
+      const x = Number(value?.x || 0);
+      const y = Number(value?.y || 0);
+      const z = Number(value?.z || 0);
+      let rx = x, ry = y, rz = z;
+      if (view?.length === 16) {
+        rx = view[0] * x + view[4] * y + view[8] * z;
+        ry = view[1] * x + view[5] * y + view[9] * z;
+        rz = view[2] * x + view[6] * y + view[10] * z;
+      }
+      if (normalize) {
+        const length = Math.hypot(rx, ry, rz) || 1;
+        rx /= length; ry /= length; rz /= length;
+      }
+      return [rx, ry, rz];
+    };
+    const transformPoint = (value) => {
+      const x = Number(value?.x || 0);
+      const y = Number(value?.y || 0);
+      const z = Number(value?.z || 0);
+      if (view?.length !== 16) return [x, y, z];
+      return [
+        view[0] * x + view[4] * y + view[8] * z + view[12],
+        view[1] * x + view[5] * y + view[9] * z + view[13],
+        view[2] * x + view[6] * y + view[10] * z + view[14],
+      ];
+    };
+    const worldPositionOf = (node) => {
+      const elements = node?.matrixWorld?.elements;
+      if (elements && elements.length >= 15) {
+        return {
+          x: Number(elements[12] || 0),
+          y: Number(elements[13] || 0),
+          z: Number(elements[14] || 0),
+        };
+      }
+      return {
+        x: Number(node?.position?.x || 0),
+        y: Number(node?.position?.y || 0),
+        z: Number(node?.position?.z || 0),
+      };
+    };
+    const ambient = [0, 0, 0];
+    const directional = [];
+    const hemisphere = [];
+    const points = [];
+    scene?.traverseVisible?.((entry) => {
+      if (!entry?.isLight || entry.visible === false) return;
+      const intensity = Number.isFinite(entry.intensity) ? entry.intensity : 1;
+      if (entry.isAmbientLight) {
+        const value = color(entry.color, intensity);
+        ambient[0] += value[0]; ambient[1] += value[1]; ambient[2] += value[2];
+      } else if (entry.isHemisphereLight && hemisphere.length < 4) {
+        const values = new Float32Array(12);
+        values.set(transformDirection(worldPositionOf(entry)), 0);
+        values.set(color(entry.color, intensity), 4);
+        values.set(color(entry.groundColor, intensity), 8);
+        hemisphere.push(values);
+      } else if (entry.isDirectionalLight && directional.length < 4) {
+        const world = worldPositionOf(entry);
+        const target = entry.target ? worldPositionOf(entry.target) : { x: 0, y: 0, z: 0 };
+        const direction = {
+          x: world.x - target.x,
+          y: world.y - target.y,
+          z: world.z - target.z,
+        };
+        const values = new Float32Array(8);
+        values.set(transformDirection(direction), 0);
+        values.set(color(entry.color, intensity), 4);
+        directional.push(values);
+      } else if (entry.isPointLight && points.length < 4) {
+        const world = worldPositionOf(entry);
+        const values = new Float32Array(12);
+        values.set(transformPoint(world), 0);
+        values.set(color(entry.color, intensity), 4);
+        values[7] = Number(entry.distance || 0);
+        values[8] = Number.isFinite(entry.decay) ? entry.decay : 2;
+        points.push(values);
+      }
+    });
+    const uniforms = {
+      opacity: material?.opacity ?? 1,
+      diffuse: material?.color ?? { r: 1, g: 1, b: 1 },
+      roughness: material?.roughness ?? 1,
+      metalness: material?.metalness ?? 0,
+      emissive: color(
+        material?.emissive, material?.emissiveIntensity ?? 1,
+      ),
+      ior: material?.ior ?? 1.5,
+      specularIntensity: material?.specularIntensity ?? 1,
+      specularColor: color(
+        material?.specularColor ?? { isColor: true, r: 1, g: 1, b: 1 }, 1,
+      ),
+      isOrthographic: camera?.isOrthographicCamera === true,
+      clearcoat: material?.clearcoat ?? 0,
+      clearcoatRoughness: material?.clearcoatRoughness ?? 0,
+      envMapIntensity:
+        (scene?.environmentIntensity == null ? 1 : scene.environmentIntensity) *
+        (material?.envMapIntensity == null ? 1 : material.envMapIntensity),
+      toneMappingExposure: this.sourceRenderer?.toneMappingExposure ??
+        this.renderer?.toneMappingExposure ?? 1,
+      ambientLightColor: new Float32Array(ambient),
+      directionalLights: packed(directional, 8),
+      hemisphereLights: packed(hemisphere, 12),
+      pointLights: packed(points, 12),
+      bindMatrix: object?.bindMatrix,
+      bindMatrixInverse: object?.bindMatrixInverse,
+      envMapRotation: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+    };
+    const textures = {
+      map: material?.map,
+      normalMap: material?.normalMap,
+      roughnessMap: material?.roughnessMap,
+      metalnessMap: material?.metalnessMap,
+      aoMap: material?.aoMap,
+      emissiveMap: material?.emissiveMap,
+      alphaMap: material?.alphaMap,
+      envMap: material?.envMap ?? scene?.__casimirPmremEnvironment ??
+        scene?.environment ?? null,
+      boneTexture: object?.skeleton?.boneTexture ?? null,
+    };
+    return { uniforms, textures };
+  }
+
+  _ensureBoneTexture(skeleton) {
+    const data = skeleton?.boneMatrices;
+    if (!(data instanceof Float32Array) || data.length === 0) return null;
+    const pixelCount = Math.max(4, Math.ceil(data.length / 4));
+    const size = Math.max(4, Math.ceil(Math.sqrt(pixelCount) / 4) * 4);
+    let entry = this._boneTextures.get(skeleton);
+    if (!entry || entry.size !== size) {
+      const resource = this.gpu.createTexture({
+        width: size,
+        height: size,
+        format: 'rgba32float',
+        mipLevels: 1,
+        arrayLayers: 1,
+        usage:
+          CASIMIR_TEXTURE_USAGE.SAMPLED | CASIMIR_TEXTURE_USAGE.COPY_DST,
+      });
+      if (!resource?.handle) return null;
+      entry = {
+        resource,
+        size,
+        uploaded: new Float32Array(size * size * 4),
+      };
+      this._boneTextures.set(skeleton, entry);
+    }
+    let changed = false;
+    for (let index = 0; index < data.length; index++) {
+      if (entry.uploaded[index] !== data[index]) {
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      const upload = new Float32Array(entry.size * entry.size * 4);
+      upload.set(data);
+      if (!this.gpu.writeTexture(
+        entry.resource,
+        { width: entry.size, height: entry.size },
+        new Uint8Array(upload.buffer),
+      )) return null;
+      entry.uploaded = upload;
+    }
+    return entry.resource;
+  }
+
+  _standardTexture(name, resourceType, textures, object, material = null) {
+    if (name === 'boneTexture' && object?.isSkinnedMesh) {
+      return this._ensureBoneTexture(object.skeleton);
+    }
+    const isEnvSlot = name === 'envMap' || name === 'cu_envMip2' ||
+      name === 'cu_envMip4' || name === 'cu_envIrradiance';
+    const environment = isEnvSlot ? textures.envMap : null;
+    if (environment && Number(resourceType) === 1 && name === 'envMap') {
+      const upload = this.resolveTexture(environment);
+      const generator = this.renderer?.createPmremGenerator?.();
+      const atlas = generator?.ensureCubeUvAtlas?.(environment, upload);
+      if (atlas?.gpuTexture) return atlas.gpuTexture;
+    }
+    if (environment && Number(resourceType) === 2) {
+      const pmrem = environment.__casimirPmrem ?? null;
+      if (pmrem) {
+        if (name === 'cu_envIrradiance' && pmrem.irradiance?.handle) {
+          return pmrem.irradiance;
+        }
+        const mips = Array.isArray(pmrem.mips) ? pmrem.mips : [];
+        if (mips.length > 0) {
+          const mipIndex = name === 'cu_envMip4'
+            ? Math.min(4, mips.length - 1)
+            : name === 'cu_envMip2'
+              ? Math.min(2, mips.length - 1)
+              : 0;
+          const chosen = mips[mipIndex]?.gpuTexture ?? mips[mipIndex];
+          if (chosen?.handle) return chosen;
+        }
+      }
+      const envUpload = this.renderer?.resolveEnvironmentTexture?.(environment);
+      if (envUpload?.isCube && envUpload.gpuTexture?.handle) {
+        return envUpload.gpuTexture;
+      }
+    }
+    const texture = textures[name];
+    if (!texture?.isTexture) return null;
+    return this.resolveTexture(texture)?.gpuTexture ?? null;
+  }
+
   _ensureGeometry(geometry, normalized, reflection, renderObject = null) {
     let record = this._geometry.get(geometry);
     if (!record || record.geometryVersion !== geometry.version) {
@@ -1093,6 +1638,7 @@ export class CustomShaderBridge {
       const input = reflection.inputs[index];
       const semantic = String(input.semanticName || '').toUpperCase();
       const semanticIndex = Number(input.semanticIndex) || 0;
+      if (semantic === 'SV_INSTANCEID') continue;
       let attributeName = null;
       if (!wgsl && semantic.startsWith('CU_ATTR_')) {
         const wanted = semantic.slice(8).toLowerCase();
@@ -1192,6 +1738,43 @@ export class CustomShaderBridge {
       }
     }
     return { streams, vertexBuffers, strides, index: record.index };
+  }
+
+  async _ensureShaderStage(sourceLang, stage, source) {
+    const cacheKey = `${sourceLang}:${stage}:${source}`;
+    let pending = this._shaderModules.get(cacheKey);
+    if (!pending) {
+      pending = (async () => {
+        const shader = this.gpu.createShaderModule({
+          source,
+          sourceLang,
+          stage,
+          entryPoint: 'main',
+        });
+        if (!handleOf(shader)) {
+          throw new Error(`${stage} shader module allocation failed`);
+        }
+        const reflection = await this._waitReflection(shader);
+        if (!reflection) {
+          const diagnostic = this.gpu.getLastShaderDiag?.();
+          throw new Error(
+            `${stage} ANGLE/DXC reflection failed for handle ${
+              handleOf(shader)}: ${
+              diagnostic?.message || 'no diagnostic'}; ` +
+              `diagnosticHandle=${Number(diagnostic?.shaderHandle || 0)}; ` +
+              `reflection=${JSON.stringify(this._lastReflection)}`,
+          );
+        }
+        return { shader, reflection };
+      })();
+      this._shaderModules.set(cacheKey, pending);
+    }
+    try {
+      return await pending;
+    } catch (error) {
+      this._shaderModules.delete(cacheKey);
+      throw error;
+    }
   }
 
   async _waitReflection(shader) {
@@ -1308,39 +1891,16 @@ export class CustomShaderBridge {
           fragment: webgpu ? {} : uniformTypeMap(normalized.fragment),
         };
         const sourceLang = webgpu ? 'wgsl' : 'glsl-es-300';
-        record.vertexShader = this.gpu.createShaderModule({
-          source: normalized.vertex, sourceLang,
-          stage: 'vertex', entryPoint: 'main',
-        });
-        if (!handleOf(record.vertexShader)) {
-          throw new Error('vertex shader module allocation failed');
-        }
-        const vertexReflection = await this._waitReflection(record.vertexShader);
-        if (!vertexReflection) {
-          const diagnostic = this.gpu.getLastShaderDiag?.();
-          throw new Error(
-            `vertex ANGLE/DXC reflection failed for handle ${
-              handleOf(record.vertexShader)}: ${
-              diagnostic?.message || 'no diagnostic'}; ` +
-              `diagnosticHandle=${Number(diagnostic?.shaderHandle || 0)}; ` +
-              `reflection=${JSON.stringify(this._lastReflection)}`,
-          );
-        }
-        record.fragmentShader = this.gpu.createShaderModule({
-          source: normalized.fragment, sourceLang,
-          stage: 'fragment', entryPoint: 'main',
-        });
-        if (!handleOf(record.fragmentShader)) {
-          throw new Error('fragment shader module allocation failed');
-        }
-        const fragmentReflection = await this._waitReflection(record.fragmentShader);
-        if (!fragmentReflection) {
-          throw new Error(
-            `fragment ANGLE/DXC reflection failed for handle ${
-              handleOf(record.fragmentShader)}: ${
-              this.gpu.getLastShaderDiag?.()?.message || 'no diagnostic'}`,
-          );
-        }
+        const vertexStage = await this._ensureShaderStage(
+          sourceLang, 'vertex', normalized.vertex,
+        );
+        const fragmentStage = await this._ensureShaderStage(
+          sourceLang, 'fragment', normalized.fragment,
+        );
+        record.vertexShader = vertexStage.shader;
+        record.fragmentShader = fragmentStage.shader;
+        const vertexReflection = vertexStage.reflection;
+        const fragmentReflection = fragmentStage.reflection;
         record.vertexReflection = vertexReflection;
         record.fragmentReflection = fragmentReflection;
         record.activeCbvSlots = activeCbvSlots(record);
@@ -1369,24 +1929,9 @@ export class CustomShaderBridge {
           depthFormat: 8,
         };
         record.state = state;
-        const key = await sha256(JSON.stringify({
-          vertex: normalized.vertex,
-          fragment: normalized.fragment,
-          ...state,
-        }));
-        let pipeline = this._pipelines.get(key);
-        if (!pipeline) {
-          pipeline = this.gpu.createGraphicsPipeline({
-            vertexShader: record.vertexShader,
-            fragmentShader: record.fragmentShader,
-            ...state,
-            depthFunc: 6,
-            topology: material.isPoints ? 2
-              : (material.isLine || material.isLineSegments) ? 1 : 0,
-            inputStreams: geometryRecord.streams,
-          });
-          if (!handleOf(pipeline)) throw new Error('graphics pipeline allocation failed');
-          this._pipelines.set(key, pipeline);
+        const pipeline = this._pipelineFor(record, material, 1, 8);
+        if (!handleOf(pipeline)) {
+          throw new Error('graphics pipeline allocation failed');
         }
         record.pipeline = pipeline;
         record.uniformBuffers = new Array(8).fill(null);
@@ -1404,7 +1949,7 @@ export class CustomShaderBridge {
         this.stats.customShaderMaterials++;
         return record;
       } catch (error) {
-        record.error = this._fail(material, error?.message || error);
+        record.error = this._fail(material, error?.message || error, true);
         return record;
       }
     })();
@@ -1434,6 +1979,235 @@ export class CustomShaderBridge {
       }
     }
     return buffers;
+  }
+
+  _isCustomCallback(callback, owner) {
+    if (typeof callback !== 'function') return false;
+    let value = this._callbackCache.get(callback);
+    if (value === undefined) {
+      value = callback !== owner?.constructor?.prototype?.onBeforeRender &&
+        !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
+          String(callback),
+        );
+      this._callbackCache.set(callback, value);
+    }
+    return value;
+  }
+
+  beginFrame(frameId = Number(this.renderer?._frameIndex ?? 0)) {
+    const resolved = Number(frameId) || 0;
+    const batchToken = this.renderer?._frameBatch || null;
+    if (this._ringFrameId === resolved &&
+        this._ringBatchToken === batchToken) return false;
+    this._ringFrameId = resolved;
+    this._ringBatchToken = batchToken;
+    this._instanceCursor = 0;
+    this._cameraCursor = 0;
+    this._uniformCursor = 0;
+    this._frameCustomObjects = 0;
+    this._frameCustomDrawCalls = 0;
+    this._frameUniformRingUploads = 0;
+    this._frameInstancedBatches = 0;
+    return true;
+  }
+
+  commitFrame() {
+    if (this._retiredRingResources.length === 0) return;
+    let write = 0;
+    for (let index = 0; index < this._retiredRingResources.length; index++) {
+      const entry = this._retiredRingResources[index];
+      entry.framesLeft--;
+      if (entry.framesLeft <= 0) {
+        this.gpu.destroy?.(entry.resource);
+      } else {
+        this._retiredRingResources[write++] = entry;
+      }
+    }
+    this._retiredRingResources.length = write;
+  }
+
+  _growRing(kind, requiredBytes) {
+    const fields = kind === 'instance'
+      ? {
+          capacity: '_instanceCapacity',
+          cpu: '_instanceTableCpu',
+          buffer: '_instanceTableBuffer',
+          used: () => this._instanceCursor * 64,
+        }
+      : kind === 'camera'
+        ? {
+            capacity: '_cameraCapacity',
+            cpu: '_cameraRingCpu',
+            buffer: '_cameraRingBuffer',
+            used: () => this._cameraCursor,
+          }
+        : {
+            capacity: '_uniformCapacity',
+            cpu: '_uniformRingCpu',
+            buffer: '_uniformRingBuffer',
+            used: () => this._uniformCursor,
+          };
+    const capacity = Number(this[fields.capacity] || 0);
+    const alignedRequired = Math.ceil(requiredBytes / 256) * 256;
+    if (capacity >= alignedRequired && this[fields.buffer]) return false;
+    const initialMin = kind === 'camera' ? 4096 : 65536;
+    const nextCapacity = Math.max(
+      alignedRequired,
+      256,
+      capacity > 0 ? capacity * 2 : initialMin,
+    );
+    const nextCpu = new Uint8Array(nextCapacity);
+    const oldCpu = this[fields.cpu];
+    const preserved = Math.min(
+      Number(fields.used()), oldCpu?.byteLength || 0, nextCapacity,
+    );
+    if (oldCpu && preserved > 0) {
+      nextCpu.set(oldCpu.subarray(0, preserved), 0);
+    }
+    if (this[fields.buffer]) {
+      this._retiredRingResources.push({
+        resource: this[fields.buffer],
+        framesLeft: 4,
+      });
+    }
+    const resource = this.gpu.createBuffer({
+      size: nextCapacity,
+      usage: CASIMIR_GPU_USAGE.COPY_DST,
+    });
+    this[fields.capacity] = nextCapacity;
+    this[fields.cpu] = nextCpu;
+    this[fields.buffer] = resource;
+    if (kind === 'instance') {
+      this._instanceTableFloats = new Float32Array(nextCpu.buffer);
+    }
+    return true;
+  }
+
+  _packUniformRingSlice(record, uniforms, builtins) {
+    const offsets = new Array(8).fill(0);
+    const allocated = new Uint8Array(8);
+    for (const [stageName, baseSlot, reflection, types] of [
+      ['vertex', 0, record.vertexReflection, record.types.vertex],
+      ['fragment', 4, record.fragmentReflection, record.types.fragment],
+    ]) {
+      for (const cbuffer of constantBuffersForReflection(reflection)) {
+        const bindPoint = Number(cbuffer.bindPoint);
+        if (!Number.isInteger(bindPoint) || bindPoint < 0 || bindPoint >= 2) {
+          continue;
+        }
+        const slot = baseSlot + bindPoint;
+        const sizeBytes = Math.max(
+          256, Math.ceil(Number(cbuffer.sizeBytes || 0) / 256) * 256,
+        );
+        let byteOffset = offsets[slot];
+        if (allocated[slot] === 0) {
+          byteOffset = Math.ceil(this._uniformCursor / 256) * 256;
+          this._uniformCursor = byteOffset + sizeBytes;
+          this._growRing('uniform', this._uniformCursor);
+          offsets[slot] = byteOffset;
+          allocated[slot] = 1;
+        }
+        packCbufferInto(
+          cbuffer,
+          uniforms,
+          {
+            types,
+            builtins: { ...builtins, ...builtins[stageName] },
+            skipVariables: STANDARD_CBUFFER_FIELDS,
+          },
+          this._uniformRingCpu,
+          byteOffset,
+        );
+      }
+    }
+    return offsets;
+  }
+
+  _preparePassMaterial(
+    record, material, object, camera, scene, options = {},
+  ) {
+    if (this.lastPassDiagnostics === null) {
+      this.lastPassDiagnostics = {
+        vertexCbufferVars: [
+          ...(record.vertexReflection.cbuffers || []),
+        ].flatMap((cbuffer) =>
+          (cbuffer.vars || []).map((variable) => variable.name)),
+        fragmentCbufferVars: [
+          ...(record.fragmentReflection.cbuffers || []),
+        ].flatMap((cbuffer) =>
+          (cbuffer.vars || []).map((variable) => variable.name)),
+      };
+    }
+    const matProps = this.sourceRenderer?.properties?.get?.(material);
+    const baseUniforms = material.userData?.shader?.uniforms ||
+      material.userData?.__casimirCompiledShader?.uniforms ||
+      matProps?.uniforms ||
+      record.normalized.uniforms || material.uniforms || {};
+    const onBeforeCompile = isOnBeforeCompileMaterial(material);
+    const standard = onBeforeCompile
+      ? this._standardUniforms(material, object, camera, scene)
+      : { uniforms: {}, textures: {} };
+    const uniforms = onBeforeCompile
+      ? { ...baseUniforms, ...standard.uniforms }
+      : baseUniforms;
+    const cameraElements = camera?.matrixWorld?.elements;
+    const builtins = {
+      cameraPosition: cameraElements?.length === 16
+        ? {
+            x: Number(cameraElements[12] || 0),
+            y: Number(cameraElements[13] || 0),
+            z: Number(cameraElements[14] || 0),
+          }
+        : (camera?.position || { x: 0, y: 0, z: 0 }),
+      toneMappingExposure: this.sourceRenderer?.toneMappingExposure ??
+        this.renderer?.toneMappingExposure ?? 1,
+      ...standard.uniforms,
+    };
+    const uniformOffsets = this._packUniformRingSlice(
+      record, uniforms, builtins,
+    );
+    const srvTextures = new Array(16).fill(0);
+    const samplerModes = new Array(16).fill(0);
+    const resources = [
+      ...(record.vertexReflection.resources || []),
+      ...(record.fragmentReflection.resources || []),
+    ];
+    for (const resource of resources) {
+      if (resource.bindPoint >= 16 ||
+          ![1, 2].includes(Number(resource.type))) continue;
+      const name = stripReflectionPrefix(resource.name);
+      let resourceTexture = null;
+      let texture = null;
+      if (onBeforeCompile) {
+        resourceTexture = this._standardTexture(
+          name, resource.type, standard.textures, object, material,
+        );
+        if (resourceTexture) {
+          const sourceTex =
+            standard.textures?.[name] ?? bindingValue(uniforms, name);
+          texture = sourceTex?.isTexture
+            ? sourceTex
+            : { isTexture: true, magFilter: 1006, minFilter: 1006 };
+        }
+      }
+      if (!resourceTexture) texture = bindingValue(uniforms, name);
+      if (!texture?.isTexture && !resourceTexture) continue;
+      if (texture?.isVideoTexture === true) texture.update?.();
+      const upload = resourceTexture
+        ? { gpuTexture: resourceTexture }
+        : this.resolveTexture(texture);
+      if (!upload?.gpuTexture) continue;
+      srvTextures[resource.bindPoint] = handleOf(upload.gpuTexture);
+      samplerModes[resource.bindPoint] = encodeSamplerMode(texture);
+    }
+    return {
+      material,
+      onBeforeCompile,
+      usedCbvSlots: record.activeCbvSlots || [],
+      uniformOffsets,
+      srvTextures,
+      samplerModes,
+    };
   }
 
   _bindingLookup(renderObject, runtime) {
@@ -1703,7 +2477,381 @@ export class CustomShaderBridge {
     };
   }
 
-  beginDraw(material, object, camera) {
+  collectPassDraws(requests, camera, options = {}) {
+    const startedAt = performance.now();
+    this.beginFrame();
+    this.renderer?._frameBatch?.bridges?.add?.(this);
+    const draws = [];
+    const groups = [];
+    const batchGroups = new Map();
+    const materialTemplates = new Map();
+    const geometryCaches = new Map();
+    const scene = options.scene ?? null;
+    const targetColorFormat = options.colorFormat ?? 'rgba16float';
+    const targetDepthFormatFor = (material) => options.depthFormat ??
+      (material.depthTest === false && material.depthWrite === false
+        ? 'none' : 'depth32float');
+
+    for (let index = 0; index < requests.length; index += 2) {
+      const object = requests[index];
+      const material = requests[index + 1];
+      const geometry = object?.geometry;
+      let record = this._materials.get(material);
+      if (!record && geometry) {
+        this.compile(material, geometry, object);
+        continue;
+      }
+      if (!record?.ready) continue;
+      if (record.webgpu) {
+        const draw = this.beginDraw(material, object, camera, options);
+        if (draw?.indexOrVertexCount > 0) {
+          draws.push(draw);
+          this._frameCustomObjects++;
+          this._frameCustomDrawCalls++;
+          this.stats.customObjectCount++;
+        }
+        continue;
+      }
+      const isInstanced = object.isInstancedMesh === true;
+      const instArray = isInstanced ? object.instanceMatrix?.array : null;
+      const objectInstanceCount = isInstanced
+        ? Math.max(
+            0,
+            Math.min(
+              Math.trunc(
+                Number(object.count ?? object.instanceMatrix?.count ?? 0),
+              ),
+              instArray?.length >= 16 ? Math.floor(instArray.length / 16) : 0,
+            ),
+          )
+        : 1;
+      if (objectInstanceCount <= 0) continue;
+
+      const objectCallback = this._isCustomCallback(
+        object.onBeforeRender, object,
+      );
+      const materialCallback = this._isCustomCallback(
+        material.onBeforeRender, material,
+      );
+      try {
+        if (objectCallback) {
+          object.onBeforeRender(
+            this.sourceRenderer, scene, camera, geometry, material, null,
+          );
+        }
+        if (materialCallback) {
+          material.onBeforeRender(
+            this.sourceRenderer, scene, camera, geometry, object, null,
+          );
+        }
+      } catch (error) {
+        this._fail(
+          material, `onBeforeRender failed: ${error?.message || error}`,
+        );
+        continue;
+      }
+
+      const perObjectUniforms = objectCallback || materialCallback;
+      let template = perObjectUniforms
+        ? null : materialTemplates.get(material);
+      if (!template) {
+        template = this._preparePassMaterial(
+          record, material, object, camera, scene, options,
+        );
+        template.pipeline = this._pipelineFor(
+          record, material, targetColorFormat,
+          targetDepthFormatFor(material),
+        );
+        if (!template.pipeline) continue;
+        template.pipelineHandle = handleOf(template.pipeline);
+        template.uniformKey = template.uniformOffsets.join(',');
+        template.srvKey = template.srvTextures.join(',');
+        template.samplerKey = template.samplerModes.join(',');
+        template.outputEncodingMode =
+          options.outputEncodingMode === 1 &&
+          !template.onBeforeCompile ? 1 : 0;
+        if (!perObjectUniforms) materialTemplates.set(material, template);
+      }
+
+      let geo;
+      let geometryKey;
+      if (template.lastGeometryInput === geometry) {
+        geo = template.lastGeometry;
+        geometryKey = template.lastGeometryKey;
+      } else {
+        let geometryCache = geometryCaches.get(record);
+        if (!geometryCache) {
+          geometryCache = new Map();
+          geometryCaches.set(record, geometryCache);
+        }
+        geo = geometryCache.get(geometry);
+        if (geo === undefined) {
+          geo = this._ensureGeometry(
+            geometry, record.normalized, record.vertexReflection, null,
+          ) || record.geometry;
+          geometryCache.set(geometry, geo);
+        }
+        if (!geo?.vertexBuffers) continue;
+        geometryKey = this._geometryBatchIds.get(geometry);
+        if (geometryKey === undefined) {
+          geometryKey = this._nextGeometryBatchId++;
+          this._geometryBatchIds.set(geometry, geometryKey);
+        }
+        template.lastGeometryInput = geometry;
+        template.lastGeometry = geo;
+        template.lastGeometryKey = geometryKey;
+      }
+      if (!geo?.vertexBuffers) continue;
+      const indexFormat = (
+        (template.outputEncodingMode << 31) |
+        (1 << 30) |
+        ((geo.index?.format || 0) & 1)
+      ) >>> 0;
+      const transparent = material.transparent === true;
+      const renderOrder = Number(
+        material.renderOrder ?? object.renderOrder ?? 0,
+      );
+      const batchable = !transparent && !isInstanced;
+      const directBatch = template.lastDirectBatch;
+      let group = batchable && directBatch &&
+          directBatch.geometry === geo &&
+          directBatch.indexFormat === indexFormat &&
+          directBatch.renderOrder === renderOrder
+        ? directBatch.group : null;
+      let batchKey = '';
+      if (!group && batchable) {
+        batchKey = [
+          template.pipelineHandle,
+          geometryKey,
+          indexFormat,
+          template.uniformKey,
+          template.srvKey,
+          template.samplerKey,
+          renderOrder,
+        ].join('|');
+        group = batchGroups.get(batchKey) || null;
+      }
+      if (!group) {
+        group = {
+          template,
+          geometry: geo,
+          indexFormat,
+          transparent,
+          renderOrder,
+          members: [object],
+          instanceCount: objectInstanceCount,
+          batchable,
+        };
+        groups.push(group);
+        if (batchable) batchGroups.set(batchKey, group);
+      } else {
+        group.members.push(object);
+        group.instanceCount += objectInstanceCount;
+      }
+      if (batchable) {
+        template.lastDirectBatch = { group, geometry: geo, indexFormat, renderOrder };
+      }
+    }
+
+    const tableGroups = groups.filter((group) => group.instanceCount > 0);
+    if (tableGroups.length > 0) {
+      const cameraOffset = this._cameraCursor;
+      this._cameraCursor = cameraOffset + 256;
+      this._growRing('camera', this._cameraCursor);
+      const cameraBytes = this._cameraRingCpu;
+      const cameraView = new DataView(
+        cameraBytes.buffer, cameraBytes.byteOffset + cameraOffset, 256,
+      );
+      const viewElements = camera?.matrixWorldInverse?.elements;
+      const projectionElements = camera?.projectionMatrix?.elements;
+      const hasView = viewElements?.length === 16;
+      const hasProj = projectionElements?.length === 16;
+      for (let index = 0; index < 16; index++) {
+        cameraView.setFloat32(
+          index * 4,
+          hasView ? Number(viewElements[index]) : (index % 5 === 0 ? 1 : 0),
+          true,
+        );
+        cameraView.setFloat32(
+          64 + index * 4,
+          hasProj ? Number(projectionElements[index]) : (index % 5 === 0 ? 1 : 0),
+          true,
+        );
+      }
+      const cameraElements = camera?.matrixWorld?.elements;
+      cameraView.setFloat32(128, Number(cameraElements?.[12] || 0), true);
+      cameraView.setFloat32(132, Number(cameraElements?.[13] || 0), true);
+      cameraView.setFloat32(136, Number(cameraElements?.[14] || 0), true);
+      cameraView.setFloat32(
+        140,
+        Number(
+          this.sourceRenderer?.toneMappingExposure ??
+          this.renderer?.toneMappingExposure ?? 1,
+        ),
+        true,
+      );
+
+      for (const group of tableGroups) {
+        const baseInstance = this._instanceCursor;
+        this._instanceCursor += group.instanceCount;
+        this._growRing('instance', this._instanceCursor * 64);
+        let writeIndex = baseInstance;
+        for (let memberIndex = 0;
+             memberIndex < group.members.length; memberIndex++) {
+          const member = group.members[memberIndex];
+          const elements = member.matrixWorld?.elements;
+          const hasWorld = elements?.length === 16;
+          if (member.isInstancedMesh === true) {
+            const inst = member.instanceMatrix?.array;
+            const count = Math.max(
+              0,
+              Math.min(
+                Math.trunc(
+                  Number(member.count ?? member.instanceMatrix?.count ?? 0),
+                ),
+                inst?.length >= 16 ? Math.floor(inst.length / 16) : 0,
+              ),
+            );
+            const identityWorld = !hasWorld || (
+              elements[0] === 1 && elements[1] === 0 &&
+              elements[2] === 0 && elements[3] === 0 &&
+              elements[4] === 0 && elements[5] === 1 &&
+              elements[6] === 0 && elements[7] === 0 &&
+              elements[8] === 0 && elements[9] === 0 &&
+              elements[10] === 1 && elements[11] === 0 &&
+              elements[12] === 0 && elements[13] === 0 &&
+              elements[14] === 0 && elements[15] === 1
+            );
+            if (identityWorld && inst instanceof Float32Array) {
+              this._instanceTableFloats.set(
+                inst.subarray(0, count * 16),
+                writeIndex * 16,
+              );
+              writeIndex += count;
+            } else {
+              for (let instIndex = 0; instIndex < count; instIndex++) {
+                const target = writeIndex * 16;
+                const src = instIndex * 16;
+                for (let col = 0; col < 4; col++) {
+                  const b0 = Number(inst[src + col * 4]) || 0;
+                  const b1 = Number(inst[src + col * 4 + 1]) || 0;
+                  const b2 = Number(inst[src + col * 4 + 2]) || 0;
+                  const b3 = Number(inst[src + col * 4 + 3]) || 0;
+                  for (let row = 0; row < 4; row++) {
+                    this._instanceTableFloats[target + col * 4 + row] =
+                      elements[row] * b0 +
+                      elements[4 + row] * b1 +
+                      elements[8 + row] * b2 +
+                      elements[12 + row] * b3;
+                  }
+                }
+                writeIndex++;
+              }
+            }
+          } else {
+            const target = writeIndex * 16;
+            if (hasWorld) {
+              this._instanceTableFloats.set(elements, target);
+            } else {
+              this._instanceTableFloats.fill(0, target, target + 16);
+              this._instanceTableFloats[target] = 1;
+              this._instanceTableFloats[target + 5] = 1;
+              this._instanceTableFloats[target + 10] = 1;
+              this._instanceTableFloats[target + 15] = 1;
+            }
+            writeIndex++;
+          }
+        }
+        group.baseInstance = baseInstance;
+      }
+    }
+
+    const instanceHandle = this._instanceTableBuffer
+      ? handleOf(this._instanceTableBuffer) : 0;
+    const cameraHandle = this._cameraRingBuffer
+      ? handleOf(this._cameraRingBuffer) : 0;
+    const uniformHandle = this._uniformRingBuffer
+      ? handleOf(this._uniformRingBuffer) : 0;
+    for (const group of tableGroups) {
+      const template = group.template;
+      const cbvHandles = new Array(8).fill(0);
+      const cbvOffsets = template.uniformOffsets.slice();
+      for (const slot of template.usedCbvSlots) {
+        cbvHandles[slot] = uniformHandle;
+      }
+      cbvHandles[3] = instanceHandle;
+      cbvHandles[7] = cameraHandle;
+      cbvOffsets[3] = group.baseInstance;
+      cbvOffsets[7] = this._cameraCursor - 256;
+      const draw = {
+        material: template.material,
+        pipeline: template.pipeline,
+        vertexBuffers: group.geometry.vertexBuffers,
+        vertexBufferOffsets: new Array(
+          group.geometry.vertexBuffers.length,
+        ).fill(0),
+        vertexBufferStrides: group.geometry.strides,
+        indexBuffer: group.geometry.index?.handle || 0,
+        indexFormat: group.indexFormat,
+        indexOffsetBytes: 0,
+        indexOrVertexCount: group.geometry.index?.count ||
+          group.members[0].geometry.getAttribute('position')?.count || 0,
+        instanceCount: group.instanceCount,
+        firstIndexOrVertex: 0,
+        baseVertex: 0,
+        cbvHandles,
+        cbvOffsets,
+        srvTextures: group.template.srvTextures.slice(),
+        samplerModes: group.template.samplerModes.slice(),
+        renderOrder: group.renderOrder,
+        transparent: group.transparent,
+        outputEncodingMode: group.template.outputEncodingMode,
+        onBeforeCompile: group.template.onBeforeCompile,
+        colorFormat: targetColorFormat,
+        depthFormat: targetDepthFormatFor(template.material),
+      };
+      if (draw.indexOrVertexCount > 0) {
+        draws.push(draw);
+        this._frameCustomObjects += group.instanceCount;
+        this._frameCustomDrawCalls++;
+        this.stats.customObjectCount += group.instanceCount;
+        this.stats.customDrawCount++;
+        if (group.instanceCount > 1) this._frameInstancedBatches++;
+      }
+    }
+
+    if (tableGroups.length > 0) {
+      this.gpu.writeBuffer(
+        this._instanceTableBuffer,
+        0,
+        this._instanceTableCpu.subarray(0, this._instanceCursor * 64),
+      );
+      this.gpu.writeBuffer(
+        this._cameraRingBuffer,
+        0,
+        this._cameraRingCpu.subarray(0, this._cameraCursor),
+      );
+      if (this._uniformCursor > 0) {
+        this.gpu.writeBuffer(
+          this._uniformRingBuffer,
+          0,
+          this._uniformRingCpu.subarray(0, this._uniformCursor),
+        );
+        this._frameUniformRingUploads++;
+      }
+    }
+
+    this.stats.lastFrameCustomObjects = this._frameCustomObjects;
+    this.stats.lastFrameCustomDrawCalls = this._frameCustomDrawCalls;
+    this.stats.lastFrameUniformRingUploads =
+      this._frameUniformRingUploads;
+    this.stats.customUniformRingWrites += this._frameUniformRingUploads;
+    this.stats.customInstancedBatchCount += this._frameInstancedBatches;
+    this.stats.customSyncMs = performance.now() - startedAt;
+    return draws;
+  }
+
+  beginDraw(material, object, camera, options = {}) {
     let record = this._materials.get(material);
     const geometry = object?.geometry;
     if (!record && geometry) {
@@ -1714,8 +2862,10 @@ export class CustomShaderBridge {
     if (record.webgpu) {
       return this._beginWebGpuDraw(record, material, object, camera, geometry);
     }
-    const uniforms = material.userData?.shader?.uniforms ||
+    const matProps = this.sourceRenderer?.properties?.get?.(material);
+    const baseUniforms = material.userData?.shader?.uniforms ||
       material.userData?.__casimirCompiledShader?.uniforms ||
+      matProps?.uniforms ||
       record.normalized.uniforms || material.uniforms || {};
     const world = object.matrixWorld?.elements || new Float32Array(16);
     const view = camera.matrixWorldInverse?.elements || new Float32Array(16);
@@ -1748,17 +2898,27 @@ export class CustomShaderBridge {
     const c22 = m00 * m11 - m10 * m01;
     const det = m00 * c00 + m01 * c01 + m02 * c02;
     const invDet = Math.abs(det) > 1e-12 ? 1 / det : 1;
-    // Column-major inverse-transpose = cofactor matrix scaled by invDet (stored column-major).
+    // Column-major inverse-transpose: (M^-1)^T = cofactor(M) / det(M),
+    // where column j holds [C_{0,j}, C_{1,j}, C_{2,j}].
     const normal = this._normalScratch;
     normal[0] = c00 * invDet;
-    normal[1] = c01 * invDet;
-    normal[2] = c02 * invDet;
-    normal[3] = c10 * invDet;
+    normal[1] = c10 * invDet;
+    normal[2] = c20 * invDet;
+    normal[3] = c01 * invDet;
     normal[4] = c11 * invDet;
-    normal[5] = c12 * invDet;
-    normal[6] = c20 * invDet;
-    normal[7] = c21 * invDet;
+    normal[5] = c21 * invDet;
+    normal[6] = c02 * invDet;
+    normal[7] = c12 * invDet;
     normal[8] = c22 * invDet;
+    const onBeforeCompile = isOnBeforeCompileMaterial(material);
+    const standard = onBeforeCompile
+      ? this._standardUniforms(
+          material, object, camera, options.scene ?? null,
+        )
+      : { uniforms: {}, textures: {} };
+    const uniforms = onBeforeCompile
+      ? { ...baseUniforms, ...standard.uniforms }
+      : baseUniforms;
     const builtins = {
       modelMatrix: world,
       viewMatrix: view,
@@ -1768,8 +2928,7 @@ export class CustomShaderBridge {
       cameraPosition: camera.position || { x: 0, y: 0, z: 0 },
       toneMappingExposure: this.sourceRenderer?.toneMappingExposure ??
         this.renderer?.toneMappingExposure ?? 1,
-      opacity: material.opacity ?? 1,
-      diffuse: material.color ?? { r: 1, g: 1, b: 1 },
+      ...standard.uniforms,
     };
     const packed = this._packStageBuffers(record, uniforms, builtins);
     if (!record.firstObject) record.firstObject = object;
@@ -1824,9 +2983,27 @@ export class CustomShaderBridge {
       if (resource.bindPoint >= 16 ||
           ![1, 2].includes(Number(resource.type))) continue;
       const name = stripReflectionPrefix(resource.name);
-      const texture = bindingValue(uniforms, name);
-      if (!texture?.isTexture) continue;
-      const upload = this.resolveTexture(texture);
+      let resourceTexture = null;
+      let texture = null;
+      if (onBeforeCompile) {
+        resourceTexture = this._standardTexture(
+          name, resource.type, standard.textures, object, material,
+        );
+        if (resourceTexture) {
+          const sourceTex = standard.textures?.[name] ?? bindingValue(uniforms, name);
+          texture = sourceTex?.isTexture
+            ? sourceTex
+            : { isTexture: true, magFilter: 1006, minFilter: 1006 };
+        }
+      }
+      if (!resourceTexture) {
+        texture = bindingValue(uniforms, name);
+      }
+      if (!texture?.isTexture && !resourceTexture) continue;
+      if (texture?.isVideoTexture === true) texture.update?.();
+      const upload = resourceTexture
+        ? { gpuTexture: resourceTexture }
+        : this.resolveTexture(texture);
       if (!upload?.gpuTexture) continue;
       srvTextures[resource.bindPoint] = handleOf(upload.gpuTexture);
       samplerModes[resource.bindPoint] = encodeSamplerMode(texture);
@@ -1835,14 +3012,28 @@ export class CustomShaderBridge {
       geometry, record.normalized, record.vertexReflection, null) ||
       record.geometry;
     if (!geo?.vertexBuffers) return null;
+    const targetColorFormat = options.colorFormat ?? 'rgba16float';
+    const targetDepthFormat = options.depthFormat ??
+      (material.depthTest === false && material.depthWrite === false
+        ? 'none' : 'depth32float');
+    const pipeline = this._pipelineFor(
+      record, material, targetColorFormat, targetDepthFormat,
+    );
+    if (!pipeline) return null;
+    const outputEncodingMode =
+      options.outputEncodingMode === 1 && !onBeforeCompile ? 1 : 0;
+    const indexFormat = (
+      (outputEncodingMode << 31) | ((geo.index?.format || 0) & 1)
+    ) >>> 0;
+    this.stats.customDrawCount++;
     return {
       material,
-      pipeline: record.pipeline,
+      pipeline,
       vertexBuffers: geo.vertexBuffers,
       vertexBufferOffsets: new Array(geo.vertexBuffers.length).fill(0),
       vertexBufferStrides: geo.strides,
       indexBuffer: geo.index?.handle || 0,
-      indexFormat: geo.index?.format || 0,
+      indexFormat,
       indexOffsetBytes: 0,
       indexOrVertexCount: geo.index?.count || object.geometry.getAttribute('position')?.count || 0,
       instanceCount: object.isInstancedMesh ? object.count : 1,
@@ -1854,6 +3045,10 @@ export class CustomShaderBridge {
       samplerModes,
       renderOrder: Number(material.renderOrder ?? object.renderOrder ?? 0),
       transparent: material.transparent === true,
+      outputEncodingMode,
+      onBeforeCompile,
+      colorFormat: targetColorFormat,
+      depthFormat: targetDepthFormat,
     };
   }
 }

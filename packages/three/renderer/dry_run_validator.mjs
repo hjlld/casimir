@@ -2,7 +2,7 @@
 
 import { CASIMIR_GPU_USAGE } from '../../gpu/index.mjs';
 
-const DRY_RUN_VALIDATOR_HLSL = String.raw`
+export const DRY_RUN_VALIDATOR_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
 [numthreads(8, 8, 1)]
@@ -18,7 +18,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       NonUniformResourceIndex(counterUav)];
   float4 color = source.Load(int3(threadId.xy, 0));
   bool invalid = any(isnan(color)) || any(isinf(color));
-  float luminance = dot(max(color.rgb, 0.0),
+  float luminance = dot(abs(color.rgb),
                         float3(0.2126, 0.7152, 0.0722));
   uint ignored;
   counters.InterlockedAdd(0u, 1u, ignored);
@@ -335,9 +335,28 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
       renderer._dryRunThisFrame = false;
     }
     if (!submitted) {
+      if (renderer._lastRenderOutcome === 'no-renderable-work') {
+        const shaderDiagnostic =
+          renderer._customShaderBridge?.diagnostics?.[0]?.message || '';
+        renderer._dryRunValidation = {
+          passed: false,
+          pending: true,
+          reason: shaderDiagnostic
+            ? 'dry-run-custom-shader-failed:' + shaderDiagnostic
+            : 'dry-run-content-not-ready',
+          lastRenderOutcome: renderer._lastRenderOutcome,
+        };
+        return renderer._dryRunValidation;
+      }
       renderer._dryRunValidation = {
         passed: false,
-        reason: 'dry-run-submit-failed',
+        reason: 'dry-run-submit-failed:' +
+          String(renderer._lastRenderOutcome || 'unknown') + ':' +
+          String(renderer._gpu.getLastError?.()?.code || 'no-gpu-error'),
+        lastRenderOutcome: renderer._lastRenderOutcome || null,
+        gpuError: renderer._gpu.getLastError?.() || null,
+        fullscreenFastPassCount:
+          Number(renderer._stats?.fullscreenFastPassCount || 0),
       };
       return renderer._dryRunValidation;
     }

@@ -220,6 +220,11 @@ const hasDepthView = flagTest(
   0x1000,
   0x1000,
 );
+const hasDepthPackRgba = flagTest(
+  'CasimirHasDepthPackRgba',
+  0x40000,
+  0x40000,
+);
 const hasDistanceView = flagTest(
   'CasimirHasDistanceView',
   0x2000,
@@ -969,6 +974,7 @@ function materialCommon() {
   const matcap = hasMatcap(extFlags);
   const normalView = hasNormalView(extFlags);
   const depthView = hasDepthView(extFlags);
+  const depthPackRgba = hasDepthPackRgba(extFlags);
   const distanceView = hasDistanceView(extFlags);
   const shadowOnly = hasShadowOnly(extFlags);
   const regularAlbedoTex = bindlessTexture(
@@ -1028,13 +1034,41 @@ function materialCommon() {
   );
   const normalViewColor = worldNormalDecoded.mul(float(0.5)).add(float(0.5));
   const radialDistance = cameraDistance(worldPosition);
-  const depthValue = hlslFn(
-    `float CasimirDepthViewValue(float distanceToCamera) {
-  return saturate(log2(max(distanceToCamera, 1.0e-5)) / 9.965784);
+  const standardDepth = hlslFn(
+    `float CasimirThreeStandardDepth(float3 worldPosition) {
+  uint frameSrv = gParams[0].x;
+  ByteAddressBuffer frame = ResourceDescriptorHeap[
+      NonUniformResourceIndex(frameSrv)];
+  float4 value = float4(worldPosition, 1.0);
+  float4 clip = asfloat(frame.Load4(0u)) * value.x +
+      asfloat(frame.Load4(16u)) * value.y +
+      asfloat(frame.Load4(32u)) * value.z +
+      asfloat(frame.Load4(48u)) * value.w;
+  float reversedDepth = clip.z / max(abs(clip.w), 1.0e-6);
+  return saturate(1.0 - reversedDepth);
 }`,
-    [radialDistance],
+    [worldPosition],
     'float',
-    { name: 'CasimirDepthViewValue', wgslFallback: float(0) },
+    { name: 'CasimirThreeStandardDepth', wgslFallback: float(0) },
+  );
+  const packedDepth = hlslFn(
+    `float4 CasimirPackDepthRgba(float value) {
+  value = saturate(value);
+  if (value <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+  if (value >= 1.0) return float4(1.0, 1.0, 1.0, 1.0);
+  float scaled = value * 16777216.0;
+  float alpha = frac(scaled);
+  float high = floor(scaled);
+  float blue = frac(high / 256.0);
+  high = floor(high / 256.0);
+  float green = frac(high / 256.0);
+  float red = floor(high / 256.0);
+  return float4(red / 255.0, green * 256.0 / 255.0,
+      blue * 256.0 / 255.0, alpha);
+}`,
+    [standardDepth],
+    'vec4',
+    { name: 'CasimirPackDepthRgba', wgslFallback: vec4(0, 0, 0, 0) },
   );
   const distanceValue = hlslFn(
     `float CasimirDistanceViewValue(float distanceToCamera) {
@@ -1044,7 +1078,12 @@ function materialCommon() {
     'float',
     { name: 'CasimirDistanceViewValue', wgslFallback: float(0) },
   );
-  const depthColor = vec3(depthValue, depthValue, depthValue);
+  const basicDepth = float(1).sub(standardDepth);
+  const depthColor = select(
+    depthPackRgba,
+    packedDepth.rgb,
+    vec3(basicDepth, basicDepth, basicDepth),
+  );
   const distanceColor = vec3(distanceValue, distanceValue, distanceValue);
   const shadowOnlyColor = albedo.rgb.mul(float(0.035));
   const albedoWithEnvironment = select(
@@ -1145,6 +1184,7 @@ function materialCommon() {
     matcap,
     normalView,
     depthView,
+    depthPackRgba,
     distanceView,
     shadowOnly,
     diffuseWrap,

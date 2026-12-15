@@ -24,6 +24,7 @@ export const DEBUG_VIEWS = Object.freeze({
 });
 
 export const RENDER_MODES = Object.freeze({ pbr: 0, whitebox: 1 });
+export const RENDER_FLAG_PRESERVE_COLOR = 128;
 export const ENHANCE_TIERS = new Set(['baseline_d3d12', 'enhanced']);
 export const LAYER2_DEFAULTS = Object.freeze({
   dxrReflections: false,

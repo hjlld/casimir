@@ -298,6 +298,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
   Texture2D<float> depthTexture = ResourceDescriptorHeap[
       NonUniformResourceIndex(frame.Load(324u))];
   if (depthTexture.Load(pixel) <= 0.0) {
+    if ((frame.Load(1128u) & 128u) != 0u) return;
     uint environmentFlags = frame.Load(1052u);
     uint bgMapSrv = frame.Load(1116u);
     bool skyActive = (environmentFlags & 256u) != 0u;

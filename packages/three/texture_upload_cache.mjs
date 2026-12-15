@@ -289,6 +289,33 @@ function createCanvas(width, height) {
   return null;
 }
 
+let scratchImageCanvas = null;
+let scratchImageContext = null;
+let scratchImageWidth = 0;
+let scratchImageHeight = 0;
+
+function imageDecodeContext(width, height) {
+  if (!scratchImageCanvas) {
+    scratchImageCanvas = createCanvas(width, height);
+    if (!scratchImageCanvas) return null;
+    scratchImageWidth = width;
+    scratchImageHeight = height;
+    scratchImageContext = scratchImageCanvas.getContext?.('2d', {
+      alpha: true,
+      willReadFrequently: true,
+    }) ?? null;
+    return scratchImageContext;
+  }
+  if (!scratchImageContext) return null;
+  if (width > scratchImageWidth || height > scratchImageHeight) {
+    scratchImageWidth = Math.max(scratchImageWidth, width);
+    scratchImageHeight = Math.max(scratchImageHeight, height);
+    scratchImageCanvas.width = scratchImageWidth;
+    scratchImageCanvas.height = scratchImageHeight;
+  }
+  return scratchImageContext;
+}
+
 function rawBytes(values) {
   if (values instanceof Uint8Array || values instanceof Uint8ClampedArray) {
     return values;
@@ -364,6 +391,16 @@ function flipRows(width, height, rgba) {
 
 function sourceIsReady(source) {
   if (!source) return false;
+  if (typeof HTMLVideoElement === 'function' &&
+      source instanceof HTMLVideoElement) {
+    return Number(source.readyState) >= 2 &&
+      (Number(source.videoWidth) || Number(source.width) || 0) > 0 &&
+      (Number(source.videoHeight) || Number(source.height) || 0) > 0;
+  }
+  if (typeof VideoFrame === 'function' && source instanceof VideoFrame) {
+    return (Number(source.displayWidth) || Number(source.codedWidth) || 0) > 0 &&
+      (Number(source.displayHeight) || Number(source.codedHeight) || 0) > 0;
+  }
   if (source.data && typeof source.data.length === 'number') {
     return (Number(source.width) || 0) > 0 && (Number(source.height) || 0) > 0;
   }
@@ -397,31 +434,66 @@ function pixelsFromImageSource(texture) {
     return {
       width: source.width,
       height: source.height,
-      rgba: new Uint8ClampedArray(source.data),
+      rgba: source.data,
     };
+  }
+  const isCanvas = (
+    (typeof HTMLCanvasElement === 'function' &&
+      source instanceof HTMLCanvasElement) ||
+    (typeof OffscreenCanvas === 'function' &&
+      source instanceof OffscreenCanvas)
+  );
+  if (isCanvas) {
+    const directContext = source.getContext?.('2d', {
+      alpha: true,
+      willReadFrequently: true,
+    });
+    if (directContext) {
+      const width = Math.max(
+        0,
+        Math.trunc(Number(source.width) || Number(source.videoWidth) || 0),
+      );
+      const height = Math.max(
+        0,
+        Math.trunc(Number(source.height) || Number(source.videoHeight) || 0),
+      );
+      if (width <= 0 || height <= 0) return null;
+      const imageData = directContext.getImageData(0, 0, width, height);
+      return { width, height, rgba: imageData.data };
+    }
   }
   const width = Math.max(
     0,
-    Math.trunc(Number(source.width) || Number(source.naturalWidth) || 0),
+    Math.trunc(
+      Number(source.videoWidth) ||
+      Number(source.naturalWidth) ||
+      Number(source.displayWidth) ||
+      Number(source.codedWidth) ||
+      Number(source.width) ||
+      0,
+    ),
   );
   const height = Math.max(
     0,
-    Math.trunc(Number(source.height) || Number(source.naturalHeight) || 0),
+    Math.trunc(
+      Number(source.videoHeight) ||
+      Number(source.naturalHeight) ||
+      Number(source.displayHeight) ||
+      Number(source.codedHeight) ||
+      Number(source.height) ||
+      0,
+    ),
   );
   if (width <= 0 || height <= 0) return null;
-  const canvas = createCanvas(width, height);
-  const context = canvas?.getContext?.('2d', {
-    alpha: true,
-    willReadFrequently: true,
-  });
+  const context = imageDecodeContext(width, height);
   if (!context) return null;
-  context.clearRect(0, 0, width, height);
+  context.clearRect(0, 0, scratchImageWidth, scratchImageHeight);
   context.drawImage(source, 0, 0, width, height);
   const imageData = context.getImageData(0, 0, width, height);
   return {
     width,
     height,
-    rgba: new Uint8ClampedArray(imageData.data),
+    rgba: imageData.data,
   };
 }
 
@@ -439,6 +511,7 @@ function decodeTexturePixels(texture, status = null) {
     if (status) {
       status.reason = String(error?.name || error?.message || error);
       status.failed = true;
+      status.securityError = error?.name === 'SecurityError';
     }
     return null;
   }
@@ -901,6 +974,11 @@ export class StandardTextureUploadCache {
       typeof options.onTextureReady === 'function'
         ? options.onTextureReady
         : null;
+    this._onPrebakedRenderTarget =
+      typeof options.onPrebakedRenderTarget === 'function'
+        ? options.onPrebakedRenderTarget
+        : null;
+    this._textureReadyListeners = new Set();
     this._textureRecords = new WeakMap();
     this._sourceImageRecords = new WeakMap();
     this._packedRecords = new WeakMap();
@@ -913,6 +991,7 @@ export class StandardTextureUploadCache {
     this._ownedTextures = new Set();
     this._loadObservers = new WeakMap();
     this._reportedFailures = new WeakSet();
+    this._taintedSources = new WeakSet();
     this._disposed = false;
     this.stats = {
       uploads: 0,
@@ -928,12 +1007,30 @@ export class StandardTextureUploadCache {
       cTranscodedUploads: 0,
       negativeCacheHits: 0,
       failedSources: 0,
+      taintedSources: 0,
       compressedFormatCounts: Object.create(null),
     };
   }
 
   get ownedAutoTextureCount() {
     return this._ownedTextures.size;
+  }
+
+  addTextureReadyListener(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this._textureReadyListeners.add(listener);
+    return () => this._textureReadyListeners.delete(listener);
+  }
+
+  _notifyTextureReady(payload) {
+    try {
+      this._onTextureReady?.(payload);
+    } catch {}
+    for (const listener of this._textureReadyListeners) {
+      try {
+        listener(payload);
+      } catch {}
+    }
   }
 
   _watchLoad(texture) {
@@ -960,13 +1057,11 @@ export class StandardTextureUploadCache {
           texture.version = bump + 1;
         } catch {}
         if (succeeded) {
-          try {
-            this._onTextureReady?.({
-              texture,
-              source,
-              version: bump + 1,
-            });
-          } catch {}
+          this._notifyTextureReady({
+            texture,
+            source,
+            version: bump + 1,
+          });
         }
         if (!succeeded) {
           try {
@@ -1675,9 +1770,7 @@ export class StandardTextureUploadCache {
       }
     }
     if (completedAny) {
-      try {
-        this._onTextureReady?.({ streamed: true });
-      } catch {}
+      this._notifyTextureReady({ streamed: true });
     }
     return this._pendingTextureStripes.length === 0;
   }
@@ -1813,6 +1906,32 @@ export class StandardTextureUploadCache {
         videoTexture: true,
       };
     }
+    const owner = texture.__casimirOwnerRenderTarget;
+    if (owner && this._onPrebakedRenderTarget) {
+      const baked = Math.max(
+        0,
+        Math.trunc(Number(owner.__casimirWebGlBakedVersion) || 0),
+      );
+      const rendered = Math.max(
+        0,
+        Math.trunc(Number(owner.__casimirD3d12RenderedVersion) || 0),
+      );
+      const seeded = Math.max(
+        0,
+        Math.trunc(Number(owner.__casimirSeededWebGlVersion) || 0),
+      );
+      if (baked > 0 &&
+          (!texture.__casimirExternalColor ||
+           (baked > rendered && seeded !== baked))) {
+        try {
+          this._onPrebakedRenderTarget(texture, owner);
+          if (Number(owner.__casimirSeededWebGlVersion) === baked &&
+              seeded !== baked) {
+            this._notifyTextureReady({ prebakedRenderTarget: true });
+          }
+        } catch {}
+      }
+    }
     const external = texture.__casimirExternalColor;
     if (external && (Number(external.srv) >>> 0) !== 0) {
       return {
@@ -1848,7 +1967,17 @@ export class StandardTextureUploadCache {
       return record;
     }
     const sharedImage = texture.source?.data ?? texture.image ?? null;
-    const sharedKey = sharedImage && typeof sharedImage === 'object'
+    const dynamicMedia = texture.isCanvasTexture === true ||
+      texture.isVideoTexture === true ||
+      (typeof HTMLCanvasElement === 'function' &&
+        sharedImage instanceof HTMLCanvasElement) ||
+      (typeof OffscreenCanvas === 'function' &&
+        sharedImage instanceof OffscreenCanvas) ||
+      (typeof HTMLVideoElement === 'function' &&
+        sharedImage instanceof HTMLVideoElement) ||
+      (typeof VideoFrame === 'function' && sharedImage instanceof VideoFrame);
+    const sharedKey = !dynamicMedia &&
+      sharedImage && typeof sharedImage === 'object'
       ? `${key}:${texture.flipY === true ? 1 : 0}:${Number(texture.source?.version) || 0}`
       : '';
     if (sharedKey) {
@@ -1869,6 +1998,18 @@ export class StandardTextureUploadCache {
     const decodeStatus = {};
     const pixels = decodeTexturePixels(texture, decodeStatus);
     if (!pixels) {
+      if (decodeStatus.securityError && !this._taintedSources.has(texture)) {
+        this._taintedSources.add(texture);
+        this.stats.taintedSources++;
+        try {
+          this._onUnsupportedFeature?.({
+            featureKey: 'TaintedDynamicMedia',
+            detail: 'cross-origin dynamic media cannot be read back safely',
+            textureUuid: String(texture.uuid || ''),
+            textureVersion: version,
+          });
+        } catch {}
+      }
       this._markNegative(
         texture,
         version,

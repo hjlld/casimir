@@ -522,6 +522,107 @@ void PMREM_PROBE_CS(uint3 threadId : SV_DispatchThreadID) {
 
 `;
 
+// Three.js CubeUV layout: the real filtered cube levels start at the 16px
+// min tile and occupy descending bands from the top of a 3*maxFace by
+// 4*maxFace atlas. The bottom band also contains horizontally replicated
+// lower-LOD views used by textureCubeUV for roughness below minMip.
+export const PMREM_CUBE_UV_ATLAS_HLSL = String.raw`
+cbuffer CasimirCubeUvAtlasParams : register(b0) {
+  uint gWidth;
+  uint gHeight;
+  uint gMaxMip;
+  uint gMinMip;
+  uint gDestinationUav;
+  uint gSources[8];
+};
+SamplerState CasimirCubeUvLinearClamp : register(s0);
+
+float2 CasimirCubeUvFaceUv(uint face, float2 local, uint faceSize) {
+  // One texel of padded border on every edge. Three.js samples the interior
+  // span (faceSize - 2) after adding the one-texel inset.
+  float2 normalized = ((local + 0.5 - 1.0) /
+      max(float(faceSize) - 2.0, 1.0));
+  normalized = saturate(normalized);
+  return normalized;
+}
+
+float3 CasimirCubeUvFaceDirection(uint face, float2 uv) {
+  float2 st = uv * 2.0 - 1.0;
+  if (face == 0u) return normalize(float3(1.0, st.y, st.x));
+  if (face == 1u) return normalize(float3(-st.x, 1.0, -st.y));
+  if (face == 2u) return normalize(float3(-st.x, st.y, 1.0));
+  if (face == 3u) return normalize(float3(-1.0, st.y, -st.x));
+  if (face == 4u) return normalize(float3(-st.x, -1.0, st.y));
+  return normalize(float3(st.x, st.y, -1.0));
+}
+
+float4 CasimirCubeUvSample(uint sourceIndex, float3 direction) {
+  TextureCube<float4> source = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gSources[min(sourceIndex, 7u)])];
+  return source.SampleLevel(
+      CasimirCubeUvLinearClamp, direction, 0.0);
+}
+
+[numthreads(8, 8, 1)]
+void PMREM_CUBE_UV_ATLAS_CS(uint3 threadId : SV_DispatchThreadID) {
+  if (threadId.x >= gWidth || threadId.y >= gHeight) return;
+  const uint maxFace = 1u << gMaxMip;
+  const uint minFace = 1u << gMinMip;
+  uint mip = gMinMip;
+  uint band = 0u;
+  uint faceBase = gMinMip;
+  // Bands are ordered from the largest face at y=0 to the smallest at the
+  // bottom. Each real band has two rows of three cube faces.
+  for (uint candidate = gMaxMip + 1u; candidate-- > gMinMip;) {
+    const uint face = 1u << candidate;
+    const uint top = 4u * (maxFace - face);
+    const uint bottom = 4u * (maxFace - face) + 2u * face;
+    if (threadId.y >= top && threadId.y < bottom) {
+      mip = candidate;
+      faceBase = candidate;
+      const uint bandWidth = 3u * face;
+      band = threadId.x / max(bandWidth, 1u);
+      if (candidate == gMinMip && band > 0u) {
+        // Replicated low-roughness bands live in the bottom 2*minFace rows.
+        band = min(band, 7u);
+      } else if (band > 0u) {
+        return;
+      }
+      break;
+    }
+  }
+  const uint face = 1u << mip;
+  const uint top = 4u * (maxFace - face);
+  const uint bandOffset = band * 3u * minFace;
+  const uint localX = threadId.x - bandOffset;
+  if (mip == gMinMip && band > 0u && localX >= 3u * face) return;
+  const uint column = localX / max(face, 1u);
+  if (column >= 3u) return;
+  const uint row = (threadId.y - top) / max(face, 1u);
+  if (row >= 2u) return;
+  const uint cubeFace = column + (row == 1u ? 3u : 0u);
+  const float2 localUv = float2(
+      float(localX % face), float((threadId.y - top) % face));
+  const float2 sampleUv = CasimirCubeUvFaceUv(
+      cubeFace, localUv, face);
+  const float3 direction = CasimirCubeUvFaceDirection(
+      cubeFace, sampleUv);
+  uint sourceIndex = 0u;
+  if (mip == gMinMip && band > 0u) {
+    // Roughness below the 0.21 threshold is represented by filtered bands:
+    // .305, .40, .60, .80, .92, 1.0.
+    const uint bandSources[7] = {1u, 2u, 2u, 3u, 4u, 5u, 5u};
+    sourceIndex = bandSources[min(band - 1u, 6u)];
+  } else {
+    sourceIndex = min(gMaxMip - faceBase, 5u);
+  }
+  RWTexture2D<float4> destination = ResourceDescriptorHeap[
+      NonUniformResourceIndex(gDestinationUav)];
+  destination[threadId.xy] = float4(
+      CasimirCubeUvSample(sourceIndex, direction).rgb, 1.0);
+}
+`;
+
 export function createPmremDispatchPlan({
   faceSize = 256,
   irradianceFaceSize = 32,
@@ -568,6 +669,11 @@ export function createPmremDispatchPlan({
         Math.ceil(irradianceSize / 8),
         PMREM_CUBE_FACE_COUNT,
       ],
+    }),
+    cubeUvAtlas: Object.freeze({
+      entryPoint: 'PMREM_CUBE_UV_ATLAS_CS',
+      minMip: 4,
+      minTileSize: 16,
     }),
   });
 }

@@ -617,6 +617,16 @@ function materialFastSignature(material) {
   hash = hashNumericValue(hash, material.metalnessMap?.version);
   hash = hashNumericValue(hash, material.aoMap?.version);
   hash = hashNumericValue(hash, material.emissiveMap?.version);
+  for (const slot of [
+    'map', 'emissiveMap', 'alphaMap', 'normalMap',
+    'roughnessMap', 'metalnessMap', 'aoMap',
+  ]) {
+    const texture = material[slot];
+    if (texture?.isVideoTexture !== true) continue;
+    texture.update?.();
+    hash = hashNumericValue(hash, texture.version);
+    hash = hashNumericValue(hash, Number(texture.image?.currentTime) || 0);
+  }
   hash = hashNumericValue(hash, material.envMap?.version);
   const envExternal = externalEnvironmentSignature(material.envMap);
   for (let index = 0; index < envExternal.length; index++) {
@@ -1135,6 +1145,7 @@ export class SceneSyncBridge {
     this._isNativeAsActive = typeof options.isNativeAsActive === 'function'
       ? options.isNativeAsActive
       : () => false;
+    this._forcedOverrideMaterial = options.overrideMaterial ?? null;
     this._dialectExtractor = new ThreeDialectExtractor(
       options.windowObject ?? globalThis.window ?? null,
     );
@@ -1252,23 +1263,29 @@ export class SceneSyncBridge {
     this._instanceViewScratch = null;
     this._transformOnlyFrames = 0;
     this._transformOnlyFallbacks = 0;
-    this._textureUploader = new StandardTextureUploadCache(gpuDevice, {
-      onTextureReady: () => {
-        this._materialWriteSnapshot = null;
-        this._materialExtWriteSnapshot = null;
-        this._fastSyncEligible = false;
-        this._fastSyncEnvironment = null;
-      },
-      onUnsupportedFeature: (signal) => this._unsupportedFeature(
-        signal.featureKey,
-        signal.detail,
-        {
-          objectType: 'Texture',
-          textureUuid: signal.textureUuid,
-          textureVersion: signal.textureVersion,
-        },
-      ),
-    });
+    const invalidateTextureSync = () => {
+      this._materialWriteSnapshot = null;
+      this._materialExtWriteSnapshot = null;
+      this._fastSyncEligible = false;
+      this._fastSyncEnvironment = null;
+    };
+    this._ownsTextureUploader = !options.textureUploader;
+    this._textureUploader = options.textureUploader ??
+      new StandardTextureUploadCache(gpuDevice, {
+        onTextureReady: invalidateTextureSync,
+        onPrebakedRenderTarget: options.onPrebakedRenderTarget,
+        onUnsupportedFeature: (signal) => this._unsupportedFeature(
+          signal.featureKey,
+          signal.detail,
+          {
+            objectType: 'Texture',
+            textureUuid: signal.textureUuid,
+            textureVersion: signal.textureVersion,
+          },
+        ),
+      });
+    this._removeTextureReadyListener =
+      this._textureUploader.addTextureReadyListener(invalidateTextureSync);
   }
 
   get unsupportedSignals() {
@@ -3039,8 +3056,14 @@ export class SceneSyncBridge {
           normalSrv;
         metallicAoSrv = (Number(textureConfig.metallicAoSrv) >>> 0) ||
           aoMetalSrv;
+        const hasEmissiveMapSlot = material.emissiveMap != null ||
+          (textureUpload?.explicit != null &&
+            Object.prototype.hasOwnProperty.call(
+              textureUpload.explicit,
+              'emissiveSrv',
+            ));
         emissiveSrv = (Number(textureConfig.emissiveSrv) >>> 0) ||
-          blackSrv;
+          (hasEmissiveMapSlot ? blackSrv : whiteSrv);
       }
       materialFlagsByIndex.set(index, flags);
       materialView.setUint32(offset + 44, flags >>> 0, true);
@@ -3154,6 +3177,10 @@ export class SceneSyncBridge {
       if (isMatcapMaterial(material)) extFlags |= EXT_FLAG.MATCAP;
       if (isNormalViewMaterial(material)) extFlags |= EXT_FLAG.NORMAL_VIEW;
       if (isDepthViewMaterial(material)) extFlags |= EXT_FLAG.DEPTH_VIEW;
+    if (isDepthViewMaterial(material) &&
+        Number(material.depthPacking) === 3201) {
+      extFlags |= EXT_FLAG.DEPTH_PACK_RGBA;
+    }
       if (isDistanceViewMaterial(material)) extFlags |= EXT_FLAG.DISTANCE_VIEW;
       if (isShadowOnlyMaterial(material)) extFlags |= EXT_FLAG.SHADOW_ONLY;
       if (Array.isArray(material.clippingPlanes) &&
@@ -4004,6 +4031,77 @@ export class SceneSyncBridge {
     return frame;
   }
 
+  _isCustomOnlyObject(object) {
+    if (!object) return true;
+    if (object.isLight === true || object.isSprite === true ||
+        object.isCasimirGpuParticleSystem === true) return false;
+    if (object.isMesh !== true && object.isPoints !== true &&
+        object.isLine !== true) return true;
+    const materials = Array.isArray(object.material)
+      ? object.material : [object.material];
+    for (const material of materials) {
+      if (!material || material.visible === false) continue;
+      if (material.isShaderMaterial === true ||
+          material.isRawShaderMaterial === true) continue;
+      const onBefore = material.onBeforeCompile;
+      const unwrapped =
+        onBefore?.__casimirOriginalOnBeforeCompile ?? onBefore;
+      const prototype = material.constructor?.prototype?.onBeforeCompile;
+      if (material.isNodeMaterial !== true &&
+          typeof unwrapped === 'function' &&
+          unwrapped !== prototype &&
+          !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
+            String(unwrapped),
+          )) continue;
+      return false;
+    }
+    return true;
+  }
+
+  _isCustomOnlyScene(scene, candidate) {
+    if (!this._lastFrame ||
+        (this._lastFrame.entries?.length || 0) !== 0 ||
+        (this._lastFrame.lights?.length || 0) !== 0 ||
+        scene?.environment != null || scene?.fog != null ||
+        this.localClippingEnabled ||
+        !scene?.background?.isColor || candidate !== true) {
+      return false;
+    }
+    if (candidate === true) return true;
+    for (const object of this._flatSceneObjects) {
+      if (!object) continue;
+      if (object.isLight === true || object.isSprite === true ||
+          object.isCasimirGpuParticleSystem === true) {
+        return false;
+      }
+      if (object.isMesh !== true && object.isPoints !== true &&
+          object.isLine !== true) {
+        continue;
+      }
+      const materials = Array.isArray(object.material)
+        ? object.material : [object.material];
+      for (const material of materials) {
+        if (!material || material.visible === false) continue;
+        if (material.isShaderMaterial === true ||
+            material.isRawShaderMaterial === true) continue;
+        const onBefore = material.onBeforeCompile;
+        const unwrapped =
+          onBefore?.__casimirOriginalOnBeforeCompile ?? onBefore;
+        const prototype = material.constructor?.prototype?.onBeforeCompile;
+        if (material.isNodeMaterial !== true &&
+            typeof unwrapped === 'function' &&
+            unwrapped !== prototype &&
+            !/^\s*(?:function\s*\w*\s*\([^)]*\)|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)\s*\{\s*\}\s*$/.test(
+              String(unwrapped),
+            )) {
+          continue;
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
   forceTlasUpdate(frame = this._lastFrame) {
     if (!this._rtTlas || !frame?.entries?.length) return null;
     const materialFlagsByIndex = new Map(
@@ -4172,6 +4270,7 @@ export class SceneSyncBridge {
 
   sync(scene, camera) {
     const syncStarted = performance.now();
+    this._customOnlyActive = false;
     this._flushPendingGeometryUploads();
     this._textureUploader?.flushPendingUploads?.();
     scene?.updateMatrixWorld?.(true);
@@ -4181,6 +4280,8 @@ export class SceneSyncBridge {
     const cameraDialect = this._dialectExtractor.extractCamera(camera);
     const directChildren = Array.isArray(scene?.children) ? scene.children : [];
     let structureSignature = this._flatSceneObjects.length;
+    let customOnlyCandidate = true;
+    let customOnlyAllVisible = true;
     for (const object of this._flatSceneObjects) {
       structureSignature = Math.imul(
         structureSignature ^
@@ -4188,6 +4289,10 @@ export class SceneSyncBridge {
           (object?.visible === false ? 1 : 0),
         16777619,
       );
+      if (customOnlyCandidate && !this._isCustomOnlyObject(object)) {
+        customOnlyCandidate = false;
+      }
+      if (object?.visible === false) customOnlyAllVisible = false;
     }
     structureSignature = Math.imul(
       structureSignature ^
@@ -4195,10 +4300,12 @@ export class SceneSyncBridge {
         (camera ? 0x9e3779b9 : 0),
       16777619,
     );
-    if (scene !== this._flatScene ||
-        camera !== this._flatSceneCamera ||
-        structureSignature !== this._flatSceneSignature ||
-        this._flatSceneObjects.length === 0) {
+    const structureChanged =
+      scene !== this._flatScene ||
+      camera !== this._flatSceneCamera ||
+      structureSignature !== this._flatSceneSignature ||
+      this._flatSceneObjects.length === 0;
+    if (structureChanged) {
       const flattened = [];
       const flattenedSet = new Set();
       const append = (object) => {
@@ -4218,6 +4325,7 @@ export class SceneSyncBridge {
         };
         directChildren.forEach(flatten);
       }
+      const sceneObjectCount = flattened.length;
       if (Array.isArray(camera?.children)) {
         const appendCameraSubtree = (object) => {
           if (!object) return;
@@ -4231,6 +4339,7 @@ export class SceneSyncBridge {
       this._flatScene = scene;
       this._flatSceneCamera = camera;
       this._flatSceneObjects = flattened;
+      this._flatSceneObjectCount = sceneObjectCount;
       structureSignature = flattened.length;
       for (const object of flattened) {
         structureSignature = Math.imul(
@@ -4240,7 +4349,50 @@ export class SceneSyncBridge {
           16777619,
         );
       }
+      structureSignature = Math.imul(
+        structureSignature ^
+          (Number(camera?.children?.length) || 0) ^
+          (camera ? 0x9e3779b9 : 0),
+        16777619,
+      );
       this._flatSceneSignature = structureSignature;
+    }
+    if (!structureChanged &&
+        this._isCustomOnlyScene(scene, customOnlyCandidate)) {
+      const background = scene.background;
+      const colorSignature =
+        `${Number(background.r)}|${Number(background.g)}|${Number(background.b)}`;
+      if (this._customOnlyColorSignature === colorSignature) {
+        const currentCamera = cameraFrame(
+          camera,
+          width,
+          height,
+          this._frameIndex++,
+          this._jitterEnabled,
+          this._previousUnjitteredViewProj,
+        );
+        currentCamera.prevStandardGlProjMatrix =
+          this._previousStandardGlProjMatrix ??
+          currentCamera.standardGlProjMatrix;
+        currentCamera.prevViewProj = currentCamera.prevUnjitteredViewProj;
+        this._previousViewProj = new Float32Array(currentCamera.viewProj);
+        this._previousUnjitteredViewProj =
+          new Float32Array(currentCamera.unjitteredViewProj);
+        this._previousStandardGlProjMatrix =
+          new Float32Array(currentCamera.standardGlProjMatrix);
+        const frame = {
+          ...this._lastFrame,
+          cameraState: currentCamera,
+          frameIndex: this._frameIndex,
+        };
+        this._lastFrame = frame;
+        this._customOnlyActive = true;
+        this._customOnlyAllVisible = customOnlyAllVisible;
+        return frame;
+      }
+      this._customOnlyColorSignature = colorSignature;
+    } else {
+      this._customOnlyColorSignature = undefined;
     }
     const staticAssets = collectVisibleMeshletAssets(scene);
     const previousAssets = this._lastFrame?.meshletAssets ?? [];
@@ -4250,14 +4402,15 @@ export class SceneSyncBridge {
     const assetInputDirty = staticAssets.some(
       (asset) => asset.assetDirty === true,
     );
-    const fastFrame = assetCollectionChanged || assetInputDirty
-      ? null
-      : this._tryFastSync(
-          scene,
-          camera,
-          Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280)),
-          Math.max(1, Math.trunc(scene?._casimirHeight ?? 720)),
-        );
+    const fastFrame =
+      structureChanged || assetCollectionChanged || assetInputDirty
+        ? null
+        : this._tryFastSync(
+            scene,
+            camera,
+            Math.max(1, Math.trunc(scene?._casimirWidth ?? 1280)),
+            Math.max(1, Math.trunc(scene?._casimirHeight ?? 720)),
+          );
     if (fastFrame) return fastFrame;
     this._transformOnlyFallbacks++;
     const staticAssetWorld = staticAssets.length === 1
@@ -4626,8 +4779,9 @@ export class SceneSyncBridge {
     };
     const collect = (object) => {
       if (!object || !isHierarchyVisible(object)) return;
-      const tracedMaterial = Array.isArray(object.material)
-        ? object.material[0] : object.material;
+      const tracedMaterial = this._forcedOverrideMaterial ??
+        (Array.isArray(object.material)
+          ? object.material[0] : object.material);
       const traceClip = Array.isArray(tracedMaterial?.clippingPlanes) &&
         tracedMaterial.clippingPlanes.length > 0;
       if (traceClip) {
@@ -4745,9 +4899,12 @@ export class SceneSyncBridge {
         rememberDynamic(object);
         return;
       }
-      const materialArray = Array.isArray(object.material)
+      const sourceMaterialArray = Array.isArray(object.material)
         ? object.material
         : null;
+      const materialArray = this._forcedOverrideMaterial
+        ? [this._forcedOverrideMaterial]
+        : sourceMaterialArray;
       if (!materialArray && isCustomMaterialForGbuffer(object.material)) {
         return;
       }
@@ -4804,7 +4961,8 @@ export class SceneSyncBridge {
       const cachedInstances = isInstanced
         ? this._instanceObjectCache.get(object)
         : null;
-      const structuralMaterial = materialArray?.[0] ?? object.material;
+      const structuralMaterial = this._forcedOverrideMaterial ??
+        materialArray?.[0] ?? object.material;
       const mutableClipping = Array.isArray(
         structuralMaterial?.clippingPlanes,
       ) && structuralMaterial.clippingPlanes.length > 0;
@@ -4943,7 +5101,9 @@ export class SceneSyncBridge {
               0,
               Math.trunc(finite(group?.materialIndex)),
             );
-            const material = materialArray[materialIndex];
+            const material = this._forcedOverrideMaterial ??
+              sourceMaterialArray?.[materialIndex] ??
+              materialArray[materialIndex];
             const geometry = this._groupGeometry(
               object.geometry,
               group,
@@ -4974,7 +5134,8 @@ export class SceneSyncBridge {
           addEntry({
             object,
             geometry: baseGeometry,
-            material: materialArray?.[0] ?? object.material,
+            material: this._forcedOverrideMaterial ??
+              materialArray?.[0] ?? object.material,
             world,
             inverseTranspose,
             sourceInstanceIndex: isInstanced ? sourceInstanceIndex : -1,
@@ -4983,7 +5144,8 @@ export class SceneSyncBridge {
           preparedInstances.push({
             object,
             geometry: baseGeometry,
-            material: materialArray?.[0] ?? object.material,
+            material: this._forcedOverrideMaterial ??
+              materialArray?.[0] ?? object.material,
             world,
             inverseTranspose,
             sourceInstanceIndex: isInstanced ? sourceInstanceIndex : -1,
@@ -5353,7 +5515,9 @@ export class SceneSyncBridge {
   }
 
   dispose() {
-    this._textureUploader.dispose();
+    this._removeTextureReadyListener?.();
+    this._removeTextureReadyListener = null;
+    if (this._ownsTextureUploader) this._textureUploader.dispose();
     const seen = new Set();
     for (const resource of this._resources) {
       if (!resource || seen.has(resource.handle)) continue;

@@ -54,6 +54,7 @@ export const EXT_FLAG = Object.freeze({
   CLIPPING: 1 << 15,
   CLIP_INTERSECTION: 1 << 16,
   CLIP_SHADOWS: 1 << 17,
+  DEPTH_PACK_RGBA: 1 << 18,
 });
 
 export function encodeGBufferFeatureFlags(instanceFlags = 0, materialFlags = 0) {

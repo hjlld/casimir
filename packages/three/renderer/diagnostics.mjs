@@ -842,6 +842,14 @@ export function buildRendererStats(renderer) {
         debugView: renderer._debugView,
         resolvedGiMode: renderer.getResolvedGiMode(),
         framesExecuted: renderer._fallback?.framesExecuted || 0,
+        lastFramePassCount: Number(renderer._stats?.lastFramePassCount || 0),
+        lastFramePrimary3dPassIndex: Number(
+          renderer._stats?.lastFramePrimary3dPassIndex ?? -1),
+        layer2AnchoredPassCount: Number(
+          renderer._stats?.layer2AnchoredPassCount || 0),
+        activeUpscaler:
+          renderer._stats?.lastFrameActiveUpscaler || 'off',
+        atrousActive: renderer._stats?.lastFrameAtrousActive === true,
         errorSeq: 0,
         binaryFastPath: false,
         passTimings: null,
@@ -920,6 +928,10 @@ export function buildRendererStats(renderer) {
         cubeCameraFallbackReason: renderer._cubeCameraFallbackReason || '',
         nativeRenderTargetCopyCount:
           Number(renderer._stats.nativeRenderTargetCopyCount || 0),
+        renderTargetReadbackCompleted:
+          Number(renderer._stats.renderTargetReadbackCompleted || 0),
+      renderTargetReadbackSubmitted:
+        Number(renderer._stats.renderTargetReadbackSubmitted || 0),
         cubeCameraFacesSubmitted:
           Number(renderer._stats.cubeCameraFacesSubmitted || 0),
         cubeCameraUpdateInterceptCount:
@@ -1035,6 +1047,17 @@ export function buildRendererStats(renderer) {
       debugView: renderer._debugView,
       resolvedGiMode: renderer.getResolvedGiMode(),
       framesExecuted: renderer._stats.framesExecuted,
+      lastFramePassCount: Number(renderer._stats.lastFramePassCount || 0),
+      lastFramePrimary3dPassIndex: Number(
+        renderer._stats.lastFramePrimary3dPassIndex ?? -1),
+      layer2AnchoredPassCount: Number(
+        renderer._stats.layer2AnchoredPassCount || 0),
+      renderTargetReadbackSubmitted: Number(
+        renderer._stats.renderTargetReadbackSubmitted || 0),
+      renderTargetReadbackQueued: Number(
+        renderer._stats.renderTargetReadbackQueued || 0),
+      readRenderTargetPixelsCalls: Number(
+        renderer._stats.readRenderTargetPixelsCalls || 0),
       stencilPathActive: renderer._stencilPathActive === true,
       gpuResetGeneration: renderer._readGpuResetGeneration(),
       gpuResetDetectedCount: renderer._gpuResetDetectedCount,
@@ -1058,6 +1081,27 @@ export function buildRendererStats(renderer) {
       customShaderDiagnostics: [
         ...(renderer._customShaderBridge?.diagnostics || []),
       ],
+      customObjectCount: Number(
+        renderer._customShaderBridge?.stats?.customObjectCount || 0,
+      ),
+      lastFrameCustomObjects: Number(
+        renderer._customShaderBridge?.stats?.lastFrameCustomObjects || 0,
+      ),
+      customInstancedBatchCount: Number(
+        renderer._customShaderBridge?.stats?.customInstancedBatchCount || 0,
+      ),
+      lastFrameCustomDrawCalls: Number(
+        renderer._customShaderBridge?.stats?.lastFrameCustomDrawCalls || 0,
+      ),
+      customUniformRingWrites: Number(
+        renderer._customShaderBridge?.stats?.customUniformRingWrites || 0,
+      ),
+      lastFrameUniformRingUploads: Number(
+        renderer._customShaderBridge?.stats?.lastFrameUniformRingUploads || 0,
+      ),
+      customSyncMs: Number(
+        renderer._customShaderBridge?.stats?.customSyncMs || 0,
+      ),
       skinnedMeshCount: renderer._stats.skinnedMeshCount,
       morphMeshCount: renderer._stats.morphMeshCount,
       deformedMeshCount: renderer._stats.deformedMeshCount,
@@ -1151,6 +1195,8 @@ export function buildRendererStats(renderer) {
       cubeCameraFallbackReason: renderer._cubeCameraFallbackReason || '',
         nativeRenderTargetCopyCount:
           Number(renderer._stats.nativeRenderTargetCopyCount || 0),
+        renderTargetReadbackCompleted:
+          Number(renderer._stats.renderTargetReadbackCompleted || 0),
         cubeCameraFacesSubmitted:
           Number(renderer._stats.cubeCameraFacesSubmitted || 0),
         cubeCameraUpdateInterceptCount:
@@ -1286,14 +1332,9 @@ export function buildRendererStats(renderer) {
         renderer._resolvedUpscalerQuality ?? renderer._upscalerQuality,
       requestedUpscalerQuality: renderer._upscalerQuality,
       warmupState: renderer.getWarmupState(),
-      activeUpscaler: renderer._useDlssRrThisFrame
-        ? 'dlss_rr'
-        : renderer._useDlssSrThisFrame
-          ? 'dlss_sr'
-          : renderer._useFsr3ThisFrame ? 'fsr3' : 'off',
+      activeUpscaler: renderer._stats.lastFrameActiveUpscaler || 'off',
       denoiser: renderer._denoiserMode,
-      atrousActive: renderer._useAtrousThisFrame &&
-        !String(renderer._scenePassTier || '').includes('raster_light'),
+      atrousActive: renderer._stats.lastFrameAtrousActive === true,
       requestedRenderScale: renderer._requestedRenderScale,
       upscalerSharpness: renderer._upscalerSharpness,
       dlssRrEvaluated: Boolean(
@@ -1302,8 +1343,10 @@ export function buildRendererStats(renderer) {
       dlssRrLastError: String(
         renderer._host.getCapabilities?.().dlssRrLastError || '',
       ),
-      renderWidth: renderer._targetWidth || renderer._width,
-      renderHeight: renderer._targetHeight || renderer._height,
+      renderWidth: Number(renderer._stats.lastFramePrimaryRenderWidth || 0) ||
+        renderer._renderWidth || renderer._targetWidth || renderer._width,
+      renderHeight: Number(renderer._stats.lastFramePrimaryRenderHeight || 0) ||
+        renderer._renderHeight || renderer._targetHeight || renderer._height,
       outputWidth: renderer._outputWidth || renderer._width,
       outputHeight: renderer._outputHeight || renderer._height,
       requestedFrameGen: renderer._frameGenerationRequested,

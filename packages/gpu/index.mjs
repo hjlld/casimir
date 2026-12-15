@@ -72,6 +72,13 @@ function unwrap(res) {
   return typeof res === 'number' ? res : 0;
 }
 
+function normalizeTextureFormat(value) {
+  const format = String(value ?? '').toLowerCase().replace(/[_\s-]/g, '');
+  if (format === 'rgba32float') return 'rgba32float';
+  if (format === 'rg32float') return 'rg32float';
+  return value;
+}
+
 function normalizeStencilCompare(value, fallback = 'always') {
   if (typeof value === 'number' && Number.isFinite(value)) {
     const numeric = Math.trunc(value);
@@ -478,13 +485,19 @@ export function requestCasimirGpuDevice() {
     },
 
     createTexture(desc = {}) {
-      const h = raw ? raw.createTexture(desc) : 0;
+      const normalized = desc.format === undefined
+        ? desc
+        : { ...desc, format: normalizeTextureFormat(desc.format) };
+      const h = raw ? raw.createTexture(normalized) : 0;
       return makeResource(raw, 'texture', h);
     },
 
     createTransientTexture(desc = {}) {
+      const normalized = desc.format === undefined
+        ? desc
+        : { ...desc, format: normalizeTextureFormat(desc.format) };
       const h = raw && typeof raw.createTransientTexture === 'function'
-        ? raw.createTransientTexture(desc) : 0;
+        ? raw.createTransientTexture(normalized) : 0;
       return makeResource(raw, 'texture', h);
     },
 
