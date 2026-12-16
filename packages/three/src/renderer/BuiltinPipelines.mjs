@@ -56,6 +56,7 @@ cbuffer DrawUniforms : register(b0) {
   float4 materialParams; // roughness, metalness, skinMatrixIndex, instanceMatrixIndex
   float4 emissive;
   float4 ambient;
+  float4 cameraPos;
   uint baseMapIndex;
   uint normalMapIndex;
   uint roughnessMapIndex;
@@ -163,12 +164,9 @@ float3 loadRgb(uint index, float2 uv, float3 fallback) {
   uint2 coordinate = uv * float2(256.0f, 256.0f);
   return texture.Load(int3(coordinate, 0)).rgb;
 }
-float3 cameraPosition() {
-  return ambient.xyz;
-}
 float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission) {
   float3 n = normalize(input.worldNormal);
-  float3 view = normalize(cameraPosition().xyz - input.worldPosition);
+  float3 view = normalize(cameraPos.xyz - input.worldPosition);
   float3 result = emission + ambient.rgb * base * (1.0f - metalness * 0.75f);
   uint count = min(lightCount, 16u);
   if (count == 0u || lightsIndex == 0u) return result;

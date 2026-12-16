@@ -7,3 +7,5 @@ export * from './src/scene.mjs';
 export * from './src/animation.mjs';
 export * from './src/loaders.mjs';
 export * from './src/renderer/index.mjs';
+export * from './src/meshlet/index.mjs';
+export * from './src/raytracing/index.mjs';

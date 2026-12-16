@@ -6,6 +6,7 @@ import { GpuResourceCache } from './GpuResourceCache.mjs';
 import { RenderGraph } from './RenderGraph.mjs';
 import { HLSLMaterial } from './HLSLMaterial.mjs';
 import { Vector3 } from '../math.mjs';
+import { AccelerationStructureManager } from '../raytracing/AccelerationStructureManager.mjs';
 
 function rgba(color, alpha = 1) {
   if (typeof color === 'number') return [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255, alpha];
@@ -20,7 +21,8 @@ function attributeForSemantic(stream) {
     semantic === 'BLENDINDICES' ? 'skinIndex' : semantic === 'BLENDWEIGHTS' ? 'skinWeight' : null;
 }
 function isForwardObject(object) {
-  return object?.isMesh === true && object?.isLine !== true && object?.isPoints !== true && object?.isSprite !== true;
+  return (object?.isMesh === true || object?.isMeshletMesh === true) &&
+    object?.isLine !== true && object?.isPoints !== true && object?.isSprite !== true;
 }
 export class NativeRenderer {
   constructor(options = {}) {
@@ -40,8 +42,9 @@ export class NativeRenderer {
     this.scissor = { x: 0, y: 0, width: this.width, height: this.height };
     this.info = { render: { frame: 0, calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0, buffers: 0 } };
     this.cache = new GpuResourceCache(this.device); this.builtins = new BuiltinPipelines(this.device, this.cache);
+    this.accelerationStructures = new AccelerationStructureManager(this.device, this.cache);
     this.renderGraph = new RenderGraph(this.device, { name: 'NativeRenderer' });
-    this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null; this._depthTarget = null; this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
+    this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null; this._depthTarget = null; this._lightsBuffer = null; this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
     this.renderGraph.addPass({ id: 'OpaqueForwardPass', name: 'OpaqueForwardPass', callback: (encoder) => this._forwardPass(encoder, 'opaque') });
     this.renderGraph.addPass({ id: 'TransparentForwardPass', name: 'TransparentForwardPass', dependencies: ['OpaqueForwardPass'], callback: (encoder) => this._forwardPass(encoder, 'transparent') });
     this.renderGraph.addPass({ id: 'CompositePass', name: 'CompositePass', dependencies: ['TransparentForwardPass'], callback: (encoder) => {
@@ -71,6 +74,9 @@ export class NativeRenderer {
   setViewport(x, y, w, h) { Object.assign(this.viewport, { x, y, width: w, height: h }); return this; }
   setScissor(x, y, w, h) { Object.assign(this.scissor, { x, y, width: w, height: h }); return this; }
   setClearColor(color, alpha = this.clearAlpha) { this.clearColor = color; this.clearAlpha = alpha; return this; }
+  updateRayTracingScene(scene, options = {}) {
+    return this.accelerationStructures.ensure(scene, options);
+  }
   async ready(scene = null) {
     if (!this.isNative) return false;
     this._readyPromise ??= this.builtins.compile();
@@ -80,10 +86,20 @@ export class NativeRenderer {
       for (const material of this._materials(scene)) if (material?.isHLSLMaterial) await material.compile(this.device, this.cache);
       scene.traverseVisible((object) => {
         if (!isForwardObject(object)) return;
+        if (object.isMeshletMesh) return;
         const materials = materialList(object.material).filter((material) => material?.isMeshBasicMaterial || material?.isMeshStandardMaterial);
         if (materials.length) variants.push(builtinVariant(this.cache.getGeometry(object)));
       });
       await this.builtins.prepare(variants);
+      const meshlets = [];
+      scene.traverseVisible((object) => { if (object.isMeshletMesh) meshlets.push(object); });
+      for (const meshlet of meshlets) await meshlet.compile(this.device, this);
+      for (const declaration of this.renderGraph.passes) {
+        const pass = declaration.pass;
+        if (pass?.isRayTracingPass === true || pass?.isRayTracingBlitPass === true) {
+          await pass.compile(this.device, this);
+        }
+      }
     }
     return true;
   }
@@ -100,11 +116,11 @@ export class NativeRenderer {
     const encoder = this.device.createCommandEncoder();
     const lights = this._createLights(scene);
     this.info.render.calls = 0; this.info.render.triangles = 0;
-    this._currentFrame = { objects, camera, scene, lights: lights || { count: 0, srvIndex: 0 } };
+    this._currentFrame = { objects, camera, scene, lights: lights || { count: 0, srvIndex: 0 },
+      textureIndexer: (texture) => this._textureIndex(texture) };
     this.renderGraph.record(encoder, { objects, camera, scene, frameTarget: this._frameTarget, lights });
     this._currentFrame = null;
-    if (!encoder.submit(true)) { lights && this.device.destroy(lights); throw new Error('NativeRenderer command submission failed'); }
-    if (lights) this.device.destroy(lights);
+    if (!encoder.submit(true)) throw new Error('NativeRenderer command submission failed');
     this.info.render.frame++; Object.assign(this.info.memory, this.cache.info, { geometries: this.cache.info.geometries, textures: this.cache.info.textures });
     return true;
   }
@@ -116,17 +132,25 @@ export class NativeRenderer {
       const color = object.color ?? { r: 1, g: 1, b: 1 }, intensity = Number(object.intensity ?? 1);
       if (object.isDirectionalLight) {
         object.target?.updateWorldMatrix?.(true, false); object.updateWorldMatrix?.(true, false);
-        const target = object.target?.getWorldPosition?.(new Vector3());
-        const tx = target?.x ?? 0, ty = target?.y ?? 0, tz = target?.z ?? -1;
-        const p = object.position; const dx = tx - p.x, dy = ty - p.y, dz = tz - p.z, len = Math.hypot(dx, dy, dz) || 1;
+        const target = object.target?.getWorldPosition?.(new Vector3()) ?? new Vector3();
+        const origin = object.getWorldPosition?.(new Vector3()) ?? new Vector3();
+        const dx = origin.x - target.x, dy = origin.y - target.y, dz = origin.z - target.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
         lights.push({ type: 0, dir: [dx / len, dy / len, dz / len], intensity, color: [color.r, color.g, color.b] });
       } else if (object.isPointLight || object.isSpotLight) {
-        const p = object.getWorldPosition ? object.getWorldPosition() : object.position;
+        const p = object.getWorldPosition ? object.getWorldPosition(new Vector3()) : object.position;
+        let direction = [0, -1, 0];
+        if (object.isSpotLight) {
+          object.target?.updateWorldMatrix?.(true, false);
+          const target = object.target?.getWorldPosition?.(new Vector3()) ?? new Vector3();
+          const dx = target.x - p.x, dy = target.y - p.y, dz = target.z - p.z;
+          const len = Math.hypot(dx, dy, dz) || 1;
+          direction = [dx / len, dy / len, dz / len];
+        }
         lights.push({ type: object.isSpotLight ? 2 : 1, position: [p.x, p.y, p.z], range: object.distance || 100,
-          intensity, color: [color.r, color.g, color.b], direction: [0, -1, 0], cone: [Math.cos(object.angle ?? 1), Math.cos((object.angle ?? 1) * (1 - (object.penumbra ?? 0)))] });
+          intensity, color: [color.r, color.g, color.b], direction, cone: [Math.cos(object.angle ?? 1), Math.cos((object.angle ?? 1) * (1 - (object.penumbra ?? 0)))] });
       }
     });
-    if (!lights.length) return null;
     const data = new Float32Array(16 * 16);
     lights.forEach((light, i) => {
       const o = i * 16;
@@ -136,8 +160,13 @@ export class NativeRenderer {
         data.set([...light.color, light.type], o + 8); data.set([...light.cone, 0, 0], o + 12);
       }
     });
-    const buffer = this.device.createBuffer({ sizeBytes: data.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, bindless: true, label: 'Scene lights', data });
-    return { buffer, count: lights.length, srvIndex: this.device.getDescriptorIndex(buffer, 'srv') };
+    if (!this._lightsBuffer) {
+      this._lightsBuffer = this.device.createBuffer({ sizeBytes: data.byteLength,
+        usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, structureStride: 64,
+        bindless: true, label: 'Scene lights' });
+    }
+    if (!this.device.writeBuffer(this._lightsBuffer, 0, data)) throw new Error('Scene light upload failed');
+    return { count: lights.length, srvIndex: this.device.getDescriptorIndex(this._lightsBuffer, 'srv') };
   }
   _forwardPass(encoder, bucket) {
     const frame = this._currentFrame; if (!frame) return;
@@ -159,6 +188,12 @@ export class NativeRenderer {
     return this.cache.getDescriptorIndex(resource, 'srv');
   }
   _drawObject(encoder, object, frame) {
+    if (object.isMeshletMesh) {
+      object.record(encoder, frame);
+      this.info.render.calls++;
+      this.info.render.triangles += this.asset?.triangleCount ?? object.asset.triangleCount ?? 0;
+      return;
+    }
     const material = materialList(object.material).find((entry) => entry?.isMaterial && entry.visible !== false);
     if (!material) return;
     const geometry = this.cache.getGeometry(object);
@@ -194,6 +229,7 @@ export class NativeRenderer {
         baseColor: [base.r, base.g, base.b, material.opacity ?? 1],
         materialParams: [material.roughness ?? 1, material.metalness ?? 0, 0, geometry.instanceMatrix ? this.cache.getDescriptorIndex(geometry.instanceMatrix, 'srv') : 0],
         emissive: [emissive.r, emissive.g, emissive.b, 1], ambient: [...ambient, 1],
+        cameraPos: [cameraPosition.x, cameraPosition.y, cameraPosition.z, 1],
         baseMapIndex: this._textureIndex(material.map), normalMapIndex: this._textureIndex(material.normalMap),
         roughnessMapIndex: this._textureIndex(material.roughnessMap), metalnessMapIndex: this._textureIndex(material.metalnessMap),
         emissiveMapIndex: this._textureIndex(material.emissiveMap), lightsIndex: frame.lights.srvIndex,
@@ -248,10 +284,16 @@ export class NativeRenderer {
   dispose() {
     if (this._disposed) return; this._disposed = true;
     if (this._loop) cancelAnimationFrame(this._loop);
-    this.renderGraph.dispose(); this.builtins.dispose(); this.cache.dispose();
+    for (const declaration of this.renderGraph.passes) {
+      if (declaration.pass?.isRayTracingPass || declaration.pass?.isRayTracingBlitPass) {
+        declaration.pass.dispose?.();
+      }
+    }
+    this.renderGraph.dispose(); this.accelerationStructures.dispose(); this.builtins.dispose(); this.cache.dispose();
     for (const buffer of this._uniformEntries) this.device.destroy(buffer);
     this._uniformEntries.clear();
     if (this._frameTarget) this.device.destroy(this._frameTarget); this._frameTarget = null;
     if (this._depthTarget) this.device.destroy(this._depthTarget); this._depthTarget = null;
+    if (this._lightsBuffer) this.device.destroy(this._lightsBuffer); this._lightsBuffer = null;
   }
 }

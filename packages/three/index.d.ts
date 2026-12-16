@@ -1,6 +1,6 @@
 import type {
   BinaryCommandEncoder, BufferResource, NativeGpuDevice, PipelineResource, ShaderReflection,
-  TextureResource,
+  TextureResource, TlasResource,
 } from '@casimir-gpu/gpu';
 
 export type NumberArray = number[] | Float32Array | Uint16Array | Uint32Array | Int32Array;
@@ -279,10 +279,147 @@ export interface NativeRendererOptions {
 export class NativeRenderer {
   constructor(options?: NativeRendererOptions); readonly device: NativeGpuDevice; readonly backend: 'd3d12' | 'vulkan' | 'metal' | 'unsupported';
   readonly isNative: boolean; readonly domElement: HTMLCanvasElement | OffscreenCanvas | null; readonly renderGraph: RenderGraph;
+  readonly accelerationStructures: AccelerationStructureManager;
   readonly info: { render: { frame: number; calls: number; triangles: number }; memory: { geometries: number; textures: number; buffers: number } };
   width: number; height: number; pixelRatio: number;
   ready(scene?: Scene): Promise<boolean>; setSize(width: number, height: number, updateStyle?: boolean): this; setPixelRatio(pixelRatio: number): this;
   setViewport(x: number, y: number, width: number, height: number): this; setScissor(x: number, y: number, width: number, height: number): this;
   setClearColor(color: number | string | Color, alpha?: number): this; render(scene: Scene, camera: Camera): boolean;
+  updateRayTracingScene(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   setAnimationLoop(callback: ((time: number, frame: unknown) => void) | null): void; dispose(): void;
+}
+
+export interface MeshletAssetOptions {
+  maxVertices?: number;
+  maxTriangles?: number;
+  allowUpdate?: boolean;
+}
+export interface PackedMeshletBuffers {
+  vertexData?: Float32Array;
+  vertexIndices?: Uint32Array;
+  triangles?: Uint32Array;
+  triangleIndices?: Uint32Array;
+  meshlets?: Uint8Array;
+  gpuBuffers?: Partial<Record<'vertexData' | 'vertexIndices' | 'triangles' | 'triangleIndices' | 'meshlets', BufferResource>>;
+  vertexCount?: number;
+  triangleCount?: number;
+  meshletCount?: number;
+}
+export class MeshletAsset {
+  private constructor();
+  readonly isMeshletAsset: true;
+  vertexCount: number;
+  triangleCount: number;
+  meshletCount: number;
+  vertexData: Float32Array | null;
+  vertexIndices: Uint32Array | null;
+  triangles: Uint32Array | null;
+  triangleIndices: Uint32Array | null;
+  meshlets: Uint8Array | null;
+  gpuBuffers: Partial<Record<'vertexData' | 'vertexIndices' | 'triangles' | 'triangleIndices' | 'meshlets', BufferResource>>;
+  srvIndices: Partial<Record<'vertexData' | 'vertexIndices' | 'triangles' | 'triangleIndices' | 'meshlets', number>>;
+  static fromGeometry(geometry: BufferGeometry, options?: MeshletAssetOptions): MeshletAsset;
+  static fromPacked(packed: PackedMeshletBuffers): MeshletAsset;
+  upload(device: NativeGpuDevice): this;
+  dispose(): void;
+}
+export class MeshletMesh extends Object3D {
+  constructor(asset: MeshletAsset, material?: MeshBasicMaterial | MeshStandardMaterial, options?: {
+    frustumCulled?: boolean; coneCulling?: boolean; statistics?: boolean;
+    indirectArgsBuffer?: BufferResource | null; indirectCountBuffer?: BufferResource | null;
+    indirectMaxCommandCount?: number;
+  });
+  readonly isMeshletMesh: true;
+  asset: MeshletAsset;
+  material: MeshBasicMaterial | MeshStandardMaterial;
+  frustumCulled: boolean;
+  coneCulling: boolean;
+  indirectArgsBuffer: BufferResource | null;
+  compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<this>;
+  readStatisticsAsync(device?: NativeGpuDevice): Promise<{ surviving: number; total: number }>;
+  resetStatistics(device?: NativeGpuDevice): this;
+  castRay(origin: Vector3, direction: Vector3, near?: number, far?: number): {
+    distance: number; point: Vector3; faceIndex: number; barycentrics: number[];
+  } | null;
+  dispose(): void;
+}
+export interface AccelerationSceneRecord {
+  tlas: TlasResource | null;
+  srvIndex: number;
+  mapping: Map<number, { object: Mesh | MeshletMesh; instanceIndex: number; blas: BufferResource }>;
+}
+export class AccelerationStructureManager {
+  constructor(device: NativeGpuDevice, cache: GpuResourceCache);
+  readonly stats: {
+    createBLAS: number; updateBLAS: number; createTLAS: number; updateTLAS: number;
+    blasResources: number; tlasResources: number;
+  };
+  ensure(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
+  resolveInstance(scene: Scene, instanceId: number): { object: Mesh | MeshletMesh; instanceIndex: number } | null;
+  get(scene: Scene): AccelerationSceneRecord | null;
+  dispose(): void;
+}
+export interface RayTracingPassOptions {
+  id?: string; name?: string; mode?: 'rtpso' | 'rayquery'; asyncCompute?: boolean;
+  width?: number; height?: number; hlslSource?: string; rayGenEntry?: string;
+  missEntry?: string; closestHitEntry?: string; entryPoint?: string;
+  output?: Texture | TextureResource | null; constants?: number[] | null;
+}
+export class RayTracingPass {
+  constructor(options?: RayTracingPassOptions);
+  readonly isRayTracingPass: true;
+  readonly id: string;
+  readonly name: string;
+  readonly mode: 'rtpso' | 'rayquery';
+  readonly asyncCompute: boolean;
+  readonly width: number;
+  readonly height: number;
+  output: Texture | TextureResource | null;
+  compile(device: NativeGpuDevice, renderer?: NativeRenderer | GpuResourceCache): Promise<unknown>;
+  record(encoder: BinaryCommandEncoder | CommandEncoderLike, context: Record<string, unknown>): this;
+  dispose(): void;
+}
+export class RayTracingBlitPass {
+  constructor(tracingPass: RayTracingPass, frameTarget: TextureResource, options?: {
+    id?: string; name?: string; targetWidth?: number; targetHeight?: number; margin?: number;
+  });
+  readonly isRayTracingBlitPass: true;
+  readonly id: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly margin: number;
+  compile(device: NativeGpuDevice): Promise<unknown>;
+  record(encoder: BinaryCommandEncoder | CommandEncoderLike, context?: Record<string, unknown>): this;
+  dispose(): void;
+}
+export interface GpuRayHit {
+  distance: number;
+  point: Vector3;
+  object: Mesh | MeshletMesh;
+  instanceId: number;
+  faceIndex: number;
+  barycentrics: number[];
+  rayIndex: number;
+}
+export class GpuRaycaster {
+  constructor();
+  readonly isGpuRaycaster: true;
+  origin: Vector3;
+  direction: Vector3;
+  near: number;
+  far: number;
+  layers: { mask: number };
+  mask: number;
+  lastGpuHits: Array<{
+    hit: number; instanceId: number; primitiveIndex: number; distance: number;
+    barycentrics: [number, number];
+  }>;
+  set(origin: Vector3, direction: Vector3): this;
+  setFromCamera(ndc: { x: number; y: number }, camera: Camera): this;
+  intersectSceneAsync(renderer: NativeRenderer, scene: Scene): Promise<GpuRayHit | null>;
+  intersectRaysAsync(renderer: NativeRenderer, scene: Scene, rays: {
+    origin: Vector3; direction: Vector3; near?: number; far?: number;
+  }[]): Promise<GpuRayHit[]>;
+  dispose(): void;
 }

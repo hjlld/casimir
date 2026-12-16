@@ -3,6 +3,9 @@ import {
   Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
   Quaternion, RenderGraph, Scene, StorageBuffer, Vector3,
 } from '@casimir-gpu/three';
+import DirectAssetLoader from '@casimir-gpu/three/addons/loaders/DirectAssetLoader';
+import GLTFLoader from '@casimir-gpu/three/addons/loaders/GLTFLoader';
+import KTX2Loader from '@casimir-gpu/three/addons/loaders/KTX2Loader';
 
 const scene = new Scene();
 const group = new Group();
@@ -30,3 +33,8 @@ graph.insertPassBefore('OpaqueForwardPass', compute);
 graph.setPassDependencies('OpaqueForwardPass', ['ComputePass']);
 const summary: readonly string[] = graph.inspect().passes.map((pass) => pass.name);
 void [summary, custom, material, mesh, Quaternion];
+
+const directLoader = new DirectAssetLoader(renderer.device);
+const ktx2Loader = new KTX2Loader(renderer.device);
+const gltfLoader = new GLTFLoader({ device: renderer.device, ktx2Loader, useMeshlets: true });
+void [directLoader, gltfLoader, ktx2Loader];

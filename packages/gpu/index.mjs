@@ -630,10 +630,26 @@ export function requestNativeDevice(options = {}) {
       };
     },
 
-    createRtPipeline(desc = {}) {
-      const h = raw && typeof raw.createRtPipeline === 'function'
-        ? raw.createRtPipeline(desc) : 0;
+    createRayTracingPipeline(desc = {}) {
+      const create = raw?.createRayTracingPipeline ?? raw?.createRtPipeline;
+      const normalized = {
+        ...desc,
+        rayGenShader: unwrap(desc.rayGenShader),
+        missShader: unwrap(desc.missShader),
+        closestHitShader: unwrap(desc.closestHitShader),
+      };
+      const h = typeof create === 'function' ? create.call(raw, normalized) : 0;
       return makeResource(raw, 'pipeline', h);
+    },
+
+    createRtPipeline(desc = {}) {
+      return device.createRayTracingPipeline(desc);
+    },
+
+    updateBLAS(blas, desc = {}) {
+      const encoder = device.createCommandEncoder({ binary: true });
+      encoder.updateBLAS(blas, desc);
+      return encoder.submit(true);
     },
 
     createTexture(desc = {}) {

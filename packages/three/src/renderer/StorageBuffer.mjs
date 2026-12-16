@@ -25,6 +25,7 @@ export class StorageBuffer {
     this.usage = options.usage ?? (BufferUsage.STORAGE | BufferUsage.VERTEX | BufferUsage.COPY_DST | BufferUsage.COPY_SRC);
     this.bindless = options.bindless !== false;
     this.label = options.label ?? 'StorageBuffer';
+    this.version = 0;
   }
   get buffer() { return this._resource; }
   ensure(device = this._device) {
@@ -54,6 +55,7 @@ export class StorageBuffer {
     const resource = this.ensure();
     if (!this._device.writeBuffer(resource, offsetBytes, bytes)) return false;
     this._initial = null;
+    this.version++;
     return true;
   }
   async readbackAsync(offsetBytes = 0, sizeBytes = this.byteLength - offsetBytes) {

@@ -1,0 +1,83 @@
+import {
+  BlendMode, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat,
+} from '@casimir-gpu/gpu';
+import { waitNextFrame, waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
+import { MESHLET_SHADER_SOURCES } from './MeshletShaders.mjs';
+
+function constantsFromReflection(reflection, values) {
+  const cbuffer = reflection?.cbuffers?.find((entry) => entry.name === 'MeshUniforms');
+  if (!cbuffer) throw new Error('Meshlet shader reflection has no MeshUniforms cbuffer');
+  const packer = new CBufferPacker(reflection, { cbuffer: cbuffer.name });
+  for (const [name, value] of Object.entries(values)) packer.set(name, value);
+  const bytes = packer.toUint8Array();
+  const words = new Uint32Array(bytes.buffer, bytes.byteOffset, Math.ceil(bytes.byteLength / 4));
+  return Array.from(words);
+}
+
+export class MeshletPipeline {
+  constructor(device, asset, material) {
+    this.device = device;
+    this.asset = asset;
+    this.material = material;
+    this.shaders = null;
+    this.pipeline = null;
+    this.reflection = null;
+    this._compiling = null;
+  }
+
+  async compile() {
+    if (this.pipeline) return this;
+    if (this._compiling) return this._compiling;
+    this._compiling = this._compile();
+    try { await this._compiling; return this; } finally { this._compiling = null; }
+  }
+
+  async _compile() {
+    const device = this.device;
+    const adapter = device.getAdapterInfo?.();
+    const meshSupported = adapter?.features?.meshShader === true ||
+      adapter?.apiSupport?.meshShader === true;
+    if (!meshSupported) throw new Error('MeshletMesh requires hardware mesh shader support');
+    const makeShader = async (key, stage, entryPoint, target, hlslVersion = 2021) => {
+      const shader = device.createShaderModule({
+        source: MESHLET_SHADER_SOURCES[key], stage, entryPoint, target,
+        hlslVersion, optimizationLevel: 3,
+      });
+      await waitShaderDiagnostic(device, shader, `Meshlet ${entryPoint}`);
+      return shader;
+    };
+    const amplification = await makeShader('amplification', 'amplification', 'ASMain', 'as_6_6', 2018);
+    const mesh = await makeShader('mesh', 'mesh', 'MSMain', 'ms_6_6');
+    const pixel = await makeShader('pixel', 'fragment', 'PSMain', 'ps_6_6');
+    this.shaders = { amplification, mesh, pixel };
+    this.reflection = device.getShaderReflection(amplification);
+    const errorBefore = Number(device.getLastError?.()?.seq ?? 0);
+    this.pipeline = device.createMeshPipeline({
+      asShader: amplification, meshShader: mesh, pixelShader: pixel,
+      colorFormats: [GpuTextureFormat.RGBA16_FLOAT],
+      depthFormat: GpuTextureFormat.D32_FLOAT,
+      depthWrite: true, depthCompare: DepthFunc.LESS_EQUAL, depthTest: true,
+      blendMode: this.material?.transparent ? BlendMode.ALPHA : BlendMode.OPAQUE,
+      cullMode: CullMode.NONE,
+    });
+    await waitNextFrame(device);
+    const lastError = device.getLastError?.();
+    if (!this.pipeline?.handle || Number(lastError?.seq ?? 0) > errorBefore) {
+      throw new Error(`Meshlet pipeline creation failed${lastError?.message ? `: ${lastError.message}` : ''}`);
+    }
+  }
+
+  pack(values) {
+    return constantsFromReflection(this.reflection, values);
+  }
+
+  dispose() {
+    if (!this.device) return;
+    this.device.destroy(this.pipeline);
+    this.device.destroy(this.shaders?.amplification);
+    this.device.destroy(this.shaders?.mesh);
+    this.device.destroy(this.shaders?.pixel);
+    this.pipeline = null;
+    this.shaders = null;
+  }
+}
