@@ -302,9 +302,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     uint environmentFlags = frame.Load(1052u);
     uint bgMapSrv = frame.Load(1116u);
     bool skyActive = (environmentFlags & 256u) != 0u;
-    float3 backgroundColor = (environmentFlags & 4u) != 0u
-        ? asfloat(frame.Load3(1040u))
-        : float3(0.012, 0.020, 0.035);
+    bool sceneColorBackground = (environmentFlags & 512u) != 0u;
+    float3 backgroundColor = asfloat(frame.Load3(1040u));
     if (bgMapSrv != 0u || skyActive) {
       const float4x4 inverseViewProjection = float4x4(
           asfloat(frame.Load4(64u)),
@@ -345,7 +344,11 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
             0.0);
       }
     }
-    output[pixelCoord] = float4(backgroundColor, 1.0);
+    float backgroundAlpha =
+        bgMapSrv != 0u || skyActive || sceneColorBackground
+        ? 1.0
+        : saturate(asfloat(frame.Load(1140u)));
+    output[pixelCoord] = float4(backgroundColor, backgroundAlpha);
     return;
   }
   Texture2D<float4> rt0 = ResourceDescriptorHeap[

@@ -64,6 +64,13 @@ void main() {
   return `${renamed}
 void main() {
   cu_user_main();
+  // D3D12 render targets and the pixel Dry-Run require finite RGBA. GLSL
+  // leaves overflow/tangent-pole results implementation-defined; stabilize
+  // only non-finite components at the hardware boundary.
+  if (isnan(${fragmentOutVar}.r) || isinf(${fragmentOutVar}.r)) ${fragmentOutVar}.r = 0.0;
+  if (isnan(${fragmentOutVar}.g) || isinf(${fragmentOutVar}.g)) ${fragmentOutVar}.g = 0.0;
+  if (isnan(${fragmentOutVar}.b) || isinf(${fragmentOutVar}.b)) ${fragmentOutVar}.b = 0.0;
+  if (isnan(${fragmentOutVar}.a) || isinf(${fragmentOutVar}.a)) ${fragmentOutVar}.a = 1.0;
 }
 `;
 }
@@ -2603,9 +2610,13 @@ export class CustomShaderBridge {
         const upload = this.resolveTexture(texture);
         if (!upload?.gpuTexture) {
           const gpuOnlyTexture = texture?.isRenderTargetTexture === true ||
+            texture?.isStorageTexture === true ||
+            texture?.isData3DTexture === true ||
             (!texture?.image && !texture?.source?.data);
           this._fail(material,
-            `WebGPU texture @group(${entry.group}) @binding(${entry.binding}) could not be uploaded`,
+            `${gpuOnlyTexture
+              ? 'unresolvable-gpu-producer-texture'
+              : 'WebGPU texture upload failed'}: @group(${entry.group}) @binding(${entry.binding})`,
             gpuOnlyTexture);
           return null;
         }
@@ -2663,6 +2674,7 @@ export class CustomShaderBridge {
       samplerModes,
       renderOrder: Number(material.renderOrder ?? object.renderOrder ?? 0),
       transparent: material.transparent === true,
+      blendMode: record.state.blendMode,
     };
   }
 

@@ -5383,6 +5383,7 @@ export class SceneSyncBridge {
       hemiIntensity,
       hemisphereLightCount: hemisphereLights.length,
       backgroundColor: background ? colorTriplet(background) : null,
+      backgroundIsColor: !!background,
       backgroundConfigured: !!background || !!backgroundTexture || !!sky,
       sky,
       bgMapSrv: backgroundUpload?.srv ?? 0,

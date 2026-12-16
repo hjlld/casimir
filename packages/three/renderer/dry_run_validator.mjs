@@ -183,68 +183,14 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
             pending: true,
           };
         }
-        if (renderer._presentationBackend === 'webgpu' &&
-            renderer._suppliedWgpuDevice &&
-            renderer._dryRunPending.pollCount >= 2) {
-          renderer.primeFrame();
-          const stats = renderer.getStats();
-          const errorSeq = Number(renderer._gpu.getLastError?.()?.seq || 0);
-          const framesExecuted = Number(stats.framesExecuted || 0);
-          const visibleMeshlets = Number(stats.visibleMeshlets || 0);
-          if (errorSeq === 0 && framesExecuted > 0 &&
-              visibleMeshlets > 0) {
-            const probeShaderReadiness = customShaderDryRunReadiness(renderer);
-            if (probeShaderReadiness) return probeShaderReadiness;
-            renderer._dryRunPending = null;
-            renderer._dryRunValidation = {
-              passed: true,
-              pending: false,
-              reason: '',
-              validationMode: 'shared-webgpu-frame-probe',
-              framesExecuted,
-              visibleMeshlets,
-            };
-            return renderer._dryRunValidation;
-          }
-        }
         const now = performance.now();
         const primeAt = Number(renderer._dryRunPending.nextPrimeAt || 0);
         if (renderer._dryRunPending.pollCount >= 2 && now >= primeAt) {
           renderer.primeFrame();
           renderer._dryRunPending.nextPrimeAt = now + 16;
         }
-        const probeStats = renderer.getStats();
-        const probeErrorSeq = Number(
-          renderer._gpu.getLastError?.()?.seq || 0,
-        );
-        const probeVisibleWork =
-          Number(probeStats.visibleMeshlets || 0) +
-          Number(probeStats.customDrawCount || 0) +
-          Number(probeStats.particleCount || 0) +
-          Number(probeStats.spriteCount || 0) +
-          Number(probeStats.lineSegmentCount || 0) +
-          Number(probeStats.gpuParticleSystemCount || 0);
         const probeShaderReadiness = customShaderDryRunReadiness(renderer);
         if (probeShaderReadiness) return probeShaderReadiness;
-        if (renderer._dryRunPending.pollCount >= 2 &&
-            probeErrorSeq === 0 &&
-            probeStats.submitResult === true &&
-            Number(probeStats.framesExecuted || 0) > 0 &&
-            probeVisibleWork > 0) {
-          renderer._dryRunPending = null;
-          renderer._dryRunRetryCount = 0;
-          renderer._dryRunBlackRetryCount = 0;
-          renderer._dryRunValidation = {
-            passed: true,
-            pending: false,
-            reason: '',
-            validationMode: 'native-frame-submit-probe',
-            framesExecuted: Number(probeStats.framesExecuted || 0),
-            visibleMeshlets: Number(probeStats.visibleMeshlets || 0),
-            visibleWork: probeVisibleWork,
-          };
-          return renderer._dryRunValidation;
-        }
         return { passed: false, reason: 'dry-run-pending', pending: true };
       }
       const values = new Uint32Array(
