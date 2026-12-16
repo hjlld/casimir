@@ -664,7 +664,7 @@ function unlitEnvironmentAlbedo(
         NonUniformResourceIndex(envSrv)];
     float2 uv = float2(
         atan2(direction.z, direction.x) / 6.28318530718 + 0.5,
-        0.5 - asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+        0.5 + asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
     environment = equirectangular.SampleLevel(s0, uv, 0.0).rgb;
   }
 

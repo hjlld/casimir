@@ -566,6 +566,8 @@ function externalEnvironmentSignature(texture) {
     Number(external.srv) >>> 0,
     Number(external.arrayLayers) || 1,
     external.isCube === true ? 1 : 0,
+    external.cubeXFlip === true ? 1 : 0,
+    Number(external.pmremTableSrv) >>> 0,
     String(external.version || ''),
   ].join(':');
 }
@@ -3871,6 +3873,8 @@ export class SceneSyncBridge {
           environment.environmentIntensity ||
         finite(scene.backgroundIntensity, 1) !==
           environment.backgroundIntensity ||
+        finite(scene.backgroundBlurriness, 0) !==
+          environment.backgroundBlurriness ||
         numericPropertyHash([
           scene.background?.isColor === true
             ? scene.background.r
@@ -4266,6 +4270,7 @@ export class SceneSyncBridge {
       ].join('|'),
       environmentIntensity: finite(scene.environmentIntensity, 1),
       backgroundIntensity: finite(scene.backgroundIntensity, 1),
+      backgroundBlurriness: finite(scene.backgroundBlurriness, 0),
       colorSignature: numericPropertyHash([
         scene.background?.isColor === true ? scene.background.r : undefined,
         scene.background?.isColor === true ? scene.background.g : undefined,
@@ -5374,6 +5379,19 @@ export class SceneSyncBridge {
     const backgroundUpload = this._textureUploader.resolveEnvironmentTexture(
       backgroundTexture,
     );
+    const backgroundPmremTexture =
+      pmremEnvironment?.isTexture === true &&
+      pmremEnvironment.sourceTexture === backgroundTexture
+        ? pmremEnvironment
+        : (Number(
+            backgroundTexture?.__casimirExternalEnvironment?.pmremTableSrv,
+          ) > 0
+          ? backgroundTexture
+          : null);
+    const backgroundPmremUpload =
+      this._textureUploader.resolveEnvironmentTexture(
+        backgroundPmremTexture,
+      );
     const environmentUpload = this._textureUploader.resolveEnvironmentTexture(
       environmentTexture,
     );
@@ -5395,7 +5413,8 @@ export class SceneSyncBridge {
       envMapSrv: environmentUpload?.srv ?? 0,
       bgMapIsCube: backgroundUpload?.isCube === true,
       envMapIsCube: environmentUpload?.isCube === true,
-      bgMapCubeXFlip: backgroundUpload?.cubeXFlip === true,
+      bgMapCubeXFlip: backgroundUpload?.cubeXFlip === true ||
+        backgroundPmremUpload?.cubeXFlip === true,
       envMapCubeXFlip: environmentUpload?.cubeXFlip === true,
       environmentPmremTableSrv:
         Number(environmentUpload?.pmremTableSrv) >>> 0,
@@ -5409,6 +5428,10 @@ export class SceneSyncBridge {
         externalEnvironmentSignature(environmentTexture),
       bgIntensity: Math.max(0, finite(scene?.backgroundIntensity, 1)),
       envIntensity: Math.max(0, finite(scene?.environmentIntensity, 1)),
+      bgBlurriness: Math.min(1, Math.max(0,
+        finite(scene?.backgroundBlurriness, 0))),
+      backgroundPmremTableSrv:
+        Number(backgroundPmremUpload?.pmremTableSrv) >>> 0,
       envMapActive: !!environmentUpload,
       bgMapActive: !!backgroundUpload,
       fog: fog

@@ -252,7 +252,7 @@ float CasimirCompositeFrostbiteOcclusion(
 float2 CasimirEquirectangularUv(float3 direction) {
   return float2(
       atan2(direction.z, direction.x) / (2.0 * CasimirCompositePi) + 0.5,
-      0.5 - asin(clamp(direction.y, -1.0, 1.0)) /
+      0.5 + asin(clamp(direction.y, -1.0, 1.0)) /
           CasimirCompositePi);
 }
 
@@ -301,10 +301,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
     if ((frame.Load(1128u) & 128u) != 0u) return;
     uint environmentFlags = frame.Load(1052u);
     uint bgMapSrv = frame.Load(1116u);
+    float bgBlurriness = saturate(asfloat(frame.Load(1392u)));
+    uint backgroundPmremTableSrv = frame.Load(1396u);
     bool skyActive = (environmentFlags & 256u) != 0u;
     bool sceneColorBackground = (environmentFlags & 512u) != 0u;
     float3 backgroundColor = asfloat(frame.Load3(1040u));
-    if (bgMapSrv != 0u || skyActive) {
+    if (bgMapSrv != 0u || backgroundPmremTableSrv != 0u || skyActive) {
       const float4x4 inverseViewProjection = float4x4(
           asfloat(frame.Load4(64u)),
           asfloat(frame.Load4(80u)),
@@ -319,7 +321,31 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
           farWorld.xyz - asfloat(frame.Load3(192u)));
       float backgroundIntensity =
           max(asfloat(frame.Load(1124u)), 0.0);
-      if (skyActive) {
+      if (bgBlurriness > 0.001 && backgroundPmremTableSrv != 0u) {
+        ByteAddressBuffer backgroundPmremTable = ResourceDescriptorHeap[
+            NonUniformResourceIndex(backgroundPmremTableSrv)];
+        float backgroundMip = 5.0 * bgBlurriness *
+            (2.0 - bgBlurriness);
+        uint backgroundMipLow = min((uint)floor(backgroundMip), 5u);
+        uint backgroundMipHigh = min(backgroundMipLow + 1u, 5u);
+        float backgroundMipBlend = frac(backgroundMip);
+        uint backgroundLowSrv =
+            backgroundPmremTable.Load(backgroundMipLow * 4u);
+        uint backgroundHighSrv =
+            backgroundPmremTable.Load(backgroundMipHigh * 4u);
+        TextureCube<float4> backgroundLow = ResourceDescriptorHeap[
+            NonUniformResourceIndex(backgroundLowSrv)];
+        TextureCube<float4> backgroundHigh = ResourceDescriptorHeap[
+            NonUniformResourceIndex(backgroundHighSrv)];
+        float3 backgroundDirection = CasimirCubeDirection(
+            rayDirection, (environmentFlags & 64u) != 0u);
+        backgroundColor = lerp(
+            backgroundLow.SampleLevel(
+                CasimirLinearClamp, backgroundDirection, 0.0).rgb,
+            backgroundHigh.SampleLevel(
+                CasimirLinearClamp, backgroundDirection, 0.0).rgb,
+            backgroundMipBlend) * backgroundIntensity;
+      } else if (skyActive) {
         backgroundColor = CasimirThreeSkyRadiance(
             rayDirection, CasimirLoadThreeSky(frame));
       } else if ((environmentFlags & 16u) != 0u) {
@@ -345,7 +371,8 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       }
     }
     float backgroundAlpha =
-        bgMapSrv != 0u || skyActive || sceneColorBackground
+        bgMapSrv != 0u || backgroundPmremTableSrv != 0u ||
+        skyActive || sceneColorBackground
         ? 1.0
         : saturate(asfloat(frame.Load(1140u)));
     output[pixelCoord] = float4(backgroundColor, backgroundAlpha);

@@ -293,6 +293,8 @@ export const FRAME_OFFSET = Object.freeze({
   lodScale: 1380,
   lodThreshold: 1384,
   lodFlags: 1388,
+  bgBlurriness: 1392,
+  backgroundPmremTableSrv: 1396,
 });
 export const FRAME_UNIFORM_BYTES = 2048;
 export const FRAME_UNIFORM_SLOT_COUNT = 75;

@@ -178,7 +178,7 @@ float3 CasimirEvalHitEnvironment(
       float2 uv = float2(
           atan2(reflectionDirection.z, reflectionDirection.x) /
               6.28318530718 + 0.5,
-          0.5 - asin(clamp(reflectionDirection.y, -1.0, 1.0)) /
+          0.5 + asin(clamp(reflectionDirection.y, -1.0, 1.0)) /
               3.14159265359);
       return materialTexture.SampleLevel(
           CasimirLinearClamp, uv, saturate(roughness) * 5.0).rgb *

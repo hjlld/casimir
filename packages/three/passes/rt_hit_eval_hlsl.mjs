@@ -76,7 +76,7 @@ float3 CasimirRtSampleEnvironment(
       NonUniformResourceIndex(environmentSrv)];
   float2 uv = float2(
       atan2(direction.z, direction.x) / 6.28318530718 + 0.5,
-      0.5 - asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+      0.5 + asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
   return environmentTexture.SampleLevel(
       CasimirLinearClamp, uv, saturate(roughness) * 5.0).rgb * envIntensity;
 }

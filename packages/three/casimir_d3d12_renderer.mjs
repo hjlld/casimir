@@ -153,6 +153,27 @@ import {
   writeVector2,
 } from './renderer/three_parity.mjs';
 
+function readRectTuple(values, fallbackWidth, fallbackHeight) {
+  if (Array.isArray(values) || ArrayBuffer.isView(values)) {
+    if (values.length >= 4) {
+      return [
+        Number(values[0]) || 0,
+        Number(values[1]) || 0,
+        Number(values[2]) || 0,
+        Number(values[3]) || 0,
+      ];
+    }
+  } else if (values && typeof values === 'object') {
+    return [
+      Number(values.x) || 0,
+      Number(values.y) || 0,
+      Number(values.width ?? values.z) || 0,
+      Number(values.height ?? values.w) || 0,
+    ];
+  }
+  return [0, 0, fallbackWidth, fallbackHeight];
+}
+
 function getMeshletAssets(frame) {
   if (Array.isArray(frame?.meshletAssets)) return frame.meshletAssets;
   return frame?.meshletAsset ? [frame.meshletAsset] : [];
@@ -929,7 +950,7 @@ struct CubeSkyVertex {
 float2 CasimirCubeEquirectUv(float3 direction) {
   return float2(
       atan2(direction.z, direction.x) / 6.28318530718 + 0.5,
-      0.5 - asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
+      0.5 + asin(clamp(direction.y, -1.0, 1.0)) / 3.14159265359);
 }
 
 float3 CasimirCubeDirection(float3 direction, bool flipX) {
@@ -945,7 +966,9 @@ float4 CubeSkyPS(CubeSkyVertex input) : SV_Target0 {
   uint2 screenSize = asuint(frame.Load2(224u));
   uint bgMapSrv = frame.Load(1116u);
   uint environmentFlags = frame.Load(1052u);
-  if (bgMapSrv == 0u) {
+  float bgBlurriness = saturate(asfloat(frame.Load(1392u)));
+  uint backgroundPmremTableSrv = frame.Load(1396u);
+  if (bgMapSrv == 0u && backgroundPmremTableSrv == 0u) {
     return float4(max(asfloat(frame.Load3(1040u)), 0.0), 1.0);
   }
   const float4x4 inverseViewProjection = float4x4(
@@ -962,6 +985,30 @@ float4 CubeSkyPS(CubeSkyVertex input) : SV_Target0 {
   float3 direction = normalize(
       farWorld.xyz - asfloat(frame.Load3(192u)));
   float intensity = max(asfloat(frame.Load(1124u)), 0.0);
+  if (bgBlurriness > 0.001 && backgroundPmremTableSrv != 0u) {
+    ByteAddressBuffer backgroundPmremTable = ResourceDescriptorHeap[
+        NonUniformResourceIndex(backgroundPmremTableSrv)];
+    float backgroundMip = 5.0 * bgBlurriness * (2.0 - bgBlurriness);
+    uint backgroundMipLow = min((uint)floor(backgroundMip), 5u);
+    uint backgroundMipHigh = min(backgroundMipLow + 1u, 5u);
+    uint backgroundLowSrv =
+        backgroundPmremTable.Load(backgroundMipLow * 4u);
+    uint backgroundHighSrv =
+        backgroundPmremTable.Load(backgroundMipHigh * 4u);
+    TextureCube<float4> backgroundLow = ResourceDescriptorHeap[
+        NonUniformResourceIndex(backgroundLowSrv)];
+    TextureCube<float4> backgroundHigh = ResourceDescriptorHeap[
+        NonUniformResourceIndex(backgroundHighSrv)];
+    float3 backgroundDirection = CasimirCubeDirection(
+        direction, (environmentFlags & 64u) != 0u);
+    float3 blurred = lerp(
+        backgroundLow.SampleLevel(
+            CasimirCubeLinearClamp, backgroundDirection, 0.0).rgb,
+        backgroundHigh.SampleLevel(
+            CasimirCubeLinearClamp, backgroundDirection, 0.0).rgb,
+        frac(backgroundMip)) * intensity;
+    return float4(blurred, 1.0);
+  }
   if ((environmentFlags & 16u) != 0u) {
     TextureCube<float4> background = ResourceDescriptorHeap[
         NonUniformResourceIndex(bgMapSrv)];
@@ -4220,8 +4267,8 @@ export class CasimirD3D12Renderer {
 
   setViewport(x, y, width, height) {
     if (x && typeof x === 'object') {
-      height = x.w ?? x.z ?? x.height;
-      width = x.z ?? x.w ?? x.width;
+      height = x.height ?? x.w;
+      width = x.width ?? x.z;
       y = x.y;
       x = x.x;
     }
@@ -4245,8 +4292,8 @@ export class CasimirD3D12Renderer {
 
   setScissor(x, y, width, height) {
     if (x && typeof x === 'object') {
-      height = x.w ?? x.z ?? x.height;
-      width = x.z ?? x.w ?? x.width;
+      height = x.height ?? x.w;
+      width = x.width ?? x.z;
       y = x.y;
       x = x.x;
     }
@@ -4524,7 +4571,15 @@ export class CasimirD3D12Renderer {
         this._pmremPendingValidation = null;
       }
     }
-    const source = scene?.environment;
+    const backgroundTexture = scene?.background?.isTexture === true
+      ? scene.background
+      : null;
+    const backgroundBlurriness = Math.min(1, Math.max(0,
+      Number(scene?.backgroundBlurriness) || 0));
+    const source = scene?.environment ??
+      (backgroundTexture && backgroundBlurriness > 0
+        ? backgroundTexture
+        : null);
     const nativePmremSource =
       source?.isRenderTargetTexture === true &&
       (Number(source?.mapping) === 306 ||
@@ -5205,7 +5260,9 @@ export class CasimirD3D12Renderer {
     if (!fastColor?.handle) return false;
     const width = renderTarget ? record.width : this._outputWidth;
     const height = renderTarget ? record.height : this._outputHeight;
-    const rect = this._currentTileRect ?? [0, 0, width, height];
+    const rect = this._resolvePassViewState(
+      renderTarget, width, height,
+    ).tileRect;
     const subRect = rect[0] !== 0 || rect[1] !== 0 ||
       rect[2] !== width || rect[3] !== height;
     const clearColor = [
@@ -7642,15 +7699,17 @@ export class CasimirD3D12Renderer {
     };
   }
 
-  _resolvePassViewState(target = null) {
-    const width = Math.max(
-      1,
-      Math.trunc(Number(target?.width) || this._targetWidth || 1),
-    );
-    const height = Math.max(
-      1,
-      Math.trunc(Number(target?.height) || this._targetHeight || 1),
-    );
+  _resolvePassViewState(
+    target = null,
+    surfaceWidth = null,
+    surfaceHeight = null,
+  ) {
+    const width = Math.max(1, Math.trunc(Number(
+      surfaceWidth ?? (target ? target.width : this._targetWidth),
+    ) || 1));
+    const height = Math.max(1, Math.trunc(Number(
+      surfaceHeight ?? (target ? target.height : this._targetHeight),
+    ) || 1));
     const ratioX = target
       ? 1
       : width / Math.max(1, this._outputWidth) *
@@ -7660,10 +7719,11 @@ export class CasimirD3D12Renderer {
       : height / Math.max(1, this._outputHeight) *
         Math.max(0.1, Number(this._pixelRatio) || 1);
     const project = (values, allowEmpty = false) => {
-      const x = Math.round((Number(values?.[0]) || 0) * ratioX);
-      const y = Math.round((Number(values?.[1]) || 0) * ratioY);
-      const w = Math.round((Number(values?.[2]) || 0) * ratioX);
-      const h = Math.round((Number(values?.[3]) || 0) * ratioY);
+      const rect = readRectTuple(values, width, height);
+      const x = Math.round(rect[0] * ratioX);
+      const y = Math.round(rect[1] * ratioY);
+      const w = Math.round(rect[2] * ratioX);
+      const h = Math.round(rect[3] * ratioY);
       const left = Math.max(0, Math.min(width, Math.min(x, x + w)));
       const right = Math.max(0, Math.min(width, Math.max(x, x + w)));
       const bottom = Math.max(0, Math.min(height, Math.min(y, y + h)));
@@ -7680,12 +7740,11 @@ export class CasimirD3D12Renderer {
     const targetViewport = target?.viewport;
     const targetScissor = target?.scissor;
     const viewport = target
-      ? project(targetViewport ?? [0, 0, width, height])
+      ? project(targetViewport, false)
       : project(this._viewport);
     const scissor = target
       ? target.scissorTest === true
-        ? project(targetScissor ?? targetViewport ??
-            [0, 0, width, height], true)
+        ? project(targetScissor ?? targetViewport, true)
         : { ...viewport }
       : this._scissorTest === true
         ? project(this._scissor, true)
@@ -7709,14 +7768,14 @@ export class CasimirD3D12Renderer {
     return { viewport, scissor, tileRect };
   }
 
-  _passViewportScissorDescriptor() {
-    const viewport = this._currentViewportRect ?? {
+  _passViewportScissorDescriptor(viewState = null) {
+    const viewport = viewState?.viewport ?? this._currentViewportRect ?? {
       x: 0,
       y: 0,
       width: this._targetWidth,
       height: this._targetHeight,
     };
-    const scissor = this._currentScissorRect ?? viewport;
+    const scissor = viewState?.scissor ?? this._currentScissorRect ?? viewport;
     return {
       x: viewport.x,
       y: viewport.y,
@@ -8405,6 +8464,16 @@ export class CasimirD3D12Renderer {
     view.setFloat32(
       FRAME_OFFSET.bgIntensity,
       Math.max(0, Number(environment.bgIntensity) || 1),
+      true,
+    );
+    view.setFloat32(
+      FRAME_OFFSET.bgBlurriness,
+      Math.min(1, Math.max(0, Number(environment.bgBlurriness) || 0)),
+      true,
+    );
+    view.setUint32(
+      FRAME_OFFSET.backgroundPmremTableSrv,
+      Number(environment.backgroundPmremTableSrv) >>> 0,
       true,
     );
     let renderFlags = 0;
@@ -9147,12 +9216,13 @@ export class CasimirD3D12Renderer {
     if (!fastColor?.handle) return false;
     const width = renderTarget ? record.width : this._outputWidth;
     const height = renderTarget ? record.height : this._outputHeight;
+    const passView = this._resolvePassViewState(renderTarget, width, height);
     const needsDepth = draws.some((draw) =>
       draw?.depthFormat && draw.depthFormat !== 'none');
     const clear = options.clear === true;
     const batch = this._frameBatch;
-    const vpScissor = this._passViewportScissorDescriptor();
-    const activeRect = this._currentTileRect ?? [0, 0, width, height];
+    const vpScissor = this._passViewportScissorDescriptor(passView);
+    const activeRect = passView.tileRect;
     const subRectActive =
       activeRect[0] !== 0 || activeRect[1] !== 0 ||
       activeRect[2] !== width || activeRect[3] !== height;
@@ -9845,15 +9915,22 @@ export class CasimirD3D12Renderer {
     };
     const dispatchDryRunValidation = () => {
       if (!this._dryRunThisFrame || !this._dryRunRequestId) return;
+      this._recordDryRunCounterReset(binary ? this._writer : encoder);
       this._dryRunDispatchIssued = true;
       const source = this._recordingRenderTarget
         ? this._compositeOut
         : this._canvasTarget;
+      const dryRunWidth = this._recordingRenderTarget
+        ? this._targetWidth
+        : this._outputWidth;
+      const dryRunHeight = this._recordingRenderTarget
+        ? this._targetHeight
+        : this._outputHeight;
       const descriptor = {
         pipeline: this._dryRunPipeline,
         workgroups: [
-          Math.ceil(this._outputWidth / 8),
-          Math.ceil(this._outputHeight / 8),
+          Math.ceil(dryRunWidth / 8),
+          Math.ceil(dryRunHeight / 8),
           1,
         ],
         srvs: [source],
@@ -9861,8 +9938,8 @@ export class CasimirD3D12Renderer {
         constants: [
           this._descriptorIndex(source, 'srv'),
           this._dryRunCounterUav,
-          this._outputWidth,
-          this._outputHeight,
+          dryRunWidth,
+          dryRunHeight,
         ],
       };
       const readback = {
@@ -10935,13 +11012,16 @@ export class CasimirD3D12Renderer {
       }
       this._writer.timestampMarker(8, 1, 'Bloom_PostAgX');
       dispatchDryRunValidation();
-      if (present && !this._dryRunThisFrame) {
+      if (present &&
+          (!this._dryRunThisFrame || this._recordingRenderTarget)) {
         if (!this._recordNativeRenderTargetCopy(true, null)) {
-          this._writer.compositeToCanvas({
-            source: this._canvasTarget,
-            mode: 'replace',
-            opacity: 1,
-          });
+          if (!this._dryRunThisFrame) {
+            this._writer.compositeToCanvas({
+              source: this._canvasTarget,
+              mode: 'replace',
+              opacity: 1,
+            });
+          }
         }
         if (!this._recordingRenderTarget &&
             this._frameBatch?.active === true) {
@@ -10998,7 +11078,9 @@ export class CasimirD3D12Renderer {
         }
         if (this._recordingRenderTarget) {
           if (this._dryRunThisFrame) {
-            this._frameBatch.finalize = finalizeOutput;
+            if (!this._recordNativeRenderTargetCopy(true, null)) return false;
+            this._recordCubeCaptureProbe(null, true);
+            this._frameBatch.finalize = commitCanvasOnly;
             return true;
           }
           if (!this._recordNativeRenderTargetCopy(true, null)) return false;
@@ -11538,13 +11620,15 @@ export class CasimirD3D12Renderer {
       }
     }
     dispatchDryRunValidation();
-    if (!this._dryRunThisFrame) {
+    if (!this._dryRunThisFrame || this._recordingRenderTarget) {
       if (!this._recordNativeRenderTargetCopy(false, encoder)) {
-        encoder.compositeToCanvas({
-          source: this._canvasTarget,
-          mode: 'replace',
-          opacity: 1,
-        });
+        if (!this._dryRunThisFrame) {
+          encoder.compositeToCanvas({
+            source: this._canvasTarget,
+            mode: 'replace',
+            opacity: 1,
+          });
+        }
         if (!this._recordingRenderTarget && this._frameBatch?.active === true) {
           this._frameBatch.canvasTargetCommitted = true;
           this._frameBatch.touchedDefaultBackbuffer = true;

@@ -521,23 +521,222 @@ function glslVaryingTypeToHlsl(glslType) {
   }
 }
 
-function extractVertexOutputVaryingsMarker(vertexGlsl300) {
+function glslPreprocessorValue(expression, macros, expanding = new Set()) {
+  const tokens = String(expression || '').match(
+    /0[xX][0-9A-Fa-f]+|\d+|[A-Za-z_]\w*|&&|\|\||==|!=|<=|>=|<<|>>|[()!~+\-*/%<>&|^]/g,
+  ) || [];
+  let cursor = 0;
+  const integer = (token) => {
+    if (!token) return 0;
+    const value = /^0[xX]/.test(token)
+      ? Number.parseInt(token.slice(2), 16)
+      : Number.parseInt(token, 10);
+    return Number.isFinite(value) ? value | 0 : 0;
+  };
+  const primary = () => {
+    const token = tokens[cursor++];
+    if (token === '(') {
+      const value = parseOr();
+      if (tokens[cursor] === ')') cursor++;
+      return value;
+    }
+    if (token === 'defined') {
+      const parenthesized = tokens[cursor] === '(';
+      if (parenthesized) cursor++;
+      const name = tokens[cursor++] || '';
+      if (parenthesized && tokens[cursor] === ')') cursor++;
+      return macros.has(name) ? 1 : 0;
+    }
+    if (/^\d/.test(token || '')) return integer(token);
+    if (/^[A-Za-z_]/.test(token || '')) {
+      const value = macros.get(token);
+      if (typeof value !== 'string' || expanding.has(token)) return 0;
+      const nested = new Set(expanding);
+      nested.add(token);
+      return glslPreprocessorValue(value, macros, nested);
+    }
+    return 0;
+  };
+  const unary = () => {
+    const operator = tokens[cursor];
+    if (operator === '!' || operator === '~' ||
+        operator === '+' || operator === '-') {
+      cursor++;
+      const value = unary();
+      return operator === '!' ? Number(value === 0)
+        : operator === '~' ? ~value
+          : operator === '-' ? -value : value;
+    }
+    return primary();
+  };
+  const multiplicative = () => {
+    let value = unary();
+    while (tokens[cursor] === '*' || tokens[cursor] === '/' || tokens[cursor] === '%') {
+      const operator = tokens[cursor++];
+      const right = unary();
+      value = operator === '*' ? (value * right) | 0
+        : right === 0 ? 0 : operator === '/' ? (value / right) | 0 : (value % right) | 0;
+    }
+    return value;
+  };
+  const additive = () => {
+    let value = multiplicative();
+    while (tokens[cursor] === '+' || tokens[cursor] === '-') {
+      const operator = tokens[cursor++];
+      const right = multiplicative();
+      value = (operator === '+' ? value + right : value - right) | 0;
+    }
+    return value;
+  };
+  const shift = () => {
+    let value = additive();
+    while (tokens[cursor] === '<<' || tokens[cursor] === '>>') {
+      const operator = tokens[cursor++];
+      const right = additive() & 31;
+      value = operator === '<<' ? value << right : value >> right;
+    }
+    return value;
+  };
+  const relational = () => {
+    let value = shift();
+    while (['<', '<=', '>', '>='].includes(tokens[cursor])) {
+      const operator = tokens[cursor++];
+      const right = shift();
+      value = Number(operator === '<' ? value < right
+        : operator === '<=' ? value <= right
+          : operator === '>' ? value > right : value >= right);
+    }
+    return value;
+  };
+  const equality = () => {
+    let value = relational();
+    while (tokens[cursor] === '==' || tokens[cursor] === '!=') {
+      const operator = tokens[cursor++];
+      const right = relational();
+      value = Number(operator === '==' ? value === right : value !== right);
+    }
+    return value;
+  };
+  const bitAnd = () => {
+    let value = equality();
+    while (tokens[cursor] === '&') value &= equality();
+    return value;
+  };
+  const bitXor = () => {
+    let value = bitAnd();
+    while (tokens[cursor] === '^') value ^= bitAnd();
+    return value;
+  };
+  const bitOr = () => {
+    let value = bitXor();
+    while (tokens[cursor] === '|') value |= bitXor();
+    return value;
+  };
+  const parseAnd = () => {
+    let value = bitOr();
+    while (tokens[cursor] === '&&') {
+      cursor++;
+      const right = bitOr();
+      value = Number(value !== 0 && right !== 0);
+    }
+    return value;
+  };
+  const parseOr = () => {
+    let value = parseAnd();
+    while (tokens[cursor] === '||') {
+      cursor++;
+      const right = parseAnd();
+      value = Number(value !== 0 || right !== 0);
+    }
+    return value;
+  };
+  return parseOr();
+}
+
+export function stripInactivePreprocessorBranches(source) {
+  const macros = new Map();
+  const conditions = [];
+  const output = [];
+  const enclosingActive = () => conditions.length === 0 ||
+    conditions[conditions.length - 1].active;
+  for (const line of String(source || '').split('\n')) {
+    const directive = /^\s*#\s*([A-Za-z]+)\b(.*)$/.exec(line);
+    if (!directive) {
+      if (enclosingActive()) output.push(line);
+      continue;
+    }
+    const name = directive[1];
+    const rest = directive[2].trim();
+    if (name === 'if' || name === 'ifdef' || name === 'ifndef') {
+      const parentActive = enclosingActive();
+      let condition = false;
+      if (parentActive) {
+        if (name === 'if') {
+          condition = glslPreprocessorValue(rest, macros) !== 0;
+        } else {
+          const macro = /^([A-Za-z_]\w*)/.exec(rest)?.[1] || '';
+          condition = name === 'ifdef' ? macros.has(macro) : !macros.has(macro);
+        }
+      }
+      conditions.push({
+        parentActive,
+        active: parentActive && condition,
+        taken: parentActive && condition,
+        elseSeen: false,
+      });
+      continue;
+    }
+    if (name === 'elif' || name === 'else') {
+      const frame = conditions[conditions.length - 1];
+      if (!frame || frame.elseSeen) continue;
+      if (name === 'else') {
+        frame.elseSeen = true;
+        frame.active = frame.parentActive && !frame.taken;
+        frame.taken = frame.taken || frame.active;
+      } else {
+        const condition = frame.parentActive && !frame.taken &&
+          glslPreprocessorValue(rest, macros) !== 0;
+        frame.active = condition;
+        frame.taken = frame.taken || condition;
+      }
+      continue;
+    }
+    if (name === 'endif') {
+      conditions.pop();
+      continue;
+    }
+    if (!enclosingActive()) continue;
+    if (name === 'define') {
+      const definition = /^([A-Za-z_]\w*)(\()?(.*)$/.exec(rest);
+      if (definition && definition[2] !== '(') {
+        macros.set(definition[1], definition[3].trim() || '1');
+      }
+    } else if (name === 'undef') {
+      macros.delete(/^([A-Za-z_]\w*)/.exec(rest)?.[1] || '');
+    }
+  }
+  return output.join('\n');
+}
+
+export function extractVertexOutputVaryingsMarker(vertexGlsl300) {
   const entries = [];
   const seen = new Set();
-  const lines = String(vertexGlsl300 || '').split('\n');
+  const lines = stripInactivePreprocessorBranches(vertexGlsl300).split('\n');
   for (const rawLine of lines) {
-    const line = rawLine.trim();
+    const line = rawLine.replace(/\/\/.*$/, '').trim();
     if (!line || line.startsWith('//') || line.startsWith('#')) continue;
     if (/\bvoid\s+(?:cu_user_main|main)\s*\(/.test(line)) break;
-    const match = /^(?:(?:flat|smooth|noperspective|centroid)\s+)*out\s+(?:(?:highp|mediump|lowp)\s+)?([A-Za-z_]\w*)\s+([^;]+);/.exec(line);
+    const match = /^(?:(?:flat|smooth|noperspective|centroid|invariant|precise)\s+)*out\s+(?:(?:highp|mediump|lowp)\s+)?([A-Za-z_]\w*)\s+([^;]+);/.exec(line);
     if (!match) continue;
     const hlslType = glslVaryingTypeToHlsl(match[1]);
     if (!hlslType) continue;
     for (const part of match[2].split(',')) {
-      const name = /^\s*([A-Za-z_]\w*)\s*$/.exec(part)?.[1];
-      if (name && !seen.has(name)) {
-        seen.add(name);
-        entries.push(`${hlslType}:${name}`);
+      const declarator = /^\s*([A-Za-z_]\w*)\s*(?:\[\s*(\d+)\s*\])?\s*$/.exec(part);
+      const name = declarator?.[1];
+      const array = declarator?.[2] ? `[${declarator[2]}]` : '';
+      if (name && !seen.has(name + array)) {
+        seen.add(name + array);
+        entries.push(`${hlslType}:${name}${array}`);
       }
     }
   }
@@ -796,7 +995,8 @@ function semanticForAttribute(name, fallback) {
   if (name === 'normal') return 'NORMAL0';
   if (name === 'tangent') return 'TANGENT0';
   if (name === 'color') return 'COLOR0';
-  if (name === 'uv' || name === 'uv1') return 'TEXCOORD0';
+  if (name === 'uv') return 'TEXCOORD0';
+  if (name === 'uv1') return 'CU_ATTR_uv1';
   if (name === 'uv2') return 'TEXCOORD1';
   if (name === 'uv3') return 'TEXCOORD2';
   return `TEXCOORD${4 + fallback}`;
@@ -1020,11 +1220,34 @@ function patchFragmentOutput(source) {
 }
 
 function wgslFragmentIsDisplayEncoded(source) {
-  const range = findFunctionRange(source, 'main');
-  if (!range) return false;
-  const body = source.slice(range.start, range.end + 1);
+  let withoutComments = '';
+  let blockDepth = 0;
+  for (let index = 0; index < source.length; index++) {
+    const pair = source.slice(index, index + 2);
+    if (blockDepth > 0) {
+      if (pair === '/*') {
+        blockDepth++;
+        index++;
+      } else if (pair === '*/') {
+        blockDepth--;
+        index++;
+      } else if (source[index] === '\n') {
+        withoutComments += '\n';
+      }
+      continue;
+    }
+    if (pair === '//') {
+      while (index < source.length && source[index] !== '\n') index++;
+      withoutComments += '\n';
+    } else if (pair === '/*') {
+      blockDepth = 1;
+      index++;
+    } else {
+      withoutComments += source[index];
+    }
+  }
   return /\b(?:acesFilmicToneMapping|agxToneMapping|neutralToneMapping|reinhardToneMapping|cineonToneMapping|linearToneMapping|sRGBTransferOETF|linearToSRGB|linearToOutputTexel)\s*\(/i.test(
-    body,
+    withoutComments,
   );
 }
 
