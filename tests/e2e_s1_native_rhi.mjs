@@ -9,7 +9,9 @@ import { callCasimirPipe } from '../../scripts/lib/casimir_pipe_client.mjs';
 
 const SDK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = path.resolve(SDK, '..');
-const RELEASE = path.join(CORE, 'cef_workspace/chromium_git/chromium/src/out/Release_GN_x64');
+const RELEASE = process.env.CASIMIR_TEST_RELEASE
+  ? path.resolve(process.env.CASIMIR_TEST_RELEASE)
+  : path.join(CORE, 'cef_workspace/chromium_git/chromium/src/out/Release_GN_x64');
 const EXE = path.join(RELEASE, 'Casimir.exe');
 const CAPTURES = path.join(CORE, 'captures');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,10 +81,15 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;w
   '@casimir-gpu/jolt-physics': '/open_sdk/packages/jolt-physics/index.mjs',
 } })}</script>
 <script type="module">
-const canvas=document.getElementById('c'),gl=canvas.getContext('webgl2');
+const canvas=document.getElementById('c'),gl=canvas.getContext('webgl2',{antialias:false});
 canvas.width=innerWidth;canvas.height=innerHeight;
 (function paint(){if(gl){gl.clearColor(.1,.5,.8,1);gl.clear(gl.COLOR_BUFFER_BIT)}requestAnimationFrame(paint)})();
 await import('/open_sdk/tests/e2e_s1_page.mjs');
+const keepNativeComposite=()=>{
+  window.__s1KeepAliveComposite?.();
+  requestAnimationFrame(keepNativeComposite);
+};
+requestAnimationFrame(keepNativeComposite);
 </script>`;
 
 const server = http.createServer((request, response) => {

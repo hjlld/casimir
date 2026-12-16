@@ -1,0 +1,207 @@
+import { CBufferPacker } from '@casimir-gpu/gpu';
+import { waitShaderDiagnostic } from './UniformPacker.mjs';
+
+function vertexInputElement(semantic, slot, format, stride) {
+  return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0, stride, stepRate: 0 };
+}
+const INPUT_STREAMS = [
+  vertexInputElement('POSITION', 0, 2, 12), vertexInputElement('NORMAL', 1, 2, 12),
+  vertexInputElement('TEXCOORD', 2, 1, 8), vertexInputElement('COLOR', 3, 3, 16),
+  vertexInputElement('BLENDINDICES', 4, 7, 16), vertexInputElement('BLENDWEIGHTS', 5, 3, 16),
+];
+const COMMON = `
+cbuffer DrawUniforms : register(b0) {
+  float4x4 model;
+  float4x4 viewProj;
+  float4 baseColor;
+  float4 materialParams; // roughness, metalness, skinMatrixIndex, instanceMatrixIndex
+  float4 emissive;
+  float4 ambient;
+  uint baseMapIndex;
+  uint normalMapIndex;
+  uint roughnessMapIndex;
+  uint metalnessMapIndex;
+  uint emissiveMapIndex;
+  uint lightsIndex;
+  uint lightCount;
+  uint flags;
+};
+struct LightData {
+  float4 positionRange;
+  float4 directionIntensity;
+  float4 colorType; // rgb, type: 0 directional, 1 point, 2 spot
+  float4 spot;
+};
+struct VertexInput {
+  float3 position : POSITION;
+  float3 normal : NORMAL;
+  float2 uv : TEXCOORD0;
+  float4 color : COLOR0;
+  uint4 blendIndices : BLENDINDICES0;
+  float4 blendWeights : BLENDWEIGHTS0;
+};
+struct VertexOutput {
+  float4 position : SV_POSITION;
+  float3 worldPosition : TEXCOORD0;
+  float3 worldNormal : TEXCOORD1;
+  float2 uv : TEXCOORD2;
+  float4 color : COLOR0;
+};
+VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
+  float4 local = float4(input.position, 1.0f);
+  uint skinIndex = (uint)materialParams.z;
+  if (skinIndex != 0u) {
+    StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(skinIndex)];
+    float4 skinned = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float4 skinnedNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    [unroll] for (uint i = 0u; i < 4u; ++i) {
+      float w = input.blendWeights[i];
+      float4x4 bone = bones[input.blendIndices[i]];
+      skinned += w * mul(bone, local);
+      skinnedNormal += w * mul(bone, float4(input.normal, 0.0f));
+    }
+    local = float4(skinned.xyz, 1.0f);
+    input.normal = skinnedNormal.xyz;
+  }
+  float4x4 world = model;
+  uint instanceIndex = (uint)materialParams.w;
+  if (instanceIndex != 0u) {
+    StructuredBuffer<float4x4> instances = ResourceDescriptorHeap[NonUniformResourceIndex(instanceIndex)];
+    world = mul(instances[instanceId], world);
+  }
+  float4 worldPosition = mul(world, local);
+  VertexOutput output;
+  output.position = mul(viewProj, worldPosition);
+  output.worldPosition = worldPosition.xyz;
+  output.worldNormal = normalize(mul((float3x3)world, input.normal));
+  output.uv = input.uv;
+  output.color = input.color;
+  return output;
+}
+`;
+const PBR_HELPER = `
+float3 loadRgb(uint index, float2 uv, float3 fallback) {
+  if (index == 0u) return fallback;
+  Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
+  uint2 coordinate = uv * float2(256.0f, 256.0f);
+  return texture.Load(int3(coordinate, 0)).rgb;
+}
+float3 cameraPosition() {
+  return ambient.xyz;
+}
+float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission) {
+  float3 n = normalize(input.worldNormal);
+  float3 view = normalize(cameraPosition().xyz - input.worldPosition);
+  float3 result = emission + ambient.rgb * base * (1.0f - metalness * 0.75f);
+  uint count = min(lightCount, 16u);
+  if (count == 0u || lightsIndex == 0u) return result;
+  StructuredBuffer<LightData> lights = ResourceDescriptorHeap[NonUniformResourceIndex(lightsIndex)];
+  [loop] for (uint i = 0u; i < count; ++i) {
+    LightData light = lights[i];
+    float3 toLight = light.positionRange.xyz - input.worldPosition;
+    float distance = length(toLight);
+    float3 l = light.directionIntensity.xyz;
+    float attenuation = light.directionIntensity.w;
+    if (light.colorType.w > 0.5f) {
+      l = toLight / max(distance, 0.0001f);
+      float range = max(light.positionRange.w, 0.0001f);
+      attenuation = saturate(1.0f - distance / range);
+      attenuation *= attenuation;
+      if (light.colorType.w > 1.5f) {
+        float cone = dot(-l, normalize(light.spot.xyz));
+        attenuation *= smoothstep(light.spot.z, light.spot.y, cone);
+      }
+    }
+    float ndl = saturate(dot(n, l));
+    float3 h = normalize(l + view);
+    float ndh = saturate(dot(n, h));
+    float ndv = max(dot(n, view), 0.0001f);
+    float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), base, metalness);
+    float a = max(roughness * roughness, 0.0025f), a2 = a * a;
+    float d = ndh * ndh * (a2 - 1.0f) + 1.0f;
+    float distribution = a2 / (3.14159265f * d * d);
+    float k = (roughness + 1.0f) * (roughness + 1.0f) * 0.125f;
+    float geometry = (ndl / (ndl * (1.0f - k) + k)) * (ndv / (ndv * (1.0f - k) + k));
+    float3 fresnel = f0 + (1.0f - f0) * pow(1.0f - saturate(dot(h, view)), 5.0f);
+    float3 diffuse = base * (1.0f - metalness) / 3.14159265f;
+    float3 radiance = light.colorType.rgb * attenuation * ndl;
+    result += (diffuse + distribution * geometry * fresnel / max(4.0f * ndv, 0.0001f)) * radiance;
+  }
+  return result;
+}
+`;
+const BASIC_PS = `
+float4 PSMain(VertexOutput input) : SV_TARGET {
+  float4 color = baseColor * input.color;
+  if (baseMapIndex != 0u) {
+    Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
+    color *= texture.Load(int3(input.uv * float2(256.0f, 256.0f), 0));
+  }
+  return color;
+}`;
+const STANDARD_PS = `
+float4 PSMain(VertexOutput input) : SV_TARGET {
+  float3 base = baseColor.rgb * input.color.rgb;
+  if (baseMapIndex != 0u) base *= loadRgb(baseMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
+  float roughness = saturate(materialParams.x);
+  float metalness = saturate(materialParams.y);
+  if (roughnessMapIndex != 0u) roughness *= loadRgb(roughnessMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f)).r;
+  if (metalnessMapIndex != 0u) metalness *= loadRgb(metalnessMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f)).r;
+  float3 emission = emissive.rgb;
+  if (emissiveMapIndex != 0u) emission *= loadRgb(emissiveMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
+  float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission);
+  return float4(color, baseColor.a * input.color.a);
+}`;
+const STANDARD_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain');
+
+export class BuiltinPipelines {
+  constructor(device, cache) {
+    this.device = device; this.cache = cache; this._compiled = null; this._kinds = { basic: false, standard: false, physical: false };
+    this._building = null;
+  }
+  async _shader(source, stage, entryPoint, label) {
+    const shader = this.device.createShaderModule({ source, stage, entryPoint, target: stage === 'vertex' ? 'vs_6_6' : 'ps_6_6' });
+    await waitShaderDiagnostic(this.device, shader, label);
+    return { shader, reflection: this.device.getShaderReflection(shader) };
+  }
+  async _pipeline(vs, fs, state, label) {
+    const pipeline = this.device.createGraphicsPipeline({
+      vertexShader: vs.shader, fragmentShader: fs.shader, inputStreams: INPUT_STREAMS,
+      colorFormat: 0, depthFormat: state.depthFormat ?? 8, depthTest: state.depthTest === false ? 0 : 1,
+      depthWrite: state.depthWrite === false ? 0 : 1, depthCompare: state.depthCompare ?? 5,
+      cullMode: state.cullMode ?? 2, blendMode: state.blendMode ?? 0,
+    });
+    if (!pipeline?.handle) throw new Error(`Builtin pipeline creation failed: ${label}`);
+    return pipeline;
+  }
+  async compile() {
+    if (this._compiled) return this._compiled;
+    if (this._building) return this._building;
+    this._building = (async () => {
+      const vs = await this._shader(COMMON, 'vertex', 'VSMain', 'Builtin vertex');
+      const basic = await this._shader(COMMON + BASIC_PS, 'fragment', 'PSMain', 'Basic fragment');
+      const standard = await this._shader(STANDARD_WITH_HELPER + STANDARD_PS, 'fragment', 'PSMain', 'Standard fragment');
+      const pipelines = {
+        basic: await this._pipeline(vs, basic, { blendMode: 0 }, 'Basic'),
+        standard: await this._pipeline(vs, standard, { blendMode: 0 }, 'Standard'),
+        transparent: await this._pipeline(vs, standard, { blendMode: 1 }, 'Transparent'),
+      };
+      this._compiled = { vs, basic, standard, pipelines }; return this._compiled;
+    })();
+    try { return await this._building; } finally { this._building = null; }
+  }
+  ready() { return this._compiled; }
+  pack(values, shaderReflection = this._compiled?.vs?.reflection) {
+    const cbuffer = shaderReflection?.cbuffers?.find((entry) => entry.name === 'DrawUniforms');
+    if (!cbuffer) throw new Error('Builtin DrawUniforms reflection is unavailable');
+    const packer = new CBufferPacker(shaderReflection, { cbuffer: cbuffer.name });
+    for (const [name, value] of Object.entries(values)) packer.set(name, value);
+    return packer.toUint8Array();
+  }
+  dispose() {
+    if (!this._compiled) return;
+    for (const p of Object.values(this._compiled.pipelines)) this.device.destroy(p);
+    for (const s of [this._compiled.vs, this._compiled.basic, this._compiled.standard]) this.device.destroy(s.shader);
+    this._compiled = null;
+  }
+}

@@ -435,3 +435,4 @@ export function getPhysicsCapabilities() {
     ? globalThis.casimir.physics.getCaps?.() ?? null
     : null;
 }
+if (typeof globalThis !== 'undefined') globalThis.__casimirOpenSdkActive = true;

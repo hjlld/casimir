@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BinaryCommandEncoder } from '@casimir-gpu/gpu';
+import {
+  ComputePass, DataTexture, Euler, Group, HLSLMaterial, InstancedMesh, Layers, Matrix4,
+  Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RenderGraph,
+  Scene, StorageBuffer, Texture, Vector3, Float32BufferAttribute,
+} from '@casimir-gpu/three';
+
+const close = (a, b, epsilon = 1e-6) => assert.ok(Math.abs(a - b) <= epsilon, `${a} != ${b}`);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const THREE_ROOT = path.join(ROOT, 'packages/three');
+
+test('CPU math, hierarchy, camera projection and duck flags', () => {
+  const half = Math.PI / 2;
+  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), half);
+  const matrix = new Matrix4().compose(new Vector3(1, 2, 3), rotation, new Vector3(2, 1, 1));
+  close(matrix.determinant(), 2);
+  const moved = new Vector3(1, 0, 0).applyMatrix4(matrix);
+  close(moved.x, 1); close(moved.y, 2); close(moved.z, 1);
+  const restored = moved.applyMatrix4(matrix.clone().invert());
+  close(restored.x, 1); close(restored.y, 0); close(restored.z, 0);
+  const decom = { position: new Vector3(), quaternion: new Quaternion(), scale: new Vector3() };
+  matrix.decompose(decom.position, decom.quaternion, decom.scale);
+  close(decom.position.x, 1); close(decom.scale.x, 2);
+  assert.ok(decom.quaternion.angleTo(rotation) < 1e-6);
+  const euler = new Euler().setFromQuaternion(rotation);
+  close(euler.x, 0); close(euler.y, half); close(euler.z, 0); assert.equal(euler.order, 'XYZ');
+
+  const scene = new Scene(); const group = new Group(); const mesh = new Mesh();
+  const material = new MeshStandardMaterial({ color: 0xff0000 });
+  mesh.material = material; mesh.position.set(2, 0, 0); group.add(mesh); scene.add(group);
+  scene.rotation.set(0, half, 0); scene.updateMatrixWorld();
+  const world = mesh.getWorldPosition();
+  close(world.x, 0); close(world.z, -2);
+  assert.equal(scene.isScene, true); assert.equal(mesh.isMesh, true); assert.equal(material.isMaterial, true);
+  mesh.layers.set(3); group.layers.set(3); assert.equal(group.layers.test(mesh.layers), true);
+  assert.equal(group.layers.set(2).test(mesh.layers), false);
+  const camera = new PerspectiveCamera(60, 1.5, 0.1, 100);
+  assert.ok(Number.isFinite(camera.projectionMatrixInverse.elements[15]));
+  assert.equal(new Layers().set(4).mask, 1 << 4);
+});
+
+test('RenderGraph topo ordering, transient lifetime and async queue timeline', () => {
+  let submitBytes = null;
+  const encoder = new BinaryCommandEncoder((bytes) => { submitBytes = bytes; return true; });
+  let transientCreates = 0, transientDestroys = 0;
+  const device = {
+    createTransientTexture() { transientCreates++; return { handle: 90 + transientCreates, destroy() { transientDestroys++; } }; },
+    createFence() { return { handle: 7 }; },
+    destroy() { transientDestroys++; return true; },
+    getPassTimings() { return { passes: [{ name: 'AsyncUpdate', gpuMs: 0.25 }, { name: 'Lighting', gpuMs: 0.5 }] }; },
+  };
+  const graph = new RenderGraph(device, { name: 'UnitGraph' });
+  graph.addPass({ id: 'Lighting', callbacks: 0, callback: (e) => e.dispatchCompute({ pipeline: { handle: 20 }, workgroups: [2, 1, 1] }) });
+  graph.addPass({ id: 'AsyncUpdate', kind: 'Compute', pass: { isComputePass: true, asyncCompute: true, record: (e) => e.dispatchAsyncCompute({ pipeline: { handle: 10 }, workgroups: [1, 1, 1] }) },
+    outputs: [{ name: 'updated', transient: true, width: 8, height: 8, format: 0, usage: 3 }] });
+  graph.setPassDependencies('Lighting', ['AsyncUpdate']);
+  graph.insertPassBefore('Lighting', { id: 'Noop', callback() {} }); graph.setPassEnabled('Noop', false);
+  assert.deepEqual(graph.inspect().passes.filter((p) => p.enabled).map((p) => p.id), ['Lighting', 'AsyncUpdate']);
+  graph.record(encoder, {}); assert.equal(submitBytes, null); encoder.submit(false);
+  const bytesView = new DataView(submitBytes.buffer, submitBytes.byteOffset, submitBytes.byteLength);
+  const codes = []; for (let p = 0; p < submitBytes.length;) { codes.push(bytesView.getUint32(p, true)); p += bytesView.getUint32(p + 4, true); }
+  assert.ok(codes.indexOf(27) < codes.indexOf(25));
+  assert.ok(codes.indexOf(25) < codes.indexOf(26));
+  assert.ok(codes.indexOf(26) < codes.indexOf(11));
+  assert.ok(codes.indexOf(37) < codes.indexOf(27));
+  assert.ok(codes.indexOf(38) > codes.indexOf(11));
+  assert.equal(codes.filter((v) => v === 39).length, 4);
+  const inspected = graph.inspect();
+  assert.deepEqual(inspected.passes.find((p) => p.id === 'AsyncUpdate').timing.name, 'AsyncUpdate');
+  assert.equal(inspected.lastRecorded.find((p) => p.id === 'AsyncUpdate').asyncCompute, true);
+  graph.record(new BinaryCommandEncoder(() => true), {}); assert.ok(transientDestroys >= 1);
+  assert.throws(() => { graph.setPassDependencies('AsyncUpdate', ['Lighting']); graph.record(new BinaryCommandEncoder(() => true)); }, /cycle/);
+  graph.dispose();
+});
+
+test('HLSL material packs reflected mixed types and bindless resource indices', async () => {
+  let nextShader = 0, uniformWrite = null;
+  const shaderDiagnostics = new Map();
+  const reflections = new Map();
+  const vars = [
+    { name: 'color', startOffset: 0, sizeBytes: 16, varType: 'float', rows: 1, columns: 4, elements: 1 },
+    { name: 'enabled', startOffset: 16, sizeBytes: 4, varType: 'bool', rows: 1, columns: 1, elements: 1 },
+    { name: 'signedValue', startOffset: 20, sizeBytes: 4, varType: 'int', rows: 1, columns: 1, elements: 1 },
+    { name: 'textureIndex', startOffset: 24, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1, elements: 1 },
+    { name: 'storageIndex', startOffset: 28, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1, elements: 1 },
+    { name: 'model', startOffset: 32, sizeBytes: 64, varType: 'float', rows: 4, columns: 4, elements: 1 },
+  ];
+  const device = {
+    isNative: true, getLastError: () => ({ message: '' }),
+    createShaderModule({ source, target }) {
+      const handle = ++nextShader; shaderDiagnostics.set(handle, { ok: true, shaderHandle: handle, message: '' });
+      reflections.set(handle, { ok: true, cbuffers: target.startsWith('ps_') ? [] : [{ name: 'Params', bindPoint: 0, sizeBytes: 112, vars }], resources: [] });
+      this.lastSource = source; return { handle };
+    },
+    getLastShaderDiag(shader) { return shaderDiagnostics.get(shader.handle); },
+    getShaderReflection(shader) { return reflections.get(shader.handle); },
+    createBuffer() { return { handle: 50, destroy: () => true }; },
+    writeBuffer(_buffer, _offset, bytes) { uniformWrite = bytes.slice(); return true; },
+    createGraphicsPipeline() { return { handle: 60 }; }, destroy() { return true; },
+    getDescriptorIndex(resource, view) { return resource.handle === 90 ? 901 : view === 'uav' ? 702 : 701; },
+  };
+  const texture = new Texture(); texture.gpuResource = { handle: 90 };
+  const storage = new StorageBuffer(64, { device });
+  const material = new HLSLMaterial({
+    vertexSource: 'float4 VSMain(float3 position : POSITION) : SV_POSITION { return float4(position, 1); }',
+    fragmentSource: 'float4 PSMain() : SV_TARGET { return 1; }', defines: { FEATURE_LEVEL: 2 },
+    uniforms: { color: [0.25, 0.5, 0.75, 1], enabled: true, signedValue: -7, textureIndex: texture, storageIndex: storage, model: new Matrix4() },
+  });
+  const compiled = await material.compile(device);
+  assert.match(device.lastSource, /#define FEATURE_LEVEL 2/);
+  assert.match(device.lastSource, /#define FEATURE_LEVEL 2/);
+  const view = new DataView(uniformWrite.buffer, uniformWrite.byteOffset, uniformWrite.byteLength);
+  close(view.getFloat32(0, true), 0.25); close(view.getFloat32(12, true), 1);
+  assert.equal(view.getUint32(16, true), 1); assert.equal(view.getInt32(20, true), -7);
+  assert.equal(view.getUint32(24, true), 901); assert.equal(view.getUint32(28, true), 702);
+  close(view.getFloat32(32, true), 1); close(view.getFloat32(92, true), 1);
+  assert.equal(compiled.pipeline.handle, 60); material.dispose(); storage.dispose();
+});
+
+test('ComputePass records cs_6_6 async and direct dispatches', async () => {
+  const calls = [];
+  const device = {
+    isNative: true, createShaderModule() { return { handle: 1 }; },
+    getLastShaderDiag() { return { ok: true, shaderHandle: 1, message: '' }; },
+    getShaderReflection() { return { ok: true, cbuffers: [] }; }, createComputePipeline() { return { handle: 2 }; }, destroy() { return true; },
+  };
+  const pass = new ComputePass({ hlslSource: '[numthreads(8,1,1)] void CSMain() {}', asyncCompute: true, pushConstants: [4, 5] });
+  await pass.compile(device);
+  const encoder = { dispatchAsyncCompute(d) { calls.push(['async', d]); }, dispatchCompute(d) { calls.push(['direct', d]); } };
+  pass.record(encoder); pass.record(encoder, { asyncCompute: false, workgroups: 2 });
+  assert.deepEqual(calls.map((c) => c[0]), ['async', 'direct']); assert.deepEqual(calls[0][1].constants, [4, 5]);
+  assert.equal(calls[1][1].workgroups[0], 2); pass.dispose();
+});
+
+test('packages/three stays native-only, self-contained and modular', () => {
+  const files = []; const walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name); if (entry.isDirectory()) walk(full); else if (/\.(mjs|js)$/.test(entry.name)) files.push(full);
+  } }; walk(THREE_ROOT);
+  let rendererLines = 0;
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8'), lines = text.split(/\r?\n/).length;
+    assert.ok(lines < 900, `${file} has ${lines} lines`);
+    assert.doesNotMatch(text, /window\.casimir\b/);
+    assert.doesNotMatch(text, /WebGLRenderer|WebGPURenderer/);
+    assert.doesNotMatch(text, /(?:class|export\s+(?:class|const|function))\s+(?:Casimir|D3D12|DXR)[A-Z]/);
+    if (file.includes(`${path.sep}src${path.sep}renderer${path.sep}`)) rendererLines += lines;
+  }
+  assert.ok(rendererLines < 2500, `renderer has ${rendererLines} lines`);
+  assert.equal(fs.existsSync(path.join(THREE_ROOT, 'LICENSE.THREE.md')), true);
+});

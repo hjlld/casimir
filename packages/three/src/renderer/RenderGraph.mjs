@@ -1,0 +1,157 @@
+function normalizePass(input, fallbackName) {
+  if (typeof input === 'function') return { name: fallbackName, pass: input, callback: input };
+  if (!input || typeof input !== 'object') throw new TypeError('RenderGraph pass must be an object or function');
+  const pass = input.pass ?? (typeof input.execute === 'function' || typeof input.record === 'function' ? input : null);
+  const callback = input.callback ?? (typeof input === 'function' ? input : null);
+  if (!pass && !callback) throw new TypeError('RenderGraph pass needs a pass object or callback');
+  return { ...input, pass, callback };
+}
+function referenceName(value) {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  return String(value?.id ?? value?.name ?? value?.pass?.id ?? value?.pass?.name ?? '');
+}
+function outputKey(passId, output, index) {
+  return typeof output === 'string' ? output : `${passId}:output:${output?.name ?? index}`;
+}
+export class RenderGraph {
+  constructor(device, options = {}) {
+    this.device = device; this.name = options.name || 'RenderGraph'; this._passes = []; this._nextPassId = 0;
+    this._timings = null; this._lastFramePasses = []; this._transients = new Map(); this.frame = 0;
+  }
+  get passes() { return this._passes.slice(); }
+  addPass(input, options = {}) {
+    const declaration = normalizePass(input, options.name || `Pass${this._nextPassId + 1}`);
+    if (declaration.id === undefined) declaration.id = declaration.pass?.id ?? declaration.pass?.name ?? declaration.name ?? `pass-${++this._nextPassId}`;
+    const id = referenceName(declaration.id);
+    if (!id || this._passes.some((entry) => entry.id === id)) throw new Error(`RenderGraph pass id is missing or duplicated: ${id}`);
+    declaration.id = id; declaration.name ||= id;
+    declaration.inputs ||= declaration.pass?.inputs || [];
+    declaration.outputs ||= declaration.pass?.outputs || [];
+    declaration.dependencies ||= declaration.pass?.dependencies || [];
+    declaration.enabled = declaration.enabled !== false;
+    this._passes.push(declaration); return declaration.id;
+  }
+  insertPassBefore(reference, input, options = {}) {
+    const index = this._indexOf(reference);
+    const declaration = normalizePass(input, options.name || `Pass${this._nextPassId + 1}`);
+    declaration.id = referenceName(declaration.id ?? declaration.pass?.id ?? declaration.pass?.name ?? declaration.name ?? `pass-${++this._nextPassId}`);
+    if (this._passes.some((entry) => entry.id === declaration.id)) throw new Error(`Duplicate RenderGraph pass id: ${declaration.id}`);
+    declaration.inputs ||= declaration.pass?.inputs || []; declaration.outputs ||= declaration.pass?.outputs || [];
+    declaration.dependencies ||= declaration.pass?.dependencies || []; declaration.enabled = declaration.enabled !== false;
+    this._passes.splice(index, 0, declaration); return declaration.id;
+  }
+  _indexOf(reference) {
+    const id = referenceName(reference); const index = this._passes.findIndex((entry) => entry.id === id);
+    if (index === -1) throw new RangeError(`Unknown RenderGraph pass: ${id}`); return index;
+  }
+  removePass(reference) { const index = this._indexOf(reference); const [removed] = this._passes.splice(index, 1); for (const pass of this._passes) pass.dependencies = pass.dependencies.filter((d) => referenceName(d) !== removed.id); return removed; }
+  setPassEnabled(reference, enabled) { this._passes[this._indexOf(reference)].enabled = enabled !== false; return this; }
+  clearPasses() { for (const pass of this._passes) this.disposeTransients(pass); this._passes.length = 0; return this; }
+  setPassDependencies(reference, dependencies) { this._passes[this._indexOf(reference)].dependencies = Array.from(dependencies || []); return this; }
+  disposeTransients(pass) {
+    for (const resource of pass._transients || []) { if (typeof this.device?.destroy === 'function') this.device.destroy(resource); }
+    pass._transients = [];
+  }
+  _orderedPasses() {
+    const byId = new Map(this._passes.filter((p) => p.enabled).map((p) => [p.id, p]));
+    const aliases = new Map(byId);
+    for (const p of byId.values()) { aliases.set(p.name, p); if (p.pass?.name) aliases.set(p.pass.name, p); }
+    const indegree = new Map(); const edges = new Map([...byId.keys()].map((id) => [id, new Set()]));
+    for (const pass of byId.values()) {
+      const deps = new Set();
+      for (const dependency of pass.dependencies) {
+        const target = aliases.get(referenceName(dependency));
+        if (target && target.id !== pass.id) deps.add(target.id);
+      }
+      indegree.set(pass.id, deps.size);
+      for (const id of deps) edges.get(id).add(pass.id);
+    }
+    const ready = [...byId.keys()].filter((id) => indegree.get(id) === 0); const ordered = [];
+    while (ready.length) {
+      const id = ready.shift(); ordered.push(byId.get(id));
+      for (const consumer of edges.get(id)) { indegree.set(consumer, indegree.get(consumer) - 1); if (indegree.get(consumer) === 0) ready.push(consumer); }
+    }
+    if (ordered.length !== byId.size) throw new Error('RenderGraph dependency cycle detected');
+    return ordered;
+  }
+  _prepareTransients(ordered) {
+    const resources = new Map(); const lifetimes = new Map(); const newlyCreated = [];
+    for (let producerIndex = 0; producerIndex < ordered.length; producerIndex++) {
+      const pass = ordered[producerIndex];
+      for (let i = 0; i < pass.outputs.length; i++) {
+        const output = pass.outputs[i];
+        if (!output || typeof output !== 'object' || output.transient !== true || output.texture) continue;
+        const key = outputKey(pass.id, output, i);
+        const resource = this.device.createTransientTexture(output);
+        if (!resource?.handle) throw new Error(`RenderGraph could not allocate transient texture: ${key}`);
+        const token = { key, resource, passId: pass.id, first: producerIndex, last: producerIndex };
+        resources.set(key, token); lifetimes.set(`${pass.id}:${i}`, token); newlyCreated.push(token);
+        for (let consumerIndex = producerIndex + 1; consumerIndex < ordered.length; consumerIndex++) {
+          if (ordered[consumerIndex].dependencies.some((d) => referenceName(d) === pass.id || referenceName(d) === pass.name || referenceName(d) === key)) token.last = consumerIndex;
+        }
+      }
+    }
+    return { resources, lifetimes, newlyCreated };
+  }
+  record(encoder, context = {}) {
+    for (const pass of this._passes) this.disposeTransients(pass);
+    const ordered = this._orderedPasses(); const { resources, lifetimes, newlyCreated } = this._prepareTransients(ordered);
+    const asyncFences = new Map(); const asyncIds = new Map(); const recorded = [];
+    for (let index = 0; index < ordered.length; index++) {
+      const declaration = ordered[index], pass = declaration.pass;
+      for (const dependency of declaration.dependencies) {
+        const fence = asyncFences.get(referenceName(dependency));
+        if (fence && !pass?.asyncCompute) encoder.queueWait?.('direct', fence.fence, fence.value);
+      }
+      const acquired = [];
+      for (const token of lifetimes.values()) if (token.first === index) { encoder.acquireTransientTexture?.(token.resource); acquired.push(token); }
+      encoder.timestampMarker?.({ passId: index + 1, phase: 'begin', name: declaration.name });
+      const recordContext = { ...context, device: this.device, graph: this, passId: declaration.id, resources, inputs: declaration.inputs, outputs: declaration.outputs };
+      if (declaration.callback) declaration.callback(encoder, recordContext);
+      else if (typeof pass.record === 'function') pass.record(encoder, recordContext);
+      else if (typeof pass.execute === 'function') pass.execute(encoder, recordContext);
+      else throw new TypeError(`RenderGraph pass cannot be recorded: ${declaration.id}`);
+      if (pass?.asyncCompute || declaration.asyncCompute) {
+        const value = Number(pass?.fenceValue ?? 1);
+        const fence = pass?.fence ?? this.device.createFence(0);
+        encoder.queueSignal?.('compute', fence, value);
+        asyncFences.set(declaration.id, { fence, value }); asyncFences.set(declaration.name, { fence, value });
+        if (pass) { pass.fence = fence; pass.fenceValue = value; }
+      }
+      for (const token of lifetimes.values()) if (token.last === index) {
+        encoder.releaseTransientTexture?.(token.resource);
+      }
+      encoder.timestampMarker?.({ passId: index + 1, phase: 'end', name: declaration.name });
+      recorded.push({ id: declaration.id, name: declaration.name, kind: pass?.isComputePass ? 'Compute' : declaration.kind || 'Raster', asyncCompute: !!(pass?.asyncCompute || declaration.asyncCompute) });
+    }
+    this._lastFramePasses = recorded; this._lastTransients = newlyCreated;
+    for (const token of newlyCreated) {
+      const producer = ordered[token.first]; (producer._transients ??= []).push(token.resource);
+    }
+    this._timings = this.device?.getPassTimings?.() ?? null; this.frame++;
+    return encoder;
+  }
+  inspect() {
+    const timingRoot = this._timings;
+    const findTiming = (id, name) => {
+      if (!timingRoot) return null;
+      const queue = [timingRoot]; const seen = new Set();
+      while (queue.length) { const value = queue.shift(); if (!value || typeof value !== 'object' || seen.has(value)) continue; seen.add(value);
+        if (value.id === id || value.name === name || value.passId === id || value.pass === name) return value;
+        for (const child of Object.values(value)) if (child && typeof child === 'object') queue.push(child);
+      }
+      return null;
+    };
+    return Object.freeze({
+      name: this.name, frame: this.frame, timings: this._timings,
+      passes: Object.freeze(this._passes.map((p) => Object.freeze({ id: p.id, name: p.name, enabled: p.enabled,
+        kind: p.kind || (p.pass?.isComputePass ? 'Compute' : 'Raster'), asyncCompute: !!(p.pass?.asyncCompute || p.asyncCompute),
+        inputs: p.inputs.slice(), outputs: p.outputs.slice(), dependencies: p.dependencies.map(referenceName),
+        timing: findTiming(p.id, p.name) }))),
+      lastRecorded: this._lastFramePasses.map((p) => Object.freeze({ ...p })),
+      transients: (this._lastTransients || []).map(({ key, resource, first, last }) => Object.freeze({ key, handle: resource.handle, first, last })),
+    });
+  }
+  dispose() { this.clearPasses(); this._lastTransients = []; this._timings = null; }
+}

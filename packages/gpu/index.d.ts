@@ -90,6 +90,8 @@ export interface ShaderDiagnostic {
 }
 export interface ShaderReflectionVariable {
   name: string; startOffset: number; sizeBytes: number;
+  varType: 'float' | 'int' | 'uint' | 'bool' | 'struct';
+  rows: number; columns: number; elements: number;
 }
 export interface ShaderCBufferReflection {
   name: string; bindPoint: number; space: number; sizeBytes: number;
@@ -119,7 +121,8 @@ export class CBufferPacker {
   readonly alignment: number;
   readonly byteLength: number;
   readonly variables: readonly Readonly<ShaderReflectionVariable>[];
-  set(name: string, value: number | ArrayLike<number> | Float32Array | Int32Array | Uint32Array): this;
+  set(name: string, value: number | boolean | ArrayLike<number | boolean> |
+    Float32Array | Int32Array | Uint32Array | DataView): this;
   toUint8Array(): Uint8Array;
   writeToBuffer(device: NativeGpuDevice, buffer: ResourceRef<BufferResource>, dstOffset?: number): boolean;
 }

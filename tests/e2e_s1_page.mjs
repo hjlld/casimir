@@ -51,13 +51,26 @@ async function renderAndReflect() {
         : id == 2 ? int2(63,0) : id == 3 ? int2(0,63) : int2(63,63);
       pixels[id] = pack(source.Load(int3(p,0)));
     }`;
+  const reflectionSource = `
+    cbuffer MixedTypes : register(b0) {
+      float scalarValue;
+      float3 vectorValue;
+      uint unsignedValue;
+      int signedValue;
+      bool enabledValue;
+      float4x4 transformValue;
+    };
+    [numthreads(1,1,1)] void CSMain() {}`;
   const vs = device.createShaderModule({ source: vertexSource, stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6' });
   await waitShaderDiagnostic(device, vs, 'vertex shader');
   const ps = device.createShaderModule({ source: pixelSource, stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6' });
   await waitShaderDiagnostic(device, ps, 'pixel shader');
   const sample = device.createShaderModule({ source: sampleSource, stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6' });
   await waitShaderDiagnostic(device, sample, 'sampling shader');
+  const mixed = device.createShaderModule({ source: reflectionSource, stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6' });
+  await waitShaderDiagnostic(device, mixed, 'mixed reflection shader');
   const reflection = device.getShaderReflection(vs);
+  const mixedReflection = device.getShaderReflection(mixed);
   assert(reflection?.ok, 'DXC reflection unavailable');
   const packer = new CBufferPacker(reflection, { cbuffer: 'Params' });
   packer.set('scale', 0.8);
@@ -109,13 +122,29 @@ async function renderAndReflect() {
     const packed = view.getUint32(i * 4, true);
     return [packed & 255, (packed >>> 8) & 255, (packed >>> 16) & 255];
   });
+  window.__s1KeepAliveComposite = () => {
+    device.createCommandEncoder()
+      .compositeToCanvas({ source: target, mode: 'replace', opacity: 1 })
+      .submit(true);
+  };
   const centerMatches = rgb[0].every((channel, index) =>
     Math.abs(channel - [255, 64, 32][index]) <= 2);
   const cornersMatch = rgb.slice(1).every((pixel) => pixel.every(
     (channel, index) => channel === rgb[0][index] || pixel.every((v, i) =>
       Math.abs(v - [25, 51, 76][i]) <= 1)));
+  const mixedVars = mixedReflection?.cbuffers?.find((cbuffer) => cbuffer.name === 'MixedTypes')?.vars || [];
+  const typed = mixedVars.length === 6 && mixedVars.every((variable) => (
+    typeof variable.varType === 'string' && variable.rows >= 1 && variable.columns >= 1 && variable.elements >= 1));
+  const typeMap = Object.fromEntries(mixedVars.map((variable) => [
+    variable.name, { varType: variable.varType, rows: variable.rows, columns: variable.columns, elements: variable.elements },
+  ]));
+  const mixedTypesMatch = typeMap.scalarValue?.varType === 'float' && typeMap.vectorValue?.columns === 3 &&
+    typeMap.unsignedValue?.varType === 'uint' && typeMap.signedValue?.varType === 'int' &&
+    typeMap.enabledValue?.varType === 'bool' && typeMap.transformValue?.rows === 4 &&
+    typeMap.transformValue?.columns === 4 && typeMap.transformValue?.elements === 1;
   return {
-    pass: centerMatches && cornersMatch, centerMatches, cornersMatch,
+    pass: centerMatches && cornersMatch && typed && mixedTypesMatch, centerMatches, cornersMatch,
+    mixedReflection: { typed, mixedTypesMatch, variables: typeMap },
     backend: device.backend,
     reflection: { scale: reflection.cbuffers[0].vars[0], tint: reflection.cbuffers[0].vars[1] },
     packerBytes: paramBytes.byteLength,

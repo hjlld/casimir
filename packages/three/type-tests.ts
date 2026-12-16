@@ -1,0 +1,32 @@
+import {
+  BoxGeometry, Camera, Color, ComputePass, DataTexture, Group, HLSLMaterial, InstancedMesh,
+  Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
+  Quaternion, RenderGraph, Scene, StorageBuffer, Vector3,
+} from '@casimir-gpu/three';
+
+const scene = new Scene();
+const group = new Group();
+const geometry = new PlaneGeometry(2, 2);
+const material = new MeshStandardMaterial({ color: 0x336699, roughness: 0.4 });
+const mesh = new Mesh(geometry, material);
+const instances = new InstancedMesh(new BoxGeometry(), material, 4);
+instances.setMatrixAt(0, new Matrix4());
+group.add(mesh, instances); scene.add(group);
+const camera: Camera = new PerspectiveCamera(60, 4 / 3, 0.1, 100);
+const bytes = new StorageBuffer(256, { stride: 16, itemSize: 4 });
+const attribute = bytes.asBufferAttribute();
+attribute.gpuBuffer = bytes;
+const texture = new DataTexture(new Uint8Array(4), 1, 1);
+const custom = new HLSLMaterial({
+  vertexSource: 'float4 VSMain(float3 p : POSITION) : SV_POSITION { return float4(p, 1); }',
+  fragmentSource: 'float4 PSMain() : SV_TARGET { return 1; }',
+  uniforms: { color: new Color(1, 0, 0), model: new Matrix4(), tint: new Vector3(1, 1, 1), map: texture, positions: bytes },
+});
+const renderer = new NativeRenderer({ width: 640, height: 480, clearColor: 0x102030 });
+void renderer.ready(scene).then(() => renderer.render(scene, camera));
+const graph: RenderGraph = renderer.renderGraph;
+const compute = new ComputePass({ hlslSource: '[numthreads(8,1,1)] void CSMain() {}', asyncCompute: true });
+graph.insertPassBefore('OpaqueForwardPass', compute);
+graph.setPassDependencies('OpaqueForwardPass', ['ComputePass']);
+const summary: readonly string[] = graph.inspect().passes.map((pass) => pass.name);
+void [summary, custom, material, mesh, Quaternion];

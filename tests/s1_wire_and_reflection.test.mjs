@@ -164,3 +164,30 @@ test('CBufferPacker writes DXC offsets for scalar, float3, and matrix', () => {
   assert.ok(bytes.subarray(80).every((byte) => byte === 0));
   assert.throws(() => packer.set('missing', 1), /Unknown cbuffer variable/);
 });
+
+test('CBufferPacker honors reflected scalar types and booleans', () => {
+  const vars = [
+    { name: 'flags', startOffset: 0, sizeBytes: 4, varType: 'bool', rows: 1, columns: 1, elements: 1 },
+    { name: 'signed', startOffset: 4, sizeBytes: 4, varType: 'int', rows: 1, columns: 1, elements: 1 },
+    { name: 'unsigned', startOffset: 8, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1, elements: 1 },
+    { name: 'mode', startOffset: 12, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1, elements: 1 },
+    { name: 'f', startOffset: 16, sizeBytes: 4, varType: 'float', rows: 1, columns: 1, elements: 1 },
+    { name: 'v', startOffset: 32, sizeBytes: 12, varType: 'float', rows: 1, columns: 3, elements: 1 },
+    { name: 'm', startOffset: 48, sizeBytes: 64, varType: 'float', rows: 4, columns: 4, elements: 1 },
+  ];
+  const reflection = { ok: true, cbuffers: [{ name: 'Mixed', bindPoint: 0, sizeBytes: 112, vars }] };
+  const packer = new CBufferPacker(reflection, { bindPoint: 0 });
+  packer.set('flags', true).set('signed', -17).set('unsigned', 0x80000000)
+    .set('mode', [7]).set('f', 1.5).set('v', [2, 3, 4])
+    .set('m', Array.from({ length: 16 }, (_, i) => i + 0.25));
+  const bytes = packer.toUint8Array();
+  const view = new DataView(bytes.buffer);
+  assert.equal(view.getUint32(0, true), 1);
+  assert.equal(view.getInt32(4, true), -17);
+  assert.equal(view.getUint32(8, true), 0x80000000);
+  assert.equal(view.getUint32(12, true), 7);
+  assert.equal(view.getFloat32(16, true), 1.5);
+  assert.deepEqual([0, 1, 2].map((i) => view.getFloat32(32 + i * 4, true)), [2, 3, 4]);
+  assert.equal(view.getFloat32(48, true), 0.25);
+  assert.equal(view.getFloat32(108, true), 15.25);
+});
