@@ -1,0 +1,345 @@
+const OP = Object.freeze({
+  UPDATE_TLAS: 9,
+  DISPATCH_COMPUTE: 11,
+  RUN_DENOISER: 12,
+  COMPOSITE_CANVAS: 13,
+  RUN_RESTIR_DI: 15,
+  RUN_RESTIR_GI: 16,
+  CREATE_BLAS: 7,
+  BEGIN_RENDER_PASS: 20,
+  END_RENDER_PASS: 21,
+  DISPATCH_MESH: 22,
+  EXECUTE_INDIRECT: 23,
+  QUEUE_SIGNAL: 25,
+  QUEUE_WAIT: 26,
+  DISPATCH_ASYNC_COMPUTE: 27,
+  CREATE_TRANSIENT_TEXTURE: 28,
+  DISPATCH_RAYS: 30,
+  ACQUIRE_TRANSIENT_TEXTURE: 37,
+  RELEASE_TRANSIENT_TEXTURE: 38,
+  TIMESTAMP_MARKER: 39,
+  UPDATE_BLAS: 40,
+  READBACK_BUFFER: 41,
+  SET_VIEWPORT_SCISSOR: 43,
+  DRAW_INDEXED: 45,
+});
+
+const COMPOSITE_MODES = Object.freeze({ replace: 0, alpha: 1, additive: 2, multiply: 3 });
+const SHADING_RATES = Object.freeze({
+  '1x1': 0, '1x2': 1, '2x1': 4, '2x2': 5, '2x4': 6, '4x2': 9, '4x4': 10,
+});
+const COMBINERS = Object.freeze({
+  passthrough: 0, override: 1, min: 2, max: 3, sum: 4,
+  0: 0, 1: 1, 2: 2, 3: 3, 4: 4,
+});
+const DENOISERS = Object.freeze({ temporal: 0, fsr3: 1, dlss_rr: 2, dlss_sr: 3 });
+const QUEUES = Object.freeze({ direct: 0, compute: 1, async: 1 });
+
+function handle(value) {
+  if (value && typeof value === 'object') return Number(value.handle || value.id) >>> 0;
+  return Number(value || 0) >>> 0;
+}
+
+function count(value, fallback = 0, max = Number.MAX_SAFE_INTEGER) {
+  const number = Number(value ?? fallback);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(0, Math.trunc(number)));
+}
+
+function fixedBytes(value, length) {
+  const out = new Uint8Array(length);
+  out.set(new TextEncoder().encode(String(value ?? '')).subarray(0, length - 1));
+  return out;
+}
+
+class Writer {
+  constructor() { this.parts = []; this.length = 0; }
+  bytes(value) {
+    const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+    this.parts.push(bytes);
+    this.length += bytes.byteLength;
+    return this;
+  }
+  u32(value) {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setUint32(0, Number(value) >>> 0, true);
+    return this.bytes(bytes);
+  }
+  i32(value) {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setInt32(0, Number(value) | 0, true);
+    return this.bytes(bytes);
+  }
+  f32(value) {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setFloat32(0, Number(value), true);
+    return this.bytes(bytes);
+  }
+  u64(value) {
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setBigUint64(0, BigInt(value), true);
+    return this.bytes(bytes);
+  }
+  floats(values = [], length = values.length, fallback = 0) {
+    for (let index = 0; index < length; index++) {
+      this.f32(values[index] ?? fallback);
+    }
+    return this;
+  }
+  finish() {
+    const out = new Uint8Array(this.length);
+    let offset = 0;
+    for (const part of this.parts) { out.set(part, offset); offset += part.byteLength; }
+    return out;
+  }
+}
+
+function constants(writer, values) {
+  const words = values ? Array.from(values) : [];
+  writer.u32(count(words.length, 0, 64));
+  for (let index = 0; index < 64; index++) writer.u32(words[index] ?? 0);
+}
+
+function command(op, payload) {
+  const body = payload instanceof Writer ? payload.finish() : payload;
+  if ((body.byteLength & 3) !== 0) throw new RangeError('Binary command payload is not 4-byte aligned');
+  const out = new Uint8Array(8 + body.byteLength);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, op, true);
+  view.setUint32(4, out.byteLength, true);
+  out.set(body, 8);
+  return out;
+}
+
+export class BinaryCommandEncoder {
+  constructor(submit) {
+    this._submit = submit;
+    this._commands = [];
+    this._closed = false;
+  }
+
+  _push(op, payload) {
+    if (this._closed) throw new Error('Command encoder is closed');
+    this._commands.push(command(op, payload));
+    return this;
+  }
+
+  dispatchCompute(desc = {}) {
+    const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
+    const payload = new Writer().u32(handle(desc.pipeline));
+    const srvs = desc.srvs || [];
+    const uavs = desc.uavs || [];
+    for (let index = 0; index < 8; index++) payload.u32(handle(srvs[index]));
+    for (let index = 0; index < 8; index++) payload.u32(handle(uavs[index]));
+    payload.u32(count(workgroups[0], 1)).u32(count(workgroups[1], 1)).u32(count(workgroups[2], 1));
+    constants(payload, desc.constants);
+    return this._push(OP.DISPATCH_COMPUTE, payload);
+  }
+
+  beginRenderPass(desc = {}) {
+    const colors = desc.colors || desc.colorAttachments || [];
+    const payload = new Writer().u32(count(colors.length, 0, 4));
+    for (let index = 0; index < 4; index++) payload.u32(handle(colors[index]?.texture));
+    for (let index = 0; index < 4; index++) payload.u32(colors[index]?.loadOp === 'clear' ? 1 : 0);
+    for (let index = 0; index < 4; index++) payload.floats(colors[index]?.clear || [0, 0, 0, 1], 4);
+    payload.u32(handle(desc.depth?.texture || desc.depth))
+      .u32((desc.depth?.loadOp ?? desc.depthLoadOp) === 'clear' ? 1 : 0)
+      .f32(desc.depth?.clear ?? desc.depthClear ?? 1);
+    const vrs = desc.vrs || desc;
+    payload.u32(handle(vrs.texture || vrs.shadingRateImage))
+      .u32(SHADING_RATES[vrs.baseRate || vrs.baseShadingRate || '1x1'] ??
+        Number(vrs.baseShadingRate || 0))
+      .u32(COMBINERS[vrs.combiner ?? vrs.shadingRateCombiner ?? 0] ?? 0);
+    const stencil = desc.stencil || {};
+    payload.u32((stencil.loadOp ?? desc.stencilLoadOp) === 'clear' ? 1 : 0)
+      .u32(stencil.clear ?? desc.stencilClear ?? 0);
+    return this._push(OP.BEGIN_RENDER_PASS, payload);
+  }
+
+  endRenderPass() { return this._push(OP.END_RENDER_PASS, new Writer()); }
+
+  setViewportScissor(desc = {}) {
+    const x = Number(desc.x ?? 0);
+    const y = Number(desc.y ?? 0);
+    const width = Number(desc.width ?? 1);
+    const height = Number(desc.height ?? 1);
+    return this._push(OP.SET_VIEWPORT_SCISSOR, new Writer()
+      .f32(x).f32(y).f32(width).f32(height).f32(desc.minDepth ?? 0).f32(desc.maxDepth ?? 1)
+      .i32(desc.scissorLeft ?? 0).i32(desc.scissorTop ?? 0)
+      .i32(desc.scissorRight ?? x + width).i32(desc.scissorBottom ?? y + height));
+  }
+
+  drawIndexed(desc = {}) {
+    const vertices = desc.vertexBuffers || [];
+    const vHandles = desc.vertexBufferHandles || vertices.map((entry) => entry?.buffer ?? entry);
+    const vOffsets = desc.vertexBufferOffsets || vertices.map((entry) => entry?.offset ?? entry?.offsetBytes ?? 0);
+    const vStrides = desc.vertexBufferStrides || vertices.map((entry) => entry?.stride ?? entry?.strideBytes ?? 0);
+    const payload = new Writer().u32(handle(desc.pipeline)).u32(count(vHandles.length, 0, 8));
+    for (let index = 0; index < 8; index++) payload.u32(handle(vHandles[index]));
+    for (let index = 0; index < 8; index++) payload.u32(count(vOffsets[index]));
+    for (let index = 0; index < 8; index++) payload.u32(count(vStrides[index]));
+    payload.u32(handle(desc.indexBuffer || desc.indexBufferHandle))
+      .u32(desc.indexFormat === 1 || desc.indexFormat === 'uint32' ? 1 : 0)
+      .u32(count(desc.indexOffsetBytes)).u32(count(desc.indexCount ?? desc.indexOrVertexCount))
+      .u32(count(desc.instanceCount, 1)).u32(count(desc.firstIndex ?? desc.firstIndexOrVertex))
+      .i32(count(desc.baseVertex));
+    const cbvHandles = Array.from({ length: 8 }, (_, index) => handle(desc.cbvHandles?.[index]));
+    const cbvOffsets = Array.from({ length: 8 }, (_, index) => count(desc.cbvOffsets?.[index]));
+    if (desc.instanceBuffer) {
+      cbvHandles[3] = handle(desc.instanceBuffer);
+      cbvHandles[7] = handle(desc.instanceBuffer);
+      cbvOffsets[3] = count(desc.instanceBufferOffset);
+    }
+    for (let index = 0; index < 8; index++) payload.u32(cbvHandles[index]);
+    for (let index = 0; index < 8; index++) payload.u32(cbvOffsets[index]);
+    const srvs = desc.srvs || desc.srvTextures || [];
+    for (let index = 0; index < 16; index++) payload.u32(handle(srvs[index]));
+    for (let index = 0; index < 16; index++) payload.u32(count(desc.samplerModes?.[index]));
+    return this._push(OP.DRAW_INDEXED, payload);
+  }
+
+  dispatchMesh(desc = {}) {
+    const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
+    const payload = new Writer().u32(handle(desc.pipeline))
+      .u32(count(workgroups[0], 1)).u32(count(workgroups[1], 1)).u32(count(workgroups[2], 1));
+    constants(payload, desc.constants);
+    return this._push(OP.DISPATCH_MESH, payload);
+  }
+
+  dispatchAsyncCompute(desc = {}) {
+    const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
+    const payload = new Writer().u32(handle(desc.pipeline))
+      .u32(count(workgroups[0], 1)).u32(count(workgroups[1], 1)).u32(count(workgroups[2], 1));
+    constants(payload, desc.constants);
+    return this._push(OP.DISPATCH_ASYNC_COMPUTE, payload);
+  }
+
+  dispatchRays(desc = {}) {
+    const payload = new Writer().u32(handle(desc.pipeline)).u32(handle(desc.output || desc.outputTexture))
+      .u32(count(desc.width)).u32(count(desc.height)).u32(count(desc.depth, 1));
+    constants(payload, desc.constants);
+    return this._push(OP.DISPATCH_RAYS, payload);
+  }
+
+  executeIndirect(desc = {}) {
+    const kind = desc.kind === 'mesh' || desc.kind === 1 ? 1 : 0;
+    const payload = new Writer().u32(kind).u32(handle(desc.pipeline))
+      .u32(handle(desc.argsBuffer)).u32(count(desc.argsOffsetBytes))
+      .u32(count(desc.maxCommandCount, 1)).u32(handle(desc.countBuffer))
+      .u32(count(desc.countOffsetBytes));
+    constants(payload, desc.constants);
+    return this._push(OP.EXECUTE_INDIRECT, payload);
+  }
+
+  queueSignal(queue, fence, value = 0) {
+    return this._push(OP.QUEUE_SIGNAL, new Writer()
+      .u32(QUEUES[String(queue).toLowerCase()] ?? count(queue)).u32(handle(fence)).u64(value));
+  }
+
+  queueWait(queue, fence, value = 0) {
+    return this._push(OP.QUEUE_WAIT, new Writer()
+      .u32(QUEUES[String(queue).toLowerCase()] ?? count(queue)).u32(handle(fence)).u64(value));
+  }
+
+  acquireTransientTexture(texture) {
+    return this._push(OP.ACQUIRE_TRANSIENT_TEXTURE, new Writer().u32(handle(texture)).u32(0));
+  }
+
+  releaseTransientTexture(texture) {
+    return this._push(OP.RELEASE_TRANSIENT_TEXTURE, new Writer().u32(handle(texture)).u32(0));
+  }
+
+  timestampMarker(desc = {}) {
+    return this._push(OP.TIMESTAMP_MARKER, new Writer().u32(desc.passId).u32(desc.phase === 'end' ? 1 : 0)
+      .bytes(fixedBytes(desc.name, 32)));
+  }
+
+  createBLAS(desc = {}) {
+    return this._push(OP.CREATE_BLAS, new Writer().u32(handle(desc.handle || desc.blas))
+      .u32(handle(desc.vertexBuffer)).u32(count(desc.vertexCount)).u32(count(desc.vertexStride, 12))
+      .u32(handle(desc.indexBuffer)).u32(count(desc.indexCount)).u32(desc.flags ?? 0)
+      .u32(count(desc.vertexByteOffset)).u32(count(desc.indexByteOffset)).u32(count(desc.geometryFlags)));
+  }
+
+  updateBLAS(blas, desc = {}) {
+    return this._push(OP.UPDATE_BLAS, new Writer().u32(handle(blas))
+      .u32(handle(desc.vertexBuffer)).u32(count(desc.vertexCount)).u32(count(desc.vertexStride, 12))
+      .u32(handle(desc.indexBuffer)).u32(count(desc.indexCount)).u32(count(desc.vertexByteOffset))
+      .u32(count(desc.indexByteOffset)).u32(count(desc.geometryFlags)));
+  }
+
+  updateTLAS(tlas, instances = []) {
+    const payload = new Writer().u32(handle(tlas)).u32(instances.length).u32(0);
+    for (const instance of instances) {
+      payload.u32(handle(instance.blas)).u32(instance.instanceId ?? 0).u32(instance.mask ?? 0xFF)
+        .u32(instance.flags ?? 0).floats(instance.transform || [1,0,0,0, 0,1,0,0, 0,0,1,0], 12);
+    }
+    return this._push(OP.UPDATE_TLAS, payload);
+  }
+
+  readbackBuffer(buffer, desc = {}) {
+    return this._push(OP.READBACK_BUFFER, new Writer().u32(handle(buffer)).u32(count(desc.offsetBytes))
+      .u32(count(desc.dataBytes)).u32(desc.requestId ?? 0));
+  }
+
+  runDenoiserPass(desc = {}) {
+    const p = new Writer().u32(DENOISERS[desc.backend || 'temporal'] ?? 0)
+      .u32(handle(desc.colorIn)).u32(handle(desc.depth)).u32(handle(desc.mvec))
+      .u32(handle(desc.diffAlbedo)).u32(handle(desc.specAlbedo)).u32(handle(desc.normalRough))
+      .u32(handle(desc.colorOut)).u32(desc.resetHistory ? 1 : 0)
+      .f32(desc.jitterX ?? 0).f32(desc.jitterY ?? 0).f32(desc.frameTimeDeltaMs ?? 16.67)
+      .u32(handle(desc.specHitDist)).u32(desc.depthInverted ? 1 : 0).u32(desc.dlssMode ?? 1)
+      .u32(desc.viewMatrix && desc.projMatrix ? 1 : 0);
+    p.floats(desc.viewMatrix, 16).floats(desc.projMatrix, 16)
+      .floats(desc.prevViewMatrix, 16).floats(desc.prevProjMatrix, 16)
+      .floats(desc.cameraPos, 4).f32(desc.sharpness ?? 0);
+    return this._push(OP.RUN_DENOISER, p);
+  }
+
+  runRestirDiPass(desc = {}) {
+    const p = new Writer().u32(handle(desc.tlas)).u32(handle(desc.lightsBuffer)).u32(handle(desc.colorOut))
+      .u32(count(desc.lightCount, 1)).u32((desc.useCanvasDepth ? 1 : 0) | (desc.resetHistory ? 2 : 0) |
+        (desc.splitCompare ? 4 : 0)).floats(desc.invViewProj, 16).floats(desc.cameraPos || [0,2,6], 3)
+      .f32(desc.ambient ?? 0.04).f32(desc.exposure ?? 1.15).f32(desc.bias ?? 0.03)
+      .f32(desc.splitRatio ?? 0.35).u32(0);
+    return this._push(OP.RUN_RESTIR_DI, p);
+  }
+
+  runRestirGiPass(desc = {}) {
+    const p = new Writer().u32(handle(desc.tlas)).u32(handle(desc.colorOut))
+      .u32((desc.useCanvasDepth ? 1 : 0) | (desc.resetHistory ? 2 : 0) | (desc.splitCompare ? 4 : 0)).u32(0)
+      .floats(desc.invViewProj, 16).floats(desc.cameraPos || [0,2,6], 3).f32(desc.skyIntensity ?? 0.4)
+      .floats(desc.sunDir || [0.35,0.85,0.35], 3).f32(desc.giStrength ?? 1.15)
+      .f32(desc.exposure ?? 1.05).f32(desc.bias ?? 0.025).f32(desc.splitRatio ?? 0.38).u32(0);
+    return this._push(OP.RUN_RESTIR_GI, p);
+  }
+
+  compositeToCanvas(desc = {}) {
+    const base = COMPOSITE_MODES[desc.mode || 'replace'];
+    if (base === undefined) throw new TypeError(`Unknown composite mode: ${desc.mode}`);
+    const mode = base | (desc.preserveSourceAlpha === true ? 1 << 8 : 0);
+    return this._push(OP.COMPOSITE_CANVAS, new Writer().u32(handle(desc.source))
+      .u32(mode).f32(desc.opacity ?? 1).u32(0));
+  }
+
+  createTransientTexture(desc = {}) {
+    return this._push(OP.CREATE_TRANSIENT_TEXTURE, new Writer().u32(handle(desc.handle || desc.texture))
+      .u32(count(desc.width)).u32(count(desc.height)).u32(desc.format).u32(desc.usage)
+      .u32(count(desc.mipLevels, 1)).u32(count(desc.arrayLayers, 1)).u32(desc.bindlessToken ?? 0)
+      .u32(desc.aliasGroup ?? 0).u32(count(desc.lifetimeStartPass)).u32(count(desc.lifetimeEndPass)));
+  }
+
+  finish() {
+    this._closed = true;
+    const length = this._commands.reduce((sum, bytes) => sum + bytes.byteLength, 0);
+    const out = new Uint8Array(length);
+    let offset = 0;
+    for (const bytes of this._commands) { out.set(bytes, offset); offset += bytes.byteLength; }
+    return out;
+  }
+
+  submit(active = true) {
+    const bytes = this.finish();
+    return this._submit(bytes, active);
+  }
+}

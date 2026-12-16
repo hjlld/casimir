@@ -2,13 +2,13 @@
 // Native availability is detected once at the package boundary. In a regular
 // browser every world and handle remains a safe no-op object.
 
-export const CASIMIR_PHYSICS_MOTION = Object.freeze({
+export const MotionType = Object.freeze({
   STATIC: 0,
   KINEMATIC: 1,
   DYNAMIC: 2,
 });
 
-export const CASIMIR_PHYSICS_SHAPE = Object.freeze({
+export const ShapeType = Object.freeze({
   BOX: 0,
   SPHERE: 1,
   CAPSULE: 2,
@@ -16,7 +16,7 @@ export const CASIMIR_PHYSICS_SHAPE = Object.freeze({
   STATIC_MESH: 4,
 });
 
-export const CASIMIR_PHYSICS_CONSTRAINT = Object.freeze({
+export const ConstraintType = Object.freeze({
   FIXED: 0,
   HINGE: 1,
   POINT: 2,
@@ -24,13 +24,13 @@ export const CASIMIR_PHYSICS_CONSTRAINT = Object.freeze({
   SIX_DOF: 4,
 });
 
-export const CASIMIR_PHYSICS_CONTACT_EVENT = Object.freeze({
+export const ContactEventType = Object.freeze({
   ADDED: 1,
   PERSISTED: 2,
   REMOVED: 3,
 });
 
-export const CASIMIR_PHYSICS_GROUND_STATE = Object.freeze({
+export const GroundState = Object.freeze({
   ON_GROUND: 0,
   STEEP_GROUND: 1,
   NOT_SUPPORTED: 2,
@@ -60,25 +60,25 @@ class PhysicsHandle {
   _destroyOwner() {}
 }
 
-export class CasimirShapeHandle extends PhysicsHandle {
+export class ShapeHandle extends PhysicsHandle {
   _destroyOwner() {
     this._world?.destroyShape(this.id);
   }
 }
 
-export class CasimirBodyHandle extends PhysicsHandle {
+export class BodyHandle extends PhysicsHandle {
   _destroyOwner() {
     this._world?.removeBody(this.id);
   }
 }
 
-export class CasimirConstraintHandle extends PhysicsHandle {
+export class ConstraintHandle extends PhysicsHandle {
   _destroyOwner() {
     this._world?.removeConstraint(this.id);
   }
 }
 
-export class CasimirCharacterHandle extends PhysicsHandle {
+export class CharacterHandle extends PhysicsHandle {
   _destroyOwner() {
     this._world?.destroyCharacter(this.id);
   }
@@ -97,12 +97,12 @@ function resolveHandleId(value) {
   return Number(value) || 0;
 }
 
-export function isNativePhysicsAvailable() {
+export function isNativePhysicsSupported() {
   const native = globalThis.casimir?.physics;
   return !!native && typeof native.createWorld === 'function';
 }
 
-export class CasimirPhysics {
+export class JoltPhysics {
   constructor(native = null) {
     this._native = native ?? createFallbackNative();
     this.isNative = native !== null;
@@ -115,7 +115,7 @@ export class CasimirPhysics {
     const worldId = this.isNative
       ? Number(this._native.createWorld(options)) || 0
       : 0;
-    return new CasimirPhysicsWorld(this, worldId, options);
+    return new JoltWorld(this, worldId, options);
   }
 
   getLastError() {
@@ -126,7 +126,7 @@ export class CasimirPhysics {
   }
 }
 
-export class CasimirPhysicsWorld {
+export class JoltWorld {
   constructor(physics, worldId, options = {}) {
     this._physics = physics;
     this._native = physics._native;
@@ -164,8 +164,8 @@ export class CasimirPhysicsWorld {
   }
 
   createShape(desc) {
-    if (!this._nativeWorld) return new CasimirShapeHandle(this, 0);
-    return new CasimirShapeHandle(
+    if (!this._nativeWorld) return new ShapeHandle(this, 0);
+    return new ShapeHandle(
       this,
       Number(this._native.createShape(this.id, desc)) || 0,
     );
@@ -178,8 +178,8 @@ export class CasimirPhysicsWorld {
   }
 
   createBody(desc) {
-    if (!this._nativeWorld) return new CasimirBodyHandle(this, 0);
-    return new CasimirBodyHandle(
+    if (!this._nativeWorld) return new BodyHandle(this, 0);
+    return new BodyHandle(
       this,
       Number(this._native.createBody(this.id, desc)) || 0,
     );
@@ -355,8 +355,8 @@ export class CasimirPhysicsWorld {
   }
 
   createConstraint(desc) {
-    if (!this._nativeWorld) return new CasimirConstraintHandle(this, 0);
-    return new CasimirConstraintHandle(
+    if (!this._nativeWorld) return new ConstraintHandle(this, 0);
+    return new ConstraintHandle(
       this,
       Number(this._native.createConstraint(this.id, desc)) || 0,
     );
@@ -369,8 +369,8 @@ export class CasimirPhysicsWorld {
   }
 
   createCharacter(desc) {
-    if (!this._nativeWorld) return new CasimirCharacterHandle(this, 0);
-    return new CasimirCharacterHandle(
+    if (!this._nativeWorld) return new CharacterHandle(this, 0);
+    return new CharacterHandle(
       this,
       Number(this._native.createCharacter(this.id, desc)) || 0,
     );
@@ -393,6 +393,13 @@ export class CasimirPhysicsWorld {
     this._native.destroyCharacter(this.id, id);
   }
 
+  getLastError() {
+    return this._native.getLastError?.() ?? {
+      seq: 0,
+      message: 'native physics unavailable',
+    };
+  }
+
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -407,11 +414,17 @@ function controlsLength(value) {
 
 let sharedPhysics = null;
 
-export function requestCasimirPhysics() {
+export function requestPhysics() {
   if (sharedPhysics) return sharedPhysics;
-  const native = isNativePhysicsAvailable()
+  const native = isNativePhysicsSupported()
     ? globalThis.casimir.physics
     : null;
-  sharedPhysics = new CasimirPhysics(native);
+  sharedPhysics = new JoltPhysics(native);
   return sharedPhysics;
+}
+
+export function getPhysicsCapabilities() {
+  return isNativePhysicsSupported()
+    ? globalThis.casimir.physics.getCaps?.() ?? null
+    : null;
 }

@@ -1,0 +1,13 @@
+{
+  "name": "@casimir-gpu/asset-plugin-abi",
+  "version": "0.2.0-alpha.1",
+  "private": true,
+  "license": "MIT OR Apache-2.0",
+  "files": [
+    "protocol.md",
+    "asset_plugin_rpc.schema.json",
+    "scene.schema.json",
+    "casimir_cmeshpack.h",
+    "casimir_ctexpack.h"
+  ]
+}

@@ -1,19 +1,17 @@
 {
-  "name": "casimir-open-sdk",
-  "version": "1.0.0",
+  "name": "casimir-opensdk",
   "private": true,
-  "license": "(MIT OR Apache-2.0)",
-  "description": "Casimir Open-Source Ecosystem: JS/TS SDK, native Three.js integration, AI Agent MCP Server, Skill, and Asset Plugin ABI.",
+  "version": "0.2.0-alpha.1",
+  "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "tools/*"
   ],
   "scripts": {
-    "mcp": "node packages/mcp-server/bin/casimir-mcp.mjs",
-    "mcp:http": "node packages/mcp-server/bin/casimir-mcp.mjs --http --port=3190",
-    "check:types": "tsc --noEmit -p packages/gpu/tsconfig.check.json && tsc --noEmit -p packages/jolt-physics/tsconfig.check.json && tsc --noEmit -p packages/three/tsconfig.check.json && tsc --noEmit -p packages/mcp-server/tsconfig.check.json"
+    "test": "node --test tests/**/*.test.mjs",
+    "check:types": "tsc -p packages/gpu/tsconfig.json && tsc -p packages/jolt-physics/tsconfig.json && tsc -p packages/sdk/tsconfig.json"
   },
   "devDependencies": {
-    "three": "0.160.0",
-    "typescript": "5.9.3"
+    "typescript": "^5.9.0"
   }
 }

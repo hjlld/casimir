@@ -3,7 +3,12 @@ if (typeof globalThis !== 'undefined') globalThis.__casimirOpenSdkActive = true;
 // Exposes direct DX12 / DXR 1.1 / HLSL SM 6.5+ JIT / DLSS-RR / FSR 3.1 primitives.
 // Graceful zero-error no-op fallback in standard browsers.
 
-export const CASIMIR_GPU_USAGE = Object.freeze({
+import { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
+
+export { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
+export { CBufferPacker } from '@casimir-gpu/gpu/cbuffer-packer';
+
+export const BufferUsage = Object.freeze({
   STORAGE: 1 << 0,
   INDEX: 1 << 1,
   VERTEX: 1 << 2,
@@ -13,7 +18,7 @@ export const CASIMIR_GPU_USAGE = Object.freeze({
   INDIRECT_ARGUMENT: 1 << 6,
 });
 
-export const CASIMIR_TEXTURE_USAGE = Object.freeze({
+export const TextureUsage = Object.freeze({
   SAMPLED: 1 << 0,
   STORAGE: 1 << 1,
   RENDER_ATTACHMENT: 1 << 2,
@@ -22,18 +27,36 @@ export const CASIMIR_TEXTURE_USAGE = Object.freeze({
   COPY_DST: 1 << 5,
 });
 
-export const CASIMIR_RASTER_FLAGS = Object.freeze({
+export const RasterFlags = Object.freeze({
   CONSERVATIVE: 1 << 0,
   ROV: 1 << 1,
   WIREFRAME: 1 << 2,
 });
 
-export const CASIMIR_BLAS_FLAGS = Object.freeze({
+export const BlasFlags = Object.freeze({
   PREFER_FAST_BUILD: 1 << 0,
   ALLOW_UPDATE: 1 << 1,
 });
 
-export const CASIMIR_GPU_FRAME_OP = Object.freeze({
+export const CompositeMode = Object.freeze({
+  REPLACE: 0,
+  ALPHA: 1,
+  ADDITIVE: 2,
+  MULTIPLY: 3,
+  PRESERVE_SOURCE_ALPHA: 1 << 8,
+});
+export const DenoiserBackend = Object.freeze({
+  TEMPORAL: 0, FSR3: 1, DLSS_RR: 2, DLSS_SR: 3,
+});
+export const ShadingRate = Object.freeze({
+  RATE_1X1: 0, RATE_1X2: 1, RATE_2X1: 4, RATE_2X2: 5,
+  RATE_2X4: 6, RATE_4X2: 9, RATE_4X4: 10,
+});
+export const ShadingRateCombiner = Object.freeze({
+  PASSTHROUGH: 0, OVERRIDE: 1, MIN: 2, MAX: 3, SUM: 4,
+});
+
+export const FrameOpcode = Object.freeze({
   CREATE_BLAS: 7,
   BEGIN_RENDER_PASS: 20,
   END_RENDER_PASS: 21,
@@ -55,6 +78,8 @@ export const CASIMIR_GPU_FRAME_OP = Object.freeze({
   SET_VIEWPORT_SCISSOR: 43,
   CREATE_GRAPHICS_PIPELINE: 44,
   DRAW_INDEXED: 45,
+  RUN_RESTIR_DI: 15,
+  RUN_RESTIR_GI: 16,
 });
 
 const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
@@ -200,17 +225,29 @@ function makeHardwareRecorder(raw, handle) {
   };
 }
 
-export function isNativeGpuAvailable() {
+export function isNativeGpuSupported() {
   return !!getRawGpu();
 }
 
-export function requestCasimirGpuDevice() {
+export class NativeGpuDevice {}
+
+export function requestNativeDevice() {
   const raw = getRawGpu();
   const isNative = !!raw;
   const fallbackScopes = [];
+  let lastCreatedShader = 0;
 
   const device = {
     isNative,
+    get backend() {
+      const api = String(raw?.getAdapterInfo?.()?.api ?? '').toLowerCase();
+      if (api.includes('d3d12') || api === '12') return 'd3d12';
+      if (api.includes('vulkan')) return 'vulkan';
+      if (api.includes('metal')) return 'metal';
+      return 'unsupported';
+    },
+    get canvasColor() { return raw ? raw.CANVAS_COLOR : CANVAS_COLOR_FALLBACK; },
+    get canvasDepth() { return raw ? raw.CANVAS_DEPTH : CANVAS_DEPTH_FALLBACK; },
     CANVAS_COLOR: raw ? raw.CANVAS_COLOR : CANVAS_COLOR_FALLBACK,
     CANVAS_DEPTH: raw ? raw.CANVAS_DEPTH : CANVAS_DEPTH_FALLBACK,
 
@@ -291,9 +328,21 @@ export function requestCasimirGpuDevice() {
       };
     },
 
-    getLastShaderDiag() {
-      if (raw) return raw.getLastShaderDiag();
-      return { seq: 0, shaderHandle: 0, ok: true, warningCount: 0, message: '' };
+    getLastShaderDiag(shader = null) {
+      const expected = unwrap(shader) || lastCreatedShader;
+      const diag = raw ? raw.getLastShaderDiag() : {
+        seq: 0, shaderHandle: 0, ok: true, warningCount: 0, message: '',
+      };
+      if (expected && Number(diag?.shaderHandle) !== expected) {
+        return {
+          ...diag,
+          ok: false,
+          expectedShaderHandle: expected,
+          staleDiagnostic: true,
+          message: `Shader diagnostic belongs to handle ${diag?.shaderHandle ?? 0}, not ${expected}`,
+        };
+      }
+      return diag;
     },
 
     getShaderReflection(shader) {
@@ -601,6 +650,7 @@ export function requestCasimirGpuDevice() {
 
     createShaderModule(desc = {}) {
       const h = raw ? raw.createShaderModule(desc) : 0;
+      lastCreatedShader = Number(h) >>> 0;
       return makeResource(raw, 'shader', h);
     },
 
@@ -636,7 +686,7 @@ export function requestCasimirGpuDevice() {
 
     createBLAS(desc = {}) {
       const flags = (desc.flags || 0) |
-        (desc.allowUpdate ? CASIMIR_BLAS_FLAGS.ALLOW_UPDATE : 0);
+        (desc.allowUpdate ? BlasFlags.ALLOW_UPDATE : 0);
       const h = raw
         ? raw.createBLAS({
             vertexBuffer: unwrap(desc.vertexBuffer),
@@ -690,6 +740,38 @@ export function requestCasimirGpuDevice() {
       };
     },
 
+    async readbackBufferAsync(buffer, offsetBytes = 0, sizeBytes = 0, options = {}) {
+      const nativeBuffer = unwrap(buffer);
+      const nativeOffset = Math.max(0, Math.trunc(Number(offsetBytes) || 0));
+      const nativeSize = Math.max(0, Math.trunc(Number(sizeBytes) || 0));
+      const maxAttempts = Math.max(1, Math.trunc(Number(options.maxAttempts) || 180));
+      const intervalMs = Math.max(0, Number(options.intervalMs) || 16);
+      const requestId = Number(options.requestId) || ((Math.random() * 0xFFFFFFFF) >>> 0) || 1;
+      if (!raw || !nativeBuffer || !nativeSize ||
+          typeof raw.submitBinaryCommands !== 'function') {
+        throw new Error('Buffer readback requires an initialized native GPU device');
+      }
+      const encoder = new BinaryCommandEncoder(
+        (bytes, active) => raw.submitBinaryCommands(bytes, active));
+      encoder.readbackBuffer(nativeBuffer, { offsetBytes: nativeOffset, dataBytes: nativeSize, requestId });
+      if (!encoder.submit(true)) throw new Error('Native GPU rejected the readback command');
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const result = raw.getBufferReadback();
+        if (result && Number(result.requestId) === requestId) {
+          if (Number(result.status) === 2) throw new Error('Native GPU readback failed');
+          if (Number(result.status) === 1) {
+            const data = result.data instanceof Uint8Array
+              ? result.data.slice(0, nativeSize)
+              : Uint8Array.from(result.data || []).slice(0, nativeSize);
+            if (data.byteLength !== nativeSize) throw new Error('Native GPU returned a short readback');
+            return data;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
+      throw new Error(`Buffer readback request ${requestId} timed out`);
+    },
+
     createComputePipeline(desc = {}) {
       const h = raw ? raw.createComputePipeline({
         shader: unwrap(desc.shader),
@@ -740,7 +822,14 @@ export function requestCasimirGpuDevice() {
       return raw ? !!raw.destroy(unwrap(resource)) : false;
     },
 
-    createCommandEncoder() {
+    createCommandEncoder(options = {}) {
+      if (options.binary !== false) {
+        const encoder = new BinaryCommandEncoder(
+          (bytes, active) => raw?.submitBinaryCommands
+            ? !!raw.submitBinaryCommands(bytes, active)
+            : false);
+        return encoder;
+      }
       const ops = [];
       const enc = {
         updateBLAS(blas, desc = {}) {
@@ -1067,7 +1156,8 @@ export function requestCasimirGpuDevice() {
     },
   };
 
+  Object.setPrototypeOf(device, NativeGpuDevice.prototype);
   return device;
 }
 
-export default requestCasimirGpuDevice;
+export default requestNativeDevice;

@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/gpu",
-  "version": "0.1.0-alpha.3",
+  "version": "0.2.0-alpha.1",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "main": "index.mjs",
@@ -9,13 +9,22 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./index.mjs"
+    },
+    "./binary-command-encoder": {
+      "types": "./index.d.ts",
+      "import": "./binary-command-encoder.mjs"
+    },
+    "./cbuffer-packer": {
+      "types": "./index.d.ts",
+      "import": "./cbuffer-packer.mjs"
     }
   },
   "files": [
     "index.mjs",
     "index.d.ts",
-    "README.md",
-    "docs/**/*.md"
+    "binary-command-encoder.mjs",
+    "cbuffer-packer.mjs",
+    "tsconfig.json"
   ],
   "homepage": "https://casimir.graphics",
   "repository": {
