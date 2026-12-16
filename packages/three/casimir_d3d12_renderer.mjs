@@ -2950,6 +2950,7 @@ export class CasimirD3D12Renderer {
     this._frameBatch = null;
     this._passTransientSlots = [];
     this._baseTransientSlot = null;
+    this._activeTransientSlot = null;
     this._sceneBridges = new WeakMap();
     this._overrideSceneBridges = new WeakMap();
     this._ownedSceneBridges = new Set();
@@ -2984,6 +2985,8 @@ export class CasimirD3D12Renderer {
     this._renderTargetWorkspaces = new Map();
     this._activeRenderWorkspace = null;
     this._baseRenderWorkspace = null;
+    this._depthStencilWidth = 0;
+    this._depthStencilHeight = 0;
     this._renderWidth = 1;
     this._renderHeight = 1;
     this.clippingPlanes = [];
@@ -3307,6 +3310,7 @@ export class CasimirD3D12Renderer {
       textureUploads: 0,
       textureCacheHits: 0,
       texturePendingSources: 0,
+      geometryPendingUploads: 0,
       compressedUploads: 0,
       cTranscodedUploads: 0,
       textureUploadStats: {},
@@ -4161,6 +4165,8 @@ export class CasimirD3D12Renderer {
     this._depthStencil = record
       ? resources.depthStencil
       : resources.depthStencil;
+    this._depthStencilWidth = this._depthStencil ? width : 0;
+    this._depthStencilHeight = this._depthStencil ? height : 0;
     this._lightingOut = resources.lightingOut;
     this._compositeOut = resources.compositeOut;
     this._lightingUav = record || resources.lightingUav == null
@@ -5965,7 +5971,7 @@ export class CasimirD3D12Renderer {
   }
 
   _createTexture(width, height, format, usage) {
-    return this._gpu.createTexture({
+    const texture = this._gpu.createTexture({
       width,
       height,
       format,
@@ -5973,6 +5979,11 @@ export class CasimirD3D12Renderer {
       arrayLayers: 1,
       usage,
     });
+    if (texture) {
+      texture.width = width;
+      texture.height = height;
+    }
+    return texture;
   }
 
   _createTransientTexture(
@@ -6441,6 +6452,11 @@ export class CasimirD3D12Renderer {
       usage: CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT | CASIMIR_GPU_USAGE.COPY_DST,
       data: new Uint32Array([1]),
     });
+    // Materialize the base slot before its first expansion so the dynamic
+    // argument set becomes part of the same slot ownership graph.
+    if (!this._baseTransientSlot) {
+      this._baseTransientSlot = this._captureTransientSlot();
+    }
     this._ensureDynamicVisibleArgsCapacity(1);
 
     this._setWarmupState({
@@ -7671,6 +7687,7 @@ export class CasimirD3D12Renderer {
 
   _activateTransientSlot(slot) {
     if (!slot) return;
+    this._activeTransientSlot = slot;
     this._frameUniformBuffer = slot.frameUniformBuffer;
     this._frameSrv = slot.frameSrv;
     this._visibleArgsBuffer = slot.args[0].buffer;
@@ -7724,68 +7741,37 @@ export class CasimirD3D12Renderer {
       Math.max(1, Number(drawCount) || 1),
     );
     if (requested <= this._visibleArgsCapacity) return;
-    this._gpu.destroy(this._visibleArgsBuffer);
-    this._gpu.destroy(this._visibleDoubleArgsBuffer);
-    this._gpu.destroy(this._visibleTransparentArgsBuffer);
-    this._gpu.destroy(this._visibleDecalArgsBuffer);
-    this._gpu.destroy(this._visibleWireframeArgsBuffer);
-    this._visibleArgsCapacity = Math.min(
+    const capacity = Math.min(
       MAX_VISIBLE_ARGS_CAPACITY,
       Math.max(
         65_535,
         1 << Math.ceil(Math.log2(requested)),
       ),
     );
-    this._visibleArgsBuffer = this._gpu.createBuffer({
-      size: 16 + this._visibleArgsCapacity * 8,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array([0, 1, 1, 0]),
-    });
-    this._visibleArgsSrv =
-      this._gpu.getDescriptorIndex(this._visibleArgsBuffer, 'srv');
-    this._visibleArgsUav =
-      this._gpu.getDescriptorIndex(this._visibleArgsBuffer, 'uav');
-    this._visibleDoubleArgsBuffer = this._gpu.createBuffer({
-      size: 16 + this._visibleArgsCapacity * 8,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array([0, 1, 1, 0]),
-    });
-    this._visibleDoubleArgsSrv =
-      this._gpu.getDescriptorIndex(this._visibleDoubleArgsBuffer, 'srv');
-    this._visibleDoubleArgsUav =
-      this._gpu.getDescriptorIndex(this._visibleDoubleArgsBuffer, 'uav');
-    this._visibleTransparentArgsBuffer = this._gpu.createBuffer({
-      size: 16 + this._visibleArgsCapacity * 8,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array([0, 1, 1, 0]),
-    });
-    this._visibleTransparentArgsSrv =
-      this._gpu.getDescriptorIndex(this._visibleTransparentArgsBuffer, 'srv');
-    this._visibleTransparentArgsUav =
-      this._gpu.getDescriptorIndex(this._visibleTransparentArgsBuffer, 'uav');
-    this._visibleDecalArgsBuffer = this._gpu.createBuffer({
-      size: 16 + this._visibleArgsCapacity * 8,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array([0, 1, 1, 0]),
-    });
-    this._visibleDecalArgsSrv =
-      this._gpu.getDescriptorIndex(this._visibleDecalArgsBuffer, 'srv');
-    this._visibleDecalArgsUav =
-      this._gpu.getDescriptorIndex(this._visibleDecalArgsBuffer, 'uav');
-    this._visibleWireframeArgsBuffer = this._gpu.createBuffer({
-      size: 16 + this._visibleArgsCapacity * 8,
-      usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
-        CASIMIR_GPU_USAGE.COPY_DST,
-      data: new Uint32Array([0, 1, 1, 0]),
-    });
-    this._visibleWireframeArgsSrv =
-      this._gpu.getDescriptorIndex(this._visibleWireframeArgsBuffer, 'srv');
-    this._visibleWireframeArgsUav =
-      this._gpu.getDescriptorIndex(this._visibleWireframeArgsBuffer, 'uav');
+    const slots = [
+      this._baseTransientSlot,
+      ...this._passTransientSlots,
+    ].filter((slot) => slot && Array.isArray(slot.args));
+    const retired = new Set();
+    for (const slot of slots) {
+      for (const entry of slot.args) {
+        const buffer = entry?.buffer;
+        const key = buffer?.handle ?? buffer;
+        if (!buffer || (key != null && retired.has(key))) continue;
+        if (key != null) retired.add(key);
+        this._gpu.destroy(buffer);
+      }
+    }
+    this._visibleArgsCapacity = capacity;
+    for (const slot of slots) {
+      slot.args = this._createIndirectArgumentSet(
+        capacity,
+        slot === this._baseTransientSlot ? 'visible' : 'pass',
+      );
+    }
+    this._activateTransientSlot(
+      this._activeTransientSlot ?? this._baseTransientSlot,
+    );
   }
 
   _ensureDynamicVisibleArgsCapacity(drawCount) {
@@ -7794,52 +7780,37 @@ export class CasimirD3D12Renderer {
       Math.max(1, Number(drawCount) || 1),
     );
     if (requested <= (this._dynamicVisibleArgsCapacity || 0)) return;
-    this._gpu.destroy(this._dynamicVisibleArgsBuffer);
-    this._gpu.destroy(this._dynamicVisibleDoubleArgsBuffer);
-    this._gpu.destroy(this._dynamicVisibleTransparentArgsBuffer);
-    this._gpu.destroy(this._dynamicVisibleDecalArgsBuffer);
-    this._gpu.destroy(this._dynamicVisibleWireframeArgsBuffer);
-    this._dynamicVisibleArgsCapacity = Math.min(
+    const capacity = Math.min(
       MAX_VISIBLE_ARGS_CAPACITY,
       Math.max(
         65_535,
         1 << Math.ceil(Math.log2(requested)),
       ),
     );
-    const create = (name) => {
-      const buffer = this._gpu.createBuffer({
-        size: 16 + this._dynamicVisibleArgsCapacity * 8,
-        usage: CASIMIR_GPU_USAGE.STORAGE | CASIMIR_GPU_USAGE.INDIRECT_ARGUMENT |
-          CASIMIR_GPU_USAGE.COPY_DST,
-        data: new Uint32Array([0, 1, 1, 0]),
-      });
-      return {
-        buffer,
-        srv: this._gpu.getDescriptorIndex(buffer, 'srv'),
-        uav: this._gpu.getDescriptorIndex(buffer, 'uav'),
-        name,
-      };
-    };
-    const opaque = create('dynamic opaque arguments');
-    const doubleSided = create('dynamic double-sided arguments');
-    const transparent = create('dynamic transparent arguments');
-    const decal = create('dynamic decal arguments');
-    const wireframe = create('dynamic wireframe arguments');
-    this._dynamicVisibleArgsBuffer = opaque.buffer;
-    this._dynamicVisibleArgsSrv = opaque.srv;
-    this._dynamicVisibleArgsUav = opaque.uav;
-    this._dynamicVisibleDoubleArgsBuffer = doubleSided.buffer;
-    this._dynamicVisibleDoubleArgsSrv = doubleSided.srv;
-    this._dynamicVisibleDoubleArgsUav = doubleSided.uav;
-    this._dynamicVisibleTransparentArgsBuffer = transparent.buffer;
-    this._dynamicVisibleTransparentArgsSrv = transparent.srv;
-    this._dynamicVisibleTransparentArgsUav = transparent.uav;
-    this._dynamicVisibleDecalArgsBuffer = decal.buffer;
-    this._dynamicVisibleDecalArgsSrv = decal.srv;
-    this._dynamicVisibleDecalArgsUav = decal.uav;
-    this._dynamicVisibleWireframeArgsBuffer = wireframe.buffer;
-    this._dynamicVisibleWireframeArgsSrv = wireframe.srv;
-    this._dynamicVisibleWireframeArgsUav = wireframe.uav;
+    const slots = [
+      this._baseTransientSlot,
+      ...this._passTransientSlots,
+    ].filter((slot) => slot && Array.isArray(slot.dynamicArgs));
+    const retired = new Set();
+    for (const slot of slots) {
+      for (const entry of slot.dynamicArgs) {
+        const buffer = entry?.buffer;
+        const key = buffer?.handle ?? buffer;
+        if (!buffer || (key != null && retired.has(key))) continue;
+        if (key != null) retired.add(key);
+        this._gpu.destroy(buffer);
+      }
+    }
+    this._dynamicVisibleArgsCapacity = capacity;
+    for (const slot of slots) {
+      slot.dynamicArgs = this._createIndirectArgumentSet(
+        capacity,
+        slot === this._baseTransientSlot ? 'visible dynamic' : 'pass dynamic',
+      );
+    }
+    this._activateTransientSlot(
+      this._activeTransientSlot ?? this._baseTransientSlot,
+    );
   }
 
   _descriptorIndex(resource, view) {
@@ -8878,13 +8849,31 @@ export class CasimirD3D12Renderer {
 
   _recordCustomForwardPass(commandList, draws, clearTargets = false) {
     if (!commandList || draws.length === 0) return;
+    const activeDepthTexture = this._stencilPathActive && this._depthStencil
+      ? this._depthStencil
+      : this._depth;
+    const colorWidth = Number(this._compositeOut?.width || 0);
+    const colorHeight = Number(this._compositeOut?.height || 0);
+    const depthWidth = Number(activeDepthTexture?.width || 0);
+    const depthHeight = Number(activeDepthTexture?.height || 0);
+    if (!this._compositeOut?.handle || !activeDepthTexture?.handle ||
+        colorWidth <= 0 || colorHeight <= 0 ||
+        colorWidth !== depthWidth || colorHeight !== depthHeight) {
+      throw new Error(
+        'custom forward pass attachment size mismatch: ' +
+        `colorHandle=${Number(this._compositeOut?.handle || 0)} ` +
+        `colorWxH=${colorWidth}x${colorHeight} vs ` +
+        `depthHandle=${Number(activeDepthTexture?.handle || 0)} ` +
+        `depthWxH=${depthWidth}x${depthHeight}`,
+      );
+    }
     commandList.beginRenderPass({
       colors: [{
         texture: this._compositeOut,
         loadOp: 'load',
       }],
       depth: {
-        texture: this._depth,
+        texture: activeDepthTexture,
         loadOp: clearTargets &&
             this._currentPassState?.effectiveClearDepth !== false
           ? 'clear'
@@ -9209,13 +9198,16 @@ export class CasimirD3D12Renderer {
     return pipeline;
   }
 
-  _prepareStencilFrame(frame) {
+  _prepareStencilFrame(frame, passReentryState = null) {
     const active = frame?.hasStencilMaterials === true;
     this._stencilPathActive = active;
     this._stats.stencilPathActive = active;
     this._stencilBatches = [];
     if (!active) return;
-    if (!this._depthStencil) {
+    if (!this._depthStencil ||
+        this._depthStencilWidth !== this._targetWidth ||
+        this._depthStencilHeight !== this._targetHeight) {
+      if (this._depthStencil?.handle) this._gpu.destroy(this._depthStencil);
       this._depthStencil = this._createTexture(
         this._targetWidth,
         this._targetHeight,
@@ -9223,6 +9215,14 @@ export class CasimirD3D12Renderer {
         CASIMIR_TEXTURE_USAGE.SAMPLED |
           CASIMIR_TEXTURE_USAGE.DEPTH_STENCIL,
       );
+      this._depthStencilWidth = this._targetWidth;
+      this._depthStencilHeight = this._targetHeight;
+    }
+    const activeWorkspace =
+      this._activeRenderWorkspace || this._baseRenderWorkspace;
+    if (activeWorkspace) activeWorkspace.depthStencil = this._depthStencil;
+    if (passReentryState?.resources) {
+      passReentryState.resources.depthStencil = this._depthStencil;
     }
     const records = Array.isArray(frame?.stencilPassEntries)
       ? frame.stencilPassEntries
@@ -11870,7 +11870,7 @@ export class CasimirD3D12Renderer {
     }
     const frame = this._bridge.sync(scene, camera);
     this._restorePassReentryState(passReentryState);
-    this._prepareStencilFrame(frame);
+    this._prepareStencilFrame(frame, passReentryState);
     const profileAfterSync = performance.now();
     const particleNow = performance.now();
     const particleDelta = this._lastGpuParticleTimestamp > 0
@@ -12392,6 +12392,8 @@ export class CasimirD3D12Renderer {
     this._stats.textureCacheHits = frame.textureCacheHits || 0;
     this._stats.texturePendingSources =
       frame.texturePendingSources || 0;
+    this._stats.geometryPendingUploads =
+      frame.geometryPendingUploads || 0;
     this._stats.compressedUploads = frame.compressedUploads || 0;
     this._stats.cTranscodedUploads = frame.cTranscodedUploads || 0;
     this._stats.textureInPlaceUpdates =

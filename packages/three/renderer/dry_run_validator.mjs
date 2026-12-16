@@ -429,6 +429,14 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
       renderer._dryRunRequestId = 0;
       return shaderReadiness;
     }
+    if (Number(renderer._lastFrame?.geometryPendingUploads || 0) > 0) {
+      renderer._dryRunRequestId = 0;
+      return {
+        passed: false,
+        reason: 'dry-run-geometry-uploads-pending',
+        pending: true,
+      };
+    }
     if (Number(renderer._lastFrame?.texturePendingSources || 0) > 0 ||
         Number(renderer._lastFrame?.environmentMaterialPendingCount || 0) > 0) {
       renderer._dryRunRequestId = 0;

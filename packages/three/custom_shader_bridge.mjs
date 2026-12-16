@@ -264,6 +264,16 @@ function cloneUniforms(uniforms) {
   return result;
 }
 
+function mergeThreeShaderUniforms(material, compiledUniforms, sourceRenderer) {
+  return {
+    ...(compiledUniforms || {}),
+    ...(sourceRenderer?.properties?.get?.(material)?.uniforms || {}),
+    ...(material.userData?.__casimirCompiledShader?.uniforms || {}),
+    ...(material.userData?.shader?.uniforms || {}),
+    ...(material.uniforms || {}),
+  };
+}
+
 export function installOnBeforeCompileCapture(material) {
   if (!material || typeof material.onBeforeCompile !== 'function') {
     return false;
@@ -421,11 +431,11 @@ export function captureThreeShader(
           : (material.type || 'ShaderMaterial')),
       vertexShader: compiled.vertexShader,
       fragmentShader: compiled.fragmentShader,
-      uniforms: material.userData?.shader?.uniforms ||
-        material.userData?.__casimirCompiledShader?.uniforms ||
-        compiled.uniforms ||
-        sourceRenderer?.properties?.get?.(material)?.uniforms ||
-        material.uniforms || {},
+      uniforms: mergeThreeShaderUniforms(
+        material,
+        compiled.uniforms,
+        sourceRenderer,
+      ),
       defines: material.defines || {},
     };
   }
@@ -443,11 +453,6 @@ export function captureThreeShader(
 
   const compiledFallback = compiled ||
     extractCompiledWebGlProgramSource(material, sourceRenderer);
-  const liveUniforms = material.userData?.shader?.uniforms ||
-    material.userData?.__casimirCompiledShader?.uniforms ||
-    compiledFallback?.uniforms ||
-    sourceRenderer?.properties?.get?.(material)?.uniforms ||
-    material.uniforms || {};
   let shader = material.userData?.__casimirCompiledShader ||
     material.userData?.shader || null;
   if (!shader && hasAuthorGlsl && !needsResolvedIncludes) {
@@ -482,7 +487,11 @@ export function captureThreeShader(
     kind: raw ? 'RawShaderMaterial' : 'ShaderMaterial',
     vertexShader: String(shader.vertexShader),
     fragmentShader: String(shader.fragmentShader),
-    uniforms: shader.uniforms || material.uniforms || {},
+    uniforms: mergeThreeShaderUniforms(
+      material,
+      shader.uniforms,
+      sourceRenderer,
+    ),
     defines: shader.defines || material.defines || {},
   };
 }
@@ -543,18 +552,26 @@ export function normalizeThreeShader(material, options = {}) {
   const fragmentShader = isOnBeforeCompileMaterial(material)
     ? neutralizeOnBeforeCompileOutput(captured.fragmentShader)
     : captured.fragmentShader;
+  const vertexDefines =
+    /^\s*#version\s+[^\n]*\n/.test(captured.vertexShader)
+      ? {}
+      : captured.defines;
+  const fragmentDefines =
+    /^\s*#version\s+[^\n]*\n/.test(fragmentShader)
+      ? {}
+      : captured.defines;
   const vertex = normalizeGlslEs300(captured.vertexShader, {
     stage: 'vertex',
     raw: captured.raw,
     chunks,
-    defines: captured.defines,
+    defines: vertexDefines,
   });
   const varyingMarker = extractVertexOutputVaryingsMarker(vertex);
   const normalizedFragment = normalizeGlslEs300(fragmentShader, {
     stage: 'fragment',
     raw: captured.raw,
     chunks,
-    defines: captured.defines,
+    defines: fragmentDefines,
   });
   return {
     ...captured,
@@ -1694,7 +1711,7 @@ export class CustomShaderBridge {
       const input = reflection.inputs[index];
       const semantic = String(input.semanticName || '').toUpperCase();
       const semanticIndex = Number(input.semanticIndex) || 0;
-      if (semantic === 'SV_INSTANCEID' || semantic === 'SV_VERTEXID') continue;
+      if (semantic.startsWith('SV_')) continue;
       let attributeName = null;
       if (!wgsl && semantic.startsWith('CU_ATTR_')) {
         const wanted = semantic.slice(8).toLowerCase();
@@ -1772,11 +1789,12 @@ export class CustomShaderBridge {
           record.buffers.set(fallbackKey, fallback);
         }
         const stride = itemSize * 4;
+        const inputSlot = vertexBuffers.length;
         streams.push({
           semanticName: semantic,
           semanticIndex,
           format: formatForItemSize(itemSize),
-          inputSlot: index,
+          inputSlot,
           alignedByteOffset: 0,
           stride,
           stepRate: 0,
@@ -1810,11 +1828,12 @@ export class CustomShaderBridge {
         }
       }
       const stride = attribute.itemSize * 4;
+      const inputSlot = vertexBuffers.length;
       streams.push({
         semanticName: semantic,
         semanticIndex,
         format: formatForItemSize(attribute.itemSize),
-        inputSlot: index,
+        inputSlot,
         alignedByteOffset: 0,
         stride,
         stepRate: attribute.isInstancedBufferAttribute === true ||
@@ -2306,11 +2325,11 @@ export class CustomShaderBridge {
           (cbuffer.vars || []).map((variable) => variable.name)),
       };
     }
-    const matProps = this.sourceRenderer?.properties?.get?.(material);
-    const baseUniforms = material.userData?.shader?.uniforms ||
-      material.userData?.__casimirCompiledShader?.uniforms ||
-      matProps?.uniforms ||
-      record.normalized.uniforms || material.uniforms || {};
+    const baseUniforms = mergeThreeShaderUniforms(
+      material,
+      record.normalized.uniforms,
+      this.sourceRenderer,
+    );
     const onBeforeCompile = isOnBeforeCompileMaterial(material);
     const standard = onBeforeCompile
       ? this._standardUniforms(material, object, camera, scene)
@@ -3035,11 +3054,11 @@ export class CustomShaderBridge {
     if (record.webgpu) {
       return this._beginWebGpuDraw(record, material, object, camera, geometry);
     }
-    const matProps = this.sourceRenderer?.properties?.get?.(material);
-    const baseUniforms = material.userData?.shader?.uniforms ||
-      material.userData?.__casimirCompiledShader?.uniforms ||
-      matProps?.uniforms ||
-      record.normalized.uniforms || material.uniforms || {};
+    const baseUniforms = mergeThreeShaderUniforms(
+      material,
+      record.normalized.uniforms,
+      this.sourceRenderer,
+    );
     const world = object.matrixWorld?.elements || new Float32Array(16);
     const view = camera.matrixWorldInverse?.elements || new Float32Array(16);
     const projection = camera.projectionMatrix?.elements || new Float32Array(16);

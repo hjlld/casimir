@@ -734,14 +734,15 @@ function packFromMeshoptClusters(geometry, clusters) {
     const numTris = Math.max(0, Math.trunc(Number(info?.y) || 0));
     const chunkStart = Math.max(0, Math.trunc(Number(info?.z) || 0));
     const error = Math.max(0, finite(info?.w));
-    const numChunks = Math.floor(numTris / MESHLET_TRIS);
+    const numChunks = Math.ceil(numTris / MESHLET_TRIS);
     const lodMeshletOffset = descriptors.length;
 
     for (let m = 0; m < numChunks; m++) {
       const chunkIdx = chunkStart + m;
       const chunkTriBase = (triStart + m * MESHLET_TRIS) * 3;
       const chunkTris = [];
-      for (let t = 0; t < MESHLET_TRIS; t++) {
+      for (let t = 0; t < MESHLET_TRIS &&
+           m * MESHLET_TRIS + t < numTris; t++) {
         const idxOff = chunkTriBase + t * 3;
         if (idxOff + 2 >= indexArray.length) break;
         const a = indexArray[idxOff + 0] >>> 0;
@@ -1446,16 +1447,22 @@ export class SceneSyncBridge {
 
   _geometry(geometry, object = null) {
     const cached = this._geometryCache.get(geometry);
-    const revision = geometryRevisionKey(geometry);
-    if (cached) {
-      if (cached.revision !== revision) {
-        const pipelineClusters =
+    const pipelineClusters =
       this.sourceRenderer?.drawingPipeline?.isMeshletDrawingPipeline === true
         ? this.sourceRenderer.drawingPipeline._clusters?.get?.(geometry) ?? null
         : null;
-    const cpu = (pipelineClusters
-      ? packFromMeshoptClusters(geometry, pipelineClusters)
-      : null) ?? packGeometry(geometry);
+    const clusterRevision = pipelineClusters
+      ? `${Number(pipelineClusters.lodCount) || 0}:` +
+        `${pipelineClusters.vertexArray?.length || 0}:` +
+        `${pipelineClusters.indexArray?.length || 0}`
+      : 'none';
+    const revision =
+      `${geometryRevisionKey(geometry)}|clusters:${clusterRevision}`;
+    if (cached) {
+      if (cached.revision !== revision) {
+        const cpu = (pipelineClusters
+          ? packFromMeshoptClusters(geometry, pipelineClusters)
+          : null) ?? packGeometry(geometry);
         if (!cpu) {
           this._unsupportedFeature(
             'Geometry',
@@ -1492,10 +1499,6 @@ export class SceneSyncBridge {
       }
       return cached;
     }
-    const pipelineClusters =
-      this.sourceRenderer?.drawingPipeline?.isMeshletDrawingPipeline === true
-        ? this.sourceRenderer.drawingPipeline._clusters?.get?.(geometry) ?? null
-        : null;
     const cpu = (pipelineClusters
       ? packFromMeshoptClusters(geometry, pipelineClusters)
       : null) ?? packGeometry(geometry);
@@ -1805,7 +1808,7 @@ export class SceneSyncBridge {
   _collectBatchedMeshEntries(object, addEntry, updates, entries) {
     collectBatchedMeshEntries(this, object, addEntry, updates, entries);
   }
-  _flushPendingGeometryUploads(maxBytes = 1024 * 1024) {
+  _flushPendingGeometryUploads(maxBytes = 4 * 1024 * 1024) {
     if (!this.gpu?.isNative || this._pendingGeometryUploads.length === 0) {
       return true;
     }
@@ -2448,10 +2451,15 @@ export class SceneSyncBridge {
         .filter((entry) => !entry.isDeformedMesh)
         .map((entry) => entry.geometry),
     );
+    const staticGeometryBuffersPending =
+      this._pendingGeometryUploads.some((upload) =>
+        upload.buffer === geometryTables.vertexBuffer ||
+        upload.buffer === geometryTables.globalIndexBuffer);
 
     for (const [geometry, base] of unique) {
       if (!base.vertexCount || !base.indexCount) continue;
       if (!staticGeometries.has(geometry)) continue;
+      if (staticGeometryBuffersPending) continue;
       const layout =
         `${base.vertexBase}:${base.indexBase}:${base.vertexCount}:` +
         `${base.indexCount}`;
@@ -4214,6 +4222,7 @@ export class SceneSyncBridge {
       Number(frame.gpuParticleSystemCount || 0) === 0 &&
       Number(frame.texturePendingSources || 0) === 0 &&
       Number(frame.environmentMaterialPendingCount || 0) === 0 &&
+      this._pendingGeometryUploads.length === 0 &&
       this._flatScene === scene;
     this._fastSyncEligible = eligible;
     if (!eligible) return;
@@ -5512,6 +5521,7 @@ export class SceneSyncBridge {
       textureUploads: this._textureUploader.stats.uploads,
       textureCacheHits: this._textureUploader.stats.cacheHits,
       texturePendingSources: this._textureUploader.stats.pendingSources,
+      geometryPendingUploads: this._pendingGeometryUploads.length,
       environmentMaterialPendingCount:
         tableState?.environmentMaterialPendingCount ?? 0,
       compressedUploads: this._textureUploader.stats.compressedUploads,
