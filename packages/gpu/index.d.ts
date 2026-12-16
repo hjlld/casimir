@@ -1103,6 +1103,10 @@ export interface CasimirNativeGpuDevice {
   getResetGeneration(): number;
   /** Returns hardware features, implemented APIs, and binding limits. */
   getAdapterInfo(): CasimirGpuAdapterInfo;
+  /** Returns reflected bindings and resource metadata for a compiled shader, or null when unavailable. */
+  getShaderReflection(
+    shader: CasimirShaderResource | CasimirShaderHandle,
+  ): unknown | null;
   /** Returns the most recent DXC result. */
   getLastShaderDiag(): CasimirShaderDiagnostics;
   /** Returns the most recent structured host error plus `seq` and `message` compatibility fields. */
@@ -1296,6 +1300,12 @@ export interface CasimirNativeGpuDevice {
    * });
    */
   createShaderModule(desc: CasimirShaderModuleDescriptor): CasimirShaderResource;
+  /** Creates a graphics pipeline from the supplied render, shader, and input-layout descriptor. */
+  createGraphicsPipeline(
+    desc: Record<string, unknown>,
+  ): CasimirGpuResource<'pipeline', number>;
+  /** Imports Casimir's D3D11 ANGLE shared environment texture as a sampled native texture. */
+  importD3D11SharedTexture(): CasimirTextureResource;
   /** Builds a BLAS from a vertex buffer and optional index buffer. */
   createBLAS(desc: CasimirBlasDescriptor): CasimirBlasResource;
   /** Builds a TLAS from BLAS instances. */

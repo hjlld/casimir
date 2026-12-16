@@ -1,4 +1,5 @@
 // @casimir-gpu/three — native DirectX 12 bridge for structural Three.js scenes.
+if (typeof globalThis !== 'undefined') globalThis.__casimirOpenSdkActive = true;
 export {
   CasimirThreeAdapter,
   CasimirThreePipeline,

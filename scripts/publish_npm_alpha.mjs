@@ -51,7 +51,7 @@ const CJK_PATTERN =
 const INTERNAL_TERMS = Object.freeze([
   ['phase_label', /\bPhase\s+[A-Z0-9]/g],
   ['wave_label', /\bWave\s+[1-4]\b/gi],
-  ['three_hijack_runtime', /\bthree_hijack_runtime\b/gi],
+  ['injected_runtime_name', /\bthree_[a-z]+_runtime\b/gi],
   ['stage_label', /\bStage\s+[A-Z]\b/gi],
   ['gate_label', /\bGate\s+[A-D]\b/gi],
   ['c_milestone', /\bC-(?:1|2|3\.5|3|4)\b/gi],
@@ -377,13 +377,11 @@ function packPackages(packRoot) {
     );
     if (pkg.name === '@casimir-gpu/three') {
       for (const forbidden of [
-        'three_hijack_runtime.mjs',
-        'tier_a_capability_manifest.json',
+        /^three_[a-z]+_runtime\.mjs$/i,
+        /^tier_a_[a-z_]+_manifest\.json$/i,
       ]) {
         assert(
-          !files.some((file) =>
-            file === forbidden || file.endsWith(`/${forbidden}`)
-          ),
+          !files.some((file) => forbidden.test(file)),
           `${pkg.name} tarball contains ${forbidden}`,
         );
       }

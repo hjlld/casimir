@@ -1,3 +1,4 @@
+if (typeof globalThis !== 'undefined') globalThis.__casimirOpenSdkActive = true;
 // @casimir-gpu/sdk — Native Web Graphics SDK with Zero-Error Standard Browser Fallback
 // Dual-licensed under MIT OR Apache-2.0.
 

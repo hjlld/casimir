@@ -201,7 +201,7 @@ or `multiply`.
 The encoder methods are `updateTLAS`, `dispatchCompute`, `runDenoiserPass`, `runRestirDiPass`,
 `runRestirGiPass`, `compositeToCanvas`, `beginRenderPass`, `endRenderPass`, `dispatchMesh`,
 `executeIndirect`, `dispatchRays`, `dispatchAsyncCompute`, `queueSignal`, `queueWait`,
-`acquireTransientTexture`, `releaseTransientTexture`, and `submit`.
+`acquireTransientTexture`, `releaseTransientTexture`, `updateBLAS`, `readbackBuffer`, and `submit`.
 
 `dispatchRays(desc)` records a full DXR dispatch through `createRtPipeline()`. The runtime creates
 the state object, shader export associations, aligned shader records, and `DispatchRays` descriptor.
@@ -234,3 +234,13 @@ Error categories used by scopes are `validation`, `out-of-memory`, `shader-compi
 Buffers, textures, shaders, acceleration structures, and pipelines are explicit resources. Call
 `destroy()` when the owner leaves the page or recreates the effect. Do not retain a handle after a
 page navigation reset.
+
+## Diagnostics and additional host methods
+
+`getResetGeneration()` reports the monotonic generation incremented after a page reset.
+`getErrorHistory(sinceSeq)` returns structured errors newer than the requested sequence.
+`getBufferReadback()` returns the latest completed asynchronous readback without waiting.
+`addRecorderAudioTrack(recorder, desc)` registers an authorized audio track before finalization.
+`getShaderReflection(shader)` exposes native reflection data when the shader is available.
+`createGraphicsPipeline(desc)` creates a graphics pipeline from the supplied descriptor.
+`importD3D11SharedTexture()` returns the imported ANGLE environment texture resource.

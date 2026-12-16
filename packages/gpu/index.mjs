@@ -1,3 +1,4 @@
+if (typeof globalThis !== 'undefined') globalThis.__casimirOpenSdkActive = true;
 // @casimir-gpu/gpu — Tier 1 W3C-WebGPU-Idiomatic Atomic Native GPU API
 // Exposes direct DX12 / DXR 1.1 / HLSL SM 6.5+ JIT / DLSS-RR / FSR 3.1 primitives.
 // Graceful zero-error no-op fallback in standard browsers.
@@ -601,6 +602,13 @@ export function requestCasimirGpuDevice() {
     createShaderModule(desc = {}) {
       const h = raw ? raw.createShaderModule(desc) : 0;
       return makeResource(raw, 'shader', h);
+    },
+
+    importD3D11SharedTexture() {
+      if (!raw || typeof raw.importD3D11SharedTexture !== 'function') {
+        return makeResource(raw, 'texture', 0);
+      }
+      return makeResource(raw, 'texture', raw.importD3D11SharedTexture());
     },
 
     createGraphicsPipeline(desc = {}) {

@@ -342,7 +342,7 @@ test('CasimirVideoTexture owns a native NVDEC resource and descriptor', () => {
   assert.equal(texture.getDescriptorIndex(), 0);
 
   assert.throws(
-    () => new CasimirVideoTexture('C:/captures/screen.mp4', { gpu }),
+    () => new CasimirVideoTexture('renders/screen.mp4', { gpu }),
     /casimir-asset:\/\//,
   );
   const unbound = new CasimirVideoTexture('file:///screen.mp4');
