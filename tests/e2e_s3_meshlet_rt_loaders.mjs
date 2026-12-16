@@ -103,9 +103,11 @@ const server = http.createServer((request, response) => {
     response.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
     response.end(directBytes); return;
   }
-  if (pathname === '/fixtures/kodim23.ktx2') {
+  if (pathname === '/fixtures/stained_glass_grill_alpha.ktx2') {
     response.writeHead(200, { 'content-type': 'image/ktx2', 'cache-control': 'no-store' });
-    response.end(fs.readFileSync(path.join(SDK, 'tests/fixtures/kodim23.ktx2'))); return;
+    response.end(fs.readFileSync(
+      path.join(SDK, 'tests/fixtures/stained_glass_grill_alpha.ktx2'),
+    )); return;
   }
   if (pathname.startsWith('/open_sdk/')) {
     const file = path.resolve(CORE, pathname.slice(1));

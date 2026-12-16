@@ -75,7 +75,9 @@ try {
   const { device } = renderer;
   assert(device.isNative && renderer.isNative, 'native D3D12 device unavailable');
   const ktxLoader = new KTX2Loader(device);
-  const ktxBytes = new Uint8Array(await (await fetch('/fixtures/kodim23.ktx2')).arrayBuffer());
+  const ktxBytes = new Uint8Array(
+    await (await fetch('/fixtures/stained_glass_grill_alpha.ktx2')).arrayBuffer(),
+  );
   const gltf = await new GLTFLoader({ device, ktx2Loader: ktxLoader }).parseAsync(makeGlb(ktxBytes));
   const gltfMesh = gltf.nodes[0];
   assert(gltfMesh?.isMesh && gltfMesh.material?.map?.isCompressedTexture,
