@@ -95,7 +95,14 @@ export class Material extends EventDispatcher {
     this.visible = true; this.toneMapped = true; this.userData = {};
     this._version = 0; this._needsUpdate = false; this.needsUpdate = true; Object.assign(this, parameters);
   }
-  setValues(values) { for (const [key, value] of Object.entries(values)) if (value !== undefined) this[key] = value; return this; }
+  setValues(values) {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) continue;
+      if (this[key]?.isColor && (typeof value === 'number' || typeof value === 'string')) this[key].set(value);
+      else this[key] = value;
+    }
+    return this;
+  }
   get needsUpdate() { return this._needsUpdate; } set needsUpdate(v) { if (v) { this._version++; this._needsUpdate = true; } }
   onBeforeCompile() {}
   dispose() { this.dispatchEvent({ type: 'dispose' }); }

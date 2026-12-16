@@ -116,6 +116,8 @@ function unwrap(res) {
 
 function normalizeTextureFormat(value) {
   const format = String(value ?? '').toLowerCase().replace(/[_\s-]/g, '');
+  if (format === 'd32float' || format === 'depth32float') return 'depth32float';
+  if (format === 'd32floats8uint' || format === 'depth32floatstencil8') return 'depth32float-stencil8';
   if (format === 'rgba32float') return 'rgba32float';
   if (format === 'rg32float') return 'rg32float';
   return value;
@@ -247,11 +249,60 @@ export function isNativeGpuSupported() {
 
 export class NativeGpuDevice {}
 
-export function requestNativeDevice() {
+export function requestNativeDevice(options = {}) {
   const raw = getRawGpu();
   const isNative = !!raw;
   const fallbackScopes = [];
   let lastCreatedShader = 0;
+  let boundCanvas = null;
+  let boundGl = null;
+  let auxiliaryCanvas = null;
+  let auxiliaryGl = null;
+
+  const drainCanvas = (gl) => {
+    if (!gl || gl.isContextLost?.() === true) return false;
+    try {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 0, 1, 1);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const destroyAuxiliaryCanvas = () => {
+    if (!auxiliaryCanvas) return;
+    try { auxiliaryCanvas.remove(); } catch {}
+    try { auxiliaryGl?.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {}
+    auxiliaryCanvas.width = 0; auxiliaryCanvas.height = 0;
+    auxiliaryCanvas = null; auxiliaryGl = null;
+  };
+  const ensureAuxiliaryCanvas = () => {
+    if (auxiliaryGl || typeof document === 'undefined' || !document.body ||
+        typeof document.createElement !== 'function') return auxiliaryGl;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64; canvas.height = 64;
+    canvas.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:64px;opacity:0.004;pointer-events:none;z-index:-2147483648';
+    document.body.appendChild(canvas);
+    auxiliaryCanvas = canvas;
+    auxiliaryGl = canvas.getContext('webgl2', { antialias: false });
+    device.setTargetCanvasSize?.(64, 64);
+    return auxiliaryGl;
+  };
+  const bindCanvas = (canvas) => {
+    if (!canvas || typeof canvas.getContext !== 'function') return false;
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
+    boundCanvas = canvas; boundGl = gl;
+    destroyAuxiliaryCanvas();
+    device.setTargetCanvasSize?.(Math.max(1, canvas.width || 1), Math.max(1, canvas.height || 1));
+    return !!gl;
+  };
+  const pumpFrame = () => {
+    const gl = (!boundCanvas ? ensureAuxiliaryCanvas() : boundGl);
+    return drainCanvas(gl);
+  };
 
   const device = {
     isNative,
@@ -266,6 +317,8 @@ export function requestNativeDevice() {
     get canvasDepth() { return raw ? raw.CANVAS_DEPTH : CANVAS_DEPTH_FALLBACK; },
     CANVAS_COLOR: raw ? raw.CANVAS_COLOR : CANVAS_COLOR_FALLBACK,
     CANVAS_DEPTH: raw ? raw.CANVAS_DEPTH : CANVAS_DEPTH_FALLBACK,
+    bindCanvas,
+    pumpFrame,
 
     reset() {
       return raw ? !!raw.reset() : false;
@@ -350,6 +403,14 @@ export function requestNativeDevice() {
         seq: 0, shaderHandle: 0, ok: true, warningCount: 0, message: '',
       };
       if (expected && Number(diag?.shaderHandle) !== expected) {
+        const reflection = raw?.getShaderReflection?.(expected);
+        if (reflection?.ok === true && Number(reflection.shaderHandle ?? expected) === Number(expected)) {
+          return { seq: 1, shaderHandle: expected, ok: true, warningCount: 0, message: '' };
+        }
+        if (reflection?.ok === false && reflection.failed === true) {
+          return { seq: 1, shaderHandle: expected, ok: false, warningCount: 0,
+            message: String(reflection.error || 'Shader compilation failed') };
+        }
         return {
           ...diag,
           ok: false,
@@ -359,6 +420,28 @@ export function requestNativeDevice() {
         };
       }
       return diag;
+    },
+
+    async waitForShader(shader, options = {}) {
+      const maxFrames = Math.max(1, Math.trunc(Number(options.maxFrames) || 240));
+      const label = String(options.label || 'Shader');
+      let lastDiagnostic = null;
+      for (let frame = 0; frame < maxFrames; frame++) {
+        const diagnostic = device.getLastShaderDiag(shader);
+        lastDiagnostic = diagnostic;
+        if (diagnostic?.ok === true && !diagnostic.staleDiagnostic) {
+          return { diagnostic, reflection: device.getShaderReflection(shader) };
+        }
+        if (diagnostic?.ok === false && !diagnostic.staleDiagnostic) {
+          const error = new Error(`${label} compilation failed: ${diagnostic.message || diagnostic.error || 'unknown DXC error'}`);
+          error.name = 'ShaderCompilationError'; error.diagnostic = diagnostic; throw error;
+        }
+        device.pumpFrame();
+        await new Promise((resolve) => typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0));
+      }
+      const error = new Error(`${label} compilation diagnostic timed out`);
+      error.name = 'ShaderCompilationError'; error.diagnostic = lastDiagnostic; throw error;
     },
 
     getShaderReflection(shader) {
@@ -774,6 +857,7 @@ export function requestNativeDevice() {
         (bytes, active) => raw.submitBinaryCommands(bytes, active));
       encoder.readbackBuffer(nativeBuffer, { offsetBytes: nativeOffset, dataBytes: nativeSize, requestId });
       if (!encoder.submit(true)) throw new Error('Native GPU rejected the readback command');
+      device.pumpFrame();
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const result = raw.getBufferReadback();
         if (result && Number(result.requestId) === requestId) {
@@ -786,6 +870,7 @@ export function requestNativeDevice() {
             return data;
           }
         }
+        device.pumpFrame();
         await new Promise((resolve) => setTimeout(resolve, intervalMs));
       }
       throw new Error(`Buffer readback request ${requestId} timed out`);
@@ -845,7 +930,7 @@ export function requestNativeDevice() {
       if (options.binary !== false) {
         const encoder = new BinaryCommandEncoder(
           (bytes, active) => raw?.submitBinaryCommands
-            ? !!raw.submitBinaryCommands(bytes, active)
+            ? device.submitBinaryCommands(bytes, active)
             : false);
         return encoder;
       }
@@ -1131,7 +1216,7 @@ export function requestNativeDevice() {
         },
         submit(active = true) {
           if (!raw) return false;
-          return !!raw.submitCommands(ops, !!active);
+          return device.submitCommands(ops, !!active);
         },
       };
       return enc;
@@ -1161,7 +1246,9 @@ export function requestNativeDevice() {
         if (Array.isArray(out.uavs)) out.uavs = out.uavs.map(unwrap);
         return out;
       });
-      return !!raw.submitCommands(normalized, !!active);
+      const accepted = !!raw.submitCommands(normalized, !!active);
+      if (accepted) device.pumpFrame();
+      return accepted;
     },
 
     submitBinaryCommands(commands, active = true) {
@@ -1171,11 +1258,14 @@ export function requestNativeDevice() {
       const isView =
         typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(commands);
       if (!isArrayBuffer && !isView) return false;
-      return !!raw.submitBinaryCommands(commands, !!active);
+      const accepted = !!raw.submitBinaryCommands(commands, !!active);
+      if (accepted) device.pumpFrame();
+      return accepted;
     },
   };
 
   Object.setPrototypeOf(device, NativeGpuDevice.prototype);
+  if (options.canvas) device.bindCanvas(options.canvas);
   return device;
 }
 

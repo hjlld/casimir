@@ -3,7 +3,7 @@ import {
 } from '@casimir-gpu/gpu';
 import { Material, Texture } from '../materials.mjs';
 import { StorageBuffer } from './StorageBuffer.mjs';
-import { macroPrelude, packUniforms, waitShaderDiagnostic } from './UniformPacker.mjs';
+import { macroPrelude, packUniforms, waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 
 function sourcePair(options) {
   if (options.vertexSource !== undefined || options.fragmentSource !== undefined) {
@@ -44,6 +44,14 @@ export class HLSLMaterial extends Material {
     const vertexReflection = device.getShaderReflection(vertexShader);
     const fragmentReflection = device.getShaderReflection(fragmentShader);
     const reflection = vertexReflection?.cbuffers?.length ? vertexReflection : fragmentReflection;
+    const reflectedInputs = Array.isArray(vertexReflection?.inputs) && vertexReflection.inputs.length
+      ? vertexReflection.inputs : null;
+    const matchedInputStreams = reflectedInputs
+      ? this.inputStreams.filter((stream) => reflectedInputs.some((input) => (
+        String(input.semanticName || '').toUpperCase() === String(stream.semanticName || '').toUpperCase() &&
+        Number(input.semanticIndex || 0) === Number(stream.semanticIndex || 0))))
+      : this.inputStreams;
+    const activeInputStreams = matchedInputStreams.map((stream, inputSlot) => ({ ...stream, inputSlot }));
     let uniformBuffer = null, uniformBytes = new Uint8Array(0);
     if (reflection?.cbuffers?.length) {
       const packed = packUniforms(reflection, this.uniforms, device, cache, this.cbufferName);
@@ -51,18 +59,25 @@ export class HLSLMaterial extends Material {
       uniformBuffer = device.createBuffer({ sizeBytes: packed.bytes.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${this.name || 'HLSLMaterial'} uniforms` });
       if (!uniformBuffer?.handle || !device.writeBuffer(uniformBuffer, 0, packed.bytes)) throw new Error('HLSLMaterial uniform buffer upload failed');
     }
+    const errorBefore = Number(device.getLastError?.()?.seq ?? 0);
     const pipeline = device.createGraphicsPipeline({
-      vertexShader, fragmentShader, inputStreams: this.inputStreams,
+      vertexShader, fragmentShader, inputStreams: activeInputStreams,
       cullMode: this.side === 0 ? CullMode.BACK : this.side === 1 ? CullMode.FRONT : CullMode.NONE,
       depthTest: this.depthTest ? 1 : 0, depthWrite: this.depthWrite ? 1 : 0,
       depthFunc: this.depthFunc ?? DepthFunc.LESS_EQUAL, blendMode: this.blending ?? BlendMode.OPAQUE,
       colorFormat: GpuTextureFormat.RGBA16_FLOAT,
       depthFormat: this.depthTest ? GpuTextureFormat.D32_FLOAT : GpuTextureFormat.INVALID,
     });
-    if (!pipeline?.handle) throw new Error(`HLSLMaterial pipeline creation failed: ${device.getLastError?.().message || ''}`);
+    await waitNextFrame(device);
+    const lastError = device.getLastError?.();
+    if (!pipeline?.handle || Number(lastError?.seq ?? 0) > errorBefore) {
+      const layout = activeInputStreams.map((stream) => `${stream.semanticName}${stream.semanticIndex}=${stream.format}/${stream.stride}`).join(',');
+      const signature = (vertexReflection?.inputs || []).map((input) => `${input.semanticName}${input.semanticIndex}:dxgi${input.dxgiFormat}/type${input.componentType}/mask${input.mask}`).join(',');
+      throw new Error(`HLSLMaterial pipeline creation failed: ${lastError?.message || ''}; inputs=[${layout}]; signature=[${signature}]`);
+    }
     this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this.needsUpdate = false;
     this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, pipeline, uniformBuffer, uniformBytes,
-      inputStreams: this.inputStreams.map((stream) => ({ ...stream })) };
+      inputStreams: activeInputStreams.map((stream) => ({ ...stream })) };
     return this._compiled;
   }
   bind(cbvHandles = []) { return { pipeline: this._pipeline, cbvHandles: this._uniformBuffer ? [this._uniformBuffer] : cbvHandles }; }

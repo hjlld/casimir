@@ -95,12 +95,13 @@ try {
   camera.position.set(0, 0, 3); camera.lookAt(new Vector3(0, 0, 0));
   await renderer.ready(scene);
   let renderError = null;
-  const draw = () => {
+  const renderOnce = () => {
     try { renderer.render(scene, camera); } catch (error) { renderError ||= String(error?.stack || error); }
-    requestAnimationFrame(draw);
   };
-  draw();
-  await frames(12);
+  for (let frame = 0; frame < 3; frame++) {
+    renderOnce();
+    await frames(1);
+  }
   const raw = await deformedPositions.readbackAsync();
   const values = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
   const expected = [[-0.32,-0.35], [0.32,-0.35], [0,0.30]];
@@ -108,6 +109,12 @@ try {
   for (let i = 0; i < expected.length; i++) for (let c = 0; c < 2; c++) {
     if (Math.abs(values[i * 4 + c] - expected[i][c]) > 1e-5) mismatches++;
   }
+  const draw = () => {
+    renderOnce();
+    requestAnimationFrame(draw);
+  };
+  draw();
+  await frames(4);
   const inspection = renderer.renderGraph.inspect();
   const passNames = inspection.lastRecorded.map((pass) => pass.name);
   const graphPasses = passNames.includes('AsyncPositionUpdate') && passNames.includes('OpaqueForwardPass') &&
@@ -117,7 +124,7 @@ try {
   const timings = inspection.timings;
   const lastError = device.getLastError();
   window.__s2Result = { running: false,
-    pass: mismatches === 0 && graphPasses && asyncPass?.asyncCompute === true && fenceValue > 1 && !renderError && lastError.seq === 0,
+    pass: mismatches === 0 && graphPasses && asyncPass?.asyncCompute === true && fenceValue >= 3 && !renderError && lastError.seq === 0,
     storage: { mismatches, values: Array.from(values) },
     graph: { passNames, graphPasses, asyncCompute: asyncPass?.asyncCompute === true, fenceValue, timings },
     renderer: { backend: renderer.backend, renderCalls: renderer.info.render.calls,

@@ -1,6 +1,13 @@
 export type Handle = number;
 export type NumericArray = number[] | Float32Array | Int32Array | Uint32Array;
 export type Backend = 'd3d12' | 'vulkan' | 'metal' | 'unsupported';
+export interface CanvasTarget {
+  width: number;
+  height: number;
+  style?: { cssText?: string };
+  getContext(contextId: string, options?: Record<string, unknown>): unknown;
+  remove?(): void;
+}
 export type TextureFormat =
   | 'rgba8unorm' | 'rgba8unorm-srgb' | 'bgra8unorm'
   | 'rgba16float' | 'rgba32float' | 'r32float' | 'rg16float' | 'rg32float'
@@ -148,6 +155,12 @@ export interface NativeGpuDevice {
   readonly backend: Backend;
   readonly canvasColor: Handle;
   readonly canvasDepth: Handle;
+  bindCanvas(canvas: CanvasTarget | null): boolean;
+  pumpFrame(): boolean;
+  waitForShader(shader: ResourceRef<ShaderResource>, options?: {
+    maxFrames?: number;
+    label?: string;
+  }): Promise<{ diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null }>;
   reset(): boolean;
   getResetGeneration(): number;
   getAdapterInfo(): Record<string, unknown>;
@@ -322,5 +335,5 @@ export class BinaryCommandEncoder {
 
 export function isNativeGpuSupported(): boolean;
 export const NativeGpuDevice: { readonly prototype: NativeGpuDevice };
-export function requestNativeDevice(): NativeGpuDevice;
+export function requestNativeDevice(options?: { canvas?: CanvasTarget | null }): NativeGpuDevice;
 export default requestNativeDevice;

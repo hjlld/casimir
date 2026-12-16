@@ -1,6 +1,16 @@
 import { CBufferPacker } from '@casimir-gpu/gpu';
 
+export function waitNextFrame(device) {
+  device?.pumpFrame?.();
+  return new Promise((resolve) => typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0));
+}
+
 export async function waitShaderDiagnostic(device, shader, label = 'shader') {
+  if (typeof device?.waitForShader === 'function') {
+    const result = await device.waitForShader(shader, { label });
+    return result.diagnostic;
+  }
   for (let attempt = 0; attempt < 240; attempt++) {
     const diagnostic = device.getLastShaderDiag(shader);
     if (diagnostic && Number(diagnostic.shaderHandle) === Number(shader?.handle) && !diagnostic.staleDiagnostic) {

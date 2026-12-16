@@ -57,7 +57,7 @@ function readBmp(file) {
   };
   return { width, height, bits, nonBlackRatio: nonBlack / count, meanRgb: mean,
     stdRgb: squares.map((v, k) => Math.sqrt(Math.max(0, v / count - mean[k] ** 2))),
-    regions: { background: region(8, 8, 48, 48), custom: region(100, 320, 155, 375), standard: region(395, 200, 455, 255) } };
+    regions: { background: region(8, 8, 48, 48), custom: region(100, 110, 150, 155), standard: region(355, 240, 385, 265) } };
 }
 
 const imports = { '@casimir-gpu/gpu': '/open_sdk/packages/gpu/index.mjs',

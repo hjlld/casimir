@@ -25,7 +25,7 @@ async function waitShaderDiagnostic(device, shader, label) {
 }
 
 async function renderAndReflect() {
-  const device = requestNativeDevice();
+  const device = requestNativeDevice({ canvas: document.getElementById('c') });
   activeDevice = device;
   assert(device.isNative, 'native GPU unavailable');
   const common = `cbuffer Params : register(b0) { float scale; float3 tintColor; };
@@ -164,7 +164,7 @@ async function renderAndReflect() {
 }
 
 async function asyncTimeline() {
-  const device = requestNativeDevice();
+  const device = requestNativeDevice({ canvas: document.getElementById('c') });
   activeDevice = device;
   const bindlessShader = `
     cbuffer Root : register(b0) { uint sourceIndex; uint destinationIndex; };

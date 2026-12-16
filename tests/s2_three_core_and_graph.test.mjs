@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BinaryCommandEncoder, DepthFunc, GpuTextureFormat, VertexFormat,
+  BinaryCommandEncoder, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
 import { BuiltinPipelines, builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
+import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
 import {
-  ComputePass, DataTexture, Euler, Group, HLSLMaterial, InstancedMesh, Layers, Matrix4,
+  BufferGeometry, ComputePass, DataTexture, Euler, Group, HLSLMaterial, InstancedMesh, Layers, Matrix4,
   Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RenderGraph,
   Scene, StorageBuffer, Texture, Vector3, Float32BufferAttribute,
 } from '@casimir-gpu/three';
@@ -29,12 +30,21 @@ test('CPU math, hierarchy, camera projection and duck flags', () => {
   const decom = { position: new Vector3(), quaternion: new Quaternion(), scale: new Vector3() };
   matrix.decompose(decom.position, decom.quaternion, decom.scale);
   close(decom.position.x, 1); close(decom.scale.x, 2);
+  const packedMatrix = new Float32Array(16);
+  assert.equal(matrix.toArray(packedMatrix), packedMatrix);
+  close(packedMatrix[12], 1); close(packedMatrix[13], 2); close(packedMatrix[14], 3);
+  const perspective = new Matrix4().makePerspective(Math.PI / 2, 1, 0.1, 10);
+  close(perspective.elements[10], (10 + 0.1) / (0.1 - 10));
+  close(perspective.elements[11], -1);
+  close(perspective.elements[14], (2 * 10 * 0.1) / (0.1 - 10));
+  close(perspective.elements[15], 0);
   assert.ok(decom.quaternion.angleTo(rotation) < 1e-6);
   const euler = new Euler().setFromQuaternion(rotation);
   close(euler.x, 0); close(euler.y, half); close(euler.z, 0); assert.equal(euler.order, 'XYZ');
 
   const scene = new Scene(); const group = new Group(); const mesh = new Mesh();
   const material = new MeshStandardMaterial({ color: 0xff0000 });
+  close(material.color.r, 1); close(material.color.g, 0); close(material.color.b, 0);
   mesh.material = material; mesh.position.set(2, 0, 0); group.add(mesh); scene.add(group);
   scene.rotation.set(0, half, 0); scene.updateMatrixWorld();
   const world = mesh.getWorldPosition();
@@ -44,7 +54,29 @@ test('CPU math, hierarchy, camera projection and duck flags', () => {
   assert.equal(group.layers.set(2).test(mesh.layers), false);
   const camera = new PerspectiveCamera(60, 1.5, 0.1, 100);
   assert.ok(Number.isFinite(camera.projectionMatrixInverse.elements[15]));
+  close(camera.projectionMatrix.elements[5], 1 / Math.tan(Math.PI / 6));
   assert.equal(new Layers().set(4).mask, 1 << 4);
+});
+
+test('resource cache pads sub-dword index uploads to D3D12 copy alignment', () => {
+  const creates = [], writes = [];
+  let handle = 0;
+  const device = {
+    createBuffer(desc) { creates.push(desc); return { handle: ++handle }; },
+    writeBuffer(buffer, offset, data) { writes.push({ buffer, offset, data: data.slice() }); return true; },
+    destroy() { return true; },
+  };
+  const cache = new GpuResourceCache(device);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 0, 1, 0], 3));
+  geometry.setIndex([0, 1, 2]);
+  cache.getGeometry(geometry);
+  const indexCreate = creates.find((desc) => desc.label === 'indices');
+  const indexWrite = writes.find((entry) => entry.data.byteLength === 8);
+  assert.equal(indexCreate.sizeBytes, 8);
+  assert.ok(indexWrite);
+  assert.deepEqual(Array.from(indexWrite.data), [0, 0, 1, 0, 2, 0, 0, 0]);
+  cache.dispose();
 });
 
 test('RenderGraph topo ordering, transient lifetime and async queue timeline', () => {
@@ -134,10 +166,18 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
     assert.equal(description.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
     assert.equal(description.depthFormat, GpuTextureFormat.D32_FLOAT);
     assert.equal(description.depthFunc, DepthFunc.LESS_EQUAL);
+    assert.equal(description.cullMode, CullMode.FRONT);
   }
   assert.equal(float4Physical.flags & 1, 0, 'missing vertex color must be explicit');
   assert.equal(float4Physical.flags & 2, 2);
-  assert.ok(shaderSources.some((source) => source.includes('BUILTIN_POSITION_FLOAT4') && source.includes('flags & 1u')));
+  const physicalVs = shaderSources.find((source) => source.includes('#define BUILTIN_HAS_NORMAL 1'));
+  assert.ok(physicalVs?.includes('#define BUILTIN_POSITION_FLOAT4 1'));
+  assert.ok(physicalVs.includes('#if defined(BUILTIN_HAS_COLOR)') && physicalVs.includes('float4 inputColor = float4(1.0f'));
+  assert.doesNotMatch(physicalVs, /#define BUILTIN_HAS_(UV|COLOR|SKIN) 1/);
+  const positionOnlyVs = shaderSources.filter((source) => source.includes('VertexOutput VSMain'))
+    .find((source) => !source.includes('#define BUILTIN_HAS_NORMAL 1'));
+  assert.ok(positionOnlyVs && !/#define BUILTIN_HAS_(NORMAL|UV|COLOR|SKIN) 1/.test(positionOnlyVs));
+  assert.ok(positionOnlyVs.includes('float3 localNormal = float3(0.0f, 0.0f, 1.0f)'));
   assert.notEqual(pipelines.pipeline(float4Physical, 'standard'), pipelines.pipeline(float3PositionOnly, 'standard'));
   const positionOnly = pipelineDescriptions.slice(3);
   assert.equal(positionOnly.length, 3);
@@ -164,7 +204,9 @@ test('HLSL material packs reflected mixed types and bindless resource indices', 
     isNative: true, getLastError: () => ({ message: '' }),
     createShaderModule({ source, target }) {
       const handle = ++nextShader; shaderDiagnostics.set(handle, { ok: true, shaderHandle: handle, message: '' });
-      reflections.set(handle, { ok: true, cbuffers: target.startsWith('ps_') ? [] : [{ name: 'Params', bindPoint: 0, sizeBytes: 112, vars }], resources: [] });
+      reflections.set(handle, { ok: true, inputs: target.startsWith('vs_')
+        ? [{ semanticName: 'POSITION', semanticIndex: 0 }] : [],
+      cbuffers: target.startsWith('ps_') ? [] : [{ name: 'Params', bindPoint: 0, sizeBytes: 112, vars }], resources: [] });
       this.lastSource = source; return { handle };
     },
     getLastShaderDiag(shader) { return shaderDiagnostics.get(shader.handle); },
@@ -189,7 +231,7 @@ test('HLSL material packs reflected mixed types and bindless resource indices', 
   assert.equal(view.getUint32(16, true), 1); assert.equal(view.getInt32(20, true), -7);
   assert.equal(view.getUint32(24, true), 901); assert.equal(view.getUint32(28, true), 702);
   close(view.getFloat32(32, true), 1); close(view.getFloat32(92, true), 1);
-  assert.deepEqual(compiled.inputStreams.map((stream) => stream.format), [VertexFormat.FLOAT3, VertexFormat.FLOAT3, VertexFormat.FLOAT2]);
+  assert.deepEqual(compiled.inputStreams.map((stream) => stream.format), [VertexFormat.FLOAT3]);
   assert.equal(pipelineDescription.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
   assert.equal(pipelineDescription.depthFunc, DepthFunc.LESS_EQUAL);
   assert.equal(compiled.pipeline.handle, 60); material.dispose(); storage.dispose();

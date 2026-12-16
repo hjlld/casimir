@@ -216,7 +216,7 @@ export class Matrix4 {
   makeTranslation(x,y,z) { return this.set(1,0,0,x,0,1,0,y,0,0,1,z,0,0,0,1); }
   makeScale(x,y,z) { return this.set(x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1); }
   makeRotationFromQuaternion(q) { return this.compose(new Vector3(), q, new Vector3(1,1,1)); }
-  makePerspective(fov, aspect, near, far) { const t=1/Math.tan(fov/2), nf=1/(near-far); return this.set(t/aspect,0,0,0,0,t,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0); }
+  makePerspective(fov, aspect, near, far) { const t=1/Math.tan(fov/2), nf=1/(near-far); return this.set(t/aspect,0,0,0,0,t,0,0,0,0,(far+near)*nf,2*far*near*nf,0,0,-1,0); }
   makeOrthographic(l,r,t,b,n,f) { const w=1/(r-l),h=1/(t-b),p=1/(f-n); return this.set(2*w,0,0,-(r+l)*w,0,2*h,0,-(t+b)*h,0,0,-2*p,-(f+n)*p,0,0,0,1); }
   lookAt(eye,target,up) { const z=eye.clone().sub(target).normalize(),x=up.clone().cross(z).normalize(),y=z.clone().cross(x); return this.set(x.x,y.x,z.x,eye.x,x.y,y.y,z.y,eye.y,x.z,y.z,z.z,eye.z,0,0,0,1); }
   determinant() {
@@ -256,7 +256,8 @@ export class Matrix4 {
   transpose() { const e=this.elements; return this.set(e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14],e[3],e[7],e[11],e[15]); }
   extractRotation(m) { const e=m.elements,sx=1/(Math.hypot(e[0],e[1],e[2])||1),sy=1/(Math.hypot(e[4],e[5],e[6])||1),sz=1/(Math.hypot(e[8],e[9],e[10])||1); return this.set(e[0]*sx,e[1]*sx,e[2]*sx,0,e[4]*sy,e[5]*sy,e[6]*sy,0,e[8]*sz,e[9]*sz,e[10]*sz,0,0,0,0,1); }
   setPosition(x,y=0,z=0) { const e=this.elements; if(x.isVector3){e[12]=x.x;e[13]=x.y;e[14]=x.z;}else{e[12]=x;e[13]=y;e[14]=z;} return this; }
-  fromArray(a,o=0) { this.elements=a.slice(o,o+16); return this; } toArray(a=[],o=0) { a.splice(o,16,...this.elements); return a; }
+  fromArray(a,o=0) { this.elements=a.slice(o,o+16); return this; }
+  toArray(a=[],o=0) { for(let i=0;i<16;i++)a[o+i]=this.elements[i]; return a; }
 }
 
 export class Color {

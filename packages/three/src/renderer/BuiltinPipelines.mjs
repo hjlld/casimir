@@ -1,7 +1,7 @@
 import {
   BlendMode, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
-import { waitShaderDiagnostic } from './UniformPacker.mjs';
+import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 
 const VERTEX_FLAGS = Object.freeze({
   HAS_VERTEX_COLOR: 1, HAS_NORMAL: 2, HAS_UV: 4, HAS_SKIN: 8,
@@ -77,15 +77,23 @@ struct VertexInput {
   #else
   float3 position : POSITION;
   #endif
+  #if defined(BUILTIN_HAS_NORMAL)
   float3 normal : NORMAL;
+  #endif
+  #if defined(BUILTIN_HAS_UV)
   float2 uv : TEXCOORD0;
+  #endif
+  #if defined(BUILTIN_HAS_COLOR)
   #if defined(BUILTIN_COLOR_FLOAT3)
   float3 color : COLOR0;
   #else
   float4 color : COLOR0;
   #endif
+  #endif
+  #if defined(BUILTIN_HAS_SKIN)
   uint4 blendIndices : BLENDINDICES0;
   float4 blendWeights : BLENDWEIGHTS0;
+  #endif
 };
 struct VertexOutput {
   float4 position : SV_POSITION;
@@ -100,9 +108,13 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
   #else
   float4 local = float4(input.position, 1.0f);
   #endif
-  float3 localNormal = (flags & 2u) != 0u ? input.normal : float3(0.0f, 0.0f, 1.0f);
+  float3 localNormal = float3(0.0f, 0.0f, 1.0f);
+  #if defined(BUILTIN_HAS_NORMAL)
+  localNormal = input.normal;
+  #endif
   uint skinIndex = (uint)materialParams.z;
-  if (skinIndex != 0u && (flags & 8u) != 0u) {
+  #if defined(BUILTIN_HAS_SKIN)
+  if (skinIndex != 0u) {
     StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(skinIndex)];
     float4 skinned = float4(0.0f, 0.0f, 0.0f, 0.0f);
     float4 skinnedNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -115,6 +127,7 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
     local = float4(skinned.xyz, local.w);
     localNormal = skinnedNormal.xyz;
   }
+  #endif
   float4x4 world = model;
   uint instanceIndex = (uint)materialParams.w;
   if (instanceIndex != 0u) {
@@ -126,13 +139,20 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
   output.position = mul(viewProj, worldPosition);
   output.worldPosition = worldPosition.xyz;
   output.worldNormal = normalize(mul((float3x3)world, localNormal));
-  output.uv = input.uv;
-  #if defined(BUILTIN_COLOR_FLOAT3)
-  float4 inputColor = float4(input.color, 1.0f);
-  #else
-  float4 inputColor = input.color;
+  float2 localUv = float2(0.0f, 0.0f);
+  #if defined(BUILTIN_HAS_UV)
+  localUv = input.uv;
   #endif
-  output.color = (flags & 1u) != 0u ? inputColor : float4(1.0f, 1.0f, 1.0f, 1.0f);
+  float4 inputColor = float4(1.0f, 1.0f, 1.0f, 1.0f);
+  #if defined(BUILTIN_HAS_COLOR)
+  #if defined(BUILTIN_COLOR_FLOAT3)
+  inputColor = float4(input.color, 1.0f);
+  #else
+  inputColor = input.color;
+  #endif
+  #endif
+  output.uv = localUv;
+  output.color = inputColor;
   return output;
 }
 `;
@@ -223,14 +243,19 @@ export class BuiltinPipelines {
     return { shader, reflection: this.device.getShaderReflection(shader) };
   }
   async _pipeline(vs, fs, variant, state, label) {
+    const errorBefore = Number(this.device.getLastError?.()?.seq ?? 0);
     const pipeline = this.device.createGraphicsPipeline({
       vertexShader: vs.shader, fragmentShader: fs.shader,
       inputStreams: variant.streams.map(({ attributeName: _attributeName, ...stream }) => stream),
       colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
       depthTest: 1, depthWrite: 1, depthFunc: DepthFunc.LESS_EQUAL,
-      cullMode: CullMode.BACK, blendMode: state.blendMode ?? BlendMode.OPAQUE,
+      cullMode: CullMode.FRONT, blendMode: state.blendMode ?? BlendMode.OPAQUE,
     });
-    if (!pipeline?.handle) throw new Error(`Builtin pipeline creation failed: ${label}`);
+    await waitNextFrame(this.device);
+    const lastError = this.device.getLastError?.();
+    if (!pipeline?.handle || Number(lastError?.seq ?? 0) > errorBefore) {
+      throw new Error(`Builtin pipeline creation failed: ${label}${lastError?.message ? `: ${lastError.message}` : ''}`);
+    }
     return pipeline;
   }
   async compile(variants = []) {
@@ -250,7 +275,11 @@ export class BuiltinPipelines {
     if (this._variantPromises.has(variant.key)) return this._variantPromises.get(variant.key);
     const promise = (async () => {
       const defines = `${variant.positionFloat4 ? '#define BUILTIN_POSITION_FLOAT4 1\n' : ''}` +
-        `${variant.colorFloat3 ? '#define BUILTIN_COLOR_FLOAT3 1\n' : ''}`;
+        `${variant.colorFloat3 ? '#define BUILTIN_COLOR_FLOAT3 1\n' : ''}` +
+        `${variant.flags & VERTEX_FLAGS.HAS_NORMAL ? '#define BUILTIN_HAS_NORMAL 1\n' : ''}` +
+        `${variant.flags & VERTEX_FLAGS.HAS_UV ? '#define BUILTIN_HAS_UV 1\n' : ''}` +
+        `${variant.flags & VERTEX_FLAGS.HAS_VERTEX_COLOR ? '#define BUILTIN_HAS_COLOR 1\n' : ''}` +
+        `${variant.flags & VERTEX_FLAGS.HAS_SKIN ? '#define BUILTIN_HAS_SKIN 1\n' : ''}`;
       const vs = await this._shader(defines + COMMON, 'vertex', 'VSMain', 'Builtin vertex');
       const pipelines = {
         basic: await this._pipeline(vs, compiled.basic, variant, { blendMode: BlendMode.OPAQUE }, 'Basic'),

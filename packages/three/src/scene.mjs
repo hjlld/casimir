@@ -112,7 +112,7 @@ export class PerspectiveCamera extends Camera {
     this.near = near; this.far = far; this.zoom = 1; this.focus = 10; this.filmGauge = 35; this.filmOffset = 0;
     this.view = null; this.updateProjectionMatrix();
   }
-  updateProjectionMatrix() { this.projectionMatrix.makePerspective(this.fov * Math.PI / 360 / this.zoom, this.aspect, this.near, this.far); this.projectionMatrixInverse.copy(this.projectionMatrix).invert(); return this; }
+  updateProjectionMatrix() { this.projectionMatrix.makePerspective(this.fov * Math.PI / 180 / this.zoom, this.aspect, this.near, this.far); this.projectionMatrixInverse.copy(this.projectionMatrix).invert(); return this; }
   setViewOffset(fullWidth, fullHeight, x, y, width, height) { this.aspect = fullWidth / fullHeight; this.view = { enabled: true, fullWidth, fullHeight, offsetX: x, offsetY: y, width, height }; this.updateProjectionMatrix(); }
   clearViewOffset() { this.view = null; this.updateProjectionMatrix(); }
   getEffectiveFOV() { return 360 / Math.PI * Math.atan(Math.tan(this.fov * Math.PI / 360) / this.zoom); }

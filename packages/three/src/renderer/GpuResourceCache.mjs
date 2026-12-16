@@ -31,10 +31,20 @@ export class GpuResourceCache {
     this.info = { geometries: 0, textures: 0, buffers: 0, pipelines: 0 };
   }
   _buffer(desc, data) {
-    const resource = this.device.createBuffer(desc);
+    const requestedBytes = Math.max(1, Math.trunc(Number(desc.sizeBytes) || 0));
+    const uploadBytes = Math.ceil(requestedBytes / 4) * 4;
+    const resource = this.device.createBuffer({ ...desc, sizeBytes: uploadBytes });
     if (!resource?.handle) throw new Error(`GpuResourceCache failed to create ${desc.label || 'buffer'}`);
     this.info.buffers++;
-    if (data && !this.device.writeBuffer(resource, 0, data)) { this.device.destroy(resource); this.info.buffers--; throw new Error(`GpuResourceCache failed to upload ${desc.label || 'buffer'}`); }
+    if (data) {
+      const bytes = data instanceof Uint8Array ? data : bytesOf(data);
+      const padded = bytes.byteLength % 4 ? new Uint8Array(Math.ceil(bytes.byteLength / 4) * 4) : bytes;
+      if (padded !== bytes) padded.set(bytes);
+      if (!this.device.writeBuffer(resource, 0, padded)) {
+        this.device.destroy(resource); this.info.buffers--;
+        throw new Error(`GpuResourceCache failed to upload ${desc.label || 'buffer'}`);
+      }
+    }
     return resource;
   }
   getGeometry(owner) {

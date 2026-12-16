@@ -24,10 +24,9 @@ function isForwardObject(object) {
 }
 export class NativeRenderer {
   constructor(options = {}) {
-    this.domElement = options.canvas ?? null; this.device = options.device ?? requestNativeDevice();
-    if (this.domElement && typeof this.domElement.getContext === 'function') {
-      this.domElement.getContext('webgl2', { antialias: false });
-    }
+    this.domElement = options.canvas ?? null;
+    this.device = options.device ?? requestNativeDevice({ canvas: this.domElement });
+    if (options.device && this.domElement) this.device.bindCanvas?.(this.domElement);
     this.isNative = this.device?.isNative === true;
     this.backend = this.device?.backend ?? 'unsupported';
     this.pixelRatio = Math.max(Number(options.pixelRatio) || 1, 0.01);
@@ -48,7 +47,7 @@ export class NativeRenderer {
     this.renderGraph.addPass({ id: 'CompositePass', name: 'CompositePass', dependencies: ['TransparentForwardPass'], callback: (encoder) => {
       if (this._frameTarget) encoder.compositeToCanvas({ source: this._frameTarget, mode: this.compositeMode, opacity: 1 });
     } });
-    this.setPixelRatio(this.pixelRatio); this.setSize(this.width, this.height, false);
+    this.setSize(this.width, this.height, false);
   }
   setPixelRatio(pixelRatio) { this.pixelRatio = Math.max(Number(pixelRatio) || 1, 0.01); this.setSize(this.width, this.height, false); return this; }
   setSize(width, height, updateStyle = true) {
@@ -63,7 +62,7 @@ export class NativeRenderer {
       this._depthTarget && this.device.destroy(this._depthTarget);
       this._frameTarget = this.device.createTexture({ width: physicalWidth, height: physicalHeight, format: 'rgba16float',
         usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED, label: 'NativeRenderer frame' });
-      this._depthTarget = this.device.createTexture({ width: physicalWidth, height: physicalHeight, format: 'd32float',
+      this._depthTarget = this.device.createTexture({ width: physicalWidth, height: physicalHeight, format: 'depth32float',
         usage: TextureUsage.DEPTH_STENCIL, label: 'NativeRenderer depth' });
       if (!this._frameTarget?.handle) throw new Error('NativeRenderer failed to allocate its frame target');
     }
@@ -101,7 +100,7 @@ export class NativeRenderer {
     const encoder = this.device.createCommandEncoder();
     const lights = this._createLights(scene);
     this.info.render.calls = 0; this.info.render.triangles = 0;
-    this._currentFrame = { objects, camera, lights: lights || { count: 0, srvIndex: 0 } };
+    this._currentFrame = { objects, camera, scene, lights: lights || { count: 0, srvIndex: 0 } };
     this.renderGraph.record(encoder, { objects, camera, scene, frameTarget: this._frameTarget, lights });
     this._currentFrame = null;
     if (!encoder.submit(true)) { lights && this.device.destroy(lights); throw new Error('NativeRenderer command submission failed'); }
@@ -180,7 +179,8 @@ export class NativeRenderer {
       const projection = camera.projectionMatrix.clone();
       const clip = projection.elements;
       for (let column = 0; column < 4; column++) {
-        const zIndex = column * 4 + 2, wIndex = column * 4 + 3;
+        const yIndex = column * 4 + 1, zIndex = column * 4 + 2, wIndex = column * 4 + 3;
+        clip[yIndex] = -clip[yIndex];
         clip[zIndex] = 0.5 * (clip[zIndex] + clip[wIndex]);
       }
       const viewProj = projection.multiply(camera.matrixWorldInverse);
