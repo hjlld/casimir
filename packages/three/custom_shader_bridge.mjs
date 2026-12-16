@@ -1346,7 +1346,7 @@ export class CustomShaderBridge {
     this._geometry = new WeakMap();
     this._webgpuRuntime = new WeakMap();
     this._boneTextures = new WeakMap();
-    this._lastNodeFrameId = -1;
+    this._nodeFrameUpdatedObjects = new WeakMap();
     this._modelViewScratch = new Float32Array(16);
     this._normalScratch = new Float32Array(9);
     this._callbackCache = new WeakMap();
@@ -1984,6 +1984,23 @@ export class CustomShaderBridge {
     return materialFallback;
   }
 
+  _invalidateChangedWebGpuRecord(material, object) {
+    const record = this._materials.get(material);
+    if (!record?.webgpu) return record;
+    const versionChanged =
+      Number(material.version || 0) !== Number(record.materialVersion || 0);
+    const liveCode =
+      this._findRenderObject(object, material)?.pipeline
+        ?.fragmentProgram?.code;
+    const sourceChanged = liveCode != null &&
+      liveCode !== record.fragmentProgramCode;
+    if (versionChanged || sourceChanged) {
+      this._materials.delete(material);
+      return null;
+    }
+    return record;
+  }
+
   compile(material, geometry, object = null, camera = null, scene = null) {
     const existing = this._materials.get(material);
     if (existing?.ready) return Promise.resolve(existing);
@@ -2032,6 +2049,8 @@ export class CustomShaderBridge {
             renderObject.pipeline.vertexProgram.code;
           const fragmentCode =
             renderObject.pipeline.fragmentProgram.code;
+          record.materialVersion = Number(material.version || 0);
+          record.fragmentProgramCode = fragmentCode;
           normalized = normalizeWgslForD3d12(vertexCode, fragmentCode, {
             reversedDepthBuffer: false,
           });
@@ -2401,6 +2420,7 @@ export class CustomShaderBridge {
       uniformOffsets,
       srvTextures,
       samplerModes,
+      blendMode: record.state.blendMode,
     };
   }
 
@@ -2425,22 +2445,30 @@ export class CustomShaderBridge {
     const nodes = this.sourceRenderer?._nodes;
     const nodeFrame = nodes?.nodeFrame;
     if (!nodes || !nodeFrame) return false;
-    const frameId = Number(this.renderer?._frameIndex ?? 0);
-    if (this._lastNodeFrameId !== frameId) {
+    const batchToken = this.renderer?._frameBatch ?? null;
+    let updatedObjects = batchToken
+      ? this._nodeFrameUpdatedObjects.get(batchToken)
+      : null;
+    if (!updatedObjects) {
+      updatedObjects = new WeakSet();
+      if (batchToken) {
+        this._nodeFrameUpdatedObjects.set(batchToken, updatedObjects);
+      }
       nodeFrame.renderer = this.sourceRenderer;
       nodeFrame.scene = renderObject.scene;
       nodeFrame.camera = camera;
       nodeFrame.renderId = Number(nodeFrame.renderId || 0) + 1;
       if (typeof nodeFrame.update === 'function') nodeFrame.update();
-      this._lastNodeFrameId = frameId;
     }
     nodeFrame.renderer = this.sourceRenderer;
     nodeFrame.scene = renderObject.scene;
     nodeFrame.object = object;
     nodeFrame.material = renderObject.material || material;
     nodeFrame.camera = camera;
-    if (typeof nodes.updateBefore === 'function') {
+    if (typeof nodes.updateBefore === 'function' &&
+        !updatedObjects.has(renderObject)) {
       nodes.updateBefore(renderObject);
+      updatedObjects.add(renderObject);
     }
     if (typeof nodes.updateForRender === 'function') {
       nodes.updateForRender(renderObject);
@@ -2606,6 +2634,9 @@ export class CustomShaderBridge {
         return null;
       }
       if (binding.isSampledTexture || binding.texture?.isTexture) {
+        try {
+          binding.update?.();
+        } catch {}
         const texture = binding.texture;
         const upload = this.resolveTexture(texture);
         if (!upload?.gpuTexture) {
@@ -2697,7 +2728,7 @@ export class CustomShaderBridge {
       const object = requests[index];
       const material = requests[index + 1];
       const geometry = object?.geometry;
-      let record = this._materials.get(material);
+      let record = this._invalidateChangedWebGpuRecord(material, object);
       if (!record && geometry) {
         this.compile(material, geometry, object, camera, scene);
         continue;
@@ -3009,6 +3040,7 @@ export class CustomShaderBridge {
         samplerModes: group.template.samplerModes.slice(),
         renderOrder: group.renderOrder,
         transparent: group.transparent,
+        blendMode: template.blendMode,
         outputEncodingMode: group.template.outputEncodingMode,
         onBeforeCompile: group.template.onBeforeCompile,
         colorFormat: targetColorFormat,
@@ -3056,7 +3088,7 @@ export class CustomShaderBridge {
   }
 
   beginDraw(material, object, camera, options = {}) {
-    let record = this._materials.get(material);
+    let record = this._invalidateChangedWebGpuRecord(material, object);
     const geometry = object?.geometry;
     if (!record && geometry) {
       this.compile(material, geometry, object);
@@ -3253,6 +3285,7 @@ export class CustomShaderBridge {
       samplerModes,
       renderOrder: Number(material.renderOrder ?? object.renderOrder ?? 0),
       transparent: material.transparent === true,
+      blendMode: template.blendMode ?? record.state.blendMode,
       outputEncodingMode,
       onBeforeCompile,
       colorFormat: targetColorFormat,

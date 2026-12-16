@@ -966,6 +966,7 @@ function packMetallicAo(metallic, ao) {
 export class StandardTextureUploadCache {
   constructor(gpu, options = {}) {
     this.gpu = gpu;
+    this._sourceRenderer = options.sourceRenderer ?? null;
     this._onUnsupportedFeature =
       typeof options.onUnsupportedFeature === 'function'
         ? options.onUnsupportedFeature
@@ -987,6 +988,8 @@ export class StandardTextureUploadCache {
     this._compressedRecords = new WeakMap();
     this._cubeUploads = new WeakMap();
     this._rawTranscodes = new WeakMap();
+    this._importedWebGpuTextures = new WeakMap();
+    this._importedWebGpuHandles = new Set();
     this._pendingTextureStripes = [];
     this._ownedTextures = new Set();
     this._loadObservers = new WeakMap();
@@ -1943,6 +1946,50 @@ export class StandardTextureUploadCache {
         external: true,
       };
     }
+    if (this._sourceRenderer?.backend?.isWebGPUBackend === true &&
+        typeof this.gpu?.importWebGPUTexture === 'function' &&
+        (texture.isRenderTargetTexture === true ||
+         texture.isStorageTexture === true ||
+         texture.isDepthTexture === true ||
+         texture.isFramebufferTexture === true ||
+         (!texture.image && !texture.source?.data &&
+          !texture.mipmaps?.length))) {
+      let backendTex = null;
+      try {
+        backendTex =
+          this._sourceRenderer.backend.get?.(texture)?.texture ?? null;
+      } catch {}
+      if (backendTex) {
+        let cached = this._importedWebGpuTextures.get(texture);
+        if (!cached || cached.backendTex !== backendTex) {
+          if (cached) {
+            this._importedWebGpuHandles.delete(cached.handle);
+            this.gpu.destroy?.(cached.handle);
+          }
+          const resource = this.gpu.importWebGPUTexture(backendTex);
+          const srv = resource
+            ? Number(this.gpu.getDescriptorIndex(resource, 'srv')) >>> 0
+            : 0;
+          if (!resource || !srv) {
+            if (resource) this.gpu.destroy?.(resource);
+            this._importedWebGpuTextures.delete(texture);
+            return null;
+          }
+          const handle = Number(resource);
+          cached = { backendTex, resource, handle, srv };
+          this._importedWebGpuTextures.set(texture, cached);
+          this._importedWebGpuHandles.add(handle);
+        }
+        return {
+          gpuTexture: cached.resource,
+          srv: cached.srv,
+          width: Math.max(1, Number(backendTex.width) || 1),
+          height: Math.max(1, Number(backendTex.height) || 1),
+          version: `webgpu-import:${cached.handle}`,
+          external: true,
+        };
+      }
+    }
     if (isKtx2Data(texture.image?.data ?? texture.source?.data?.data) &&
         (!texture.isCompressedTexture ||
          !COMPRESSED_FORMATS.has(Number(texture.format)))) {
@@ -2423,6 +2470,13 @@ export class StandardTextureUploadCache {
       } catch {}
     }
     this._ownedTextures.clear();
+    for (const handle of this._importedWebGpuHandles) {
+      try {
+        this.gpu?.destroy?.(handle);
+      } catch {}
+    }
+    this._importedWebGpuHandles.clear();
+    this._importedWebGpuTextures = new WeakMap();
     this._pendingTextureStripes = [];
     this._textureRecords = new WeakMap();
     this._sourceImageRecords = new WeakMap();

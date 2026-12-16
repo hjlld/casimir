@@ -9126,7 +9126,7 @@ export class CasimirD3D12Renderer {
       Array.isArray(customShaderDraws) &&
       customShaderDraws.length >= 1 &&
       customShaderDraws.length <= 4 &&
-      scene?.isScene === true &&
+      scene?.isObject3D === true &&
       customShaderDraws.every((draw) =>
         draw?.material?.isShaderMaterial === true ||
         draw?.material?.isRawShaderMaterial === true);
@@ -9387,7 +9387,10 @@ export class CasimirD3D12Renderer {
           true,
         );
       }
-      if (batch?.active === true) batch.canvasTargetCommitted = true;
+      if (batch?.active === true) {
+        batch.canvasTargetCommitted = true;
+        batch.touchedDefaultBackbuffer = true;
+      }
     }
     if (this._dryRunThisFrame && this._dryRunRequestId) {
       this._recordDryRunCounterReset(command);
@@ -9843,7 +9846,9 @@ export class CasimirD3D12Renderer {
     const dispatchDryRunValidation = () => {
       if (!this._dryRunThisFrame || !this._dryRunRequestId) return;
       this._dryRunDispatchIssued = true;
-      const source = this._canvasTarget;
+      const source = this._recordingRenderTarget
+        ? this._compositeOut
+        : this._canvasTarget;
       const descriptor = {
         pipeline: this._dryRunPipeline,
         workgroups: [
@@ -11763,6 +11768,7 @@ export class CasimirD3D12Renderer {
     const batch = this._frameBatch;
     if (!batch?.active) return false;
     let submitted = false;
+    const isDryRunBatch = this._dryRunThisFrame === true;
     try {
       this._harvestCompletedRenderTargetReadbacks();
       const hasGpuWork =
@@ -11818,7 +11824,6 @@ export class CasimirD3D12Renderer {
           requestId,
         });
       }
-      this._presentCommittedShellFrame(batch);
       if (typeof batch.finalize === 'function') {
         submitted = batch.finalize() === true;
       } else if (this._useBinaryFastPath &&
@@ -11827,6 +11832,9 @@ export class CasimirD3D12Renderer {
           this._writer.toUint8Array(),
           this._binarySubmissionActive(batch, hasPendingReadbacks),
         );
+      }
+      if (!isDryRunBatch && submitted) {
+        this._presentCommittedShellFrame(batch);
       }
       if (submitted && hasPendingReadbacks) {
         this._stats.renderTargetReadbackSubmitted++;
@@ -11994,6 +12002,16 @@ export class CasimirD3D12Renderer {
   }
 
   _renderBatchPass(scene, camera) {
+    const previousInRenderBatchPass = this._inRenderBatchPass;
+    this._inRenderBatchPass = true;
+    try {
+      return this._renderBatchPassImpl(scene, camera);
+    } finally {
+      this._inRenderBatchPass = previousInRenderBatchPass;
+    }
+  }
+
+  _renderBatchPassImpl(scene, camera) {
     if (this._disposed) return false;
     registerTslNodeBuilder(this.THREE?.NodeBuilder, this._sourceRenderer);
     const renderStartedAt = performance.now();
@@ -12349,15 +12367,21 @@ export class CasimirD3D12Renderer {
       const targetRecord = this._recordingRenderTarget
         ? this._nativeRenderTargets.get(this._recordingRenderTarget)
         : null;
+      const hasFastDepthAttachment = Boolean(
+        targetRecord?.workspace?.depth?.handle &&
+        this._recordingRenderTarget?.depthBuffer !== false,
+      );
       const fastDraws = this._collectCustomShaderDraws(
         scene,
         camera,
         overrideMaterial,
         {
           colorFormat: targetRecord?.format ?? 'rgba16float',
+          depthFormat: hasFastDepthAttachment ? 'depth32float' : 'none',
           outputEncodingMode: 0,
         },
       );
+      this._restorePassReentryState(passReentryState);
       const binary = this._useBinaryFastPath;
       if (!this._frameBatch?.active) {
         this._writer.reset();

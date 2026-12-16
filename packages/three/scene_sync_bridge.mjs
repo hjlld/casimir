@@ -1280,6 +1280,7 @@ export class SceneSyncBridge {
     this._ownsTextureUploader = !options.textureUploader;
     this._textureUploader = options.textureUploader ??
       new StandardTextureUploadCache(gpuDevice, {
+        sourceRenderer: this.sourceRenderer,
         onTextureReady: invalidateTextureSync,
         onPrebakedRenderTarget: options.onPrebakedRenderTarget,
         onUnsupportedFeature: (signal) => this._unsupportedFeature(
@@ -1292,6 +1293,10 @@ export class SceneSyncBridge {
           },
         ),
       });
+    if (this._textureUploader._sourceRenderer == null &&
+        this.sourceRenderer != null) {
+      this._textureUploader._sourceRenderer = this.sourceRenderer;
+    }
     this._removeTextureReadyListener =
       this._textureUploader.addTextureReadyListener(invalidateTextureSync);
   }
