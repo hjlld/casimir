@@ -239,7 +239,7 @@ export function createCasimirClient() {
 
   const client = {
     isNative,
-    version: (isNative && native.version) ? String(native.version) : '0.1.0-alpha.2',
+    version: (isNative && native.version) ? String(native.version) : '0.1.0-alpha.3',
     getRuntimeHealth: runtimeHealthSnapshot,
     getCapabilities() {
       if (!isNative) {

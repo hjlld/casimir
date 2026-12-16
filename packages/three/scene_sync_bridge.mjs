@@ -51,6 +51,12 @@ import {
   packLights,
 } from './sync/light_collector.mjs';
 import {
+  localEulerRotationMatrix,
+  localEulerRotationMatrixInto,
+  localEulerRotationSignature,
+  uniformLocalEulerRotation,
+} from './sync/tsl_lowering.mjs';
+import {
   CasimirMeshletAsset,
   collectVisibleMeshletAssets,
 } from './meshlet/meshlet_asset.mjs';
@@ -477,6 +483,7 @@ export function isCustomMaterialForGbuffer(material) {
   if (!material) return false;
   if (material.isCasimirHLSLMaterial === true ||
       material.isCasimirNodeMaterial === true) return true;
+  if (uniformLocalEulerRotation(material)) return false;
   if (hasCustomNodeMaterial(material)) return true;
   if (material.isNodeMaterial === true) return false;
   if (material.isShaderMaterial === true ||
@@ -3821,6 +3828,12 @@ export class SceneSyncBridge {
       // transform-only reuse would leave the GPU profile buffer stale.
       return null;
     }
+    if (previous.entries.some((entry) =>
+      uniformLocalEulerRotation(entry.material) != null)) {
+      // The descriptor's uniform is the animation source. Three.js does not
+      // bump a material or mesh version when uniform.value changes.
+      return null;
+    }
     if (this._flatSceneObjects.some((object) =>
       object?.isCasimirGpuParticleSystem === true ||
       object?.isPoints === true ||
@@ -4475,6 +4488,9 @@ export class SceneSyncBridge {
       material,
       world,
       inverseTranspose = null,
+      baseWorld = world,
+      baseInverseTranspose = null,
+      localRotation = null,
       groupIndex = -1,
       sourceInstanceIndex = -1,
       instanceColor = 0xffffffff,
@@ -4509,7 +4525,10 @@ export class SceneSyncBridge {
       const customShader = extractThreeShaderProgram(material, {
         expandOnBeforeCompile: false,
       });
-      const customNodeMaterial = hasCustomNodeMaterial(material);
+      const loweredRotation = localRotation ||
+        uniformLocalEulerRotation(material);
+      const customNodeMaterial =
+        hasCustomNodeMaterial(material) && !loweredRotation;
       if (customNodeMaterial ||
           (material.isNodeMaterial !== true && customShader.detected)) {
         // Custom materials are recorded by the reflection-driven custom
@@ -4576,6 +4595,13 @@ export class SceneSyncBridge {
         prevModelMatrix,
         inverseTranspose: inverseTranspose ||
           transposeColumnMajor(invertColumnMajor(world), true),
+        baseWorld: new Float32Array(baseWorld),
+        baseInverseTranspose: new Float32Array(
+          baseInverseTranspose ||
+          transposeColumnMajor(invertColumnMajor(baseWorld), true),
+        ),
+        localRotationSignature:
+          localEulerRotationSignature(loweredRotation),
         material,
         materialIndex: this._material(material),
         ...stencilState,
@@ -4979,12 +5005,25 @@ export class SceneSyncBridge {
         const colorVersion = Number(object.instanceColor?.version) || 0;
         const updateColors =
           cachedInstances.lastInstanceColorVersion !== colorVersion;
+        const hasLoweredRotation = cachedInstances.entries.some(
+          (entry) => uniformLocalEulerRotation(entry.material) != null,
+        );
         const skipMatrixMath =
           cachedInstances.lastInstanceMatrixVersion === matrixVersion &&
-          cachedInstances.instanceMatricesConverged === true;
-        const world = skipMatrixMath
-          ? null
-          : (this._instanceWorldScratch ??= new Float32Array(16));
+          cachedInstances.instanceMatricesConverged === true &&
+          !hasLoweredRotation;
+        const baseWorldScratch =
+          this._instanceBaseWorldScratch ??= new Float32Array(16);
+        const orientedWorldScratch =
+          this._instanceOrientedWorldScratch ??= new Float32Array(16);
+        const orientedInverseScratch =
+          this._instanceOrientedInverseScratch ??= new Float32Array(16);
+        const localRotationScratch =
+          this._instanceLocalRotationScratch ??= new Float32Array(16);
+        let cachedRotMaterial = undefined;
+        let cachedRotDescriptor = null;
+        let cachedRotMatrix = null;
+        let cachedRotSig = '';
         let matricesConverged = true;
         for (const entry of cachedInstances.entries) {
           const sourceIndex = Math.max(
@@ -4993,43 +5032,86 @@ export class SceneSyncBridge {
           );
           if (!skipMatrixMath) {
             multiplyColumnMajorInto(
-              world,
+              baseWorldScratch,
               0,
               objectWorld,
               0,
               instanceMatrices,
               sourceIndex * 16,
             );
-            const changed = !matrixEqual(entry.world, world);
+            if (entry.material !== cachedRotMaterial) {
+              cachedRotMaterial = entry.material;
+              cachedRotDescriptor =
+                uniformLocalEulerRotation(cachedRotMaterial);
+              if (cachedRotDescriptor &&
+                  !cachedRotDescriptor.hasPerInstanceTerm) {
+                cachedRotMatrix = localEulerRotationMatrixInto(
+                  localRotationScratch,
+                  cachedRotDescriptor,
+                  0,
+                );
+                cachedRotSig =
+                  localEulerRotationSignature(cachedRotDescriptor, 0);
+              } else {
+                cachedRotMatrix = null;
+                cachedRotSig = '';
+              }
+            }
+            const localRotation = cachedRotDescriptor?.hasPerInstanceTerm
+              ? localEulerRotationMatrixInto(
+                  localRotationScratch,
+                  cachedRotDescriptor,
+                  sourceIndex,
+                )
+              : cachedRotMatrix;
+            const finalWorld = localRotation
+              ? (multiplyColumnMajorInto(
+                  orientedWorldScratch,
+                  0,
+                  baseWorldScratch,
+                  0,
+                  localRotation,
+                  0,
+                ), orientedWorldScratch)
+              : baseWorldScratch;
+            if (!matrixEqual(entry.baseWorld, baseWorldScratch)) {
+              entry.baseWorld.set(baseWorldScratch);
+              entry.baseInverseTranspose.set(
+                transposeColumnMajor(
+                  invertColumnMajor(baseWorldScratch),
+                  true,
+                ),
+              );
+            }
+            const changed = !matrixEqual(entry.world, finalWorld);
             if (changed) {
               matricesConverged = false;
               entry.prevModelMatrix.set(entry.world);
-              const linearUnchanged =
-                entry.world[0] === world[0] &&
-                entry.world[1] === world[1] &&
-                entry.world[2] === world[2] &&
-                entry.world[4] === world[4] &&
-                entry.world[5] === world[5] &&
-                entry.world[6] === world[6] &&
-                entry.world[8] === world[8] &&
-                entry.world[9] === world[9] &&
-                entry.world[10] === world[10];
-              entry.world.set(world);
+              entry.world.set(finalWorld);
               entry.changed = true;
-              if (!linearUnchanged) {
-                entry.inverseTranspose.set(
-                  transposeColumnMajor(
-                    invertColumnMajor(entry.world),
-                    true,
-                  ),
-                );
-              }
             } else {
               entry.changed = false;
               if (!matrixEqual(entry.prevModelMatrix, entry.world)) {
                 entry.prevModelMatrix.set(entry.world);
               }
             }
+            if (localRotation) {
+              multiplyColumnMajorInto(
+                orientedInverseScratch,
+                0,
+                entry.baseInverseTranspose,
+                0,
+                localRotation,
+                0,
+              );
+              entry.inverseTranspose.set(orientedInverseScratch);
+            } else {
+              entry.inverseTranspose.set(entry.baseInverseTranspose);
+            }
+            entry.localRotationSignature =
+              cachedRotDescriptor?.hasPerInstanceTerm
+                ? localEulerRotationSignature(cachedRotDescriptor, sourceIndex)
+                : cachedRotSig;
           } else {
             entry.changed = false;
           }
@@ -5056,7 +5138,10 @@ export class SceneSyncBridge {
       }
       if (cachedInstances?.key === instanceCacheKey &&
           !mutableClipping &&
-          cachedInstances.items?.length) {
+          uniformLocalEulerRotation(structuralMaterial) == null &&
+          cachedInstances.items?.length &&
+          cachedInstances.items.every((item) =>
+            uniformLocalEulerRotation(item.material) == null)) {
         for (const cached of cachedInstances.items) {
           addEntry({
             ...cached,
@@ -5073,7 +5158,7 @@ export class SceneSyncBridge {
       for (let sourceInstanceIndex = 0;
            sourceInstanceIndex < instanceCount;
            sourceInstanceIndex++) {
-        const world = isInstanced
+        const baseWorld = isInstanced
           ? multiplyColumnMajor(
             objectWorld,
             matrixElements(
@@ -5092,8 +5177,28 @@ export class SceneSyncBridge {
         const instanceColor = isInstanced
           ? encodeInstanceColor(object.instanceColor, sourceInstanceIndex)
           : 0xffffffff;
-        const inverseTranspose =
-          transposeColumnMajor(invertColumnMajor(world), true);
+        const baseInverseTranspose =
+          transposeColumnMajor(invertColumnMajor(baseWorld), true);
+        const oriented = (material) => {
+          const descriptor = uniformLocalEulerRotation(material);
+          const localRotation = localEulerRotationMatrix(
+            descriptor,
+            isInstanced ? sourceInstanceIndex : 0,
+          );
+          return {
+            localRotation,
+            descriptor,
+            world: localRotation
+              ? multiplyColumnMajor(baseWorld, localRotation)
+              : new Float32Array(baseWorld),
+            inverseTranspose: localRotation
+              ? multiplyColumnMajor(
+                  baseInverseTranspose,
+                  localRotation,
+                )
+              : new Float32Array(baseInverseTranspose),
+          };
+        };
         if (groups) {
           for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
             const group = groups[groupIndex];
@@ -5110,12 +5215,16 @@ export class SceneSyncBridge {
               groupIndex,
               object,
             );
+            const rotation = oriented(material);
             addEntry({
               object,
               geometry,
               material,
-              world,
-              inverseTranspose,
+              world: rotation.world,
+              inverseTranspose: rotation.inverseTranspose,
+              baseWorld,
+              baseInverseTranspose,
+              localRotation: rotation.descriptor,
               groupIndex,
               sourceInstanceIndex: isInstanced ? sourceInstanceIndex : -1,
               instanceColor,
@@ -5124,30 +5233,37 @@ export class SceneSyncBridge {
               object,
               geometry,
               material,
-              world,
-              inverseTranspose,
+              world: rotation.world,
+              inverseTranspose: rotation.inverseTranspose,
               groupIndex,
               sourceInstanceIndex: isInstanced ? sourceInstanceIndex : -1,
             });
           }
         } else {
+          const material = this._forcedOverrideMaterial ??
+            materialArray?.[0] ?? object.material;
+          const rotation = oriented(material);
           addEntry({
             object,
             geometry: baseGeometry,
-            material: this._forcedOverrideMaterial ??
-              materialArray?.[0] ?? object.material,
-            world,
-            inverseTranspose,
+            material,
+            world: rotation.world,
+            inverseTranspose: rotation.inverseTranspose,
+            baseWorld,
+            baseInverseTranspose,
+            localRotation: rotation.descriptor,
             sourceInstanceIndex: isInstanced ? sourceInstanceIndex : -1,
             instanceColor,
           });
           preparedInstances.push({
             object,
             geometry: baseGeometry,
-            material: this._forcedOverrideMaterial ??
-              materialArray?.[0] ?? object.material,
-            world,
-            inverseTranspose,
+            material,
+            world: rotation.world,
+            inverseTranspose: rotation.inverseTranspose,
+            baseWorld,
+            baseInverseTranspose,
+            localRotation: rotation.descriptor,
             sourceInstanceIndex: isInstanced ? sourceInstanceIndex : -1,
           });
         }

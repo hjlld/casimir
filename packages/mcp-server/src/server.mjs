@@ -12,7 +12,7 @@ import {
 
 const SERVER_INFO = {
   name: '@casimir-gpu/mcp',
-  version: '0.1.0-alpha.2',
+  version: '0.1.0-alpha.3',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';

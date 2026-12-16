@@ -19,7 +19,7 @@ const PACKAGES = Object.freeze([
   { folder: 'three', name: '@casimir-gpu/three' },
   { folder: 'mcp-server', name: '@casimir-gpu/mcp' },
 ]);
-const VERSION = '0.1.0-alpha.2';
+const VERSION = '0.1.0-alpha.3';
 const WEBSITE = 'https://casimir.graphics';
 const REPOSITORY_URL = 'git+https://github.com/hjlld/casimir.git';
 const STAGE_ROOT = path.join(OPEN_SDK, '.npm-stage');
@@ -705,7 +705,8 @@ function registryVersionState(pkg) {
   }
   const output = `${result.stdout || ''}\n${result.stderr || ''}`;
   if (/E404|404 Not Found/i.test(output)) {
-    if (readPublishState()[pkg.name]?.status === 'submitted') {
+    const saved = readPublishState()[pkg.name];
+    if (saved?.version === VERSION && saved.status === 'submitted') {
       return 'pending';
     }
     return 'missing';

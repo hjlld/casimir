@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/mcp",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "bin": {

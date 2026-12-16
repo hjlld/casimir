@@ -4,6 +4,9 @@ import {
   applyDeclarativeInstanceFlags,
   applyDeclarativeMaterialFlags,
 } from './material_declarative.mjs';
+import {
+  uniformLocalEulerRotation,
+} from './tsl_lowering.mjs';
 
 const ALPHA_MODE_OPAQUE = 0;
 const ALPHA_MODE_MASK = 1;
@@ -149,6 +152,7 @@ export function isCustomMaterialForGbuffer(material) {
   if (!material) return false;
   if (material.isCasimirHLSLMaterial === true ||
       material.isCasimirNodeMaterial === true) return true;
+  if (uniformLocalEulerRotation(material)) return false;
   if ([
     'colorNode',
     'positionNode',

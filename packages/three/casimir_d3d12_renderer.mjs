@@ -8,6 +8,10 @@ import { CustomShaderBridge } from './custom_shader_bridge.mjs';
 import { NativeMaterialBridge } from './materials/native_material_bridge.mjs';
 import { SceneSyncBridge } from './scene_sync_bridge.mjs';
 import {
+  registerTslNodeBuilder,
+  uniformLocalEulerRotation,
+} from './sync/tsl_lowering.mjs';
+import {
   CasimirHLSLNodeBuilder,
   buildDecalForwardShader,
   buildEmissiveGBufferShader,
@@ -3235,6 +3239,7 @@ export class CasimirD3D12Renderer {
     this._warmupDurationMs = null;
     this._pipelineWarmupPending = false;
     this._pipelineWarmupExpected = 0;
+    this._pipelineWarmupErrorSeqBefore = 0;
     this._targetWidth = 0;
     this._targetHeight = 0;
     this._depthStencil = null;
@@ -3390,12 +3395,14 @@ export class CasimirD3D12Renderer {
       this._fallback?.setSize?.(this._width, this._height);
     } else {
       this._sourceRenderer = options.sourceRenderer ?? null;
+      this.THREE = options.THREE ?? globalThis.THREE ?? null;
+      registerTslNodeBuilder(this.THREE?.NodeBuilder, this._sourceRenderer);
       this._bridge = this._createSceneBridge();
       this._defaultSceneBridge = this._bridge;
       this._customShaderBridge = new CustomShaderBridge(this._gpu, {
         renderer: this,
         sourceRenderer: this._sourceRenderer,
-        THREE: options.THREE ?? globalThis.THREE ?? null,
+        THREE: this.THREE,
         resolveTexture: (texture) =>
           this._bridge?._textureUploader?.resolveColorTexture(texture) ?? null,
       });
@@ -3404,6 +3411,7 @@ export class CasimirD3D12Renderer {
       });
     }
     this._applyEnhanceLevel();
+    this._gpuResetGeneration = this._readGpuResetGeneration();
   }
 
   _createSceneBridge(textureUploader = null, overrideMaterial = null) {
@@ -4770,7 +4778,7 @@ export class CasimirD3D12Renderer {
         this._initialized === true &&
         Number(this._pipelineWarmupExpected || 0) > 0;
       if (this._pipelineWarmupPolls < 3 ||
-          errorSeq !== 0 ||
+          errorSeq > Number(this._pipelineWarmupErrorSeqBefore || 0) ||
           !pipelineHandlesReady) {
         return false;
       }
@@ -5038,12 +5046,9 @@ export class CasimirD3D12Renderer {
     }
     this._lastPresentTargetW = width;
     this._lastPresentTargetH = height;
-    if (width !== this._lastTargetCanvasW ||
-        height !== this._lastTargetCanvasH) {
-      this._gpu?.setTargetCanvasSize?.(width, height);
-      this._lastTargetCanvasW = width;
-      this._lastTargetCanvasH = height;
-    }
+    this._gpu?.setTargetCanvasSize?.(width, height);
+    this._lastTargetCanvasW = width;
+    this._lastTargetCanvasH = height;
     if (
       this._presentationBackend === 'webgpu' &&
       this._wgpuContext &&
@@ -5151,6 +5156,9 @@ export class CasimirD3D12Renderer {
         this._gpu?.createCommandEncoder?.().submit(false);
       } catch {}
     }
+    try {
+      this._gpu?.setTargetCanvasSize?.(0, 0);
+    } catch {}
     this._lastTargetCanvasW = 0;
     this._lastTargetCanvasH = 0;
     this._lastPresentTargetW = 0;
@@ -5283,6 +5291,7 @@ export class CasimirD3D12Renderer {
   setGiMode(mode) {
     this._giMode = mode;
     this._applyEnhanceLevel();
+    this._gpuResetGeneration = this._readGpuResetGeneration();
   }
 
   setEnhanceTier(tier) {
@@ -5729,6 +5738,7 @@ export class CasimirD3D12Renderer {
   registerCustomGiPass(passFn) {
     this._customGiPass = typeof passFn === 'function' ? passFn : null;
     this._applyEnhanceLevel();
+    this._gpuResetGeneration = this._readGpuResetGeneration();
   }
 
   setBloom(config = {}) {
@@ -6966,6 +6976,7 @@ export class CasimirD3D12Renderer {
     });
     this._pendingPipelineModules = null;
     this._initialized = true;
+    this._gpuResetGeneration = this._readGpuResetGeneration();
     this._resourceWarmup = 1;
     const submittedPipelines = [
       this._gbufferPipeline,
@@ -7002,6 +7013,9 @@ export class CasimirD3D12Renderer {
       this._volumetricSmoothPipeline,
     ].filter((pipeline) => Number(pipeline?.handle || 0) !== 0).length;
     this._pipelineWarmupExpected = submittedPipelines;
+    this._pipelineWarmupErrorSeqBefore = Number(
+      this._gpu.getLastError?.()?.seq || 0,
+    );
     this._pipelineWarmupPending = true;
     this._pipelineWarmupPolls = 0;
     this._setWarmupState({
@@ -8826,6 +8840,7 @@ export class CasimirD3D12Renderer {
             String(unwrappedOnBefore));
         const customNode = this._sourceRenderer?.isWebGPURenderer === true &&
           material.casimirMaterial == null &&
+          uniformLocalEulerRotation(material) == null &&
           customNodeFields.some((name) => material[name] != null);
         const custom = material.isShaderMaterial === true ||
           material.isRawShaderMaterial === true ||
@@ -11348,12 +11363,9 @@ export class CasimirD3D12Renderer {
     if (options?.preserveWebGlState === true) {
       const width = Math.max(1, Math.trunc(this._width * this._pixelRatio));
       const height = Math.max(1, Math.trunc(this._height * this._pixelRatio));
-      if (width !== this._lastTargetCanvasW ||
-          height !== this._lastTargetCanvasH) {
-        this._gpu?.setTargetCanvasSize?.(width, height);
-        this._lastTargetCanvasW = width;
-        this._lastTargetCanvasH = height;
-      }
+      this._gpu?.setTargetCanvasSize?.(width, height);
+      this._lastTargetCanvasW = width;
+      this._lastTargetCanvasH = height;
     } else {
       this._presentShellFrame();
     }
@@ -11606,8 +11618,56 @@ export class CasimirD3D12Renderer {
     return savedBridgeJitter;
   }
 
+  _capturePassReentryState(transientSlot = this._baseTransientSlot) {
+    const resources = {
+      rt0: this._rt0,
+      rt1: this._rt1,
+      rt2: this._rt2,
+      rt3: this._rt3,
+      depth: this._depth,
+      depthStencil: this._depthStencil,
+      lightingOut: this._lightingOut,
+      compositeOut: this._compositeOut,
+    };
+    return {
+      passState: this._currentPassState,
+      recordingRenderTarget: this._recordingRenderTarget,
+      tileRect: this._currentTileRect,
+      viewportRect: this._currentViewportRect,
+      scissorRect: this._currentScissorRect,
+      bridge: this._bridge,
+      renderWorkspace: this._activeRenderWorkspace,
+      resources,
+      targetWidth: this._targetWidth,
+      targetHeight: this._targetHeight,
+      transientSlot,
+      frameUniformBuffer: this._frameUniformBuffer,
+      frameSrv: this._frameSrv,
+    };
+  }
+
+  _restorePassReentryState(saved) {
+    if (!saved) return;
+    this._currentPassState = saved.passState;
+    this._recordingRenderTarget = saved.recordingRenderTarget;
+    this._currentTileRect = saved.tileRect;
+    this._currentViewportRect = saved.viewportRect;
+    this._currentScissorRect = saved.scissorRect;
+    this._bridge = saved.bridge;
+    this._activateRenderWorkspaceResources(
+      saved.resources,
+      saved.targetWidth,
+      saved.targetHeight,
+    );
+    this._activeRenderWorkspace = saved.renderWorkspace;
+    this._activateTransientSlot(saved.transientSlot);
+    this._frameUniformBuffer = saved.frameUniformBuffer;
+    this._frameSrv = saved.frameSrv;
+  }
+
   _renderBatchPass(scene, camera) {
     if (this._disposed) return false;
+    registerTslNodeBuilder(this.THREE?.NodeBuilder, this._sourceRenderer);
     const renderStartedAt = performance.now();
     const resetGeneration = this._readGpuResetGeneration();
     if (resetGeneration !== this._gpuResetGeneration) {
@@ -11724,24 +11784,27 @@ export class CasimirD3D12Renderer {
         this._outputHeight,
       );
     }
-    this._currentPassState = {
+    const passState = {
       passIndex,
       effectiveClearColor,
       effectiveClearDepth,
       effectiveClearStencil,
       canvasOverlay: isCanvasOverlayPass,
     };
+    this._currentPassState = passState;
     const passView = this._resolvePassViewState(
       this._recordingRenderTarget,
     );
-    this._currentPassState.tileRect = passView.tileRect;
+    passState.tileRect = passView.tileRect;
     this._currentTileRect = passView.tileRect;
     this._currentViewportRect = passView.viewport;
     this._currentScissorRect = passView.scissor;
-    this._activateTransientSlot(
-      this._ensurePassTransientSlot(passIndex, false),
-    );
+    const passTransientSlot =
+      this._ensurePassTransientSlot(passIndex, false);
+    this._activateTransientSlot(passTransientSlot);
     this._pendingClear = { color: false, depth: false, stencil: false };
+    const passReentryState =
+      this._capturePassReentryState(passTransientSlot);
     if (this._renderTarget == null && this._dryRunThisFrame !== true) {
       batch.touchedDefaultBackbuffer = true;
     }
@@ -11806,6 +11869,7 @@ export class CasimirD3D12Renderer {
         this.localClippingEnabled === true;
     }
     const frame = this._bridge.sync(scene, camera);
+    this._restorePassReentryState(passReentryState);
     this._prepareStencilFrame(frame);
     const profileAfterSync = performance.now();
     const particleNow = performance.now();
@@ -11915,6 +11979,7 @@ export class CasimirD3D12Renderer {
             this._enablePostProcessing ? 1 : 0,
         },
       );
+    this._restorePassReentryState(passReentryState);
     const hasCustomWork = customShaderDraws.length > 0;
     if (!tables || (!hasMeshWork && !hasOverlayWork && !hasCustomWork)) {
       this._lastRenderOutcome = 'no-renderable-work';
@@ -11948,7 +12013,7 @@ export class CasimirD3D12Renderer {
       batch.primaryAtrousActive = this._useAtrousThisFrame === true;
       batch.primaryRenderWidth = this._targetWidth || this._renderWidth || 0;
       batch.primaryRenderHeight = this._targetHeight || this._renderHeight || 0;
-      this._currentPassState.isPrimary3dPass = true;
+      passState.isPrimary3dPass = true;
       if (this._customGiPass) {
         this._customGiPass(frame);
       } else if (typeof this._engineGiHook === 'function') {
@@ -12422,6 +12487,7 @@ export class CasimirD3D12Renderer {
     }
     return submitted;
     } finally {
+      this._restorePassReentryState(passReentryState);
       if (layer1Scoped) {
         this._layer2 = savedLayer2;
         this._enableVolumetric = savedEnableVolumetric;
@@ -12457,6 +12523,9 @@ export class CasimirD3D12Renderer {
       this._gpu.destroy = () => {};
     }
     try {
+      try {
+        this._gpu?.setTargetCanvasSize?.(0, 0);
+      } catch {}
       this._lastTargetCanvasW = 0;
       this._lastTargetCanvasH = 0;
       if (this.isNative) {

@@ -163,6 +163,15 @@ function declarationsForStage(stage, raw, source) {
       declarations.push('const mat4 instanceMatrix = mat4(1.0);');
     }
   }
+  if (referenced(source, 'luminance') &&
+      !/\b(?:float|vec3)\s+luminance\s*\(/.test(source)) {
+    declarations.push(
+      'float linearToRelativeLuminance(const in vec3 color) {' +
+      ' return dot(color, vec3(0.2126729, 0.7151522, 0.0721750)); }',
+      'float luminance(const in vec3 color) {' +
+      ' return linearToRelativeLuminance(color); }',
+    );
+  }
   return declarations.join('\n');
 }
 
@@ -380,10 +389,16 @@ export function captureThreeShader(
     );
   const needsResolvedIncludes =
     (raw || material.isShaderMaterial === true) && hasIncludeDirectives;
-  let compiled = onBefore || needsResolvedIncludes
+  const preferCompiledWebGlProgram = onBefore ||
+    (raw && hasIncludeDirectives) ||
+    (!raw && material.isShaderMaterial === true &&
+      sourceRenderer?.isWebGLRenderer === true);
+  let compiled =
+    onBefore || needsResolvedIncludes || preferCompiledWebGlProgram
     ? extractCompiledWebGlProgramSource(material, sourceRenderer)
     : null;
-  if (!compiled && (onBefore || needsResolvedIncludes) &&
+  if (!compiled &&
+      (onBefore || needsResolvedIncludes || preferCompiledWebGlProgram) &&
       sourceRenderer?.isWebGLRenderer === true &&
       typeof sourceRenderer.compile === 'function' &&
       compileContext?.object) {
@@ -1300,6 +1315,7 @@ export class CustomShaderBridge {
     this.maxCompileFrames = Math.max(1, options.maxCompileFrames || 240);
     this._materials = new WeakMap();
     this._pendingCompileCount = 0;
+    this._activeTransientMaterials = new Set();
     this._transientRetryCounts = new WeakMap();
     this._shaderModules = new Map();
     this._pipelines = new Map();
@@ -1351,7 +1367,12 @@ export class CustomShaderBridge {
   }
 
   hasPendingCompiles() {
-    return this._pendingCompileCount > 0;
+    return this.hasPendingWork();
+  }
+
+  hasPendingWork() {
+    return this._pendingCompileCount > 0 ||
+      this._activeTransientMaterials.size > 0;
   }
 
   _fail(material, message, permanent = false) {
@@ -1673,7 +1694,7 @@ export class CustomShaderBridge {
       const input = reflection.inputs[index];
       const semantic = String(input.semanticName || '').toUpperCase();
       const semanticIndex = Number(input.semanticIndex) || 0;
-      if (semantic === 'SV_INSTANCEID') continue;
+      if (semantic === 'SV_INSTANCEID' || semantic === 'SV_VERTEXID') continue;
       let attributeName = null;
       if (!wgsl && semantic.startsWith('CU_ATTR_')) {
         const wanted = semantic.slice(8).toLowerCase();
@@ -1712,7 +1733,58 @@ export class CustomShaderBridge {
         }[`${semantic}${semanticIndex}`] || null;
       }
       const attribute = attributeName ? geometry.getAttribute?.(attributeName) : null;
-      if (!attribute) return null;
+      if (!attribute) {
+        // WebGL2 / OpenGL ES 3.0 Spec §2.8: any active vertex shader input not
+        // bound as an enabled VAO attribute legally receives the default
+        // generic attribute value (0, 0, 0, 1). Synthesize a matching D3D12
+        // vertex buffer so stock Three.js ShaderMaterials whose prelude/chunks
+        // declare unused attributes (e.g. normal or uv) never fail IA layout.
+        const posCount = Number(geometry.getAttribute?.('position')?.count || 0);
+        const idxCount = Number(geometry.getIndex?.()?.count || 0);
+        const vertexCount = Math.max(3, posCount || idxCount || 3);
+        if (vertexCount > 2_000_000) return null;
+        const mask = Number(input.mask || 0);
+        const itemSize = mask === 1 ? 1 : mask <= 3 ? 2 : mask <= 7 ? 3 : 4;
+        const fallbackKey = `__default_${semantic}_${semanticIndex}_${itemSize}`;
+        let fallback = record.buffers.get(fallbackKey);
+        const byteLength = vertexCount * itemSize * 4;
+        if (!fallback || fallback.byteLength < byteLength) {
+          const floats = new Float32Array(vertexCount * itemSize);
+          if (itemSize === 4) {
+            for (let v = 3; v < floats.length; v += 4) floats[v] = 1.0;
+          }
+          const bytes = new Uint8Array(
+            floats.buffer,
+            floats.byteOffset,
+            floats.byteLength,
+          );
+          const resource = this.gpu.createBuffer({
+            size: bytes.byteLength,
+            usage: CASIMIR_GPU_USAGE.VERTEX | CASIMIR_GPU_USAGE.COPY_DST,
+            data: bytes,
+          });
+          fallback = {
+            resource,
+            handle: handleOf(resource),
+            version: `default:${vertexCount}:${itemSize}`,
+            byteLength: bytes.byteLength,
+          };
+          record.buffers.set(fallbackKey, fallback);
+        }
+        const stride = itemSize * 4;
+        streams.push({
+          semanticName: semantic,
+          semanticIndex,
+          format: formatForItemSize(itemSize),
+          inputSlot: index,
+          alignedByteOffset: 0,
+          stride,
+          stepRate: 0,
+        });
+        vertexBuffers.push(fallback.handle);
+        strides.push(stride);
+        continue;
+      }
       let buffer = record.buffers.get(attributeName);
       const packed = packedAttributeBytes(attribute);
       if (!packed?.bytes?.byteLength) return null;
@@ -1790,12 +1862,12 @@ export class CustomShaderBridge {
           throw new Error(`${stage} shader module allocation failed`);
         }
         const reflection = await this._waitReflection(shader);
-        if (!reflection) {
+        if (!reflection || reflection.ok !== true) {
           const diagnostic = this.gpu.getLastShaderDiag?.();
           throw new Error(
             `${stage} ANGLE/DXC reflection failed for handle ${
               handleOf(shader)}: ${
-              diagnostic?.message || 'no diagnostic'}; ` +
+              reflection?.error || diagnostic?.message || 'no diagnostic'}; ` +
               `diagnosticHandle=${Number(diagnostic?.shaderHandle || 0)}; ` +
               `reflection=${JSON.stringify(this._lastReflection)}`,
           );
@@ -1818,6 +1890,10 @@ export class CustomShaderBridge {
       const reflection = this.gpu.getShaderReflection?.(shader);
       if (reflection) last = reflection;
       if (reflection?.ok) return reflection;
+      if (reflection?.failed === true) {
+        this._lastReflection = reflection;
+        return reflection;
+      }
       await nextFrame(this.onFrame);
     }
     this._lastReflection = last;
@@ -1898,6 +1974,21 @@ export class CustomShaderBridge {
         let normalized = null;
         if (webgpu) {
           if (!renderObject) {
+            const drawingPipeline =
+              this.sourceRenderer?.drawingPipeline;
+            const gpuDrivenWithoutStandard =
+              (drawingPipeline?.isMeshletDrawingPipeline === true ||
+               drawingPipeline?.isVisibilityBufferDrawingPipeline === true) &&
+              drawingPipeline?.isStandardDrawingPipeline !== true &&
+              drawingPipeline?.constructor?.name !==
+                'StandardDrawingPipeline';
+            if (gpuDrivenWithoutStandard &&
+                this.renderer?.hotSwapSucceeded !== true) {
+              throw new Error(
+                'GPU-driven drawing pipeline has no StandardDrawingPipeline ' +
+                'render object for this custom node material',
+              );
+            }
             transientKind = 'webgpu-render-object';
             try {
               this.sourceRenderer?.compileAsync?.(
@@ -1995,15 +2086,24 @@ export class CustomShaderBridge {
           };
         }
         record.ready = true;
+        this._activeTransientMaterials.delete(material);
         this.stats.customShaderMaterials++;
         return record;
       } catch (error) {
         const previous = Number(
           this._transientRetryCounts.get(material) || 0,
         );
-        const transient = transientKind !== '' && previous < 24;
+        const retryLimit = this.renderer?.hotSwapSucceeded === true
+          ? 24
+          : Math.min(2, 24);
+        const transient = transientKind !== '' && previous < retryLimit;
         if (transientKind !== '') {
           this._transientRetryCounts.set(material, previous + 1);
+        }
+        if (transient) {
+          this._activeTransientMaterials.add(material);
+        } else {
+          this._activeTransientMaterials.delete(material);
         }
         record.error = this._fail(
           material,
@@ -2532,7 +2632,9 @@ export class CustomShaderBridge {
       indexFormat: geo.index?.format || 0,
       indexOffsetBytes: 0,
       indexOrVertexCount: geo.index?.count ||
-        geometry.getAttribute('position')?.count || 0,
+        geometry.getAttribute('position')?.count ||
+        (Number.isFinite(geometry.drawRange?.count) &&
+          geometry.drawRange.count > 0 ? geometry.drawRange.count : 3),
       instanceCount: object.isInstancedMesh ? object.count : 1,
       firstIndexOrVertex: 0,
       baseVertex: 0,
@@ -2863,7 +2965,10 @@ export class CustomShaderBridge {
         indexFormat: group.indexFormat,
         indexOffsetBytes: 0,
         indexOrVertexCount: group.geometry.index?.count ||
-          group.members[0].geometry.getAttribute('position')?.count || 0,
+          group.members[0].geometry.getAttribute('position')?.count ||
+          (Number.isFinite(group.members[0].geometry.drawRange?.count) &&
+            group.members[0].geometry.drawRange.count > 0
+            ? group.members[0].geometry.drawRange.count : 3),
         instanceCount: group.instanceCount,
         firstIndexOrVertex: 0,
         baseVertex: 0,
@@ -3103,7 +3208,11 @@ export class CustomShaderBridge {
       indexBuffer: geo.index?.handle || 0,
       indexFormat,
       indexOffsetBytes: 0,
-      indexOrVertexCount: geo.index?.count || object.geometry.getAttribute('position')?.count || 0,
+      indexOrVertexCount: geo.index?.count ||
+        object.geometry.getAttribute('position')?.count ||
+        (Number.isFinite(object.geometry.drawRange?.count) &&
+          object.geometry.drawRange.count > 0
+          ? object.geometry.drawRange.count : 3),
       instanceCount: object.isInstancedMesh ? object.count : 1,
       firstIndexOrVertex: 0,
       baseVertex: 0,
@@ -3118,5 +3227,16 @@ export class CustomShaderBridge {
       colorFormat: targetColorFormat,
       depthFormat: targetDepthFormat,
     };
+  }
+
+  reset() {
+    this._activeTransientMaterials.clear();
+    this._pendingCompileCount = 0;
+    this.permanentFailure = false;
+    this.permanentFailureReason = '';
+  }
+
+  dispose() {
+    this.reset();
   }
 }

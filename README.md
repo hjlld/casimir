@@ -15,10 +15,10 @@ known limitations.
 
 | Package | Version | Entry | Purpose |
 | :--- | :--- | :--- | :--- |
-| `@casimir-gpu/gpu` | 0.1.0-alpha.2 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
-| `@casimir-gpu/sdk` | 0.1.0-alpha.2 | `packages/sdk/index.mjs` | Track 2 scene, mounts, health diagnostics and graphics level control |
-| `@casimir-gpu/three` | 0.1.0-alpha.2 | `packages/three/index.mjs` | Native Three.js renderer, materials, meshlets/ray tracing, compute, video textures, and TSL |
-| `@casimir-gpu/mcp` | 0.1.0-alpha.2 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
+| `@casimir-gpu/gpu` | 0.1.0-alpha.3 | `packages/gpu/index.mjs` | Tier 1 atomic native GPU API in WebGPU style |
+| `@casimir-gpu/sdk` | 0.1.0-alpha.3 | `packages/sdk/index.mjs` | Track 2 scene, mounts, health diagnostics and graphics level control |
+| `@casimir-gpu/three` | 0.1.0-alpha.3 | `packages/three/index.mjs` | Native Three.js renderer, materials, meshlets/ray tracing, compute, video textures, and TSL |
+| `@casimir-gpu/mcp` | 0.1.0-alpha.3 | `packages/mcp-server/src/server.mjs` | MCP server over the Casimir control pipe |
 | `packages/asset-plugin-abi` | n/a | `protocol.md`, `asset_plugin_rpc.schema.json` | JSON-RPC v2 stdio subprocess protocol plus `.cmeshpack` / `.ctexpack` format headers for local archive importers |
 
 The alpha packages are published under npm's `alpha` tag. Import from this repository:

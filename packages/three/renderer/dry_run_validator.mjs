@@ -137,6 +137,15 @@ function customShaderDryRunReadiness(renderer) {
   }
 
 export function renderOffscreenDryRun(renderer, scene, camera) {
+    if (renderer._dryRunInProgress === true) {
+      return {
+        passed: false,
+        pending: true,
+        reason: 'dry-run-reentrant',
+      };
+    }
+    renderer._dryRunInProgress = true;
+    try {
     if (!renderer.isNative || !renderer._initialized) {
       return { passed: false, reason: 'dry-run-renderer-not-ready' };
     }
@@ -443,4 +452,7 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
     };
     renderer._dryRunRequestId = 0;
     return { passed: false, reason: 'dry-run-pending', pending: true };
+    } finally {
+      renderer._dryRunInProgress = false;
+    }
   }
