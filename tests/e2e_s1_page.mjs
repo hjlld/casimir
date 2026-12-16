@@ -12,6 +12,17 @@ const frames = (count) => new Promise((resolve) => {
 });
 const assert = (value, message) => { if (!value) throw new Error(message); };
 let activeDevice = null;
+async function waitShaderDiagnostic(device, shader, label) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const diagnostic = device.getLastShaderDiag(shader);
+    if (diagnostic.shaderHandle === shader.handle && !diagnostic.staleDiagnostic) {
+      assert(diagnostic.ok, `${label} compilation failed: ${diagnostic.message}`);
+      return diagnostic;
+    }
+    await frames(1);
+  }
+  throw new Error(`${label} diagnostic did not arrive`);
+}
 
 async function renderAndReflect() {
   const device = requestNativeDevice();
@@ -41,14 +52,11 @@ async function renderAndReflect() {
       pixels[id] = pack(source.Load(int3(p,0)));
     }`;
   const vs = device.createShaderModule({ source: vertexSource, stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6' });
-  await frames(2);
-  assert(device.getLastShaderDiag(vs).ok, 'vertex shader compilation failed');
+  await waitShaderDiagnostic(device, vs, 'vertex shader');
   const ps = device.createShaderModule({ source: pixelSource, stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6' });
-  await frames(2);
-  assert(device.getLastShaderDiag(ps).ok, 'pixel shader compilation failed');
+  await waitShaderDiagnostic(device, ps, 'pixel shader');
   const sample = device.createShaderModule({ source: sampleSource, stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6' });
-  await frames(2);
-  assert(device.getLastShaderDiag(sample).ok, 'sampling shader compilation failed');
+  await waitShaderDiagnostic(device, sample, 'sampling shader');
   const reflection = device.getShaderReflection(vs);
   assert(reflection?.ok, 'DXC reflection unavailable');
   const packer = new CBufferPacker(reflection, { cbuffer: 'Params' });
