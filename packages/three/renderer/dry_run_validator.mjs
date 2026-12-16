@@ -2,6 +2,14 @@
 
 import { CASIMIR_GPU_USAGE } from '../../gpu/index.mjs';
 
+function pauseDryRunFrame(renderer) {
+  try {
+    renderer._gpu?.submitBinaryCommands?.(
+      new Uint8Array(0), false,
+    );
+  } catch {}
+}
+
 export const DRY_RUN_VALIDATOR_HLSL = String.raw`
 cbuffer CasimirParams : register(b0) { uint4 gParams[16]; };
 
@@ -16,6 +24,12 @@ void CSMain(uint3 threadId : SV_DispatchThreadID) {
       NonUniformResourceIndex(sourceSrv)];
   RWByteAddressBuffer counters = ResourceDescriptorHeap[
       NonUniformResourceIndex(counterUav)];
+  if (gParams[1].x == 1u) {
+    if (threadId.x == 0u && threadId.y == 0u) {
+      counters.Store4(0u, uint4(0u, 0u, 0u, 0u));
+    }
+    return;
+  }
   float4 color = source.Load(int3(threadId.xy, 0));
   bool invalid = any(isnan(color)) || any(isinf(color));
   float luminance = dot(abs(color.rgb),
@@ -155,11 +169,10 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
     if (renderer._dryRunValidation &&
         !renderer._dryRunValidation.passed &&
         !renderer._dryRunValidation.pending) {
+      pauseDryRunFrame(renderer);
       return renderer._dryRunValidation;
     }
     if (renderer._dryRunPending) {
-      renderer._dryRunPending.pollCount =
-        Number(renderer._dryRunPending.pollCount || 0) + 1;
       const readback = renderer._gpu.getBufferReadback?.();
       renderer._dryRunLastReadback = readback
         ? {
@@ -173,21 +186,48 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
           readback.status !== 1 ||
           readback.requestId !== renderer._dryRunPending.requestId ||
           Number(readback.dataBytes) < 16) {
-        if (renderer._dryRunPending.pollCount >= 8 &&
+        const now = performance.now();
+        const frameSeq = Number(
+          renderer.getPassTimings?.()?.frameSeq || 0,
+        );
+        const lastPollAt = Number(renderer._dryRunPending.lastPollAt || 0);
+        const lastFrameSeq = Number(
+          renderer._dryRunPending.lastFrameSeq ?? -1,
+        );
+        if (now - lastPollAt >= 8 &&
+            (lastFrameSeq < 0 || frameSeq !== lastFrameSeq)) {
+          renderer._dryRunPending.pollFrames =
+            Number(renderer._dryRunPending.pollFrames || 0) + 1;
+          renderer._dryRunPending.lastPollAt = now;
+          renderer._dryRunPending.lastFrameSeq = frameSeq;
+        }
+        const pollFrames = Number(
+          renderer._dryRunPending.pollFrames || 0,
+        );
+        const elapsed =
+          now - Number(renderer._dryRunPending.startedAt || now);
+        if (pollFrames >= 30 && elapsed >= 500 &&
             renderer._dryRunRetryCount < 3) {
           renderer._dryRunRetryCount++;
           renderer._dryRunPending = null;
+          pauseDryRunFrame(renderer);
           return {
             passed: false,
             reason: 'dry-run-readback-retry',
             pending: true,
           };
         }
-        const now = performance.now();
-        const primeAt = Number(renderer._dryRunPending.nextPrimeAt || 0);
-        if (renderer._dryRunPending.pollCount >= 2 && now >= primeAt) {
-          renderer.primeFrame();
-          renderer._dryRunPending.nextPrimeAt = now + 16;
+        if (pollFrames >= 30 && elapsed >= 500) {
+          renderer._dryRunPending = null;
+          pauseDryRunFrame(renderer);
+          renderer._dryRunValidation = {
+            passed: false,
+            pending: false,
+            reason: 'dry-run-readback-timeout',
+            pollFrames,
+            elapsedMs: elapsed,
+          };
+          return renderer._dryRunValidation;
         }
         const probeShaderReadiness = customShaderDryRunReadiness(renderer);
         if (probeShaderReadiness) return probeShaderReadiness;
@@ -402,7 +442,10 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
     }
     renderer._dryRunPending = {
       requestId,
-      nextPrimeAt: performance.now() + 16,
+      pollFrames: 0,
+      lastPollAt: 0,
+      lastFrameSeq: -1,
+      startedAt: performance.now(),
     };
     renderer._dryRunRequestId = 0;
     return { passed: false, reason: 'dry-run-pending', pending: true };

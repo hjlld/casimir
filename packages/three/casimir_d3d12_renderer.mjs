@@ -5186,6 +5186,17 @@ export class CasimirD3D12Renderer {
     return true;
   }
 
+  pausePresentation() {
+    if (!this.isNative || !this._initialized) return false;
+    try {
+      this._gpu?.submitBinaryCommands?.(new Uint8Array(0), false);
+      this._stats.submitResult = false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   _submitExplicitEmptyClear() {
     const renderTarget = this._recordingRenderTarget;
     const record = renderTarget
@@ -5222,6 +5233,11 @@ export class CasimirD3D12Renderer {
     }
     const copyRect = subRect ? rect : [0, 0, 0, 0];
     if (renderTarget) {
+      const flipY = !record.isCube;
+      const outwardRect = subRect
+        ? [rect[0], flipY ? Math.max(0, height - rect[1] - rect[3])
+          : rect[1], rect[2], rect[3]]
+        : copyRect;
       encoder.dispatchCompute({
         pipeline: this._targetCopyPipeline,
         uavs: [record.gpuTexture],
@@ -5230,7 +5246,7 @@ export class CasimirD3D12Renderer {
           this._descriptorIndex(fastColor, 'srv'), record.uav,
           width, height, width, height, record.isCube ? 0 : 1,
           record.isCube ? Math.max(0, Math.min(5, this._activeCubeFace)) : 0,
-          copyRect[0], copyRect[1], copyRect[2], copyRect[3],
+          outwardRect[0], outwardRect[1], outwardRect[2], outwardRect[3],
         ]),
       });
       record.version++;
@@ -5240,6 +5256,11 @@ export class CasimirD3D12Renderer {
       renderTarget.__casimirD3d12RenderedVersion =
         Math.max(1, Number(renderTarget.__casimirD3d12RenderedVersion || 0) + 1);
     } else {
+      const flipY = this._presentationBackend === 'webgl2';
+      const outwardRect = subRect
+        ? [rect[0], flipY ? Math.max(0, height - rect[1] - rect[3])
+          : rect[1], rect[2], rect[3]]
+        : copyRect;
       encoder.dispatchCompute({
         pipeline: this._targetCopyPipeline,
         uavs: [this._canvasTarget],
@@ -5247,8 +5268,8 @@ export class CasimirD3D12Renderer {
         constants: new Uint32Array([
           this._descriptorIndex(fastColor, 'srv'), this._canvasUav,
           width, height, width, height,
-          this._presentationBackend === 'webgl2' ? 1 : 0, 0,
-          copyRect[0], copyRect[1], copyRect[2], copyRect[3],
+          flipY ? 1 : 0, 0,
+          outwardRect[0], outwardRect[1], outwardRect[2], outwardRect[3],
         ]),
       });
       if (!this._dryRunThisFrame) {
@@ -8866,6 +8887,7 @@ export class CasimirD3D12Renderer {
       });
     }
     if (this._dryRunThisFrame && this._dryRunRequestId) {
+      this._recordDryRunCounterReset(list);
       this._dryRunDispatchIssued = true;
       const source = this._canvasTarget;
       list.dispatchCompute({
@@ -8908,7 +8930,7 @@ export class CasimirD3D12Renderer {
     if (binary) {
       return this._gpu.submitBinaryCommands(
         this._writer.toUint8Array(),
-        this._frameBatch?.touchedDefaultBackbuffer === true,
+        this._binarySubmissionActive(this._frameBatch),
       );
     }
     return encoder.submit(true);
@@ -9143,6 +9165,15 @@ export class CasimirD3D12Renderer {
     const copyRect = subRectActive
       ? activeRect
       : [0, 0, 0, 0];
+    const mappedRect = (flipY) => subRectActive
+      ? [
+          activeRect[0],
+          flipY ? Math.max(0, height - activeRect[1] - activeRect[3])
+            : activeRect[1],
+          activeRect[2],
+          activeRect[3],
+        ]
+      : [0, 0, 0, 0];
     const clearColor = [
       ...(this._clearColor || [0, 0, 0]),
       Number.isFinite(this._clearAlpha) ? this._clearAlpha : 1,
@@ -9155,8 +9186,8 @@ export class CasimirD3D12Renderer {
         pipeline: this._targetCopyPipeline,
         uavs: [destination],
         workgroups: [
-          Math.ceil(width / 8),
-          Math.ceil(height / 8),
+          Math.ceil((copyRect[2] || width) / 8),
+          Math.ceil((copyRect[3] || height) / 8),
           1,
         ],
         constants: new Uint32Array([
@@ -9252,10 +9283,15 @@ export class CasimirD3D12Renderer {
 
     if (renderTarget) {
       const flipY = !record.isCube;
+      const outwardRect = mappedRect(flipY);
       command.dispatchCompute({
         pipeline: this._targetCopyPipeline,
         uavs: [record.gpuTexture],
-        workgroups: [Math.ceil(width / 8), Math.ceil(height / 8), 1],
+        workgroups: [
+          Math.ceil((outwardRect[2] || width) / 8),
+          Math.ceil((outwardRect[3] || height) / 8),
+          1,
+        ],
         constants: new Uint32Array([
           this._descriptorIndex(fastColor, 'srv'),
           record.uav,
@@ -9267,10 +9303,10 @@ export class CasimirD3D12Renderer {
           record.isCube
             ? Math.max(0, Math.min(5, this._activeCubeFace))
             : 0,
-          copyRect[0],
-          copyRect[1],
-          copyRect[2],
-          copyRect[3],
+          outwardRect[0],
+          outwardRect[1],
+          outwardRect[2],
+          outwardRect[3],
         ]),
       });
       if (record.depthSrvTexture && needsDepth) {
@@ -9312,10 +9348,16 @@ export class CasimirD3D12Renderer {
           (Number(renderTarget.depthTexture.version) || 0) + 1;
       }
     } else {
+      const canvasFlipY = this._presentationBackend === 'webgl2';
+      const outwardRect = mappedRect(canvasFlipY);
       command.dispatchCompute({
         pipeline: this._targetCopyPipeline,
         uavs: [this._canvasTarget],
-        workgroups: [Math.ceil(width / 8), Math.ceil(height / 8), 1],
+        workgroups: [
+          Math.ceil((outwardRect[2] || width) / 8),
+          Math.ceil((outwardRect[3] || height) / 8),
+          1,
+        ],
         constants: new Uint32Array([
           this._descriptorIndex(fastColor, 'srv'),
           this._canvasUav,
@@ -9323,12 +9365,12 @@ export class CasimirD3D12Renderer {
           height,
           width,
           height,
-          this._presentationBackend === 'webgl2' ? 1 : 0,
+          canvasFlipY ? 1 : 0,
           0,
-          copyRect[0],
-          copyRect[1],
-          copyRect[2],
-          copyRect[3],
+          outwardRect[0],
+          outwardRect[1],
+          outwardRect[2],
+          outwardRect[3],
         ]),
       });
       if (!this._dryRunThisFrame) {
@@ -9348,6 +9390,7 @@ export class CasimirD3D12Renderer {
       if (batch?.active === true) batch.canvasTargetCommitted = true;
     }
     if (this._dryRunThisFrame && this._dryRunRequestId) {
+      this._recordDryRunCounterReset(command);
       this._dryRunDispatchIssued = true;
       const dryRunSource = renderTarget ? record.gpuTexture : this._canvasTarget;
       const descriptor = {
@@ -10912,7 +10955,7 @@ export class CasimirD3D12Renderer {
       }
       return this._gpu.submitBinaryCommands(
         this._writer.toUint8Array(),
-        this._frameBatch?.touchedDefaultBackbuffer === true,
+        this._binarySubmissionActive(this._frameBatch),
       );
       };
       const commitCanvasOnly = () => {
@@ -10959,7 +11002,7 @@ export class CasimirD3D12Renderer {
             this._frameBatch.finalize = () =>
               this._gpu.submitBinaryCommands(
                 this._writer.toUint8Array(),
-                this._frameBatch?.touchedDefaultBackbuffer === true,
+                this._binarySubmissionActive(this._frameBatch),
               );
           }
           return true;
@@ -11782,7 +11825,7 @@ export class CasimirD3D12Renderer {
                  this._writer.byteLength > 0) {
         submitted = this._gpu.submitBinaryCommands(
           this._writer.toUint8Array(),
-          hasGpuWork || hasPendingReadbacks,
+          this._binarySubmissionActive(batch, hasPendingReadbacks),
         );
       }
       if (submitted && hasPendingReadbacks) {
@@ -11837,6 +11880,33 @@ export class CasimirD3D12Renderer {
 
   flushFrameBatch() {
     return this.endFrameBatch();
+  }
+
+  _binarySubmissionActive(batch = this._frameBatch, hasPendingReadbacks = false) {
+    if (this._dryRunThisFrame === true || this._dryRunDispatchIssued === true) {
+      this._gpu?.setTargetCanvasSize?.(this._outputWidth, this._outputHeight);
+    }
+    return batch?.touchedDefaultBackbuffer === true ||
+      Number(batch?.passIndex || 0) > 0 ||
+      this._dryRunThisFrame === true ||
+      this._dryRunDispatchIssued === true ||
+      hasPendingReadbacks === true;
+  }
+
+  _recordDryRunCounterReset(command) {
+    if (!command || !this._dryRunPipeline || !this._dryRunCounterBuffer) return;
+    command.dispatchCompute({
+      pipeline: this._dryRunPipeline,
+      workgroups: [1, 1, 1],
+      uavs: [this._dryRunCounterBuffer],
+      constants: new Uint32Array([
+        0,
+        this._dryRunCounterUav,
+        0,
+        0,
+        1,
+      ]),
+    });
   }
 
   async renderAsync(scene, camera) {
