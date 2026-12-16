@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BinaryCommandEncoder } from '@casimir-gpu/gpu';
+import {
+  BinaryCommandEncoder, DepthFunc, GpuTextureFormat, VertexFormat,
+} from '@casimir-gpu/gpu';
+import { BuiltinPipelines, builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
 import {
   ComputePass, DataTexture, Euler, Group, HLSLMaterial, InstancedMesh, Layers, Matrix4,
   Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RenderGraph,
@@ -78,8 +81,75 @@ test('RenderGraph topo ordering, transient lifetime and async queue timeline', (
   graph.dispose();
 });
 
+test('RenderGraph async timeline fences increase monotonically across frames', () => {
+  const encoder = {
+    queueSignal(queue, fence, value) { this.signals.push({ queue, fence, value }); },
+    queueWait() {}, timestampMarker() {}, acquireTransientTexture() {}, releaseTransientTexture() {},
+    signals: [],
+  };
+  let fences = 0;
+  const graph = new RenderGraph({ createFence() { return { handle: ++fences }; }, getPassTimings() { return null; } });
+  const pass = { name: 'AsyncUpdate', asyncCompute: true, record() {} };
+  graph.addPass({ id: 'AsyncUpdate', pass });
+  for (const expected of [1, 2, 3]) {
+    graph.record(encoder);
+    assert.equal(pass.fenceValue, expected);
+    assert.equal(graph.inspect().lastRecorded[0].fenceValue, expected);
+    assert.equal(encoder.signals.at(-1).value, expected);
+  }
+  assert.equal(fences, 1);
+  graph.dispose();
+});
+
+test('builtin PSO variants use dense matching streams and optional-attribute flags', async () => {
+  const shaderSources = [], pipelineDescriptions = [];
+  let nextShader = 0, nextPipeline = 0;
+  const device = {
+    isNative: true,
+    createShaderModule({ source }) {
+      const handle = ++nextShader; shaderSources.push(source); return { handle };
+    },
+    getLastShaderDiag(shader) { return { ok: true, shaderHandle: shader.handle, message: '' }; },
+    getShaderReflection() { return { cbuffers: [], resources: [] }; },
+    createGraphicsPipeline(description) { pipelineDescriptions.push(description); return { handle: ++nextPipeline }; },
+    destroy() { return true; },
+  };
+  const view = (name, itemSize, stride, array) => ({ name, itemSize, stride, attribute: { array, isInstancedBufferAttribute: false } });
+  const float4Physical = builtinVariant({ attributes: new Map([
+    ['position', view('position', 4, 16, new Float32Array())],
+    ['normal', view('normal', 3, 12, new Float32Array())],
+  ]) });
+  const float3PositionOnly = builtinVariant({ attributes: new Map([
+    ['position', view('position', 3, 12, new Float32Array())],
+  ]) });
+  const pipelines = new BuiltinPipelines(device);
+  await pipelines.prepare([float4Physical, float3PositionOnly]);
+
+  const physicalDescriptions = pipelineDescriptions.slice(0, 3);
+  for (const description of physicalDescriptions) {
+    assert.deepEqual(description.inputStreams.map((stream) => stream.semanticName), ['POSITION', 'NORMAL']);
+    assert.deepEqual(description.inputStreams.map((stream) => stream.inputSlot), [0, 1]);
+    assert.deepEqual(description.inputStreams.map((stream) => stream.format), [VertexFormat.FLOAT4, VertexFormat.FLOAT3]);
+    assert.equal(description.inputStreams[0].stride, 16);
+    assert.equal(description.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
+    assert.equal(description.depthFormat, GpuTextureFormat.D32_FLOAT);
+    assert.equal(description.depthFunc, DepthFunc.LESS_EQUAL);
+  }
+  assert.equal(float4Physical.flags & 1, 0, 'missing vertex color must be explicit');
+  assert.equal(float4Physical.flags & 2, 2);
+  assert.ok(shaderSources.some((source) => source.includes('BUILTIN_POSITION_FLOAT4') && source.includes('flags & 1u')));
+  assert.notEqual(pipelines.pipeline(float4Physical, 'standard'), pipelines.pipeline(float3PositionOnly, 'standard'));
+  const positionOnly = pipelineDescriptions.slice(3);
+  assert.equal(positionOnly.length, 3);
+  for (const description of positionOnly) {
+    assert.equal(description.inputStreams.length, 1);
+    assert.equal(description.inputStreams[0].format, VertexFormat.FLOAT3);
+  }
+  pipelines.dispose();
+});
+
 test('HLSL material packs reflected mixed types and bindless resource indices', async () => {
-  let nextShader = 0, uniformWrite = null;
+  let nextShader = 0, uniformWrite = null, pipelineDescription = null;
   const shaderDiagnostics = new Map();
   const reflections = new Map();
   const vars = [
@@ -101,7 +171,7 @@ test('HLSL material packs reflected mixed types and bindless resource indices', 
     getShaderReflection(shader) { return reflections.get(shader.handle); },
     createBuffer() { return { handle: 50, destroy: () => true }; },
     writeBuffer(_buffer, _offset, bytes) { uniformWrite = bytes.slice(); return true; },
-    createGraphicsPipeline() { return { handle: 60 }; }, destroy() { return true; },
+    createGraphicsPipeline(description) { pipelineDescription = description; return { handle: 60 }; }, destroy() { return true; },
     getDescriptorIndex(resource, view) { return resource.handle === 90 ? 901 : view === 'uav' ? 702 : 701; },
   };
   const texture = new Texture(); texture.gpuResource = { handle: 90 };
@@ -119,6 +189,9 @@ test('HLSL material packs reflected mixed types and bindless resource indices', 
   assert.equal(view.getUint32(16, true), 1); assert.equal(view.getInt32(20, true), -7);
   assert.equal(view.getUint32(24, true), 901); assert.equal(view.getUint32(28, true), 702);
   close(view.getFloat32(32, true), 1); close(view.getFloat32(92, true), 1);
+  assert.deepEqual(compiled.inputStreams.map((stream) => stream.format), [VertexFormat.FLOAT3, VertexFormat.FLOAT3, VertexFormat.FLOAT2]);
+  assert.equal(pipelineDescription.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
+  assert.equal(pipelineDescription.depthFunc, DepthFunc.LESS_EQUAL);
   assert.equal(compiled.pipeline.handle, 60); material.dispose(); storage.dispose();
 });
 

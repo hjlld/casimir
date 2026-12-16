@@ -60,7 +60,12 @@ async function renderAndReflect() {
       bool enabledValue;
       float4x4 transformValue;
     };
-    [numthreads(1,1,1)] void CSMain() {}`;
+    RWStructuredBuffer<uint> reflectionSink : register(u0);
+    [numthreads(1,1,1)] void CSMain() {
+      reflectionSink[0] = asuint(scalarValue) + asuint(vectorValue.x) +
+        unsignedValue + asuint(signedValue) + (enabledValue ? 1u : 0u) +
+        asuint(transformValue[0][0]) + asuint(transformValue[3][3]);
+    }`;
   const vs = device.createShaderModule({ source: vertexSource, stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6' });
   await waitShaderDiagnostic(device, vs, 'vertex shader');
   const ps = device.createShaderModule({ source: pixelSource, stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6' });

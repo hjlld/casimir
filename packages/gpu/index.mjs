@@ -55,6 +55,22 @@ export const ShadingRate = Object.freeze({
 export const ShadingRateCombiner = Object.freeze({
   PASSTHROUGH: 0, OVERRIDE: 1, MIN: 2, MAX: 3, SUM: 4,
 });
+export const VertexFormat = Object.freeze({
+  FLOAT: 0, FLOAT2: 1, FLOAT3: 2, FLOAT4: 3,
+  UINT: 4, UINT2: 5, UINT3: 6, UINT4: 7, UCHAR4_NORMALIZED: 8,
+});
+export const DepthFunc = Object.freeze({
+  NEVER: 0, LESS: 1, EQUAL: 2, LESS_EQUAL: 3,
+  GREATER: 4, NOT_EQUAL: 5, GREATER_EQUAL: 6, ALWAYS: 7,
+});
+export const CullMode = Object.freeze({ NONE: 0, FRONT: 1, BACK: 2 });
+export const BlendMode = Object.freeze({ OPAQUE: 0, ALPHA: 1, ADDITIVE: 2 });
+export const GpuTextureFormat = Object.freeze({
+  RGBA8_UNORM: 0, RGBA16_FLOAT: 1, R32_FLOAT: 2, RG16_FLOAT: 3,
+  BGRA8_UNORM: 4, R32_UINT: 5, RG32_UINT: 6, R8_UINT: 7, D32_FLOAT: 8,
+  BC6H_UF16: 9, BC7_UNORM: 10, BC1_UNORM: 11, BC1_UNORM_SRGB: 12, BC3_UNORM: 13,
+  INVALID: 0xffffffff,
+});
 
 export const FrameOpcode = Object.freeze({
   CREATE_BLAS: 7,

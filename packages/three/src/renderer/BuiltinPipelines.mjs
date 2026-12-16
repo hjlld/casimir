@@ -1,14 +1,53 @@
-import { CBufferPacker } from '@casimir-gpu/gpu';
+import {
+  BlendMode, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
+} from '@casimir-gpu/gpu';
 import { waitShaderDiagnostic } from './UniformPacker.mjs';
 
-function vertexInputElement(semantic, slot, format, stride) {
-  return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0, stride, stepRate: 0 };
+const VERTEX_FLAGS = Object.freeze({
+  HAS_VERTEX_COLOR: 1, HAS_NORMAL: 2, HAS_UV: 4, HAS_SKIN: 8,
+});
+function vertexInputElement(semantic, slot, format, view, stepRate = 0) {
+  return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0,
+    stride: view.stride, stepRate, attributeName: view.name };
 }
-const INPUT_STREAMS = [
-  vertexInputElement('POSITION', 0, 2, 12), vertexInputElement('NORMAL', 1, 2, 12),
-  vertexInputElement('TEXCOORD', 2, 1, 8), vertexInputElement('COLOR', 3, 3, 16),
-  vertexInputElement('BLENDINDICES', 4, 7, 16), vertexInputElement('BLENDWEIGHTS', 5, 3, 16),
-];
+export function builtinVariant(record) {
+  const streams = [], features = { positionFloat4: false, colorFloat3: false };
+  let flags = 0, slot = 0;
+  const add = (semantic, name, format) => {
+    const view = record.attributes.get(name);
+    if (!view) return null;
+    const stream = vertexInputElement(semantic, slot++, format, view, view.attribute?.isInstancedBufferAttribute ? 1 : 0);
+    streams.push(stream); return stream;
+  };
+  const position = record.attributes.get('position');
+  if (!position || (position.itemSize !== 3 && position.itemSize !== 4)) {
+    throw new Error('Builtin materials require a float3 or float4 position attribute');
+  }
+  features.positionFloat4 = position.itemSize === 4;
+  add('POSITION', 'position', features.positionFloat4 ? VertexFormat.FLOAT4 : VertexFormat.FLOAT3);
+  if (record.attributes.get('normal')?.itemSize === 3) {
+    add('NORMAL', 'normal', VertexFormat.FLOAT3); flags |= VERTEX_FLAGS.HAS_NORMAL;
+  }
+  if (record.attributes.get('uv')?.itemSize === 2) {
+    add('TEXCOORD', 'uv', VertexFormat.FLOAT2); flags |= VERTEX_FLAGS.HAS_UV;
+  }
+  const color = record.attributes.get('color');
+  if (color && (color.itemSize === 3 || color.itemSize === 4)) {
+    features.colorFloat3 = color.itemSize === 3;
+    add('COLOR', 'color', features.colorFloat3 ? VertexFormat.FLOAT3 : VertexFormat.FLOAT4);
+    flags |= VERTEX_FLAGS.HAS_VERTEX_COLOR;
+  }
+  const indices = record.attributes.get('skinIndex'), weights = record.attributes.get('skinWeight');
+  if (indices?.itemSize === 4 && indices.attribute?.array instanceof Uint32Array &&
+      weights?.itemSize === 4 && weights.attribute?.array instanceof Float32Array) {
+    add('BLENDINDICES', 'skinIndex', VertexFormat.UINT4);
+    add('BLENDWEIGHTS', 'skinWeight', VertexFormat.FLOAT4);
+    flags |= VERTEX_FLAGS.HAS_SKIN;
+  }
+  const key = `${features.positionFloat4 ? 4 : 3}:${features.colorFloat3 ? 3 : 4}:${flags}:` +
+    streams.map((s) => `${s.attributeName}/${s.format}/${s.stride}/${s.stepRate}`).join(',');
+  return { key, streams, flags, ...features };
+}
 const COMMON = `
 cbuffer DrawUniforms : register(b0) {
   float4x4 model;
@@ -33,10 +72,18 @@ struct LightData {
   float4 spot;
 };
 struct VertexInput {
+  #if defined(BUILTIN_POSITION_FLOAT4)
+  float4 position : POSITION;
+  #else
   float3 position : POSITION;
+  #endif
   float3 normal : NORMAL;
   float2 uv : TEXCOORD0;
+  #if defined(BUILTIN_COLOR_FLOAT3)
+  float3 color : COLOR0;
+  #else
   float4 color : COLOR0;
+  #endif
   uint4 blendIndices : BLENDINDICES0;
   float4 blendWeights : BLENDWEIGHTS0;
 };
@@ -48,9 +95,14 @@ struct VertexOutput {
   float4 color : COLOR0;
 };
 VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
+  #if defined(BUILTIN_POSITION_FLOAT4)
+  float4 local = input.position;
+  #else
   float4 local = float4(input.position, 1.0f);
+  #endif
+  float3 localNormal = (flags & 2u) != 0u ? input.normal : float3(0.0f, 0.0f, 1.0f);
   uint skinIndex = (uint)materialParams.z;
-  if (skinIndex != 0u) {
+  if (skinIndex != 0u && (flags & 8u) != 0u) {
     StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(skinIndex)];
     float4 skinned = float4(0.0f, 0.0f, 0.0f, 0.0f);
     float4 skinnedNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -58,10 +110,10 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
       float w = input.blendWeights[i];
       float4x4 bone = bones[input.blendIndices[i]];
       skinned += w * mul(bone, local);
-      skinnedNormal += w * mul(bone, float4(input.normal, 0.0f));
+      skinnedNormal += w * mul(bone, float4(localNormal, 0.0f));
     }
-    local = float4(skinned.xyz, 1.0f);
-    input.normal = skinnedNormal.xyz;
+    local = float4(skinned.xyz, local.w);
+    localNormal = skinnedNormal.xyz;
   }
   float4x4 world = model;
   uint instanceIndex = (uint)materialParams.w;
@@ -73,9 +125,14 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
   VertexOutput output;
   output.position = mul(viewProj, worldPosition);
   output.worldPosition = worldPosition.xyz;
-  output.worldNormal = normalize(mul((float3x3)world, input.normal));
+  output.worldNormal = normalize(mul((float3x3)world, localNormal));
   output.uv = input.uv;
-  output.color = input.color;
+  #if defined(BUILTIN_COLOR_FLOAT3)
+  float4 inputColor = float4(input.color, 1.0f);
+  #else
+  float4 inputColor = input.color;
+  #endif
+  output.color = (flags & 1u) != 0u ? inputColor : float4(1.0f, 1.0f, 1.0f, 1.0f);
   return output;
 }
 `;
@@ -156,42 +213,67 @@ const STANDARD_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + 
 
 export class BuiltinPipelines {
   constructor(device, cache) {
-    this.device = device; this.cache = cache; this._compiled = null; this._kinds = { basic: false, standard: false, physical: false };
+    this.device = device; this.cache = cache; this._compiled = null;
     this._building = null;
+    this._variantPromises = new Map();
   }
   async _shader(source, stage, entryPoint, label) {
     const shader = this.device.createShaderModule({ source, stage, entryPoint, target: stage === 'vertex' ? 'vs_6_6' : 'ps_6_6' });
     await waitShaderDiagnostic(this.device, shader, label);
     return { shader, reflection: this.device.getShaderReflection(shader) };
   }
-  async _pipeline(vs, fs, state, label) {
+  async _pipeline(vs, fs, variant, state, label) {
     const pipeline = this.device.createGraphicsPipeline({
-      vertexShader: vs.shader, fragmentShader: fs.shader, inputStreams: INPUT_STREAMS,
-      colorFormat: 0, depthFormat: state.depthFormat ?? 8, depthTest: state.depthTest === false ? 0 : 1,
-      depthWrite: state.depthWrite === false ? 0 : 1, depthCompare: state.depthCompare ?? 5,
-      cullMode: state.cullMode ?? 2, blendMode: state.blendMode ?? 0,
+      vertexShader: vs.shader, fragmentShader: fs.shader,
+      inputStreams: variant.streams.map(({ attributeName: _attributeName, ...stream }) => stream),
+      colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
+      depthTest: 1, depthWrite: 1, depthFunc: DepthFunc.LESS_EQUAL,
+      cullMode: CullMode.BACK, blendMode: state.blendMode ?? BlendMode.OPAQUE,
     });
     if (!pipeline?.handle) throw new Error(`Builtin pipeline creation failed: ${label}`);
     return pipeline;
   }
-  async compile() {
+  async compile(variants = []) {
     if (this._compiled) return this._compiled;
     if (this._building) return this._building;
     this._building = (async () => {
-      const vs = await this._shader(COMMON, 'vertex', 'VSMain', 'Builtin vertex');
       const basic = await this._shader(COMMON + BASIC_PS, 'fragment', 'PSMain', 'Basic fragment');
       const standard = await this._shader(STANDARD_WITH_HELPER + STANDARD_PS, 'fragment', 'PSMain', 'Standard fragment');
-      const pipelines = {
-        basic: await this._pipeline(vs, basic, { blendMode: 0 }, 'Basic'),
-        standard: await this._pipeline(vs, standard, { blendMode: 0 }, 'Standard'),
-        transparent: await this._pipeline(vs, standard, { blendMode: 1 }, 'Transparent'),
-      };
-      this._compiled = { vs, basic, standard, pipelines }; return this._compiled;
+      this._compiled = { basic, standard, variants: new Map(), pipelines: new Map() };
+      return this._compiled;
     })();
     try { return await this._building; } finally { this._building = null; }
   }
+  async _ensureVariant(variant) {
+    const compiled = await this.compile();
+    if (compiled.variants.has(variant.key)) return compiled.variants.get(variant.key);
+    if (this._variantPromises.has(variant.key)) return this._variantPromises.get(variant.key);
+    const promise = (async () => {
+      const defines = `${variant.positionFloat4 ? '#define BUILTIN_POSITION_FLOAT4 1\n' : ''}` +
+        `${variant.colorFloat3 ? '#define BUILTIN_COLOR_FLOAT3 1\n' : ''}`;
+      const vs = await this._shader(defines + COMMON, 'vertex', 'VSMain', 'Builtin vertex');
+      const pipelines = {
+        basic: await this._pipeline(vs, compiled.basic, variant, { blendMode: BlendMode.OPAQUE }, 'Basic'),
+        standard: await this._pipeline(vs, compiled.standard, variant, { blendMode: BlendMode.OPAQUE }, 'Standard'),
+        transparent: await this._pipeline(vs, compiled.standard, variant, { blendMode: BlendMode.ALPHA }, 'Transparent'),
+      };
+      const result = { ...variant, vs, pipelines };
+      compiled.variants.set(variant.key, result);
+      for (const [kind, pipeline] of Object.entries(pipelines)) compiled.pipelines.set(`${variant.key}:${kind}`, pipeline);
+      return result;
+    })();
+    this._variantPromises.set(variant.key, promise);
+    try { return await promise; } finally { this._variantPromises.delete(variant.key); }
+  }
+  async prepare(variants = []) {
+    await this.compile();
+    const unique = new Map(variants.map((variant) => [variant.key, variant]));
+    for (const variant of unique.values()) await this._ensureVariant(variant);
+    return this._compiled;
+  }
+  pipeline(variant, kind) { return this._compiled?.pipelines.get(`${variant.key}:${kind}`) ?? null; }
   ready() { return this._compiled; }
-  pack(values, shaderReflection = this._compiled?.vs?.reflection) {
+  pack(values, shaderReflection = this._compiled?.variants?.values().next().value?.vs?.reflection) {
     const cbuffer = shaderReflection?.cbuffers?.find((entry) => entry.name === 'DrawUniforms');
     if (!cbuffer) throw new Error('Builtin DrawUniforms reflection is unavailable');
     const packer = new CBufferPacker(shaderReflection, { cbuffer: cbuffer.name });
@@ -200,8 +282,9 @@ export class BuiltinPipelines {
   }
   dispose() {
     if (!this._compiled) return;
-    for (const p of Object.values(this._compiled.pipelines)) this.device.destroy(p);
-    for (const s of [this._compiled.vs, this._compiled.basic, this._compiled.standard]) this.device.destroy(s.shader);
-    this._compiled = null;
+    for (const p of this._compiled.pipelines.values()) this.device.destroy(p);
+    for (const variant of this._compiled.variants.values()) this.device.destroy(variant.vs.shader);
+    for (const s of [this._compiled.basic, this._compiled.standard]) this.device.destroy(s.shader);
+    this._compiled = null; this._variantPromises.clear();
   }
 }

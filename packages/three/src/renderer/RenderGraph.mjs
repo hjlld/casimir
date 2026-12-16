@@ -113,17 +113,22 @@ export class RenderGraph {
       else if (typeof pass.execute === 'function') pass.execute(encoder, recordContext);
       else throw new TypeError(`RenderGraph pass cannot be recorded: ${declaration.id}`);
       if (pass?.asyncCompute || declaration.asyncCompute) {
-        const value = Number(pass?.fenceValue ?? 1);
-        const fence = pass?.fence ?? this.device.createFence(0);
+        const state = pass ?? declaration;
+        const previous = Number.isSafeInteger(state.fenceValue) && state.fenceValue >= 0 ? state.fenceValue : 0;
+        const value = previous + 1;
+        const fence = state.fence ?? this.device.createFence(0);
+        state.fence = fence; state.fenceValue = value;
         encoder.queueSignal?.('compute', fence, value);
         asyncFences.set(declaration.id, { fence, value }); asyncFences.set(declaration.name, { fence, value });
-        if (pass) { pass.fence = fence; pass.fenceValue = value; }
+        if (declaration !== state) declaration.fenceValue = value;
       }
       for (const token of lifetimes.values()) if (token.last === index) {
         encoder.releaseTransientTexture?.(token.resource);
       }
       encoder.timestampMarker?.({ passId: index + 1, phase: 'end', name: declaration.name });
-      recorded.push({ id: declaration.id, name: declaration.name, kind: pass?.isComputePass ? 'Compute' : declaration.kind || 'Raster', asyncCompute: !!(pass?.asyncCompute || declaration.asyncCompute) });
+      const asyncCompute = !!(pass?.asyncCompute || declaration.asyncCompute);
+      recorded.push({ id: declaration.id, name: declaration.name, kind: pass?.isComputePass ? 'Compute' : declaration.kind || 'Raster', asyncCompute,
+        ...(asyncCompute ? { fenceValue: (pass ?? declaration).fenceValue } : {}) });
     }
     this._lastFramePasses = recorded; this._lastTransients = newlyCreated;
     for (const token of newlyCreated) {
@@ -148,6 +153,7 @@ export class RenderGraph {
       passes: Object.freeze(this._passes.map((p) => Object.freeze({ id: p.id, name: p.name, enabled: p.enabled,
         kind: p.kind || (p.pass?.isComputePass ? 'Compute' : 'Raster'), asyncCompute: !!(p.pass?.asyncCompute || p.asyncCompute),
         inputs: p.inputs.slice(), outputs: p.outputs.slice(), dependencies: p.dependencies.map(referenceName),
+        ...(p.pass?.asyncCompute || p.asyncCompute ? { fenceValue: (p.pass ?? p).fenceValue ?? 0 } : {}),
         timing: findTiming(p.id, p.name) }))),
       lastRecorded: this._lastFramePasses.map((p) => Object.freeze({ ...p })),
       transients: (this._lastTransients || []).map(({ key, resource, first, last }) => Object.freeze({ key, handle: resource.handle, first, last })),

@@ -1,7 +1,7 @@
 import {
-  BufferUsage, CompositeMode, TextureUsage, requestNativeDevice,
+  BufferUsage, CompositeMode, GpuTextureFormat, TextureUsage, requestNativeDevice,
 } from '@casimir-gpu/gpu';
-import { BuiltinPipelines } from './BuiltinPipelines.mjs';
+import { BuiltinPipelines, builtinVariant } from './BuiltinPipelines.mjs';
 import { GpuResourceCache } from './GpuResourceCache.mjs';
 import { RenderGraph } from './RenderGraph.mjs';
 import { HLSLMaterial } from './HLSLMaterial.mjs';
@@ -13,6 +13,12 @@ function rgba(color, alpha = 1) {
   return [Number(color?.r) || 0, Number(color?.g) || 0, Number(color?.b) || 0, Number(color?.a ?? alpha) || 0];
 }
 function materialList(material) { return Array.isArray(material) ? material : [material]; }
+function attributeForSemantic(stream) {
+  const semantic = String(stream?.semanticName || '').toUpperCase();
+  return semantic === 'POSITION' ? 'position' : semantic === 'NORMAL' ? 'normal' :
+    semantic === 'TEXCOORD' ? 'uv' : semantic === 'COLOR' ? 'color' :
+    semantic === 'BLENDINDICES' ? 'skinIndex' : semantic === 'BLENDWEIGHTS' ? 'skinWeight' : null;
+}
 function isForwardObject(object) {
   return object?.isMesh === true && object?.isLine !== true && object?.isPoints !== true && object?.isSprite !== true;
 }
@@ -70,7 +76,16 @@ export class NativeRenderer {
     if (!this.isNative) return false;
     this._readyPromise ??= this.builtins.compile();
     await this._readyPromise; this._ready = true;
-    if (scene) for (const material of this._materials(scene)) if (material?.isHLSLMaterial) await material.compile(this.device, this.cache);
+    if (scene) {
+      const variants = [];
+      for (const material of this._materials(scene)) if (material?.isHLSLMaterial) await material.compile(this.device, this.cache);
+      scene.traverseVisible((object) => {
+        if (!isForwardObject(object)) return;
+        const materials = materialList(object.material).filter((material) => material?.isMeshBasicMaterial || material?.isMeshStandardMaterial);
+        if (materials.length) variants.push(builtinVariant(this.cache.getGeometry(object)));
+      });
+      await this.builtins.prepare(variants);
+    }
     return true;
   }
   _materials(scene) {
@@ -129,7 +144,7 @@ export class NativeRenderer {
     const frame = this._currentFrame; if (!frame) return;
     encoder.beginRenderPass({ colors: [{ texture: this._frameTarget, loadOp: bucket === 'opaque' ? 'clear' : 'load',
       clear: rgba(this.clearColor, this.clearAlpha) }], depth: { texture: this._depthTarget,
-      loadOp: bucket === 'opaque' ? 'clear' : 'load', clear: 0 } });
+      loadOp: bucket === 'opaque' ? 'clear' : 'load', clear: 1 } });
     encoder.setViewportScissor({ ...this.viewport, scissorLeft: this.scissor.x, scissorTop: this.scissor.y,
       scissorRight: this.scissor.x + this.scissor.width, scissorBottom: this.scissor.y + this.scissor.height });
     for (const object of frame.objects) {
@@ -148,15 +163,19 @@ export class NativeRenderer {
     const material = materialList(object.material).find((entry) => entry?.isMaterial && entry.visible !== false);
     if (!material) return;
     const geometry = this.cache.getGeometry(object);
-    let pipeline, cbvHandles = [];
+    let pipeline, cbvHandles = [], vertexInputs = null;
     if (material.isHLSLMaterial) {
       if (!material._compiled?.pipeline) throw new Error('HLSLMaterial is not compiled; await renderer.ready(scene)');
       pipeline = material._compiled.pipeline;
       cbvHandles = material._uniformBuffer ? [material._uniformBuffer] : [];
+      vertexInputs = material._compiled.inputStreams;
     } else if (material.isMeshBasicMaterial || material.isMeshStandardMaterial) {
       const built = this.builtins.ready();
       const kind = material.isMeshBasicMaterial ? 'basic' : material.transparent ? 'transparent' : 'standard';
-      pipeline = built.pipelines[kind];
+      const variant = builtinVariant(geometry);
+      pipeline = this.builtins.pipeline(variant, kind);
+      if (!pipeline) throw new Error(`Builtin pipeline variant is not ready; await renderer.ready(scene)`);
+      vertexInputs = variant.streams;
       const camera = frame.camera; camera.updateMatrixWorld();
       const projection = camera.projectionMatrix.clone();
       const clip = projection.elements;
@@ -178,7 +197,7 @@ export class NativeRenderer {
         baseMapIndex: this._textureIndex(material.map), normalMapIndex: this._textureIndex(material.normalMap),
         roughnessMapIndex: this._textureIndex(material.roughnessMap), metalnessMapIndex: this._textureIndex(material.metalnessMap),
         emissiveMapIndex: this._textureIndex(material.emissiveMap), lightsIndex: frame.lights.srvIndex,
-        lightCount: frame.lights.count, flags: 0,
+        lightCount: frame.lights.count, flags: variant.flags,
       };
       const bytes = this.builtins.pack(values);
       let entry = this._uniforms.get(object)?.get(material);
@@ -193,11 +212,24 @@ export class NativeRenderer {
     } else {
       throw new Error(`NativeRenderer has no pipeline for material type: ${material.type}`);
     }
-    const slots = ['position', 'normal', 'uv', 'color', undefined, undefined];
-    const vertexBuffers = slots.map((name) => {
-      const view = name ? geometry.attributes.get(name) : null;
-      return { buffer: view?.resource ?? null, offset: view?.offset ?? 0, stride: view?.stride ?? 0 };
-    });
+    if (!vertexInputs) throw new Error(`No vertex input layout is available for material type: ${material.type}`);
+    let vertexBuffers;
+    if (material.isHLSLMaterial) {
+      const count = vertexInputs.reduce((highest, stream) => Math.max(highest, Number(stream.inputSlot) || 0), -1) + 1;
+      vertexBuffers = Array.from({ length: count }, () => null);
+      for (const stream of vertexInputs) {
+        const name = attributeForSemantic(stream);
+        const view = name ? geometry.attributes.get(name) : null;
+        if (!view) throw new Error(`HLSLMaterial requires geometry attribute ${name || stream.semanticName}`);
+        vertexBuffers[Number(stream.inputSlot) || 0] = { buffer: view.resource, offset: view.offset, stride: view.stride };
+      }
+    } else {
+      vertexBuffers = vertexInputs.map((stream) => {
+        const view = geometry.attributes.get(stream.attributeName);
+        if (!view) throw new Error(`Builtin vertex stream ${stream.semanticName} has no geometry attribute`);
+        return { buffer: view.resource, offset: view.offset, stride: view.stride };
+      });
+    }
     const index = geometry.index;
     const instanceCount = object.isInstancedMesh ? Math.max(0, Math.min(object.count ?? 0, object.geometry?.instanceCount ?? Infinity)) : 1;
     if (!index || !instanceCount) return;

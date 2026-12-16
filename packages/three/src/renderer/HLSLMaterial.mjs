@@ -1,4 +1,6 @@
-import { BufferUsage } from '@casimir-gpu/gpu';
+import {
+  BlendMode, BufferUsage, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
+} from '@casimir-gpu/gpu';
 import { Material, Texture } from '../materials.mjs';
 import { StorageBuffer } from './StorageBuffer.mjs';
 import { macroPrelude, packUniforms, waitShaderDiagnostic } from './UniformPacker.mjs';
@@ -22,9 +24,9 @@ export class HLSLMaterial extends Material {
     this.cbufferName = options.cbufferName ?? null; this.defines = { ...(options.defines || {}) };
     this.uniforms = { ...(options.uniforms || {}) };
     this.inputStreams = options.inputStreams ?? [
-      { semanticName: 'POSITION', semanticIndex: 0, format: 6, inputSlot: 0, alignedByteOffset: 0, stride: 12, stepRate: 0 },
-      { semanticName: 'NORMAL', semanticIndex: 0, format: 6, inputSlot: 1, alignedByteOffset: 0, stride: 12, stepRate: 0 },
-      { semanticName: 'TEXCOORD', semanticIndex: 0, format: 34, inputSlot: 2, alignedByteOffset: 0, stride: 8, stepRate: 0 },
+      { semanticName: 'POSITION', semanticIndex: 0, format: VertexFormat.FLOAT3, inputSlot: 0, alignedByteOffset: 0, stride: 12, stepRate: 0 },
+      { semanticName: 'NORMAL', semanticIndex: 0, format: VertexFormat.FLOAT3, inputSlot: 1, alignedByteOffset: 0, stride: 12, stepRate: 0 },
+      { semanticName: 'TEXCOORD', semanticIndex: 0, format: VertexFormat.FLOAT2, inputSlot: 2, alignedByteOffset: 0, stride: 8, stepRate: 0 },
     ];
     this._compiled = null; this._pipeline = null; this._uniformBuffer = null; this._device = null;
   }
@@ -51,13 +53,16 @@ export class HLSLMaterial extends Material {
     }
     const pipeline = device.createGraphicsPipeline({
       vertexShader, fragmentShader, inputStreams: this.inputStreams,
-      cullMode: this.side === 0 ? 2 : this.side === 1 ? 1 : 0,
+      cullMode: this.side === 0 ? CullMode.BACK : this.side === 1 ? CullMode.FRONT : CullMode.NONE,
       depthTest: this.depthTest ? 1 : 0, depthWrite: this.depthWrite ? 1 : 0,
-      blendMode: this.blending, colorFormat: 0, depthFormat: this.depthTest ? 8 : 0xFFFFFFFF,
+      depthFunc: this.depthFunc ?? DepthFunc.LESS_EQUAL, blendMode: this.blending ?? BlendMode.OPAQUE,
+      colorFormat: GpuTextureFormat.RGBA16_FLOAT,
+      depthFormat: this.depthTest ? GpuTextureFormat.D32_FLOAT : GpuTextureFormat.INVALID,
     });
     if (!pipeline?.handle) throw new Error(`HLSLMaterial pipeline creation failed: ${device.getLastError?.().message || ''}`);
     this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this.needsUpdate = false;
-    this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, pipeline, uniformBuffer, uniformBytes };
+    this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, pipeline, uniformBuffer, uniformBytes,
+      inputStreams: this.inputStreams.map((stream) => ({ ...stream })) };
     return this._compiled;
   }
   bind(cbvHandles = []) { return { pipeline: this._pipeline, cbvHandles: this._uniformBuffer ? [this._uniformBuffer] : cbvHandles }; }

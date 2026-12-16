@@ -59,6 +59,22 @@ export const ShadingRate: Readonly<{
 export const ShadingRateCombiner: Readonly<{
   PASSTHROUGH: number; OVERRIDE: number; MIN: number; MAX: number; SUM: number;
 }>;
+export const VertexFormat: Readonly<{
+  FLOAT: number; FLOAT2: number; FLOAT3: number; FLOAT4: number;
+  UINT: number; UINT2: number; UINT3: number; UINT4: number; UCHAR4_NORMALIZED: number;
+}>;
+export const DepthFunc: Readonly<{
+  NEVER: number; LESS: number; EQUAL: number; LESS_EQUAL: number;
+  GREATER: number; NOT_EQUAL: number; GREATER_EQUAL: number; ALWAYS: number;
+}>;
+export const CullMode: Readonly<{ NONE: number; FRONT: number; BACK: number }>;
+export const BlendMode: Readonly<{ OPAQUE: number; ALPHA: number; ADDITIVE: number }>;
+export const GpuTextureFormat: Readonly<{
+  RGBA8_UNORM: number; RGBA16_FLOAT: number; R32_FLOAT: number; RG16_FLOAT: number;
+  BGRA8_UNORM: number; R32_UINT: number; RG32_UINT: number; R8_UINT: number; D32_FLOAT: number;
+  BC6H_UF16: number; BC7_UNORM: number; BC1_UNORM: number; BC1_UNORM_SRGB: number;
+  BC3_UNORM: number; INVALID: number;
+}>;
 
 export interface BufferDescriptor {
   sizeBytes: number; usage?: number; data?: ArrayBufferView | ArrayBuffer;
