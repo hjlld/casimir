@@ -111,10 +111,37 @@ export function dryRunContentSignature(renderer, scene) {
     return `${visibleObjects}:${textures.size}`;
   }
 
+function customShaderDryRunReadiness(renderer) {
+    const bridge = renderer._customShaderBridge;
+    if (bridge?.permanentFailure === true) {
+      renderer._dryRunPending = null;
+      renderer._dryRunRequestId = 0;
+      renderer._dryRunDispatchIssued = false;
+      renderer._dryRunValidation = {
+        passed: false,
+        pending: false,
+        reason: 'dry-run-custom-shader-failed:' +
+          String(bridge.permanentFailureReason || 'compile-failed'),
+      };
+      return renderer._dryRunValidation;
+    }
+    if (bridge?.hasPendingCompiles?.() === true) {
+      renderer._dryRunValidation = {
+        passed: false,
+        pending: true,
+        reason: 'dry-run-custom-shader-compiling',
+      };
+      return renderer._dryRunValidation;
+    }
+    return null;
+  }
+
 export function renderOffscreenDryRun(renderer, scene, camera) {
     if (!renderer.isNative || !renderer._initialized) {
       return { passed: false, reason: 'dry-run-renderer-not-ready' };
     }
+    const initialShaderReadiness = customShaderDryRunReadiness(renderer);
+    if (initialShaderReadiness) return initialShaderReadiness;
     if (renderer._dryRunValidation?.passed) return renderer._dryRunValidation;
     if (renderer._dryRunValidation &&
         !renderer._dryRunValidation.passed &&
@@ -157,6 +184,8 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
           const visibleMeshlets = Number(stats.visibleMeshlets || 0);
           if (errorSeq === 0 && framesExecuted > 0 &&
               visibleMeshlets > 0) {
+            const probeShaderReadiness = customShaderDryRunReadiness(renderer);
+            if (probeShaderReadiness) return probeShaderReadiness;
             renderer._dryRunPending = null;
             renderer._dryRunValidation = {
               passed: true,
@@ -186,6 +215,8 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
           Number(probeStats.spriteCount || 0) +
           Number(probeStats.lineSegmentCount || 0) +
           Number(probeStats.gpuParticleSystemCount || 0);
+        const probeShaderReadiness = customShaderDryRunReadiness(renderer);
+        if (probeShaderReadiness) return probeShaderReadiness;
         if (renderer._dryRunPending.pollCount >= 2 &&
             probeErrorSeq === 0 &&
             probeStats.submitResult === true &&
@@ -246,6 +277,8 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
         return renderer._dryRunValidation;
       }
       if (sufficientContent) {
+        const readbackShaderReadiness = customShaderDryRunReadiness(renderer);
+        if (readbackShaderReadiness) return readbackShaderReadiness;
         renderer._dryRunRetryCount = 0;
         renderer._dryRunBlackRetryCount = 0;
         renderer._dryRunLastContentSignature = '';
@@ -323,6 +356,9 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
       0,
       new Uint32Array(4),
     );
+    if (renderer.frameBatchActive === true) {
+      renderer.endFrameBatch();
+    }
     const requestId =
       ((Date.now() ^ (performance.now() * 1000)) >>> 0) || 1;
     renderer._dryRunRequestId = requestId;
@@ -335,6 +371,25 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
       renderer._dryRunThisFrame = false;
     }
     if (!submitted) {
+      const shaderReadiness = customShaderDryRunReadiness(renderer);
+      if (shaderReadiness) {
+        renderer._dryRunRequestId = 0;
+        return shaderReadiness;
+      }
+      if ([
+        'renderer-not-initialized',
+        'resource-warmup',
+        'target-not-ready',
+      ].includes(renderer._lastRenderOutcome)) {
+        renderer._dryRunRequestId = 0;
+        renderer._dryRunValidation = {
+          passed: false,
+          pending: true,
+          reason: 'dry-run-' + renderer._lastRenderOutcome,
+          lastRenderOutcome: renderer._lastRenderOutcome,
+        };
+        return renderer._dryRunValidation;
+      }
       if (renderer._lastRenderOutcome === 'no-renderable-work') {
         const shaderDiagnostic =
           renderer._customShaderBridge?.diagnostics?.[0]?.message || '';
@@ -359,6 +414,11 @@ export function renderOffscreenDryRun(renderer, scene, camera) {
           Number(renderer._stats?.fullscreenFastPassCount || 0),
       };
       return renderer._dryRunValidation;
+    }
+    const shaderReadiness = customShaderDryRunReadiness(renderer);
+    if (shaderReadiness) {
+      renderer._dryRunRequestId = 0;
+      return shaderReadiness;
     }
     if (Number(renderer._lastFrame?.texturePendingSources || 0) > 0 ||
         Number(renderer._lastFrame?.environmentMaterialPendingCount || 0) > 0) {

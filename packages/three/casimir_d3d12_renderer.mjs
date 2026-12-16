@@ -42,7 +42,10 @@ import { LINE_MS_HLSL } from './passes/line_pass.mjs';
 import { DUAL_KAWASE_BLOOM_HLSL } from './passes/bloom_pass.mjs';
 import { GPU_PARTICLE_SIM_HLSL } from './passes/gpu_particle_pass.mjs';
 import { CasimirPMREMGenerator } from './pmrem_generator.mjs';
-import { findThreeSkyObject } from './three_sky.mjs';
+import {
+  findThreeSkyObject,
+  isThreeSkyObject,
+} from './three_sky.mjs';
 import { materialFamily } from './three_dialect_extractor.mjs';
 import { createDfgLutBytes } from './dfg_lut_data.mjs';
 import {
@@ -8788,6 +8791,9 @@ export class CasimirD3D12Renderer {
       if (!object || object.visible === false ||
           (object.isMesh !== true && object.isPoints !== true &&
            object.isLine !== true)) return;
+      // SceneSyncBridge owns the analytical sky. Treating Sky as custom GLSL
+      // makes its stock Three.js includes race the native ready transition.
+      if (isThreeSkyObject(object)) return;
       if (!skipAncestorVisibility) {
         for (let parent = object.parent; parent; parent = parent.parent) {
           if (parent.visible === false) return;

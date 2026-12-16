@@ -347,7 +347,20 @@ function extractCompiledWebGlProgramSource(material, sourceRenderer) {
   return null;
 }
 
-export function captureThreeShader(material, THREE = null, renderer = null, sourceRenderer = null) {
+class DummyCamera {
+  constructor() {
+    this.isCamera = true;
+    this.layers = { test: () => true };
+  }
+}
+
+export function captureThreeShader(
+  material,
+  THREE = null,
+  renderer = null,
+  sourceRenderer = null,
+  compileContext = null,
+) {
   if (!material) return null;
   const raw = material.isRawShaderMaterial === true;
   const onBefore = isOnBeforeCompileMaterial(material);
@@ -361,13 +374,28 @@ export function captureThreeShader(material, THREE = null, renderer = null, sour
   // the material defines. Stock passes such as OutputPass are
   // RawShaderMaterials whose author strings still contain tonemapping or
   // colorspace includes. Keep plain author GLSL on its zero-copy path.
-  const needsResolvedIncludes = raw && hasAuthorGlsl &&
+  const hasIncludeDirectives = hasAuthorGlsl &&
     /^[ \t]*#include[ \t]+<[^>]+>[ \t]*$/m.test(
       `${material.vertexShader}\n${material.fragmentShader}`,
     );
-  const compiled = onBefore || needsResolvedIncludes
+  const needsResolvedIncludes =
+    (raw || material.isShaderMaterial === true) && hasIncludeDirectives;
+  let compiled = onBefore || needsResolvedIncludes
     ? extractCompiledWebGlProgramSource(material, sourceRenderer)
     : null;
+  if (!compiled && (onBefore || needsResolvedIncludes) &&
+      sourceRenderer?.isWebGLRenderer === true &&
+      typeof sourceRenderer.compile === 'function' &&
+      compileContext?.object) {
+    try {
+      sourceRenderer.compile(
+        compileContext.object,
+        compileContext.camera || new DummyCamera(),
+        compileContext.scene || null,
+      );
+    } catch {}
+    compiled = extractCompiledWebGlProgramSource(material, sourceRenderer);
+  }
   if (compiled) {
     return {
       raw,
@@ -387,7 +415,7 @@ export function captureThreeShader(material, THREE = null, renderer = null, sour
     };
   }
 
-  if (!onBefore && hasAuthorGlsl) {
+  if (!onBefore && hasAuthorGlsl && !needsResolvedIncludes) {
     return {
       raw,
       kind: raw ? 'RawShaderMaterial' : 'ShaderMaterial',
@@ -407,7 +435,7 @@ export function captureThreeShader(material, THREE = null, renderer = null, sour
     material.uniforms || {};
   let shader = material.userData?.__casimirCompiledShader ||
     material.userData?.shader || null;
-  if (!shader && hasAuthorGlsl) {
+  if (!shader && hasAuthorGlsl && !needsResolvedIncludes) {
     shader = {
       vertexShader: String(material.vertexShader || ''),
       fragmentShader: String(material.fragmentShader || ''),
@@ -493,6 +521,7 @@ export function normalizeThreeShader(material, options = {}) {
     options.THREE ?? null,
     options.renderer ?? null,
     options.sourceRenderer ?? null,
+    options.compileContext ?? null,
   );
   if (!captured) return null;
   const chunks = options.chunks ?? options.THREE?.ShaderChunk ?? null;
@@ -1270,6 +1299,8 @@ export class CustomShaderBridge {
     this.onFrame = options.onFrame ?? null;
     this.maxCompileFrames = Math.max(1, options.maxCompileFrames || 240);
     this._materials = new WeakMap();
+    this._pendingCompileCount = 0;
+    this._transientRetryCounts = new WeakMap();
     this._shaderModules = new Map();
     this._pipelines = new Map();
     this._geometry = new WeakMap();
@@ -1317,6 +1348,10 @@ export class CustomShaderBridge {
       lastFrameUniformRingUploads: 0,
       customSyncMs: 0,
     };
+  }
+
+  hasPendingCompiles() {
+    return this._pendingCompileCount > 0;
   }
 
   _fail(material, message, permanent = false) {
@@ -1847,12 +1882,14 @@ export class CustomShaderBridge {
     return materialFallback;
   }
 
-  compile(material, geometry, object = null) {
+  compile(material, geometry, object = null, camera = null, scene = null) {
     const existing = this._materials.get(material);
     if (existing?.ready) return Promise.resolve(existing);
     if (existing?.promise) return existing.promise;
     const record = { ready: false };
     const promise = (async () => {
+      this._pendingCompileCount++;
+      let transientKind = '';
       try {
         const webgpu = this.sourceRenderer?.isWebGPURenderer === true &&
           hasCustomNodeMaterial(material);
@@ -1861,6 +1898,14 @@ export class CustomShaderBridge {
         let normalized = null;
         if (webgpu) {
           if (!renderObject) {
+            transientKind = 'webgpu-render-object';
+            try {
+              this.sourceRenderer?.compileAsync?.(
+                object,
+                camera,
+                scene,
+              )?.catch?.(() => {});
+            } catch {}
             throw new Error(
               'no live WebGPU RenderObject with compiled WGSL programs was found; ' +
               JSON.stringify(this.lastWebGpuRenderObjectSearch || null),
@@ -1879,8 +1924,12 @@ export class CustomShaderBridge {
             THREE: this.THREE, renderer: this.renderer,
             sourceRenderer: this.sourceRenderer,
             chunks: this.THREE?.ShaderChunk,
+            compileContext: { object, camera, scene },
           });
           if (!normalized) {
+            if (isOnBeforeCompileMaterial(material)) {
+              transientKind = 'on-before-compile-unmaterialized';
+            }
             throw new Error('no Three.js GLSL source is available');
           }
         }
@@ -1949,12 +1998,31 @@ export class CustomShaderBridge {
         this.stats.customShaderMaterials++;
         return record;
       } catch (error) {
-        record.error = this._fail(material, error?.message || error, true);
+        const previous = Number(
+          this._transientRetryCounts.get(material) || 0,
+        );
+        const transient = transientKind !== '' && previous < 24;
+        if (transientKind !== '') {
+          this._transientRetryCounts.set(material, previous + 1);
+        }
+        record.error = this._fail(
+          material,
+          error?.message || error,
+          !transient,
+        );
+        record.transientRetry = transient;
+        if (transient) this._materials.delete(material);
         return record;
+      } finally {
+        this._pendingCompileCount = Math.max(
+          0,
+          this._pendingCompileCount - 1,
+        );
       }
     })();
     record.promise = promise;
     this._materials.set(material, record);
+    if (record.transientRetry === true) this._materials.delete(material);
     return promise;
   }
 
@@ -2498,7 +2566,7 @@ export class CustomShaderBridge {
       const geometry = object?.geometry;
       let record = this._materials.get(material);
       if (!record && geometry) {
-        this.compile(material, geometry, object);
+        this.compile(material, geometry, object, camera, scene);
         continue;
       }
       if (!record?.ready) continue;
