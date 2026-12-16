@@ -181,7 +181,10 @@ export class JoltWorld {
     if (!this._nativeWorld) return new BodyHandle(this, 0);
     return new BodyHandle(
       this,
-      Number(this._native.createBody(this.id, desc)) || 0,
+      Number(this._native.createBody(this.id, {
+        ...desc,
+        shapeId: desc?.shapeId == null ? undefined : resolveHandleId(desc.shapeId),
+      })) || 0,
     );
   }
 
@@ -358,7 +361,11 @@ export class JoltWorld {
     if (!this._nativeWorld) return new ConstraintHandle(this, 0);
     return new ConstraintHandle(
       this,
-      Number(this._native.createConstraint(this.id, desc)) || 0,
+      Number(this._native.createConstraint(this.id, {
+        ...desc,
+        bodyA: desc?.bodyA == null ? 0 : resolveHandleId(desc.bodyA),
+        bodyB: resolveHandleId(desc?.bodyB),
+      })) || 0,
     );
   }
 

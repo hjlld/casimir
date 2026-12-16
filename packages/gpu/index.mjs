@@ -405,7 +405,10 @@ export function requestNativeDevice() {
     },
 
     createBuffer(desc = {}) {
-      const h = raw ? raw.createBuffer(desc) : 0;
+      const h = raw ? raw.createBuffer({
+        ...desc,
+        size: desc.size ?? desc.sizeBytes ?? 0,
+      }) : 0;
       return makeResource(raw, 'buffer', h);
     },
 

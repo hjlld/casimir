@@ -11,16 +11,18 @@ const frames = (count) => new Promise((resolve) => {
   requestAnimationFrame(step);
 });
 const assert = (value, message) => { if (!value) throw new Error(message); };
+let activeDevice = null;
 
 async function renderAndReflect() {
   const device = requestNativeDevice();
+  activeDevice = device;
   assert(device.isNative, 'native GPU unavailable');
   const common = `cbuffer Params : register(b0) { float scale; float3 tintColor; };
 `;
   const vertexSource = `${common}
-    float4 VSMain(uint id : SV_VertexID) : SV_POSITION {
-      float2 p[3] = { float2(0.0, 0.72), float2(-0.72, -0.72), float2(0.72, -0.72) };
-      return float4(p[id] * scale, 0.5, 1.0);
+    struct VertexInput { float2 position : POSITION; };
+    float4 VSMain(VertexInput input) : SV_POSITION {
+      return float4(input.position * scale, 0.5, 1.0);
     }`;
   const pixelSource = `${common}
     float4 PSMain(float4 p : SV_POSITION) : SV_TARGET { return float4(tintColor, 1.0); }`;
@@ -39,9 +41,14 @@ async function renderAndReflect() {
       pixels[id] = pack(source.Load(int3(p,0)));
     }`;
   const vs = device.createShaderModule({ source: vertexSource, stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6' });
+  await frames(2);
+  assert(device.getLastShaderDiag(vs).ok, 'vertex shader compilation failed');
   const ps = device.createShaderModule({ source: pixelSource, stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6' });
+  await frames(2);
+  assert(device.getLastShaderDiag(ps).ok, 'pixel shader compilation failed');
   const sample = device.createShaderModule({ source: sampleSource, stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6' });
-  await frames(4);
+  await frames(2);
+  assert(device.getLastShaderDiag(sample).ok, 'sampling shader compilation failed');
   const reflection = device.getShaderReflection(vs);
   assert(reflection?.ok, 'DXC reflection unavailable');
   const packer = new CBufferPacker(reflection, { cbuffer: 'Params' });
@@ -57,11 +64,21 @@ async function renderAndReflect() {
   const indexes = new Uint32Array(3);
   indexes.set([0, 1, 2]);
   const indices = device.createBuffer({ sizeBytes: 12, usage: BufferUsage.INDEX, data: indexes });
+  const vertices = device.createBuffer({
+    sizeBytes: 24, usage: BufferUsage.VERTEX,
+    data: new Float32Array([0.0, 0.72, -0.72, -0.72, 0.72, -0.72]),
+  });
   assert(packer.writeToBuffer(device, params, 0), 'CBufferPacker upload failed');
+  await frames(2);
+  const uploaded = await device.readbackBufferAsync(params, 0, 20, { maxAttempts: 120 });
+  const uploadedView = new DataView(uploaded.buffer, uploaded.byteOffset, uploaded.byteLength);
   const graphics = device.createGraphicsPipeline({
     vertexShader: vs, fragmentShader: ps, cullMode: 0, depthTest: 0,
     depthWrite: 0, blendMode: 0, colorFormat: 0, depthFormat: 0xFFFFFFFF,
-    topology: 0, inputStreams: [],
+    topology: 0, inputStreams: [{
+      semanticName: 'POSITION', semanticIndex: 0, format: 1,
+      inputSlot: 0, alignedByteOffset: 0, stride: 8, stepRate: 0,
+    }],
   });
   const compute = device.createComputePipeline({ shader: sample });
   await frames(4);
@@ -70,7 +87,8 @@ async function renderAndReflect() {
     colors: [{ texture: target, loadOp: 'clear', clear: [0.1, 0.2, 0.3, 1] }],
   }).setViewportScissor({ x: 0, y: 0, width: 64, height: 64 })
     .drawIndexed({
-      pipeline: graphics, indexBuffer: indices, indexCount: 3,
+      pipeline: graphics, vertexBuffers: [{ buffer: vertices, offset: 0, stride: 8 }],
+      indexBuffer: indices, indexFormat: 'uint32', indexCount: 3,
       cbvHandles: [params], cbvOffsets: [0],
     }).endRenderPass().dispatchCompute({
       pipeline: compute, srvs: [target], uavs: [pixels], workgroups: [1, 1, 1],
@@ -83,16 +101,29 @@ async function renderAndReflect() {
     const packed = view.getUint32(i * 4, true);
     return [packed & 255, (packed >>> 8) & 255, (packed >>> 16) & 255];
   });
+  const centerMatches = rgb[0].every((channel, index) =>
+    Math.abs(channel - [255, 64, 32][index]) <= 2);
+  const cornersMatch = rgb.slice(1).every((pixel) => pixel.every(
+    (channel, index) => channel === rgb[0][index] || pixel.every((v, i) =>
+      Math.abs(v - [25, 51, 76][i]) <= 1)));
   return {
-    pass: true, backend: device.backend,
+    pass: centerMatches && cornersMatch, centerMatches, cornersMatch,
+    backend: device.backend,
     reflection: { scale: reflection.cbuffers[0].vars[0], tint: reflection.cbuffers[0].vars[1] },
-    packerBytes: paramBytes.byteLength, rgb,
+    packerBytes: paramBytes.byteLength,
+    uploaded: Array.from({ length: 5 }, (_, i) => uploadedView.getFloat32(i * 4, true)),
+    rgb,
+    handles: { params: params.handle, pixels: pixels.handle, target: target.handle,
+      indices: indices.handle, vertices: vertices.handle, graphics: graphics.handle,
+      compute: compute.handle },
+    errorHistory: device.getErrorHistory(0),
     error: device.getLastError().message,
   };
 }
 
 async function asyncTimeline() {
   const device = requestNativeDevice();
+  activeDevice = device;
   const bindlessShader = `
     cbuffer Root : register(b0) { uint sourceIndex; uint destinationIndex; };
     [numthreads(64,1,1)] void CSMain(uint id : SV_DispatchThreadID) {
@@ -114,7 +145,17 @@ async function asyncTimeline() {
   const input = device.createBuffer({ sizeBytes: 4096, usage, data: inputData });
   const middle = device.createBuffer({ sizeBytes: 4096, usage });
   const result = device.createBuffer({ sizeBytes: 4096, usage });
+  assert(input.handle && middle.handle && result.handle,
+    `async buffer handles ${input.handle}/${middle.handle}/${result.handle}`);
   await frames(3);
+  let preflightReadback;
+  try {
+    preflightReadback = Array.from(
+      await device.readbackBufferAsync(result, 0, 16, { requestId: 4241, maxAttempts: 120 }),
+    );
+  } catch (error) {
+    preflightReadback = { error: String(error?.message || error), raw: device.getBufferReadback() };
+  }
   const asyncPipeline = device.createComputePipeline({ shader: asyncModule, bindless: true });
   const directPipeline = device.createComputePipeline({ shader: directModule, bindless: true });
   const fence = device.createFence(0);
@@ -128,7 +169,27 @@ async function asyncTimeline() {
     pipeline: directPipeline, workgroups: [16, 1, 1], constants: constants(middle, result),
   }).submit(true);
   await frames(5);
-  const raw = await device.readbackBufferAsync(result, 0, 4096, { maxAttempts: 180 });
+  let raw;
+  try {
+    raw = await device.readbackBufferAsync(result, 0, 4096, {
+      requestId: 4242, maxAttempts: 180,
+    });
+  } catch (error) {
+    let shortReadback;
+    try {
+      shortReadback = Array.from(
+        await device.readbackBufferAsync(result, 0, 16, { requestId: 4243, maxAttempts: 60 }),
+      );
+    } catch (shortError) {
+      shortReadback = { error: String(shortError?.message || shortError),
+        raw: device.getBufferReadback() };
+    }
+    return { pass: false, error: String(error?.message || error),
+      handles: [input.handle, middle.handle, result.handle],
+      asyncPipeline: asyncPipeline.handle, directPipeline: directPipeline.handle,
+      fence: fence.handle, lastError: device.getLastError(),
+      readback: device.getBufferReadback(), preflightReadback, shortReadback };
+  }
   const values = new Uint32Array(raw.buffer, raw.byteOffset, 1024);
   let mismatches = 0;
   for (let i = 0; i < 1024; i++) mismatches += values[i] === (i + 1) ** 2 + 1 ? 0 : 1;
@@ -152,44 +213,61 @@ async function physics() {
     shapeType: 'sphere', motionType: 'dynamic', position: [0, 1.1, 0], radius: 0.3, mass: 1,
   });
   const joint = world.createConstraint({
-    type: 3, bodyA: a, bodyB: b, pointA: [0,0,0], pointB: [0,0,0],
-    limitMin: 1.5, limitMax: 2.5, enableLimits: true, maxForce: 1000,
+    type: 0, bodyA: a, bodyB: b, pointA: [-1,3,0], pointB: [1,3,0],
+    axis: [1,0,0], secondaryAxis: [0,1,0], maxForce: 1000,
   });
   const transformAt = (ids) => {
     const data = new Float32Array(ids.length * 7);
-    const count = world.readActiveTransforms(new Uint32Array(ids), data);
-    return { count, data: Array.from(data.subarray(0, count * 7)) };
+    const outputIds = new Uint32Array(ids);
+    const count = world.readActiveTransforms(outputIds, data);
+    return { count, ids: Array.from(outputIds.subarray(0, count)),
+      data: Array.from(data.subarray(0, count * 7)) };
   };
   const before = transformAt([a.id,b.id,falling.id]);
   let contacts = { count: 0, droppedCount: 0 };
-  for (let i = 0; i < 90; i++) {
+  let latest = before;
+  for (let i = 0; i < 60; i++) {
     world.step(1 / 60, 1);
+    const current = transformAt([a.id,b.id,falling.id]);
+    if (current.count > 0) latest = current;
     const drained = world.drainContactEvents();
     contacts.count += drained.count;
   }
-  const after = transformAt([a.id,b.id,falling.id]);
+  const after = latest;
   const byId = new Map();
-  const ids = [a.id,b.id,falling.id];
-  for (let i = 0; i < after.count; i++) byId.set(ids[i], after.data.slice(i*7, i*7+3));
+  for (let i = 0; i < after.count; i++) {
+    byId.set(after.ids[i], after.data.slice(i*7, i*7+3));
+  }
   const pa = byId.get(a.id), pb = byId.get(b.id), pf = byId.get(falling.id);
   const distance = pa && pb ? Math.hypot(pa[0]-pb[0],pa[1]-pb[1],pa[2]-pb[2]) : NaN;
   const diag = {
     pass: contacts.count > 0 && Number.isFinite(distance) && distance <= 2.55 &&
       pf && Math.abs(pf[1] - 1.1) > 0.05,
     contacts: contacts.count, distance, before, after, ground: ground.id, joint: joint.id,
-    errorSeq: world.getLastError().seq,
+    error: world.getLastError(),
   };
   world.destroy();
   return diag;
 }
 
 window.__s1Result = { running: true };
+const stages = {};
 try {
-  const a = await renderAndReflect();
-  const b = await asyncTimeline();
-  const c = await physics();
-  window.__s1Result = { running: false, pass: a.pass && b.pass && c.pass,
-    reflectionAndGraphics: a, asyncTimeline: b, physics: c };
+  for (const [name, run] of Object.entries({
+    reflectionAndGraphics: renderAndReflect,
+    asyncTimeline,
+    physics,
+  })) {
+    try {
+      stages[name] = await run();
+    } catch (error) {
+      stages[name] = { pass: false, error: String(error?.stack || error) };
+    }
+  }
+  window.__s1Result = { running: false,
+    pass: Object.values(stages).every((stage) => stage.pass), ...stages };
 } catch (error) {
-  window.__s1Result = { running: false, pass: false, error: String(error?.stack || error) };
+  window.__s1Result = { running: false, pass: false, ...stages,
+    error: String(error?.stack || error),
+    nativeError: activeDevice?.getLastError?.() ?? null };
 }

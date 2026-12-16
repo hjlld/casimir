@@ -113,11 +113,23 @@ const result = {
 };
 let child;
 let socket;
+let launchLog = '';
 try {
   assert.equal(ownedProcesses().length, 0, 'owned processes existed before Gate 3');
   child = spawn(EXE, [`--url=${url}`, `--remote-debugging-port=${debugPort}`,
     '--window-size=640,480', '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding'], { cwd: CORE, windowsHide: true, stdio: 'ignore' });
+    '--disable-renderer-backgrounding'], {
+    cwd: CORE, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const appendLaunchLog = (chunk) => {
+    launchLog = `${launchLog}${String(chunk)}`.slice(-65536);
+  };
+  child.stdout?.on('data', appendLaunchLog);
+  child.stderr?.on('data', appendLaunchLog);
+  child.once('exit', (code, signal) => {
+    result.childExit = { code, signal };
+    result.launchLog = launchLog;
+  });
   await wall(async () => {
     const status = await callCasimirPipe({ method: 'status' }, 1500);
     return status?.brand === 'Casimir';
@@ -159,23 +171,28 @@ try {
   assert.equal(s1.pass, true, JSON.stringify(s1));
   await sleep(500);
   const dump = await callCasimirPipe({ method: 'dump_frame' }, 15000);
+  result.dumpResponse = dump;
+  result.s1 = s1;
   assert.equal(dump.ok, true, JSON.stringify(dump));
   const bmpFile = `${String(dump.prefix).replaceAll('\\\\', '\\')}_out.bmp`;
   await wall(() => fs.existsSync(bmpFile) && fs.statSync(bmpFile).size > 54, 10000, 'numeric BMP dump');
   const status = await callCasimirPipe({ method: 'status' }, 5000);
-  result.s1 = s1;
   result.bmp = { file: bmpFile, ...bmpStats(bmpFile) };
   result.nativeGpu = status.nativeGpu;
   assert.equal(status.nativeGpu.lastError, '', 'native GPU error');
   assert.equal(s1.reflectionAndGraphics.error, '');
   assert.equal(s1.asyncTimeline.error, '');
-  assert.equal(s1.physics.errorSeq, 0);
+  assert.equal(s1.physics.error.seq, 0);
   result.pass = true;
 } catch (error) {
   result.pass = false;
   result.error = String(error?.stack || error);
   process.exitCode = 1;
 } finally {
+  result.launchLog = launchLog;
+  result.childExit ||= child
+    ? { code: child.exitCode, signal: child.signalCode }
+    : null;
   if (socket?.readyState === WebSocket.OPEN) socket.close();
   await callCasimirPipe({ method: 'shutdown' }, 2500).catch(() => null);
   await wall(() => ownedProcesses().length === 0, 10000, 'graceful process cleanup').catch(() => {
