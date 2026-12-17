@@ -22,17 +22,17 @@ export interface ATrousDenoisePassOptions {
 
   enabled?: boolean;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `iterations`.
    */
 
   iterations?: 1 | 2 | 3 | 4;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `depthWeight`.
    */
 
   depthWeight?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `normalPower`.
    */
 
   normalPower?: number;
@@ -42,37 +42,37 @@ export interface ATrousDenoisePassOptions {
 
   bias?: number;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `compose`.
    */
 
   compose?: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `shadowPass`.
    */
 
   shadowPass?: RTPass;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `aoPass`.
    */
 
   aoPass?: RTPass;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `reflectionPass`.
    */
 
   reflectionPass?: RTPass;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `restirDiPass`.
    */
 
   restirDiPass?: RTPass;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `restirGiPass`.
    */
 
   restirGiPass?: RTPass;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `inputPass`.
    */
 
   inputPass?: RTPass;
@@ -103,42 +103,42 @@ export declare class ATrousDenoisePass {
 
   enabled: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `needsGBuffer`.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `iterations`.
    */
 
   iterations: number;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `shadowPass`.
    */
 
   shadowPass: RTPass | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `aoPass`.
    */
 
   aoPass: RTPass | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `reflectionPass`.
    */
 
   reflectionPass: RTPass | null;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `compose`.
    */
 
   compose: boolean;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `restirDiPass`.
    */
 
   restirDiPass: RTPass | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `restirGiPass`.
    */
 
   restirGiPass: RTPass | null;
@@ -148,21 +148,21 @@ export declare class ATrousDenoisePass {
 
   outputResource: TextureResource | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {ATrousDenoisePassOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {ATrousDenoisePassOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: ATrousDenoisePassOptions);
   /**
    * Compiles the shader and pipeline resources required by ATrousDenoisePass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Resolves with the this result.
+   * @returns {Promise<this>}
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Records the record command through ATrousDenoisePass.
+   * Encodes this pass into the command stream through ATrousDenoisePass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Input accepted by this operation.
+   * @param {PassRecordContext} [context] - Value supplied for `context`.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

@@ -174,11 +174,7 @@ function invert(matrix) {
 
 /** On-demand DXR G-buffer pipeline producing depth, normals, roughness, albedo, metalness, and motion. */
 export class GBufferPipeline {
-    /**
-     * Creates a G-buffer pipeline.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} renderer - Owning NativeRenderer.
-     */
+
   constructor(device, renderer) {
     this.device = device;
     this.renderer = renderer;
@@ -217,10 +213,7 @@ export class GBufferPipeline {
     this._jitter = [Number(x) || 0, Number(y) || 0];
   }
 
-    /**
-     * Allocates or resizes G-buffer textures.
-     * @returns {Record<string, number | string | boolean | null>} Current G-buffer targets.
-     */
+
   ensureTargets() {
     const target = this.renderer._frameTarget;
     const width = this.renderer.renderWidth || target?.width || this.renderer.viewport.width;
@@ -257,13 +250,7 @@ export class GBufferPipeline {
     return multiply(projection.elements, camera.matrixWorldInverse.elements);
   }
 
-    /**
-     * Updates scene tables and records ray-query G-buffer generation.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Camera, scene, and render resources.
-     * @returns {Record<string, number | string | boolean | null>|null} G-buffer targets, or null without acceleration data.
-     * @throws {Error} When the pipeline is not compiled.
-     */
+
   record(encoder, context) {
     if (!this.compiled) throw new Error('GBufferPipeline is not compiled');
     const acceleration = this.renderer.accelerationStructures.ensure(context.scene,

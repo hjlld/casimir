@@ -28,8 +28,8 @@ export class NativeGpuDevice {}
 
 /**
  * Creates a native GPU device or a safe fallback facade when native execution is unavailable.
- * @param {Record<string, number | string | boolean | null>} [options] - Canvas and device creation options.
- * @returns {NativeGpuDevice|Record<string, number | string | boolean | null>} Device facade.
+ * @param {Parameters<typeof import('@casimir-gpu/gpu').requestNativeDevice>[0]} [options] - Canvas and device creation options.
+ * @returns {ReturnType<typeof import('@casimir-gpu/gpu').requestNativeDevice>} Device facade.
  */
 export function requestNativeDevice(options = {}) {
   const raw = getRawGpu();

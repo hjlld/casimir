@@ -7,11 +7,13 @@ import {
 } from './constants.mjs';
 import { Color, MathUtils, Matrix3, Vector2, Vector3, Vector4 } from './math.mjs';
 
+/** @typedef {{ mapping?: number; wrapS?: number; wrapT?: number; magFilter?: number; minFilter?: number; format?: number; type?: number; anisotropy?: number; colorSpace?: string; generateMipmaps?: boolean; depthBuffer?: boolean; stencilBuffer?: boolean; depthTexture?: Texture | null; samples?: number }} RenderTargetParameters */
+
 /** Shared source data and version for one or more textures. */
 export class Source {
     /**
      * Creates a texture source.
-     * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} [data=null] - Image, typed array, or other source data.
+     * @param {import('@casimir-gpu/three').TextureDataSource | null} [data=null] - Image, typed array, or other source data.
      */
   constructor(data = null) { this.isSource = true; this.data = data; this.uuid = MathUtils.generateUUID(); this.version = 0; }
     /**
@@ -29,7 +31,7 @@ export class Source {
 export class Texture extends EventDispatcher {
     /**
      * Creates a texture.
-     * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} [image] - Source image or data.
+     * @param {import('@casimir-gpu/three').TextureDataSource | null} [image] - Source image or data.
      * @param {number} [mapping] - UV mapping mode.
      * @param {number} [wrapS] - Horizontal wrap mode.
      * @param {number} [wrapT] - Vertical wrap mode.
@@ -53,13 +55,13 @@ export class Texture extends EventDispatcher {
   }
     /**
      * Image or data stored by the source.
-     * @type {number | string | boolean | Record<string, number | string | boolean | null> | null}
+     * @type {import('@casimir-gpu/three').TextureDataSource | null}
      */
   get image() { return this.source.data; }
-    /**
-     * Replaces the source data.
-     * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} v - New image or data.
-     */
+  /**
+   * Replaces the source image or binary pixel data.
+   * @param {import('@casimir-gpu/three').TextureDataSource | null} v - New image or pixel data.
+   */
   set image(v) { this.source.data = v; }
   /** Recomputes the texture matrix from offset, repeat, rotation, and center. */
   updateMatrix() { this.matrix.setUvTransform?.(this.offset.x, this.offset.y, this.repeat.x, this.repeat.y, this.rotation, this.center.x, this.center.y); }
@@ -114,7 +116,7 @@ export class DataTexture extends Texture {
 export class CompressedTexture extends Texture {
     /**
      * Creates a compressed texture.
-     * @param {Record<string, number | string | boolean | null>[]} mipmaps - Compressed mip levels.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').CompressedTexture>[0]} mipmaps - Compressed mip levels.
      * @param {number} width - Width in pixels.
      * @param {number} height - Height in pixels.
      * @param {number} format - Compressed pixel format.
@@ -130,7 +132,7 @@ export class CompressedTexture extends Texture {
 export class CubeTexture extends Texture {
     /**
      * Creates a cube texture.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} [images] - Face images.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').CubeTexture>[0]} [images] - Face images.
      * @param {number} [mapping] - UV mapping mode.
      * @param {number} [wrapS] - Horizontal wrap mode.
      * @param {number} [wrapT] - Vertical wrap mode.
@@ -147,13 +149,13 @@ export class CubeTexture extends Texture {
   }
     /**
      * Six cube-map face images.
-     * @type {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>}
+     * @type {Array<import('@casimir-gpu/three').TextureDataSource>}
      */
   get image() { return this.images; }
-    /**
-     * Replaces the cube-map faces.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} v - Face images.
-     */
+  /**
+   * Replaces the ordered list of six cube-map face images.
+   * @param {Array<import('@casimir-gpu/three').TextureDataSource>} v - Face images in cube-map face order.
+   */
   set image(v) { this.images = v; }
 }
 /** Depth texture used as a render target attachment. */
@@ -181,7 +183,7 @@ export class RenderTarget extends EventDispatcher {
      * Creates a render target.
      * @param {number} [width=1] - Width in pixels.
      * @param {number} [height=1] - Height in pixels.
-     * @param {Record<string, number | string | boolean | null>} [options] - Texture and attachment settings.
+     * @param {RenderTargetParameters} [options] - Texture and attachment settings.
      */
   constructor(width = 1, height = 1, options = {}) {
     super(); this.isRenderTarget = true; this.width = width; this.height = height; this.scissor = new Vector4();
@@ -211,7 +213,7 @@ export class RenderTarget extends EventDispatcher {
 export class Material extends EventDispatcher {
     /**
      * Creates a material.
-     * @param {Record<string, number | string | boolean | null>} [parameters] - Initial property values.
+     * @param {import('@casimir-gpu/three').MaterialParameters} [parameters] - Initial property values.
      */
   constructor(parameters = {}) {
     super(); this.isMaterial = true; this.uuid = MathUtils.generateUUID(); this.name = ''; this.type = 'Material';
@@ -229,7 +231,7 @@ export class Material extends EventDispatcher {
   }
     /**
      * Applies defined properties and converts color inputs.
-     * @param {Record<string, number | string | boolean | null>} values - Properties to apply.
+     * @param {Parameters<import('@casimir-gpu/three').Material["setValues"]>[0]} values - Properties to apply.
      * @returns {this} This material.
      */
   setValues(values) {
@@ -264,7 +266,7 @@ export class Material extends EventDispatcher {
 export class MeshBasicMaterial extends Material {
     /**
      * Creates an unlit mesh material.
-     * @param {Record<string, number | string | boolean | null>} [parameters] - Initial material properties.
+     * @param {import('@casimir-gpu/three').MaterialParameters} [parameters] - Initial material properties.
      */
   constructor(parameters = {}) {
     super(parameters); this.type = 'MeshBasicMaterial'; this.isMeshBasicMaterial = true;
@@ -278,7 +280,7 @@ export class MeshBasicMaterial extends Material {
 export class MeshStandardMaterial extends Material {
     /**
      * Creates a standard PBR material.
-     * @param {Record<string, number | string | boolean | null>} [parameters] - Initial material properties.
+     * @param {import('@casimir-gpu/three').MaterialParameters} [parameters] - Initial material properties.
      */
   constructor(parameters = {}) {
     super(parameters); this.type = 'MeshStandardMaterial'; this.isMeshStandardMaterial = true;
@@ -295,7 +297,7 @@ export class MeshStandardMaterial extends Material {
 export class MeshPhysicalMaterial extends MeshStandardMaterial {
     /**
      * Creates a physical material.
-     * @param {Record<string, number | string | boolean | null>} [parameters] - Initial material properties.
+     * @param {import('@casimir-gpu/three').MaterialParameters} [parameters] - Initial material properties.
      */
   constructor(parameters = {}) {
     super(parameters); this.type = 'MeshPhysicalMaterial'; this.isMeshPhysicalMaterial = true;
@@ -310,7 +312,7 @@ export class MeshPhysicalMaterial extends MeshStandardMaterial {
 export class LineBasicMaterial extends Material {
     /**
      * Creates a line material.
-     * @param {Record<string, number | string | boolean | null>} [parameters] - Initial material properties.
+     * @param {import('@casimir-gpu/three').MaterialParameters} [parameters] - Initial material properties.
      */
   constructor(parameters = {}) { super(parameters); this.type='LineBasicMaterial'; this.color=new Color(this.color ?? 0xffffff);this.linewidth=this.linewidth??1;this.linecap='round';this.linejoin='round';this.fog=true;this.setValues(parameters); }
 }
@@ -318,7 +320,7 @@ export class LineBasicMaterial extends Material {
 export class PointsMaterial extends Material {
     /**
      * Creates a points material.
-     * @param {Record<string, number | string | boolean | null>} [parameters] - Initial material properties.
+     * @param {import('@casimir-gpu/three').MaterialParameters} [parameters] - Initial material properties.
      */
   constructor(parameters = {}) { super(parameters);this.type='PointsMaterial';this.color=new Color(this.color ?? 0xffffff);this.map=null;this.size=this.size??1;this.sizeAttenuation=true;this.alphaMap=null;this.fog=true;this.setValues(parameters); }
 }

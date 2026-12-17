@@ -8,7 +8,7 @@ import type {
 
 export interface DirectTransferOptions {
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `compression`.
    */
 
   compression?: 'none' | 'gdeflate';
@@ -33,12 +33,12 @@ export interface DirectTransferOptions {
 
   size?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `uncompressedSize`.
    */
 
   uncompressedSize?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `bufferOffset`.
    */
 
   bufferOffset?: number;
@@ -58,7 +58,7 @@ export interface DirectTransferOptions {
 
   structureStride?: number;
   /**
-   * Boolean state for the owning declaration.
+   * Whether the resource or operation uses descriptor-heap indexing.
    */
 
   bindless?: boolean;
@@ -74,22 +74,22 @@ export interface DirectTransferOptions {
 
 export interface DirectTextureOptions extends DirectTransferOptions {
   /**
-   * Numeric value stored by the owning declaration.
+   * Zero-based mip level targeted by the write.
    */
 
   mipLevel?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Zero-based texture-array layer targeted by the write.
    */
 
   arrayLayer?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Horizontal byte or texel origin of the write region.
    */
 
   originX?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Vertical byte or texel origin of the write region.
    */
 
   originY?: number;
@@ -115,13 +115,13 @@ export interface DirectTextureOptions extends DirectTransferOptions {
 
 export class DirectAssetLoader {
   /**
-   * Initializes a new instance with the supplied configuration.
+   * Creates an instance configured by the supplied values.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {DirectTransferOptions} [options] - Options controlling this operation.
+   * @param {DirectTransferOptions} [options] - Configuration values for this operation.
    */
   constructor(device: NativeGpuDevice, options?: DirectTransferOptions);
   /**
-   * Boolean option for the owning declaration.
+   * Read-only type-guard flag for the `isDirectAssetLoader` capability check.
    */
 
   readonly isDirectAssetLoader: true;
@@ -134,33 +134,33 @@ export class DirectAssetLoader {
    * Load asset to buffers data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
    * @param {BufferResource} destination - Native destination GPU resource used by this operation.
-   * @param {DirectTransferOptions} [options] - Options controlling this operation.
-   * @returns {BufferResource} Returns the BufferResource value produced by the member.
+   * @param {DirectTransferOptions} [options] - Configuration values for this operation.
+   * @returns {BufferResource}
    */
   loadAssetToBuffer(uri: string, destination: BufferResource, options?: DirectTransferOptions): BufferResource;
   /**
    * Load asset to textures data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
    * @param {TextureResource} destination - Native destination GPU resource used by this operation.
-   * @param {DirectTextureOptions} [options] - Options controlling this operation.
+   * @param {DirectTextureOptions} [options] - Configuration values for this operation.
    * @param {TextureDescriptor} [descriptor] - Descriptor for the object or operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @returns {TextureResource}
    */
   loadAssetToTexture(uri: string, destination: TextureResource,
     options?: DirectTextureOptions, descriptor?: TextureDescriptor): TextureResource;
   /**
    * Load to storage buffers data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
-   * @param {DirectTransferOptions} [options] - Options controlling this operation.
-   * @returns {BufferResource} Returns the BufferResource value produced by the member.
+   * @param {DirectTransferOptions} [options] - Configuration values for this operation.
+   * @returns {BufferResource}
    */
   loadToStorageBuffer(uri: string, options?: DirectTransferOptions): BufferResource;
   /**
    * Load to textures data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
    * @param {TextureDescriptor} descriptor - Descriptor for the object or operation.
-   * @param {DirectTextureOptions} [options] - Options controlling this operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @param {DirectTextureOptions} [options] - Configuration values for this operation.
+   * @returns {TextureResource}
    */
   loadToTexture(uri: string, descriptor: TextureDescriptor,
     options?: DirectTextureOptions): TextureResource;

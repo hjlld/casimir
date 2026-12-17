@@ -6,7 +6,7 @@ function clamp01(value) { return Math.max(0, Math.min(1, Number(value) || 0)); }
  * Creates a procedural articulated character group.
  * @param {string} name - Rig name.
  * @param {number|string} [color] - Optional rig color.
- * @returns {Record<string, number | string | boolean | null>} Character rig with named body parts.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').createCharacterRig>} Character rig with named body parts.
  */
 export function createCharacterRig(name, color) {
   const rig = new Group();
@@ -23,9 +23,9 @@ export function createCharacterRig(name, color) {
 
 /**
  * Applies a named procedural body pose.
- * @param {Record<string, number | string | boolean | null>} rig - Character rig.
- * @param {Record<string, number | string | boolean | null>} [spec] - Pose name, time, phase, and intensity.
- * @returns {Record<string, number | string | boolean | null>} Updated rig state.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterPose>[0]} rig - Character rig.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterPose>[1]} [spec] - Pose name, time, phase, and intensity.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterPose>} Updated rig state.
  */
 export function setCharacterPose(rig, spec = {}) {
   const state = rig.userData.rig;
@@ -55,10 +55,10 @@ export function setCharacterPose(rig, spec = {}) {
 
 /**
  * Aims a character head toward a world-space point.
- * @param {Record<string, number | string | boolean | null>} rig - Character rig.
- * @param {Record<string, number | string | boolean | null>|number[]|null} target - Target vector, array, or null.
- * @param {Record<string, number | string | boolean | null>} [options] - Gaze weight.
- * @returns {Record<string, number | string | boolean | null>} Updated rig state.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterLookAt>[0]} rig - Character rig.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterLookAt>[1]} target - Target vector, array, or null.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterLookAt>[2]} [options] - Gaze weight.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').setCharacterLookAt>} Updated rig state.
  */
 export function setCharacterLookAt(rig, target, options = {}) {
   const state = rig.userData.rig;
@@ -80,9 +80,9 @@ export function setCharacterLookAt(rig, target, options = {}) {
 
 /**
  * Applies normalized speech viseme weights to a character mouth.
- * @param {Record<string, number | string | boolean | null>} rig - Character rig.
- * @param {Record<string, number | string | boolean | null>} [weights] - Named viseme weights.
- * @returns {Record<string, number | string | boolean | null>} Clamped morph weights.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').applyVisemeWeights>[0]} rig - Character rig.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').applyVisemeWeights>[1]} [weights] - Named viseme weights.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorCharacter').applyVisemeWeights>} Clamped morph weights.
  */
 export function applyVisemeWeights(rig, weights = {}) {
   const state = rig.userData.rig;

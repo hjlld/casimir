@@ -44,8 +44,8 @@ export interface RTPassBaseOptions {
 
 export declare class RTPassBase {
 /**
- * Initializes a new instance with the supplied configuration.
- * @param {RTPassBaseOptions} [options] - Options controlling this operation.
+ * Creates an instance configured by the supplied values.
+ * @param {RTPassBaseOptions} [options] - Configuration values for this operation.
  */
 constructor(options?: RTPassBaseOptions, mode?: string);
 }

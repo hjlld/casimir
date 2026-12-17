@@ -6,6 +6,8 @@ import { GpuResourceCache } from './GpuResourceCache.mjs';
 import { RenderGraph } from './RenderGraph.mjs';
 import { HLSLMaterial } from './HLSLMaterial.mjs';
 import { Vector3 } from '../math.mjs';
+
+/** @typedef {{ active?: boolean }} RenderSubmissionOptions */
 import { AccelerationStructureManager } from '../raytracing/AccelerationStructureManager.mjs';
 import { GBufferPipeline } from './GBufferPipeline.mjs';
 import { inspectRenderGraph as buildRenderGraphInspection } from './RenderGraphInspector.mjs';
@@ -30,7 +32,7 @@ function isForwardObject(object) {
 export class NativeRenderer {
     /**
      * Creates a renderer.
-     * @param {Record<string, number | string | boolean | null>} [options] - Canvas, device, size, pixel ratio, clear color, and composite mode.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').NativeRenderer>[0]} [options] - Canvas, device, size, pixel ratio, clear color, and composite mode.
      */
   constructor(options = {}) {
     this.domElement = options.canvas ?? null;
@@ -139,7 +141,7 @@ export class NativeRenderer {
   }
     /**
      * Sets variable-rate shading state.
-     * @param {Record<string, number | string | boolean | null>|null} [options=null] - Shading-rate image, base rate, and combiner.
+     * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["setShadingRate"]>[0]} [options=null] - Shading-rate image, base rate, and combiner.
      * @returns {this} This renderer.
      * @throws {TypeError} When no shading-rate image is supplied.
      */
@@ -161,7 +163,7 @@ export class NativeRenderer {
   clearShadingRate() { this._shadingRate = null; return this; }
     /**
      * Returns the current color target for recording or presentation.
-     * @returns {Record<string, number | string | boolean | null>|null} Display or internal color texture.
+     * @returns {ReturnType<import('@casimir-gpu/three').NativeRenderer["getRecordTarget"]>} Display or internal color texture.
      */
   getRecordTarget() {
     return this._lastPresentedTarget ??
@@ -169,7 +171,7 @@ export class NativeRenderer {
   }
     /**
      * Returns the current render-graph execution and timing report.
-     * @returns {Record<string, number | string | boolean | null>} Structured graph inspection.
+     * @returns {ReturnType<import('@casimir-gpu/three').NativeRenderer["inspectRenderGraph"]>} Structured graph inspection.
      */
   inspectRenderGraph() { return buildRenderGraphInspection(this); }
   _needsGBuffer() {
@@ -203,9 +205,9 @@ export class NativeRenderer {
   setClearColor(color, alpha = this.clearAlpha) { this.clearColor = color; this.clearAlpha = alpha; return this; }
     /**
      * Updates ray-tracing acceleration structures for a scene.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene to synchronize.
-     * @param {Record<string, number | string | boolean | null>} [options] - Update controls.
-     * @returns {Record<string, number | string | boolean | null>} Acceleration-structure update result.
+     * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["updateRayTracingScene"]>[0]} scene - Scene to synchronize.
+     * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["updateRayTracingScene"]>[1]} [options] - Update controls.
+     * @returns {ReturnType<import('@casimir-gpu/three').NativeRenderer["updateRayTracingScene"]>} Acceleration-structure update result.
      */
   updateRayTracingScene(scene, options = {}) {
     return this.accelerationStructures.ensure(scene, options);
@@ -226,7 +228,7 @@ export class NativeRenderer {
   clearJitter() { return this.setJitter(0, 0); }
     /**
      * Compiles built-in pipelines and prepares materials, meshlets, and passes.
-     * @param {Record<string, number | string | boolean | null>|null} [scene=null] - Scene to prepare.
+     * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["ready"]>[0]} [scene=null] - Scene to prepare.
      * @returns {Promise<boolean>} Whether a native renderer is ready.
      */
   async ready(scene = null) {
@@ -268,10 +270,10 @@ export class NativeRenderer {
   }
     /**
      * Records and submits one frame.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene to render.
-     * @param {Record<string, number | string | boolean | null>} camera - Active camera.
+     * @param {import('@casimir-gpu/three').Scene} scene - Scene to render.
+     * @param {import('@casimir-gpu/three').Camera} camera - Active camera.
      * @param {number} [deltaSeconds] - Elapsed simulation time.
-     * @param {Record<string, number | string | boolean | null>} [options] - Submission controls.
+     * @param {RenderSubmissionOptions} [options] - Submission controls.
      * @returns {boolean} Whether a frame was submitted.
      * @throws {Error} When the renderer is disposed, not ready, or submission fails.
      */

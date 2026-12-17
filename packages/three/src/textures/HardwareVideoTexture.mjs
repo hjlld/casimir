@@ -4,9 +4,9 @@ import { Texture } from '../materials.mjs';
 export class HardwareVideoTexture extends Texture {
     /**
      * Creates a video texture.
-     * @param {Record<string, number | string | boolean | null>|string} device - Native graphics device, or asset URI for the overloaded form.
-     * @param {string|Record<string, number | string | boolean | null>} assetUri - Authorized asset URI, or options in the overloaded form.
-     * @param {Record<string, number | string | boolean | null>} [options] - Frame rate, looping, playback, dimensions, and decoding settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[0]} device - Native graphics device, or asset URI for the overloaded form.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[1]} assetUri - Authorized asset URI, or options in the overloaded form.
+     * @param {import('@casimir-gpu/three').HardwareVideoTextureOptions} [options] - Frame rate, looping, playback, dimensions, and decoding settings.
      * @throws {TypeError} When the device lacks video-texture support.
      * @throws {Error} When resource creation fails.
      */
@@ -74,8 +74,8 @@ export class HardwareVideoTexture extends Texture {
   pause() { this.playing = false; return this; }
     /**
      * Selects a frame or time position.
-     * @param {number|string|Record<string, number | string | boolean | null>} frameOrTimeSec - Position, position string, or options object.
-     * @param {Record<string, number | string | boolean | null>} [options] - Unit selection.
+     * @param {Parameters<import('@casimir-gpu/three').HardwareVideoTexture["seek"]>[0]} frameOrTimeSec - Position, position string, or options object.
+     * @param {import('@casimir-gpu/gpu').StepVideoTextureOptions} [options] - Unit selection.
      * @returns {this} This texture.
      * @throws {Error} When disposed.
      * @throws {RangeError} When the position is invalid.
@@ -115,7 +115,7 @@ export class HardwareVideoTexture extends Texture {
     /**
      * Advances playback and records a pending video frame.
      * @param {number} [deltaSeconds=0] - Elapsed time.
-     * @param {Record<string, number | string | boolean | null>|null} [encoder] - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three').HardwareVideoTexture["update"]>[1]} [encoder] - Command encoder.
      * @returns {boolean} Whether a frame command was recorded.
      */
   update(deltaSeconds = 0, encoder = null) {

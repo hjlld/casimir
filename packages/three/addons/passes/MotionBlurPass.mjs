@@ -1,11 +1,13 @@
 import { PostPassBase, constantFloat } from './PostPassBase.mjs';
 import { MOTION_BLUR_SOURCE } from './PostShaders.mjs';
 
+/** @typedef {{ velocityScale?: number; samples?: number; maxVelocity?: number; enabled?: boolean; id?: string; name?: string }} MotionBlurPassParameters */
+
 /** Motion-blur post pass using camera-relative motion vectors and depth. */
 export class MotionBlurPass extends PostPassBase {
     /**
      * Creates a motion-blur pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Velocity scale, sample count, and maximum velocity.
+     * @param {MotionBlurPassParameters} [options] - Velocity scale, sample count, and maximum velocity.
      */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'MotionBlurPass', MOTION_BLUR_SOURCE);
@@ -16,7 +18,7 @@ export class MotionBlurPass extends PostPassBase {
     /**
      * Adds motion-vector, depth, and blur constants.
      * @param {Uint32Array} constants - Destination constant words.
-     * @param {Record<string, number | string | boolean | null>} context - Frame context with guides.
+     * @param {import('@casimir-gpu/three').PassRecordContext} context - Frame context with guides.
      * @returns {Uint32Array} Updated constants.
      * @throws {Error} When motion vectors or depth are missing.
      */

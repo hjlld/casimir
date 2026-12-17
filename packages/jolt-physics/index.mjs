@@ -4,7 +4,7 @@
 
 /**
  * Rigid-body motion behaviors.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/jolt-physics').MotionType}
  */
 export const MotionType = Object.freeze({
   STATIC: 0,
@@ -14,7 +14,7 @@ export const MotionType = Object.freeze({
 
 /**
  * Collision-shape kinds.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/jolt-physics').ShapeType}
  */
 export const ShapeType = Object.freeze({
   BOX: 0,
@@ -26,7 +26,7 @@ export const ShapeType = Object.freeze({
 
 /**
  * Supported joint and constraint kinds.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/jolt-physics').ConstraintType}
  */
 export const ConstraintType = Object.freeze({
   FIXED: 0,
@@ -38,7 +38,7 @@ export const ConstraintType = Object.freeze({
 
 /**
  * Lifecycle values for contact events.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/jolt-physics').ContactEventType}
  */
 export const ContactEventType = Object.freeze({
   ADDED: 1,
@@ -48,7 +48,7 @@ export const ContactEventType = Object.freeze({
 
 /**
  * Surface-support classifications for character controllers.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/jolt-physics').GroundState}
  */
 export const GroundState = Object.freeze({
   ON_GROUND: 0,
@@ -134,7 +134,7 @@ export function isNativePhysicsSupported() {
 export class JoltPhysics {
     /**
      * Creates a physics factory.
-     * @param {Record<string, number | string | boolean | null>|null} [native=null] - Native host implementation.
+     * @param {ReturnType<typeof createFallbackNative> | null} [native=null] - Native host implementation.
      */
   constructor(native = null) {
     this._native = native ?? createFallbackNative();
@@ -146,7 +146,7 @@ export class JoltPhysics {
 
     /**
      * Creates an isolated simulation world.
-     * @param {Record<string, number | string | boolean | null>} [options] - Capacity limits for rays and contact events.
+     * @param {Parameters<import('@casimir-gpu/jolt-physics').JoltPhysics["createWorld"]>[0]} [options] - Capacity limits for rays and contact events.
      * @returns {JoltWorld} New world.
      */
   createWorld(options = {}) {
@@ -158,7 +158,7 @@ export class JoltPhysics {
 
     /**
      * Returns the most recent native physics error.
-     * @returns {Record<string, number | string | boolean | null>} Error sequence and message.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltPhysics["getLastError"]>} Error sequence and message.
      */
   getLastError() {
     return this._native.getLastError?.() ?? {
@@ -174,7 +174,7 @@ export class JoltWorld {
      * Creates a world owned by a physics factory.
      * @param {JoltPhysics} physics - Owning factory.
      * @param {number} worldId - Native world identifier.
-     * @param {Record<string, number | string | boolean | null>} [options] - Query capacity limits.
+     * @param {import('@casimir-gpu/jolt-physics').WorldOptions} [options] - Query capacity limits.
      */
   constructor(physics, worldId, options = {}) {
     this._physics = physics;
@@ -218,7 +218,7 @@ export class JoltWorld {
 
     /**
      * Creates a collision shape.
-     * @param {Record<string, number | string | boolean | null>} desc - Shape type and dimensions.
+     * @param {Parameters<import('@casimir-gpu/jolt-physics').JoltWorld["createShape"]>[0]} desc - Shape type and dimensions.
      * @returns {ShapeHandle} Shape reference.
      */
   createShape(desc) {
@@ -241,7 +241,7 @@ export class JoltWorld {
 
     /**
      * Creates a rigid body.
-     * @param {Record<string, number | string | boolean | null>} desc - Shape, motion type, mass, and transform settings.
+     * @param {Parameters<import('@casimir-gpu/jolt-physics').JoltWorld["createBody"]>[0]} desc - Shape, motion type, mass, and transform settings.
      * @returns {BodyHandle} Body reference.
      */
   createBody(desc) {
@@ -339,7 +339,7 @@ export class JoltWorld {
      * Advances the simulation.
      * @param {number} fixedDeltaSeconds - Fixed time step.
      * @param {number} [collisionSteps=1] - Collision substeps.
-     * @returns {Record<string, number | string | boolean | null>} Step statistics.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltWorld["step"]>} Step statistics.
      */
   step(fixedDeltaSeconds, collisionSteps = 1) {
     if (!this._nativeWorld) return this.lastStepStats;
@@ -433,8 +433,8 @@ export class JoltWorld {
 
     /**
      * Performs a shape-cast query.
-     * @param {Record<string, number | string | boolean | null>} desc - Shape, start, direction, and filter settings.
-     * @returns {Record<string, number | string | boolean | null>|null} Closest hit or null.
+     * @param {Parameters<import('@casimir-gpu/jolt-physics').JoltWorld["shapeCast"]>[0]} desc - Shape, start, direction, and filter settings.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltWorld["shapeCast"]>} Closest hit or null.
      */
   shapeCast(desc) {
     if (!this._nativeWorld) return null;
@@ -443,7 +443,7 @@ export class JoltWorld {
 
     /**
      * Copies and clears queued contact events.
-     * @returns {Record<string, number | string | boolean | null>} Delivered and dropped event counts.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltWorld["drainContactEvents"]>} Delivered and dropped event counts.
      */
   drainContactEvents() {
     if (!this._nativeWorld) {
@@ -464,7 +464,7 @@ export class JoltWorld {
     /**
      * Reads a delivered contact event.
      * @param {number} index - Event index.
-     * @returns {Record<string, number | string | boolean | null>|null} Contact data or null when out of range.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltWorld["getContactEvent"]>} Contact data or null when out of range.
      */
   getContactEvent(index) {
     const eventIndex = Math.trunc(Number(index));
@@ -491,7 +491,7 @@ export class JoltWorld {
 
     /**
      * Creates a constraint between bodies.
-     * @param {Record<string, number | string | boolean | null>} desc - Constraint type, bodies, anchors, and limits.
+     * @param {Parameters<import('@casimir-gpu/jolt-physics').JoltWorld["createConstraint"]>[0]} desc - Constraint type, bodies, anchors, and limits.
      * @returns {ConstraintHandle} Constraint reference.
      */
   createConstraint(desc) {
@@ -518,7 +518,7 @@ export class JoltWorld {
 
     /**
      * Creates a virtual character.
-     * @param {Record<string, number | string | boolean | null>} desc - Capsule, movement, and collision settings.
+     * @param {Parameters<import('@casimir-gpu/jolt-physics').JoltWorld["createCharacter"]>[0]} desc - Capsule, movement, and collision settings.
      * @returns {CharacterHandle} Character reference.
      */
   createCharacter(desc) {
@@ -534,7 +534,7 @@ export class JoltWorld {
      * @param {CharacterHandle|number} characterId - Character to update.
      * @param {number} fixedDeltaSeconds - Fixed time step.
      * @param {number[]} desiredVelocity - Requested velocity.
-     * @returns {Record<string, number | string | boolean | null>|null} Updated movement state or null.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltWorld["updateCharacter"]>} Updated movement state or null.
      */
   updateCharacter(characterId, fixedDeltaSeconds, desiredVelocity) {
     const id = resolveHandleId(characterId);
@@ -559,7 +559,7 @@ export class JoltWorld {
 
     /**
      * Returns the most recent world error.
-     * @returns {Record<string, number | string | boolean | null>} Error sequence and message.
+     * @returns {ReturnType<import('@casimir-gpu/jolt-physics').JoltWorld["getLastError"]>} Error sequence and message.
      */
   getLastError() {
     return this._native.getLastError?.() ?? {
@@ -598,7 +598,7 @@ export function requestPhysics() {
 
 /**
  * Returns native physics capabilities.
- * @returns {Record<string, number | string | boolean | null>|null} Capability data, or null without native physics.
+ * @returns {ReturnType<typeof import('@casimir-gpu/jolt-physics').getPhysicsCapabilities>} Capability data, or null without native physics.
  */
 export function getPhysicsCapabilities() {
   return isNativePhysicsSupported()

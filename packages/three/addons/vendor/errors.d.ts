@@ -4,25 +4,25 @@
 
 export class UnsupportedBackendError extends Error {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `code`.
    */
 
   readonly code: 'UNSUPPORTED_BACKEND';
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `feature`.
    */
 
   readonly feature: string;
   /**
-   * Text associated with the owning declaration.
+   * Graphics backend selected for the resource or operation.
    */
 
   readonly backend: string;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {string} feature - Text input accepted by this operation.
-   * @param {string} [backend] - Text input accepted by this operation.
-   * @param {string} [expected] - Text input accepted by this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {string} feature - Value supplied for `feature`.
+   * @param {string} [backend] - Value supplied for `backend`.
+   * @param {string} [expected] - Value supplied for `expected`.
    */
   constructor(feature: string, backend?: string, expected?: string);
 }
@@ -32,24 +32,24 @@ export class UnsupportedBackendError extends Error {
 
 export class UnsupportedCapabilityError extends Error {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `code`.
    */
 
   readonly code: 'UNSUPPORTED_CAPABILITY';
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `feature`.
    */
 
   readonly feature: string;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `reason`.
    */
 
   readonly reason: string;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {string} feature - Text input accepted by this operation.
-   * @param {string} [reason] - Text input accepted by this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {string} feature - Value supplied for `feature`.
+   * @param {string} [reason] - Value supplied for `reason`.
    */
   constructor(feature: string, reason?: string);
 }
@@ -59,24 +59,24 @@ export class UnsupportedCapabilityError extends Error {
 
 export class MissingGuideBufferError extends Error {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `code`.
    */
 
   readonly code: 'MISSING_GBUFFER_GUIDE';
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `feature`.
    */
 
   readonly feature: string;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `missing`.
    */
 
   readonly missing: string[];
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {string} feature - Text input accepted by this operation.
-   * @param {string[]} [missing] - Text input accepted by this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {string} feature - Value supplied for `feature`.
+   * @param {string[]} [missing] - Value supplied for `missing`.
    */
   constructor(feature: string, missing?: string[]);
 }

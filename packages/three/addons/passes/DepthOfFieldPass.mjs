@@ -1,11 +1,13 @@
 import { PostPassBase, constantFloat } from './PostPassBase.mjs';
 import { DOF_SOURCE } from './PostShaders.mjs';
 
+/** @typedef {{ focusDistance?: number; focalLength?: number; aperture?: number; maxBlur?: number; enabled?: boolean; id?: string; name?: string }} DepthOfFieldPassParameters */
+
 /** Depth-of-field post pass with camera focus distance, focal length, aperture, and blur limits. */
 export class DepthOfFieldPass extends PostPassBase {
     /**
      * Creates a depth-of-field pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Focus, lens, and blur settings.
+     * @param {DepthOfFieldPassParameters} [options] - Focus, lens, and blur settings.
      */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'DepthOfFieldPass', DOF_SOURCE);
@@ -17,7 +19,7 @@ export class DepthOfFieldPass extends PostPassBase {
     /**
      * Adds depth and camera lens constants.
      * @param {Uint32Array} constants - Destination constant words.
-     * @param {Record<string, number | string | boolean | null>} context - Frame context containing depth and camera data.
+     * @param {import('@casimir-gpu/three').PassRecordContext} context - Frame context containing depth and camera data.
      * @returns {Uint32Array} Updated constants.
      * @throws {Error} When depth is missing.
      */

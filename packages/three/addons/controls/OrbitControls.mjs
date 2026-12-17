@@ -25,8 +25,8 @@ function elementHeight(element) {
 export class OrbitControls extends EventDispatcher {
     /**
      * Creates controls for a camera.
-     * @param {Record<string, number | string | boolean | null>} camera - Camera with position and quaternion.
-     * @param {Record<string, number | string | boolean | null>|null} [domElement] - Element that receives input events.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls>[0]} camera - Camera with position and quaternion.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls>[1]} [domElement] - Element that receives input events.
      * @throws {TypeError} When the camera is invalid.
      */
   constructor(camera, domElement = null) {
@@ -78,7 +78,7 @@ export class OrbitControls extends EventDispatcher {
 
     /**
      * Connects input listeners to an element.
-     * @param {Record<string, number | string | boolean | null>|null} [element] - Input target.
+     * @param {Parameters<import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls["connect"]>[0]} [element] - Input target.
      * @returns {this} These controls.
      */
   connect(element = this.domElement) {
@@ -113,7 +113,7 @@ export class OrbitControls extends EventDispatcher {
 
     /**
      * Starts tracking a pointer or touch interaction.
-     * @param {Record<string, number | string | boolean | null>} event - Pointer or touch event.
+     * @param {Parameters<import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls["pointerDown"]>[0]} event - Pointer or touch event.
      * @returns {this|undefined} These controls when enabled.
      */
   pointerDown(event) {
@@ -130,7 +130,7 @@ export class OrbitControls extends EventDispatcher {
 
     /**
      * Applies an active pointer movement to rotate, pan, or zoom.
-     * @param {Record<string, number | string | boolean | null>} event - Pointer or touch event.
+     * @param {Parameters<import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls["pointerMove"]>[0]} event - Pointer or touch event.
      * @returns {this|undefined} These controls when enabled and tracked.
      */
   pointerMove(event) {
@@ -160,7 +160,7 @@ export class OrbitControls extends EventDispatcher {
 
     /**
      * Ends tracking for a pointer or touch.
-     * @param {Record<string, number | string | boolean | null>} event - Pointer or touch event.
+     * @param {Parameters<import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls["pointerUp"]>[0]} event - Pointer or touch event.
      * @returns {this} These controls.
      */
   pointerUp(event) {
@@ -172,7 +172,7 @@ export class OrbitControls extends EventDispatcher {
 
     /**
      * Applies a mouse-wheel zoom gesture.
-     * @param {Record<string, number | string | boolean | null>} event - Wheel event.
+     * @param {Parameters<import('@casimir-gpu/three/addons/controls/OrbitControls').OrbitControls["wheel"]>[0]} event - Wheel event.
      * @returns {this|undefined} These controls when zoom is enabled.
      */
   wheel(event) {

@@ -1,10 +1,6 @@
 import { unwrap } from './helpers.mjs';
 
-/**
- * Installs adapter capabilities and reset helpers on a device facade.
- * @param {Record<string, number | string | boolean | null>} device - Device facade.
- * @param {Record<string, number | string | boolean | null>} context - Native GPU and canvas context.
- */
+
 export function installAdapterBindings(device, context) {
   Object.assign(device, {
         /**
@@ -154,13 +150,7 @@ export function installAdapterBindings(device, context) {
       return diag;
     },
 
-        /**
-         * Waits for shader compilation and returns its diagnostic.
-         * @param {ShaderResource} shader - Shader resource.
-         * @param {Record<string, number | string | boolean | null>} options - Optional settings.
-         * @memberof NativeGpuDevice @method
-         * @returns {Promise<Record<string, number | string | boolean | null>>} Promise for the asynchronous result.
-         */
+
     async waitForShader(shader, options = {}) {
       const maxFrames = Math.max(1, Math.trunc(Number(options.maxFrames) || 240));
       const label = String(options.label || 'Shader');
@@ -183,28 +173,13 @@ export function installAdapterBindings(device, context) {
       error.name = 'ShaderCompilationError'; error.diagnostic = lastDiagnostic; throw error;
     },
 
-        /**
-         * Returns reflection data for a compiled shader.
-         * @param {ShaderResource} shader - Shader resource.
-         * @function
-         * @name getShaderReflection
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
-         */
+
     getShaderReflection(shader) {
       if (!context.raw || typeof context.raw.getShaderReflection !== 'function') return null;
       return context.raw.getShaderReflection(unwrap(shader));
     },
 
-        /**
-         * Returns the most recent native device error.
-         * @function
-         * @name getLastError
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
-         */
+
     getLastError() {
       if (context.raw) return context.raw.getLastError();
       return {
@@ -217,15 +192,7 @@ export function installAdapterBindings(device, context) {
       };
     },
 
-        /**
-         * Returns native error history after a sequence number.
-         * @param {number} sinceSeq - First error sequence to include.
-         * @function
-         * @name getErrorHistory
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
-         */
+
     getErrorHistory(sinceSeq = 0) {
       if (context.raw && typeof context.raw.getErrorHistory === 'function') {
         return context.raw.getErrorHistory(Math.max(0, Number(sinceSeq) || 0));
@@ -286,15 +253,7 @@ export function installAdapterBindings(device, context) {
       }
     },
 
-        /**
-         * Pops a validation scope and resolves its captured errors.
-         * @param {number} waitFrames - Maximum frames to wait.
-         * @function
-         * @name popErrorScope
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {Promise<Record<string, number | string | boolean | null>>} Promise for the asynchronous result.
-         */
+
     popErrorScope(waitFrames = 3) {
       if (context.raw && typeof context.raw.popErrorScope === 'function') {
         return context.raw.popErrorScope(waitFrames);

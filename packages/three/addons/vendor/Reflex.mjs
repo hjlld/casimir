@@ -3,7 +3,7 @@ const MODES = Object.freeze({ off: 0, on: 1, boost: 2 });
 export class Reflex {
     /**
      * Creates a Reflex controller.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, mode, and enabled state.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/vendor/Reflex').Reflex>[0]} [options] - Identifier, name, mode, and enabled state.
      */
   constructor(options = {}) {
     this.type = 'Reflex'; this.id = options.id || 'Reflex'; this.name = options.name || this.id;
@@ -12,7 +12,7 @@ export class Reflex {
   }
     /**
      * Tests adapter support for Reflex.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/Reflex').Reflex.isSupported>[0]} device - Graphics device.
      * @returns {boolean} Whether Reflex is available.
      */
   static isSupported(device) {
@@ -32,7 +32,7 @@ export class Reflex {
   }
     /**
      * Registers the Reflex pass with a renderer.
-     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/Reflex').Reflex["attach"]>[0]} renderer - NativeRenderer instance.
      * @returns {this} This controller.
      * @throws {Error} When the adapter lacks Reflex support.
      */
@@ -66,7 +66,7 @@ export class Reflex {
   }
     /**
      * Records the selected Reflex mode.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/Reflex').Reflex["record"]>[0]} encoder - Command encoder.
      */
   record(encoder) {
     encoder.setReflexMode(this.enabled ? this.mode : 'off');

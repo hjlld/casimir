@@ -3,6 +3,8 @@ import {
 } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 
+/** @typedef {{ key: string; stride: number }} PipelineVariant */
+
 const VERTEX_FLAGS = Object.freeze({
   HAS_VERTEX_COLOR: 1, HAS_NORMAL: 2, HAS_UV: 4, HAS_SKIN: 8,
 });
@@ -10,12 +12,7 @@ function vertexInputElement(semantic, slot, format, view, stepRate = 0) {
   return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0,
     stride: view.stride, stepRate, attributeName: view.name };
 }
-/**
- * Creates a shader variant key and input layout from cached geometry.
- * @param {Record<string, number | string | boolean | null>} record - Cached geometry attributes.
- * @returns {Record<string, number | string | boolean | null>} Variant layout, feature flags, and key.
- * @throws {Error} When position data is incompatible.
- */
+
 export function builtinVariant(record) {
   const streams = [], features = { positionFloat4: false, colorFloat3: false };
   let flags = 0, slot = 0;
@@ -253,8 +250,8 @@ const STANDARD_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + 
 export class BuiltinPipelines {
     /**
      * Creates a compiler.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} cache - Resource cache.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').BuiltinPipelines>[0]} device - Native graphics device.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').BuiltinPipelines>[1]} cache - Resource cache.
      */
   constructor(device, cache) {
     this.device = device; this.cache = cache; this._compiled = null;
@@ -284,8 +281,8 @@ export class BuiltinPipelines {
   }
     /**
      * Compiles shared built-in shaders and initializes variant storage.
-     * @param {Record<string, number | string | boolean | null>[]} [variants] - Reserved variant list.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled built-in state.
+     * @param {ReadonlyArray<PipelineVariant>} [variants] - Reserved variant list.
+     * @returns {Promise<import('@casimir-gpu/three').CompiledBuiltinPipelines>} Compiled built-in state.
      */
   async compile(variants = []) {
     if (this._compiled) return this._compiled;
@@ -325,8 +322,8 @@ export class BuiltinPipelines {
   }
     /**
      * Compiles every unique geometry variant.
-     * @param {Record<string, number | string | boolean | null>[]} [variants] - Variant descriptors.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled built-in state.
+     * @param {ReadonlyArray<PipelineVariant>} [variants] - Variant descriptors.
+     * @returns {Promise<import('@casimir-gpu/three').CompiledBuiltinPipelines>} Compiled built-in state.
      */
   async prepare(variants = []) {
     await this.compile();
@@ -336,20 +333,20 @@ export class BuiltinPipelines {
   }
     /**
      * Returns a compiled pipeline for a variant and material kind.
-     * @param {Record<string, number | string | boolean | null>} variant - Variant descriptor.
+     * @param {PipelineVariant} variant - Variant descriptor.
      * @param {string} kind - Basic, standard, or transparent.
-     * @returns {Record<string, number | string | boolean | null>|null} Pipeline resource or null.
+     * @returns {import('@casimir-gpu/gpu').PipelineResource | null} Pipeline resource or null.
      */
   pipeline(variant, kind) { return this._compiled?.pipelines.get(`${variant.key}:${kind}`) ?? null; }
     /**
      * Returns compiled shared state.
-     * @returns {Record<string, number | string | boolean | null>|null} Compiled state or null before compilation.
+     * @returns {ReturnType<import('@casimir-gpu/three').BuiltinPipelines["ready"]>} Compiled state or null before compilation.
      */
   ready() { return this._compiled; }
     /**
      * Packs draw constants using reflected HLSL layout.
-     * @param {Record<string, number | string | boolean | null>} values - Named shader constants.
-     * @param {Record<string, number | string | boolean | null>} [shaderReflection] - Reflection data for DrawUniforms.
+     * @param {Parameters<import('@casimir-gpu/three').BuiltinPipelines["pack"]>[0]} values - Named shader constants.
+     * @param {Parameters<import('@casimir-gpu/three').BuiltinPipelines["pack"]>[1]} [shaderReflection] - Reflection data for DrawUniforms.
      * @returns {Uint8Array} Packed constant data.
      * @throws {Error} When reflection is unavailable.
      */

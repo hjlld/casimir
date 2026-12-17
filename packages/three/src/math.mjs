@@ -4,7 +4,7 @@ let nextId = 0;
 
 /**
  * Numeric helpers for angles, interpolation, powers of two, and identifiers.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/three').MathUtils}
  */
 export const MathUtils = Object.freeze({
   DEG2RAD,
@@ -33,115 +33,115 @@ export class Vector2 {
      * @param {number} x - X component or coordinate.
      * @param {number} y - Y component or coordinate.
      */
-constructor(x = 0, y = 0) { this.x = x; this.y = y; this.isVector2 = true; }
+  constructor(x = 0, y = 0) { this.x = x; this.y = y; this.isVector2 = true; }
     /**
      * Sets both components.
      * @param {number} x - X component or coordinate.
      * @param {number} y - Y component or coordinate.
      * @returns {this} Returns this instance for method chaining.
      */
-set(x, y) { this.x = x; this.y = y; return this; }
+  set(x, y) { this.x = x; this.y = y; return this; }
     /**
      * Copies the components of another value.
-     * @param {Vector2} v - Vector or scalar value.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(v) { this.x = v.x; this.y = v.y; return this; }
+  copy(v) { this.x = v.x; this.y = v.y; return this; }
     /**
      * Returns an independent copy.
      * @returns {Vector2} Independent copy.
      */
-clone() { return new this.constructor(this.x, this.y); }
+  clone() { return new this.constructor(this.x, this.y); }
     /**
      * Adds another vector component-wise.
-     * @param {Vector2} v - Vector or scalar value.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-add(v) { this.x += v.x; this.y += v.y; return this; }
+  add(v) { this.x += v.x; this.y += v.y; return this; }
     /**
      * Subtracts another vector component-wise.
-     * @param {Vector2} v - Vector or scalar value.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-sub(v) { this.x -= v.x; this.y -= v.y; return this; }
+  sub(v) { this.x -= v.x; this.y -= v.y; return this; }
     /**
      * Multiplies every component by a scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Scalar multiplier applied to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-mulScalar(s) { this.x *= s; this.y *= s; return this; }
+  mulScalar(s) { this.x *= s; this.y *= s; return this; }
     /**
      * Multiplies every component by a scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Scalar multiplier applied to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-multiplyScalar(s) { return this.mulScalar(s); }
+  multiplyScalar(s) { return this.mulScalar(s); }
     /**
      * Divides every component by a scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Divisor applied to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-divScalar(s) { return this.mulScalar(1 / s); }
+  divScalar(s) { return this.mulScalar(1 / s); }
     /**
      * Returns the squared Euclidean length.
      * @returns {number} Computed numeric value.
      */
-lengthSq() { return this.x * this.x + this.y * this.y; }
+  lengthSq() { return this.x * this.x + this.y * this.y; }
     /**
      * Returns the Euclidean length.
      * @returns {number} Computed numeric value.
      */
-length() { return Math.hypot(this.x, this.y); }
+  length() { return Math.hypot(this.x, this.y); }
     /**
      * Returns the Euclidean distance to another vector.
-     * @param {Vector2} v - Vector or scalar value.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @returns {number} Computed numeric value.
      */
-distanceTo(v) { return Math.hypot(v.x - this.x, v.y - this.y); }
+  distanceTo(v) { return Math.hypot(v.x - this.x, v.y - this.y); }
     /**
      * Returns the scalar dot product with another vector.
-     * @param {Vector2} v - Vector or scalar value.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @returns {number} Computed numeric value.
      */
-dot(v) { return this.x * v.x + this.y * v.y; }
+  dot(v) { return this.x * v.x + this.y * v.y; }
     /**
      * Scales the value to unit length.
      * @returns {this} Returns this instance for method chaining.
      */
-normalize() { const l = this.length() || 1; return this.mulScalar(1 / l); }
+  normalize() { const l = this.length() || 1; return this.mulScalar(1 / l); }
     /**
-     * Interpolates toward another vector without exceeding its components.
-     * @param {Vector2} v - Vector or scalar value.
+     * Linearly interpolates toward the target without clamping the result.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @param {number} t - Parameter or angle.
      * @returns {this} Returns this instance for method chaining.
      */
-lerp(v, t) { return this.add(v.clone().sub(this).multiplyScalar(t)); }
+  lerp(v, t) { return this.add(v.clone().sub(this).multiplyScalar(t)); }
     /**
      * Sets both components to one scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Scalar assigned to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-setScalar(s) { return this.set(s, s); }
+  setScalar(s) { return this.set(s, s); }
     /**
      * Loads components from an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Source components read in x, y, z, and w order.
      * @param {number} o - Origin or array offset.
      * @returns {this} Returns this instance for method chaining.
      */
-fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; return this; }
+  fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; return this; }
     /**
      * Writes components into an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Destination array that receives the components.
      * @param {number} o - Origin or array offset.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toArray(a = [], o = 0) { a[o] = this.x; a[o + 1] = this.y; return a; }
+  toArray(a = [], o = 0) { a[o] = this.x; a[o + 1] = this.y; return a; }
     /**
      * Tests exact component equality.
-     * @param {Vector2} v - Vector or scalar value.
+     * @param {Vector2} v - 2D vector components used by the operation.
      * @returns {boolean} Whether the condition holds.
      */
-equals(v) { return this.x === v.x && this.y === v.y; }
+  equals(v) { return this.x === v.x && this.y === v.y; }
 }
 /** A three-dimensional vector with Euclidean geometry operations. */
 export class Vector3 {
@@ -151,7 +151,7 @@ export class Vector3 {
      * @param {number} y - Y component or coordinate.
      * @param {number} z - Z component or coordinate.
      */
-constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; this.isVector3 = true; }
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; this.isVector3 = true; }
     /**
      * Sets all three components.
      * @param {number} x - X component or coordinate.
@@ -159,99 +159,99 @@ constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; this.isVe
      * @param {number} z - Z component or coordinate.
      * @returns {this} Returns this instance for method chaining.
      */
-set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
     /**
      * Sets all three components to one scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Scalar assigned to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-setScalar(s) { return this.set(s, s, s); }
+  setScalar(s) { return this.set(s, s, s); }
     /**
      * Copies the components of another value.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+  copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
     /**
      * Returns an independent copy.
      * @returns {Vector3} Independent copy.
      */
-clone() { return new this.constructor(this.x, this.y, this.z); }
+  clone() { return new this.constructor(this.x, this.y, this.z); }
     /**
      * Adds another vector component-wise.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+  add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
     /**
      * Sets this vector to the sum of two vectors.
-     * @param {Vector3} a - Left operand, array, or interpolation fraction.
+     * @param {Vector3} a - First addend.
      * @param {Vector3} b - Right operand.
      * @returns {this} Returns this instance for method chaining.
      */
-addVectors(a, b) { return this.set(a.x + b.x, a.y + b.y, a.z + b.z); }
+  addVectors(a, b) { return this.set(a.x + b.x, a.y + b.y, a.z + b.z); }
     /**
      * Adds another vector multiplied by a scalar.
-     * @param {Vector3} v - Vector or scalar value.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {Vector3} v - 3D vector components used by the operation.
+     * @param {number} s - Scalar multiplier applied to `v`.
      * @returns {this} Returns this instance for method chaining.
      */
-addScaledVector(v, s) { this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; }
+  addScaledVector(v, s) { this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; }
     /**
      * Subtracts another vector component-wise.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+  sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
     /**
      * Sets this vector to the difference of two vectors.
-     * @param {Vector3} a - Left operand, array, or interpolation fraction.
+     * @param {Vector3} a - Vector from which `b` is subtracted.
      * @param {Vector3} b - Right operand.
      * @returns {this} Returns this instance for method chaining.
      */
-subVectors(a, b) { return this.set(a.x - b.x, a.y - b.y, a.z - b.z); }
+  subVectors(a, b) { return this.set(a.x - b.x, a.y - b.y, a.z - b.z); }
     /**
      * Multiplies this vector component-wise by another vector.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-multiply(v) { this.x *= v.x; this.y *= v.y; this.z *= v.z; return this; }
+  multiply(v) { this.x *= v.x; this.y *= v.y; this.z *= v.z; return this; }
     /**
      * Multiplies every component by a scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Scalar multiplier applied to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-multiplyScalar(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
+  multiplyScalar(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
     /**
      * Divides every component by a scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Divisor applied to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-divideScalar(s) { return this.multiplyScalar(1 / s); }
+  divideScalar(s) { return this.multiplyScalar(1 / s); }
     /**
      * Reverses the sign of every component.
      * @returns {this} Returns this instance for method chaining.
      */
-negate() { return this.multiplyScalar(-1); }
+  negate() { return this.multiplyScalar(-1); }
     /**
      * Returns the scalar dot product with another vector.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {number} Computed numeric value.
      */
-dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+  dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
     /**
      * Sets this vector to the cross product with another vector.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-cross(v) { return this.crossVectors(this, v); }
+  cross(v) { return this.crossVectors(this, v); }
     /**
      * Sets this vector to the cross product of two vectors.
-     * @param {Vector3} a - Left operand, array, or interpolation fraction.
+     * @param {Vector3} a - First cross-product operand.
      * @param {Vector3} b - Right operand.
      * @returns {this} Returns this instance for method chaining.
      */
-crossVectors(a, b) {
+  crossVectors(a, b) {
     const x = a.y * b.z - a.z * b.y, y = a.z * b.x - a.x * b.z, z = a.x * b.y - a.y * b.x;
     return this.set(x, y, z);
   }
@@ -259,60 +259,60 @@ crossVectors(a, b) {
      * Returns the squared Euclidean length.
      * @returns {number} Computed numeric value.
      */
-lengthSq() { return this.dot(this); }
+  lengthSq() { return this.dot(this); }
     /**
      * Returns the Euclidean length.
      * @returns {number} Computed numeric value.
      */
-length() { return Math.sqrt(this.lengthSq()); }
+  length() { return Math.sqrt(this.lengthSq()); }
     /**
      * Returns the squared distance to another vector.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {number} Computed numeric value.
      */
-distanceToSquared(v) { return this.distanceTo(v) ** 2; }
+  distanceToSquared(v) { return this.distanceTo(v) ** 2; }
     /**
      * Returns the Euclidean distance to another vector.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {number} Computed numeric value.
      */
-distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
+  distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
     /**
      * Scales the value to unit length.
      * @returns {this} Returns this instance for method chaining.
      */
-normalize() { const l = this.length() || 1; return this.divideScalar(l); }
+  normalize() { const l = this.length() || 1; return this.divideScalar(l); }
     /**
      * Sets the vector length while preserving its direction.
      * @param {number} l - Left view bound.
      * @returns {this} Returns this instance for method chaining.
      */
-setLength(l) { return this.normalize().multiplyScalar(l); }
+  setLength(l) { return this.normalize().multiplyScalar(l); }
     /**
      * Interpolates toward another vector by a fraction.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @param {number} t - Parameter or angle.
      * @returns {this} Returns this instance for method chaining.
      */
-lerp(v, t) { return this.addScaledVector(v.clone().sub(this), t); }
+  lerp(v, t) { return this.addScaledVector(v.clone().sub(this), t); }
     /**
      * Projects this vector onto a plane normal.
      * @param {Vector3} n - Normal or near plane.
      * @returns {this} Returns this instance for method chaining.
      */
-projectOnPlane(n) { return this.sub(n.clone().multiplyScalar(this.dot(n))); }
+  projectOnPlane(n) { return this.sub(n.clone().multiplyScalar(this.dot(n))); }
     /**
      * Reflects this vector across a plane normal.
      * @param {Vector3} n - Normal or near plane.
      * @returns {this} Returns this instance for method chaining.
      */
-reflect(n) { return this.sub(n.clone().multiplyScalar(2 * this.dot(n))); }
+  reflect(n) { return this.sub(n.clone().multiplyScalar(2 * this.dot(n))); }
     /**
      * Rotates this vector by a quaternion.
      * @param {Quaternion} q - Quaternion.
      * @returns {this} Returns this instance for method chaining.
      */
-applyQuaternion(q) {
+  applyQuaternion(q) {
     const x = this.x, y = this.y, z = this.z, { x: qx, y: qy, z: qz, w: qw } = q;
     const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z;
     const iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
@@ -325,7 +325,7 @@ applyQuaternion(q) {
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-applyMatrix4(m) {
+  applyMatrix4(m) {
     const e = m.elements, x = this.x, y = this.y, z = this.z;
     const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
     return this.set((e[0] * x + e[4] * y + e[8] * z + e[12]) * w,
@@ -337,39 +337,39 @@ applyMatrix4(m) {
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromMatrixPosition(m) { return this.fromArray(m.elements, 12); }
+  setFromMatrixPosition(m) { return this.fromArray(m.elements, 12); }
     /**
      * Loads one column from a matrix.
      * @param {Matrix4} m - Matrix.
      * @param {number} c - Center, column, color, or constant.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromMatrixColumn(m, c) { return this.fromArray(m.elements, c * 4); }
+  setFromMatrixColumn(m, c) { return this.fromArray(m.elements, c * 4); }
     /**
      * Loads components from an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Source components read in x, y, z, and w order.
      * @param {number} o - Origin or array offset.
      * @returns {this} Returns this instance for method chaining.
      */
-fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; return this; }
+  fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; return this; }
     /**
      * Writes components into an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Destination array that receives the components.
      * @param {number} o - Origin or array offset.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toArray(a = [], o = 0) { a[o] = this.x; a[o + 1] = this.y; a[o + 2] = this.z; return a; }
+  toArray(a = [], o = 0) { a[o] = this.x; a[o + 1] = this.y; a[o + 2] = this.z; return a; }
     /**
      * Returns the components as a JSON-compatible array.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toJSON() { return this.toArray(); }
+  toJSON() { return this.toArray(); }
     /**
      * Tests exact component equality.
-     * @param {Vector3} v - Vector or scalar value.
+     * @param {Vector3} v - 3D vector components used by the operation.
      * @returns {boolean} Whether the condition holds.
      */
-equals(v) { return this.x === v.x && this.y === v.y && this.z === v.z; }
+  equals(v) { return this.x === v.x && this.y === v.y && this.z === v.z; }
 }
 
 /** A four-dimensional vector of numbers. */
@@ -381,7 +381,7 @@ export class Vector4 {
      * @param {number} z - Z component or coordinate.
      * @param {number} w - W component or lower bound.
      */
-constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; this.isVector4 = true; }
+  constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; this.isVector4 = true; }
     /**
      * Sets all four components.
      * @param {number} x - X component or coordinate.
@@ -390,66 +390,66 @@ constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; th
      * @param {number} w - W component or lower bound.
      * @returns {this} Returns this instance for method chaining.
      */
-set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+  set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
     /**
      * Copies the components of another value.
-     * @param {Vector4} v - Vector or scalar value.
+     * @param {Vector4} v - 4D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(v) { return this.set(v.x, v.y, v.z, v.w); }
+  copy(v) { return this.set(v.x, v.y, v.z, v.w); }
     /**
      * Returns an independent copy.
      * @returns {Vector4} Independent copy.
      */
-clone() { return new Vector4(this.x, this.y, this.z, this.w); }
+  clone() { return new Vector4(this.x, this.y, this.z, this.w); }
     /**
      * Adds another vector component-wise.
-     * @param {Vector4} v - Vector or scalar value.
+     * @param {Vector4} v - 4D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-add(v) { this.x += v.x; this.y += v.y; this.z += v.z; this.w += v.w; return this; }
+  add(v) { this.x += v.x; this.y += v.y; this.z += v.z; this.w += v.w; return this; }
     /**
      * Subtracts another vector component-wise.
-     * @param {Vector4} v - Vector or scalar value.
+     * @param {Vector4} v - 4D vector components used by the operation.
      * @returns {this} Returns this instance for method chaining.
      */
-sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; this.w -= v.w; return this; }
+  sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; this.w -= v.w; return this; }
     /**
      * Multiplies every component by a scalar.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Scalar multiplier applied to every component.
      * @returns {this} Returns this instance for method chaining.
      */
-multiplyScalar(s) { return this.set(this.x * s, this.y * s, this.z * s, this.w * s); }
+  multiplyScalar(s) { return this.set(this.x * s, this.y * s, this.z * s, this.w * s); }
     /**
      * Returns the Euclidean length.
      * @returns {number} Computed numeric value.
      */
-length() { return Math.hypot(this.x, this.y, this.z, this.w); }
+  length() { return Math.hypot(this.x, this.y, this.z, this.w); }
     /**
      * Scales the value to unit length.
      * @returns {this} Returns this instance for method chaining.
      */
-normalize() { return this.multiplyScalar(1 / (this.length() || 1)); }
+  normalize() { return this.multiplyScalar(1 / (this.length() || 1)); }
     /**
      * Loads components from an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Source components read in x, y, z, and w order.
      * @param {number} o - Origin or array offset.
      * @returns {this} Returns this instance for method chaining.
      */
-fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; this.w = a[o + 3]; return this; }
+  fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; this.w = a[o + 3]; return this; }
     /**
      * Writes components into an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Destination array that receives the components.
      * @param {number} o - Origin or array offset.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toArray(a = [], o = 0) { a.splice(o, 4, this.x, this.y, this.z, this.w); return a; }
+  toArray(a = [], o = 0) { a.splice(o, 4, this.x, this.y, this.z, this.w); return a; }
     /**
      * Stores a quaternion axis and rotation angle.
      * @param {Quaternion} q - Quaternion.
      * @returns {this} Returns this instance for method chaining.
      */
-setAxisAngleFromQuaternion(q) { return this.set(q.x, q.y, q.z, 2 * Math.acos(q.w)); }
+  setAxisAngleFromQuaternion(q) { return this.set(q.x, q.y, q.z, 2 * Math.acos(q.w)); }
 }
 
 
@@ -462,7 +462,7 @@ export class Quaternion {
      * @param {number} z - Z component or coordinate.
      * @param {number} w - W component or lower bound.
      */
-constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; this.isQuaternion = true; this._onChange = () => {}; }
+  constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; this.isQuaternion = true; this._onChange = () => {}; }
     /**
      * Sets the components to the supplied values.
      * @param {number} x - X component or coordinate.
@@ -471,57 +471,57 @@ constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; th
      * @param {number} w - W component or lower bound.
      * @returns {this} Returns this instance for method chaining.
      */
-set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; this._onChange(); return this; }
+  set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; this._onChange(); return this; }
     /**
      * Copies the components of another value.
      * @param {Quaternion} q - Quaternion.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(q) { return this.set(q.x, q.y, q.z, q.w); }
+  copy(q) { return this.set(q.x, q.y, q.z, q.w); }
     /**
      * Returns an independent copy.
      * @returns {Quaternion} Independent copy.
      */
-clone() { return new Quaternion(this.x, this.y, this.z, this.w); }
+  clone() { return new Quaternion(this.x, this.y, this.z, this.w); }
     /**
      * Sets the identity rotation.
      * @returns {this} Returns this instance for method chaining.
      */
-identity() { return this.set(0, 0, 0, 1); }
+  identity() { return this.set(0, 0, 0, 1); }
     /**
      * Inverts the quaternion, assuming unit length.
      * @returns {this} Returns this instance for method chaining.
      */
-invert() { return this.conjugate(); }
+  invert() { return this.conjugate(); }
     /**
      * Negates the vector part while preserving the scalar part.
      * @returns {this} Returns this instance for method chaining.
      */
-conjugate() { return this.set(-this.x, -this.y, -this.z, this.w); }
+  conjugate() { return this.set(-this.x, -this.y, -this.z, this.w); }
     /**
      * Scales the value to unit length.
      * @returns {this} Returns this instance for method chaining.
      */
-normalize() { const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; return this.set(this.x / l, this.y / l, this.z / l, this.w / l); }
+  normalize() { const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; return this.set(this.x / l, this.y / l, this.z / l, this.w / l); }
     /**
      * Right-multiplies this quaternion by another.
      * @param {Quaternion} q - Quaternion.
      * @returns {this} Returns this instance for method chaining.
      */
-multiply(q) { return this.multiplyQuaternions(this, q); }
+  multiply(q) { return this.multiplyQuaternions(this, q); }
     /**
      * Left-multiplies this quaternion by another.
      * @param {Quaternion} q - Quaternion.
      * @returns {this} Returns this instance for method chaining.
      */
-premultiply(q) { return this.multiplyQuaternions(q, this); }
+  premultiply(q) { return this.multiplyQuaternions(q, this); }
     /**
      * Sets this quaternion to the product of two quaternions.
-     * @param {number} a - Left operand, array, or interpolation fraction.
+     * @param {Quaternion} a - Left-hand quaternion factor.
      * @param {number} b - Right operand.
      * @returns {this} Returns this instance for method chaining.
      */
-multiplyQuaternions(a, b) {
+  multiplyQuaternions(a, b) {
     return this.set(a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y,
       a.y * b.w + a.w * b.y + a.z * b.x - a.x * b.z,
       a.z * b.w + a.w * b.z + a.x * b.y - a.y * b.x,
@@ -533,13 +533,13 @@ multiplyQuaternions(a, b) {
      * @param {number} angle - Angle in radians.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromAxisAngle(axis, angle) { const s = Math.sin(angle / 2); return this.set(axis.x * s, axis.y * s, axis.z * s, Math.cos(angle / 2)); }
+  setFromAxisAngle(axis, angle) { const s = Math.sin(angle / 2); return this.set(axis.x * s, axis.y * s, axis.z * s, Math.cos(angle / 2)); }
     /**
      * Creates a rotation from Euler angles.
      * @param {Euler} euler - Source Euler angles.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromEuler(euler) {
+  setFromEuler(euler) {
     const c1 = Math.cos(euler.x / 2), c2 = Math.cos(euler.y / 2), c3 = Math.cos(euler.z / 2);
     const s1 = Math.sin(euler.x / 2), s2 = Math.sin(euler.y / 2), s3 = Math.sin(euler.z / 2);
     if (euler.order === 'YXZ') return this.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 - s1 * s2 * c3, c1 * c2 * c3 + s1 * s2 * s3);
@@ -550,7 +550,7 @@ setFromEuler(euler) {
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromRotationMatrix(m) {
+  setFromRotationMatrix(m) {
     const t = m.elements, m11 = t[0], m12 = t[4], m13 = t[8], m21 = t[1], m22 = t[5], m23 = t[9], m31 = t[2], m32 = t[6], m33 = t[10], tr = m11 + m22 + m33;
     if (tr > 0) { const s = 0.5 / Math.sqrt(tr + 1); return this.set((m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s); }
     if (m11 > m22 && m11 > m33) { const s = 2 * Math.sqrt(1 + m11 - m22 - m33); return this.set(0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s); }
@@ -563,7 +563,7 @@ setFromRotationMatrix(m) {
      * @param {number} t - Parameter or angle.
      * @returns {this} Returns this instance for method chaining.
      */
-slerp(qb, t) {
+  slerp(qb, t) {
     if (t === 0) return this; if (t === 1) return this.copy(qb);
     let cos = this.x * qb.x + this.y * qb.y + this.z * qb.z + this.w * qb.w, bx = qb.x, by = qb.y, bz = qb.z, bw = qb.w;
     if (cos < 0) { cos = -cos; bx = -bx; by = -by; bz = -bz; bw = -bw; }
@@ -576,21 +576,21 @@ slerp(qb, t) {
      * @param {Quaternion} q - Quaternion.
      * @returns {number} Computed numeric value.
      */
-angleTo(q) { return 2 * Math.acos(Math.min(1, Math.abs(this.x * q.x + this.y * q.y + this.z * q.z + this.w * q.w))); }
+  angleTo(q) { return 2 * Math.acos(Math.min(1, Math.abs(this.x * q.x + this.y * q.y + this.z * q.z + this.w * q.w))); }
     /**
      * Loads components from an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Source components read in x, y, z, and w order.
      * @param {number} o - Origin or array offset.
      * @returns {this} Returns this instance for method chaining.
      */
-fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; this.w = a[o + 3]; return this; }
+  fromArray(a, o = 0) { this.x = a[o]; this.y = a[o + 1]; this.z = a[o + 2]; this.w = a[o + 3]; return this; }
     /**
      * Writes components into an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Destination array that receives the components.
      * @param {number} o - Origin or array offset.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toArray(a = [], o = 0) { a.splice(o, 4, this.x, this.y, this.z, this.w); return a; }
+  toArray(a = [], o = 0) { a.splice(o, 4, this.x, this.y, this.z, this.w); return a; }
 }
 
 /** Euler rotation angles in radians with an axis order. */
@@ -602,7 +602,7 @@ export class Euler {
      * @param {number} z - Z component or coordinate.
      * @param {string} order - Euler rotation order.
      */
-constructor(x = 0, y = 0, z = 0, order = 'XYZ') { this._x = x; this._y = y; this._z = z; this._order = order; this._onChange = () => {}; }
+  constructor(x = 0, y = 0, z = 0, order = 'XYZ') { this._x = x; this._y = y; this._z = z; this._order = order; this._onChange = () => {}; }
     /**
      * X rotation angle in radians.
      * @type {number}
@@ -651,48 +651,48 @@ constructor(x = 0, y = 0, z = 0, order = 'XYZ') { this._x = x; this._y = y; this
      * @param {string} order - Euler rotation order.
      * @returns {this} Returns this instance for method chaining.
      */
-set(x, y, z, order = this._order) { this._x = x; this._y = y; this._z = z; this._order = order; this._onChange(); return this; }
+  set(x, y, z, order = this._order) { this._x = x; this._y = y; this._z = z; this._order = order; this._onChange(); return this; }
     /**
      * Copies the components of another value.
      * @param {Euler} e - Source Euler angles.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(e) { return this.set(e.x, e.y, e.z, e.order); }
+  copy(e) { return this.set(e.x, e.y, e.z, e.order); }
     /**
      * Returns an independent copy.
      * @returns {Euler} Independent copy.
      */
-clone() { return new Euler(this.x, this.y, this.z, this.order); }
+  clone() { return new Euler(this.x, this.y, this.z, this.order); }
     /**
      * Creates Euler angles from a quaternion.
      * @param {Quaternion} q - Quaternion.
      * @param {string} order - Euler rotation order.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromQuaternion(q, order = this._order) { return this.setFromRotationMatrix(new Matrix4().makeRotationFromQuaternion(q), order); }
+  setFromQuaternion(q, order = this._order) { return this.setFromRotationMatrix(new Matrix4().makeRotationFromQuaternion(q), order); }
     /**
      * Creates Euler angles from a rotation matrix.
      * @param {Matrix4} m - Matrix.
      * @param {string} order - Euler rotation order.
      * @returns {this} Returns this instance for method chaining.
      */
-setFromRotationMatrix(m, order = this._order) {
+  setFromRotationMatrix(m, order = this._order) {
     const e = m.elements, m11 = e[0], m12 = e[4], m13 = e[8], m22 = e[5], m23 = e[9], m32 = e[6], m33 = e[10];
     const x = Math.asin(-Math.max(-1, Math.min(1, m23))), y = Math.atan2(m13, m33), z = Math.atan2(m12, m22);
     return this.set(x, y, z, order);
   }
     /**
      * Loads components from an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Source components read in x, y, z, and w order.
      * @returns {this} Returns this instance for method chaining.
      */
-fromArray(a) { return this.set(a[0], a[1], a[2], a[3] ?? this.order); }
+  fromArray(a) { return this.set(a[0], a[1], a[2], a[3] ?? this.order); }
     /**
      * Writes components into an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Destination array that receives the components.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toArray(a = []) { a.splice(0, 4, this.x, this.y, this.z, this.order); return a; }
+  toArray(a = []) { a.splice(0, 4, this.x, this.y, this.z, this.order); return a; }
 }
 
 
@@ -702,7 +702,7 @@ export class Matrix3 {
      * Creates a column-major three-by-three matrix.
      * @param {number} values - Component values.
      */
-constructor(...values) { this.elements = values.length === 9 ? values : [1,0,0,0,1,0,0,0,1]; this.isMatrix3 = true; }
+  constructor(...values) { this.elements = values.length === 9 ? values : [1,0,0,0,1,0,0,0,1]; this.isMatrix3 = true; }
     /**
      * Sets the components to the supplied values.
      * @param {number} n11 - n11 value.
@@ -716,49 +716,49 @@ constructor(...values) { this.elements = values.length === 9 ? values : [1,0,0,0
      * @param {number} n33 - n33 value.
      * @returns {this} Returns this instance for method chaining.
      */
-set(n11,n12,n13,n21,n22,n23,n31,n32,n33) { this.elements = [n11,n21,n31,n12,n22,n32,n13,n23,n33]; return this; }
+  set(n11,n12,n13,n21,n22,n23,n31,n32,n33) { this.elements = [n11,n21,n31,n12,n22,n32,n13,n23,n33]; return this; }
     /**
      * Sets the identity matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-identity() { return this.set(1,0,0,0,1,0,0,0,1); }
+  identity() { return this.set(1,0,0,0,1,0,0,0,1); }
     /**
      * Copies the components of another value.
      * @param {Matrix3} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(m) { this.elements = m.elements.slice(); return this; }
+  copy(m) { this.elements = m.elements.slice(); return this; }
     /**
      * Returns an independent copy.
      * @returns {Matrix3} Independent copy.
      */
-clone() { return new Matrix3(...this.elements); }
+  clone() { return new Matrix3(...this.elements); }
     /**
      * Copies the upper-left three-by-three part of a matrix.
      * @param {Matrix3} m - Matrix.
      * @returns {Matrix3} Computed geometry value.
      */
-fromMatrix4(m) { const e = m.elements; return this.set(e[0],e[4],e[8],e[1],e[5],e[9],e[2],e[6],e[10]); }
+  fromMatrix4(m) { const e = m.elements; return this.set(e[0],e[4],e[8],e[1],e[5],e[9],e[2],e[6],e[10]); }
     /**
      * Composes the normal matrix of a four-by-four transform.
      * @param {Matrix3} m - Matrix.
      * @returns {Matrix3} Computed geometry value.
      */
-getNormalMatrix(m) { return this.fromMatrix4(m.clone().invert()).transpose(); }
+  getNormalMatrix(m) { return this.fromMatrix4(m.clone().invert()).transpose(); }
     /**
      * Transposes this matrix in place.
      * @returns {this} Returns this instance for method chaining.
      */
-transpose() { return this.set(this.elements[0],this.elements[3],this.elements[6],this.elements[1],this.elements[4],this.elements[7],this.elements[2],this.elements[5],this.elements[8]); }
+  transpose() { return this.set(this.elements[0],this.elements[3],this.elements[6],this.elements[1],this.elements[4],this.elements[7],this.elements[2],this.elements[5],this.elements[8]); }
 }
 
 /** A column-major four-by-four matrix for affine and projective transforms. */
 export class Matrix4 {
     /**
      * Creates a column-major four-by-four matrix for affine and projective transforms.
-     * @param {number} v - Vector or scalar value.
+     * @param {number} v - Optional sixteen column-major matrix components.
      */
-constructor(...v) { this.elements = v.length === 16 ? v : [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]; this.isMatrix4 = true; }
+  constructor(...v) { this.elements = v.length === 16 ? v : [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]; this.isMatrix4 = true; }
     /**
      * Sets the components to the supplied values.
      * @param {number} n11 - n11 value.
@@ -779,31 +779,31 @@ constructor(...v) { this.elements = v.length === 16 ? v : [1,0,0,0,0,1,0,0,0,0,1
      * @param {number} n44 - n44 value.
      * @returns {this} Returns this instance for method chaining.
      */
-set(n11,n12,n13,n14,n21,n22,n23,n24,n31,n32,n33,n34,n41,n42,n43,n44) { this.elements = [n11,n21,n31,n41,n12,n22,n32,n42,n13,n23,n33,n43,n14,n24,n34,n44]; return this; }
+  set(n11,n12,n13,n14,n21,n22,n23,n24,n31,n32,n33,n34,n41,n42,n43,n44) { this.elements = [n11,n21,n31,n41,n12,n22,n32,n42,n13,n23,n33,n43,n14,n24,n34,n44]; return this; }
     /**
      * Sets the identity matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-identity() { return this.set(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1); }
+  identity() { return this.set(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1); }
     /**
      * Copies the components of another value.
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-copy(m) { this.elements = m.elements.slice(); return this; }
+  copy(m) { this.elements = m.elements.slice(); return this; }
     /**
      * Returns an independent copy.
      * @returns {Matrix4} Independent copy.
      */
-clone() { return new Matrix4(...this.elements); }
+  clone() { return new Matrix4(...this.elements); }
     /**
      * Builds an affine transform from position, rotation, and scale.
      * @param {Vector3} p - Point.
      * @param {Quaternion} q - Quaternion.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {number} s - Vector containing the x, y, and z scale factors.
      * @returns {this} Returns this instance for method chaining.
      */
-compose(p, q, s) {
+  compose(p, q, s) {
     const x = q.x, y = q.y, z = q.z, w = q.w, x2 = x + x, y2 = y + y, z2 = z + z;
     const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
     this.elements = [
@@ -818,10 +818,10 @@ compose(p, q, s) {
      * Extracts position, rotation, and scale from an affine transform.
      * @param {Vector3} p - Point.
      * @param {Quaternion} q - Quaternion.
-     * @param {number} s - Scale or interpolation factor.
+     * @param {Vector3} s - Receives the extracted x, y, and z scale factors.
      * @returns {Matrix4} Computed geometry value.
      */
-decompose(p, q, s) {
+  decompose(p, q, s) {
     const e = this.elements;
     let sx = Math.hypot(e[0], e[1], e[2]), sy = Math.hypot(e[4], e[5], e[6]), sz = Math.hypot(e[8], e[9], e[10]);
     if (this.determinant() < 0) sx = -sx;
@@ -839,20 +839,20 @@ decompose(p, q, s) {
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-multiply(m) { return this.multiplyMatrices(this, m); }
+  multiply(m) { return this.multiplyMatrices(this, m); }
     /**
      * Left-multiplies this matrix by another.
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-premultiply(m) { return this.multiplyMatrices(m, this); }
+  premultiply(m) { return this.multiplyMatrices(m, this); }
     /**
      * Sets this matrix to the product of two matrices.
-     * @param {Matrix4} a - Left operand, array, or interpolation fraction.
+     * @param {Matrix4} a - Right-hand matrix multiplied by this matrix.
      * @param {Matrix4} b - Right operand.
      * @returns {this} Returns this instance for method chaining.
      */
-multiplyMatrices(a, b) { const x=a.elements,y=b.elements,o=new Array(16); for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=x[r]*y[c*4]+x[4+r]*y[c*4+1]+x[8+r]*y[c*4+2]+x[12+r]*y[c*4+3]; this.elements=o; return this; }
+  multiplyMatrices(a, b) { const x=a.elements,y=b.elements,o=new Array(16); for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=x[r]*y[c*4]+x[4+r]*y[c*4+1]+x[8+r]*y[c*4+2]+x[12+r]*y[c*4+3]; this.elements=o; return this; }
     /**
      * Creates a translation matrix.
      * @param {number} x - X component or coordinate.
@@ -860,7 +860,7 @@ multiplyMatrices(a, b) { const x=a.elements,y=b.elements,o=new Array(16); for(le
      * @param {number} z - Z component or coordinate.
      * @returns {this} Returns this instance for method chaining.
      */
-makeTranslation(x,y,z) { return this.set(1,0,0,x,0,1,0,y,0,0,1,z,0,0,0,1); }
+  makeTranslation(x,y,z) { return this.set(1,0,0,x,0,1,0,y,0,0,1,z,0,0,0,1); }
     /**
      * Creates a scaling matrix.
      * @param {number} x - X component or coordinate.
@@ -868,13 +868,13 @@ makeTranslation(x,y,z) { return this.set(1,0,0,x,0,1,0,y,0,0,1,z,0,0,0,1); }
      * @param {number} z - Z component or coordinate.
      * @returns {this} Returns this instance for method chaining.
      */
-makeScale(x,y,z) { return this.set(x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1); }
+  makeScale(x,y,z) { return this.set(x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1); }
     /**
      * Creates a rotation matrix from a quaternion.
      * @param {Quaternion} q - Quaternion.
      * @returns {this} Returns this instance for method chaining.
      */
-makeRotationFromQuaternion(q) { return this.compose(new Vector3(), q, new Vector3(1,1,1)); }
+  makeRotationFromQuaternion(q) { return this.compose(new Vector3(), q, new Vector3(1,1,1)); }
     /**
      * Creates a perspective projection matrix.
      * @param {number} fov - Vertical field of view in degrees.
@@ -883,7 +883,7 @@ makeRotationFromQuaternion(q) { return this.compose(new Vector3(), q, new Vector
      * @param {number} far - Far depth bound.
      * @returns {this} Returns this instance for method chaining.
      */
-makePerspective(fov, aspect, near, far) { const t=1/Math.tan(fov/2), nf=1/(near-far); return this.set(t/aspect,0,0,0,0,t,0,0,0,0,(far+near)*nf,2*far*near*nf,0,0,-1,0); }
+  makePerspective(fov, aspect, near, far) { const t=1/Math.tan(fov/2), nf=1/(near-far); return this.set(t/aspect,0,0,0,0,t,0,0,0,0,(far+near)*nf,2*far*near*nf,0,0,-1,0); }
     /**
      * Creates an orthographic projection matrix.
      * @param {number} l - Left view bound.
@@ -894,7 +894,7 @@ makePerspective(fov, aspect, near, far) { const t=1/Math.tan(fov/2), nf=1/(near-
      * @param {number} f - Far plane.
      * @returns {this} Returns this instance for method chaining.
      */
-makeOrthographic(l,r,t,b,n,f) { const w=1/(r-l),h=1/(t-b),p=1/(f-n); return this.set(2*w,0,0,-(r+l)*w,0,2*h,0,-(t+b)*h,0,0,-2*p,-(f+n)*p,0,0,0,1); }
+  makeOrthographic(l,r,t,b,n,f) { const w=1/(r-l),h=1/(t-b),p=1/(f-n); return this.set(2*w,0,0,-(r+l)*w,0,2*h,0,-(t+b)*h,0,0,-2*p,-(f+n)*p,0,0,0,1); }
     /**
      * Creates a view matrix for an eye, target, and up direction.
      * @param {number} eye - Eye position.
@@ -902,12 +902,12 @@ makeOrthographic(l,r,t,b,n,f) { const w=1/(r-l),h=1/(t-b),p=1/(f-n); return this
      * @param {number} up - Up direction.
      * @returns {this} Returns this instance for method chaining.
      */
-lookAt(eye,target,up) { const z=eye.clone().sub(target).normalize(),x=up.clone().cross(z).normalize(),y=z.clone().cross(x); return this.set(x.x,y.x,z.x,eye.x,x.y,y.y,z.y,eye.y,x.z,y.z,z.z,eye.z,0,0,0,1); }
+  lookAt(eye,target,up) { const z=eye.clone().sub(target).normalize(),x=up.clone().cross(z).normalize(),y=z.clone().cross(x); return this.set(x.x,y.x,z.x,eye.x,x.y,y.y,z.y,eye.y,x.z,y.z,z.z,eye.z,0,0,0,1); }
     /**
      * Returns the matrix determinant.
      * @returns {number} Computed numeric value.
      */
-determinant() {
+  determinant() {
     const e = this.elements;
     const m = Array.from({ length: 4 }, (_, r) => Array.from({ length: 4 }, (_, c) => e[c * 4 + r]));
     let det = 1, sign = 1;
@@ -927,7 +927,7 @@ determinant() {
      * Inverts this matrix when possible.
      * @returns {this} Returns this instance for method chaining.
      */
-invert() {
+  invert() {
     const e = this.elements, a = Array.from({ length: 4 }, (_, r) => Array.from({ length: 4 }, (_, c) => e[c * 4 + r]));
     const inv = [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]];
     for (let i = 0; i < 4; i++) {
@@ -946,21 +946,21 @@ invert() {
   }
     /**
      * Multiplies every matrix element by a scalar.
-     * @param {number} v - Vector or scalar value.
+     * @param {number} v - Scalar factor applied to this value.
      * @returns {this} Returns this instance for method chaining.
      */
-scale(v) { for(let i=0;i<4;i++)for(let j=0;j<4;j++)this.elements[i*4+j]*=v; return this; }
+  scale(v) { for(let i=0;i<4;i++)for(let j=0;j<4;j++)this.elements[i*4+j]*=v; return this; }
     /**
      * Transposes this matrix in place.
      * @returns {this} Returns this instance for method chaining.
      */
-transpose() { const e=this.elements; return this.set(e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14],e[3],e[7],e[11],e[15]); }
+  transpose() { const e=this.elements; return this.set(e[0],e[4],e[8],e[12],e[1],e[5],e[9],e[13],e[2],e[6],e[10],e[14],e[3],e[7],e[11],e[15]); }
     /**
      * Copies rotation and removes scaling from a transform.
      * @param {Matrix4} m - Matrix.
      * @returns {this} Returns this instance for method chaining.
      */
-extractRotation(m) { const e=m.elements,sx=1/(Math.hypot(e[0],e[1],e[2])||1),sy=1/(Math.hypot(e[4],e[5],e[6])||1),sz=1/(Math.hypot(e[8],e[9],e[10])||1); return this.set(e[0]*sx,e[1]*sx,e[2]*sx,0,e[4]*sy,e[5]*sy,e[6]*sy,0,e[8]*sz,e[9]*sz,e[10]*sz,0,0,0,0,1); }
+  extractRotation(m) { const e=m.elements,sx=1/(Math.hypot(e[0],e[1],e[2])||1),sy=1/(Math.hypot(e[4],e[5],e[6])||1),sz=1/(Math.hypot(e[8],e[9],e[10])||1); return this.set(e[0]*sx,e[1]*sx,e[2]*sx,0,e[4]*sy,e[5]*sy,e[6]*sy,0,e[8]*sz,e[9]*sz,e[10]*sz,0,0,0,0,1); }
     /**
      * Replaces the translation column.
      * @param {number} x - X component or coordinate.
@@ -968,21 +968,21 @@ extractRotation(m) { const e=m.elements,sx=1/(Math.hypot(e[0],e[1],e[2])||1),sy=
      * @param {number} z - Z component or coordinate.
      * @returns {this} Returns this instance for method chaining.
      */
-setPosition(x,y=0,z=0) { const e=this.elements; if(x.isVector3){e[12]=x.x;e[13]=x.y;e[14]=x.z;}else{e[12]=x;e[13]=y;e[14]=z;} return this; }
+  setPosition(x,y=0,z=0) { const e=this.elements; if(x.isVector3){e[12]=x.x;e[13]=x.y;e[14]=x.z;}else{e[12]=x;e[13]=y;e[14]=z;} return this; }
     /**
      * Loads components from an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Source components read in x, y, z, and w order.
      * @param {number} o - Origin or array offset.
      * @returns {this} Returns this instance for method chaining.
      */
-fromArray(a,o=0) { this.elements=a.slice(o,o+16); return this; }
+  fromArray(a,o=0) { this.elements=a.slice(o,o+16); return this; }
     /**
      * Writes components into an array.
-     * @param {number[]} a - Left operand, array, or interpolation fraction.
+     * @param {number[]} a - Destination array that receives the components.
      * @param {number} o - Origin or array offset.
      * @returns {number[]} Returns the numeric components produced by this call.
      */
-toArray(a=[],o=0) { for(let i=0;i<16;i++)a[o+i]=this.elements[i]; return a; }
+  toArray(a=[],o=0) { for(let i=0;i<16;i++)a[o+i]=this.elements[i]; return a; }
 }
 
 
@@ -1011,7 +1011,7 @@ export class Color {
      * @returns {this} This color.
      */
   set(r, g, b) {
-if (g === undefined && typeof r === 'number') return this.setHex(r); if (g === undefined && typeof r === 'string') return this.setStyle(r); return this.setRGB(r, g, b); }
+  if (g === undefined && typeof r === 'number') return this.setHex(r); if (g === undefined && typeof r === 'string') return this.setStyle(r); return this.setRGB(r, g, b); }
 
     /**
      * Sets normalized channels.
@@ -1037,7 +1037,7 @@ hex = Math.floor(hex); return this.setRGB(((hex >> 16) & 255) / 255, ((hex >> 8)
      * @returns {this} This color.
      */
   setStyle(style) {
-if (!String(style).startsWith('#')) return this; let hex = style.slice(1); if (hex.length === 3) hex = [...hex].map((value) => value + value).join(''); return this.setHex(parseInt(hex, 16)); }
+  if (!String(style).startsWith('#')) return this; let hex = style.slice(1); if (hex.length === 3) hex = [...hex].map((value) => value + value).join(''); return this.setHex(parseInt(hex, 16)); }
 
     /**
      * Copies another color.

@@ -46,7 +46,7 @@ export function decodeDataUri(uri) {
 /**
  * Parses a binary glTF 2.0 container.
  * @param {ArrayBuffer|ArrayBufferView} input - GLB bytes.
- * @returns {Record<string, number | string | boolean | null>} Parsed JSON and optional binary chunk.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').parseGlb>} Parsed JSON and optional binary chunk.
  * @throws {Error} When the GLB header or chunks are invalid.
  */
 export function parseGlb(input) {
@@ -76,7 +76,7 @@ export function parseGlb(input) {
 /**
  * Parses binary GLB or UTF-8 glTF JSON.
  * @param {ArrayBuffer|ArrayBufferView} input - Source bytes.
- * @returns {Record<string, number | string | boolean | null>} Parsed JSON and optional binary chunk.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').parseGltf>} Parsed JSON and optional binary chunk.
  * @throws {Error} When the source is invalid.
  */
 export function parseGltf(input) {
@@ -89,7 +89,7 @@ export function parseGltf(input) {
 
 /**
  * Resolves one glTF buffer from a binary chunk, data URI, or URL.
- * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').resolveBuffer>[0]} json - glTF document.
  * @param {number} index - Buffer index.
  * @param {string|null} baseUrl - Base URL for external resources.
  * @param {Uint8Array|null} binary - Binary container chunk.
@@ -133,10 +133,10 @@ function normalizeValue(value, array) {
 
 /**
  * Reads an accessor, including sparse overrides.
- * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').readAccessor>[0]} json - glTF document.
  * @param {Uint8Array[]} buffers - Resolved buffer bytes.
  * @param {number} index - Accessor index.
- * @returns {Record<string, number | string | boolean | null>} Typed array, layout, bounds, and normalization helper.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').readAccessor>} Typed array, layout, bounds, and normalization helper.
  * @throws {Error} When the accessor or buffer view is invalid.
  */
 export function readAccessor(json, buffers, index) {
@@ -190,10 +190,10 @@ function attributeConstructor(array) {
 
 /**
  * Reads an accessor as a typed buffer attribute.
- * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').readAttribute>[0]} json - glTF document.
  * @param {Uint8Array[]} buffers - Resolved buffer bytes.
  * @param {number} index - Accessor index.
- * @returns {Record<string, number | string | boolean | null>} Typed buffer attribute.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').readAttribute>} Typed buffer attribute.
  * @throws {Error} When the accessor is invalid.
  */
 export function readAttribute(json, buffers, index) {
@@ -204,10 +204,10 @@ export function readAttribute(json, buffers, index) {
 
 /**
  * Reads an optional index accessor.
- * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').readIndices>[0]} json - glTF document.
  * @param {Uint8Array[]} buffers - Resolved buffer bytes.
  * @param {number|null|undefined} index - Accessor index.
- * @returns {Record<string, number | string | boolean | null>|null} Index attribute or null.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/loaders/gltf-utils').readIndices>} Index attribute or null.
  * @throws {Error} When the accessor is invalid.
  */
 export function readIndices(json, buffers, index) {

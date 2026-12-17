@@ -66,7 +66,7 @@ const evaluate = async (expression) => {
 };
 const results = { startedAt: new Date().toISOString(), samples: [], pass: false };
 try {
-  child = spawn(EXE, [`--url=${origin}/open_sdk/samples/${samples[0]}`, `--remote-debugging-port=${PORT}`,
+  child = spawn(EXE, ['--url=about:blank', `--remote-debugging-port=${PORT}`,
     '--window-size=640,360', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   { cwd: CORE, windowsHide: true, stdio: 'ignore' });
   await waitFor(async () => (await callCasimirPipe({ method: 'status' }, 1500))?.brand === 'Casimir', 30000, 'browser start');
@@ -93,6 +93,14 @@ try {
     }
   });
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+  const videoMount = path.join(CORE, 'captures', 's5_video_mount');
+  await callCasimirPipe({ method: 'mounts_remove', id: 'video-demo' }, 5000).catch(() => null);
+  const added = await callCasimirPipe({
+    method: 'mounts_add', id: 'video-demo', label: 'SDK video sample',
+    format: 'captures', path: videoMount,
+  }, 15000);
+  const granted = await callCasimirPipe({ method: 'mounts_grant', id: 'video-demo', origin }, 15000);
+  if (!added?.ok || !granted?.ok) throw new Error(`Unable to authorize video-demo mount: ${JSON.stringify({ added, granted })}`);
   for (const sample of samples) {
     errors.length = 0;
     await send('Page.navigate', { url: `${origin}/open_sdk/samples/${sample}` });

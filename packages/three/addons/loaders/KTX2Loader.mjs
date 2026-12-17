@@ -44,8 +44,8 @@ const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mil
 export class KTX2Loader {
     /**
      * Creates a KTX2 loader.
-     * @param {Record<string, number | string | boolean | null>|null} [device=null] - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} [options] - Polling and texture naming settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/KTX2Loader').KTX2Loader>[0]} [device=null] - Native graphics device.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/KTX2Loader').KTX2Loader>[1]} [options] - Polling and texture naming settings.
      */
   constructor(device = null, options = {}) {
     this.device = device;
@@ -57,7 +57,7 @@ export class KTX2Loader {
 
     /**
      * Sets the native device used for transcoding.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/KTX2Loader').KTX2Loader["setDevice"]>[0]} device - Native graphics device.
      * @returns {this} This loader.
      */
   setDevice(device) {
@@ -81,7 +81,7 @@ export class KTX2Loader {
     /**
      * Loads KTX2 bytes from a URL, data URI, or binary input.
      * @param {string|ArrayBuffer|ArrayBufferView} urlOrBytes - KTX2 source.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Uploaded compressed texture.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/KTX2Loader').KTX2Loader["loadAsync"]>} Uploaded compressed texture.
      * @throws {Error} When loading or transcoding fails.
      */
   async loadAsync(urlOrBytes) {
@@ -91,7 +91,7 @@ export class KTX2Loader {
     /**
      * Validates, transcodes, uploads, and wraps a KTX2 buffer.
      * @param {ArrayBuffer|ArrayBufferView} bufferOrView - Encoded KTX2 bytes.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} CompressedTexture with native GPU resource.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/KTX2Loader').KTX2Loader["transcodeBufferAsync"]>} CompressedTexture with native GPU resource.
      * @throws {Error} When the device, input, transcode, or upload fails.
      */
   async transcodeBufferAsync(bufferOrView) {

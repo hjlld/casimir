@@ -22,7 +22,7 @@ function finite(value, fallback) { const n = Number(value); return Number.isFini
 export class DirectorStage {
     /**
      * Creates a stage.
-     * @param {Record<string, number | string | boolean | null>} [options] - Scene, camera, renderer, physics world, and lighting settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage>[0]} [options] - Scene, camera, renderer, physics world, and lighting settings.
      */
   constructor(options = {}) {
     this.scene = options.scene ?? new Scene();
@@ -84,26 +84,26 @@ export class DirectorStage {
   get entityCount() { return this._entities.size; }
     /**
      * Snapshot of audio and lipsync tracks.
-     * @type {Record<string, number | string | boolean | null>[]}
+     * @type {import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["audioTracks"]}
      */
   get audioTracks() { return this._audio.map((track) => ({ ...track })); }
 
     /**
      * Registers an asset description.
-     * @param {Record<string, number | string | boolean | null>} asset - Asset definition.
-     * @returns {Record<string, number | string | boolean | null>} Registered asset.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["registerAsset"]>[0]} asset - Asset definition.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["registerAsset"]>} Registered asset.
      */
   registerAsset(asset) { this._assertLive(); return this._assets.registerAsset(asset); }
     /**
      * Lists registered assets.
-     * @returns {Record<string, number | string | boolean | null>[]} Asset definitions.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["listAssets"]>} Asset definitions.
      */
   listAssets() { this._assertLive(); return this._assets.listAssets(); }
 
     /**
      * Registers a named scene anchor.
-     * @param {Record<string, number | string | boolean | null>} anchor - Anchor definition.
-     * @returns {Record<string, number | string | boolean | null>} Normalized anchor.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["registerAnchor"]>[0]} anchor - Anchor definition.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["registerAnchor"]>} Normalized anchor.
      * @throws {Error} When the identifier already exists.
      */
   registerAnchor(anchor) {
@@ -116,8 +116,8 @@ export class DirectorStage {
 
     /**
      * Finds anchors matching optional filters.
-     * @param {Record<string, number | string | boolean | null>} [filter] - Identifier, kind, tag, or position filters.
-     * @returns {Record<string, number | string | boolean | null>[]} Matching anchors.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["queryAnchors"]>[0]} [filter] - Identifier, kind, tag, or position filters.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["queryAnchors"]>} Matching anchors.
      */
   queryAnchors(filter = {}) {
     this._assertLive();
@@ -126,8 +126,8 @@ export class DirectorStage {
 
     /**
      * Adds a renderable entity to the scene.
-     * @param {Record<string, number | string | boolean | null>} [spec] - Asset, identifier, transform, color, and metadata.
-     * @returns {Record<string, number | string | boolean | null>} Created entity identity.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["spawnEntity"]>[0]} [spec] - Asset, identifier, transform, color, and metadata.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["spawnEntity"]>} Created entity identity.
      * @throws {Error} When the identifier already exists.
      */
   spawnEntity(spec = {}) {
@@ -173,7 +173,7 @@ export class DirectorStage {
     /**
      * Reads a public entity snapshot.
      * @param {string} id - Entity identifier.
-     * @returns {Record<string, number | string | boolean | null>|null} Entity state or null.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["getEntity"]>} Entity state or null.
      */
   getEntity(id) {
     this._assertLive();
@@ -190,8 +190,8 @@ export class DirectorStage {
     /**
      * Attaches or reuses a physics body for an entity.
      * @param {string} entityId - Target entity.
-     * @param {Record<string, number | string | boolean | null>} [description] - Body type, mass, and motion settings.
-     * @returns {Record<string, number | string | boolean | null>} Body attachment result.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["attachJoltBody"]>[1]} [description] - Body type, mass, and motion settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["attachJoltBody"]>} Body attachment result.
      * @throws {RangeError} When the entity is unknown.
      */
   attachJoltBody(entityId, description = {}) {
@@ -212,8 +212,8 @@ export class DirectorStage {
     /**
      * Sets a character pose.
      * @param {string} entityId - Target entity.
-     * @param {Record<string, number | string | boolean | null>} [spec] - Pose rotation and blendshape values.
-     * @returns {Record<string, number | string | boolean | null>} Applied pose.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["setAnimPose"]>[1]} [spec] - Pose rotation and blendshape values.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["setAnimPose"]>} Applied pose.
      * @throws {RangeError} When the entity is unknown.
      */
   setAnimPose(entityId, spec = {}) {
@@ -229,8 +229,8 @@ export class DirectorStage {
      * Aims a character toward a point.
      * @param {string} entityId - Target entity.
      * @param {number[]|null} target - World-space target or null.
-     * @param {Record<string, number | string | boolean | null>} [options] - Aim limits and smoothing.
-     * @returns {Record<string, number | string | boolean | null>} Applied look-at state.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["setLookAt"]>[2]} [options] - Aim limits and smoothing.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["setLookAt"]>} Applied look-at state.
      * @throws {RangeError} When the entity is unknown.
      */
   setLookAt(entityId, target, options = {}) {
@@ -244,8 +244,8 @@ export class DirectorStage {
 
     /**
      * Adds an audio track that drives character visemes.
-     * @param {Record<string, number | string | boolean | null>} [spec] - Target entity, WAV data or URI, envelope, timing, volume, and loop settings.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Track identity.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["addAudioLipsync"]>[0]} [spec] - Target entity, WAV data or URI, envelope, timing, volume, and loop settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["addAudioLipsync"]>} Track identity.
      * @throws {RangeError} When the target is unknown.
      * @throws {TypeError} When no phrase source is supplied.
      * @throws {Error} When a WAV request fails.
@@ -290,8 +290,8 @@ export class DirectorStage {
 
     /**
      * Selects a camera composition.
-     * @param {Record<string, number | string | boolean | null>} [spec] - Preset, subject, distance, angle, and lens settings.
-     * @returns {Record<string, number | string | boolean | null>} Active shot description.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["setCameraShot"]>[0]} [spec] - Preset, subject, distance, angle, and lens settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["setCameraShot"]>} Active shot description.
      */
   setCameraShot(spec = {}) {
     this._assertLive();
@@ -300,8 +300,8 @@ export class DirectorStage {
 
     /**
      * Renders the stage to video with the offline exporter.
-     * @param {Record<string, number | string | boolean | null>} [options] - Range, codec, resolution, and output options.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Export statistics.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["renderOffscreen"]>[0]} [options] - Range, codec, resolution, and output options.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["renderOffscreen"]>} Export statistics.
      * @throws {Error} When no renderer is attached.
      */
   async renderOffscreen(options = {}) {
@@ -344,8 +344,8 @@ export class DirectorStage {
      * Advances speech, physics, and animated shots.
      * @param {number} [deltaSeconds] - Timeline increment.
      * @param {number} [timeSec] - Absolute timeline time.
-     * @param {Record<string, number | string | boolean | null>} [options] - Warmup and physics toggles.
-     * @returns {Record<string, number | string | boolean | null>} Frame and timeline state.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["step"]>[2]} [options] - Warmup and physics toggles.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["step"]>} Frame and timeline state.
      */
   step(deltaSeconds = 1 / 60, timeSec = this._time + deltaSeconds, options = {}) {
     this._assertLive();
@@ -392,13 +392,13 @@ export class DirectorStage {
 
     /**
      * Lists internal entity records for export and telemetry.
-     * @returns {Record<string, number | string | boolean | null>[]} Live entity records.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["listEntityRecords"]>} Live entity records.
      */
   listEntityRecords() { return Array.from(this._entities.values()); }
 
     /**
      * Returns structured stage, physics, render-graph, and export telemetry.
-     * @returns {Record<string, number | string | boolean | null>} Telemetry snapshot.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["getTelemetry"]>} Telemetry snapshot.
      */
   getTelemetry() {
     this._assertLive();

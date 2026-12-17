@@ -105,10 +105,10 @@ function meshShape(vertices, indices) {
 
 /**
  * Selects a collision shape from explicit options or geometry data.
- * @param {Record<string, number | string | boolean | null>} source - Geometry or object with geometry.
- * @param {Record<string, number | string | boolean | null>} [options] - Explicit shape type and dimensions.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/physics/shape-extraction').extractCollisionShape>[0]} source - Geometry or object with geometry.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/physics/shape-extraction').extractCollisionShape>[1]} [options] - Explicit shape type and dimensions.
  * @param {string} [motionName='dynamic'] - Motion type used for defaults.
- * @returns {Record<string, number | string | boolean | null>} Native collision-shape descriptor.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/physics/shape-extraction').extractCollisionShape>} Native collision-shape descriptor.
  * @throws {TypeError} When geometry is invalid.
  * @throws {Error} When no supported shape can be created.
  */

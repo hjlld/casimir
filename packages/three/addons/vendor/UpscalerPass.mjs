@@ -2,7 +2,7 @@ import { UnsupportedCapabilityError } from './errors.mjs';
 
 /**
  * Resolution scales and vendor modes for each upscaler quality preset.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/three/addons/vendor/UpscalerPass').UPSCALER_MODES}
  */
 export const UPSCALER_MODES = Object.freeze({
   dlaa: Object.freeze({ scale: 1, dlssMode: 1 }),
@@ -26,8 +26,8 @@ export function halton(index, base) {
 
 /**
  * Reads adapter identity, features, and vendor from a graphics device.
- * @param {Record<string, number | string | boolean | null>} device - Graphics device.
- * @returns {Record<string, number | string | boolean | null>} Normalized adapter information.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/UpscalerPass').adapterFeatures>[0]} device - Graphics device.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/vendor/UpscalerPass').adapterFeatures>} Normalized adapter information.
  */
 export function adapterFeatures(device) {
   const info = device?.getAdapterInfo?.() || {};
@@ -38,7 +38,7 @@ export function adapterFeatures(device) {
 export class UpscalerPass {
     /**
      * Creates an upscaler pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, mode, sharpness, and enabled state.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/vendor/UpscalerPass').UpscalerPass>[0]} [options] - Identifier, name, mode, sharpness, and enabled state.
      * @param {string} [type='UpscalerPass'] - Pass type name.
      */
   constructor(options = {}, type = 'UpscalerPass') {
@@ -50,7 +50,7 @@ export class UpscalerPass {
   }
     /**
      * Resolution scale and mode settings for the selected quality mode.
-     * @type {Record<string, number | string | boolean | null>}
+     * @type {{ readonly scale: number; readonly dlssMode?: number; readonly fsrMode?: number; readonly mfxMode?: number }}
      */
   get settings() {
     const settings = UPSCALER_MODES[this.mode];
@@ -59,7 +59,7 @@ export class UpscalerPass {
   }
     /**
      * Registers the pass with a renderer and applies its resolution scale.
-     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
+     * @param {import('@casimir-gpu/three').NativeRenderer} renderer - NativeRenderer instance.
      * @returns {this} This pass.
      * @throws {TypeError} When the renderer is invalid.
      * @throws {Error} When the required adapter feature is unavailable.
@@ -109,7 +109,7 @@ export class UpscalerPass {
   }
     /**
      * Sets temporal jitter before rendering.
-     * @param {Record<string, number | string | boolean | null>} context - Render context containing the active renderer.
+     * @param {import('@casimir-gpu/three').RenderGraphContext} context - Render context containing the active renderer.
      */
   beforeRender({ renderer }) {
     if (!this.enabled || !this.isSupported()) return;
@@ -139,8 +139,8 @@ export class UpscalerPass {
   }
     /**
      * Records guide preparation and temporal upscaling.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Frame targets, camera, history, and graph resources.
+     * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Command encoder.
+     * @param {import('@casimir-gpu/three').PassRecordContext} context - Frame targets, camera, history, and graph resources.
      * @throws {Error} When the required feature is unavailable.
      */
   record(encoder, context) {
@@ -168,8 +168,8 @@ export class UpscalerPass {
   }
     /**
      * Extracts depth, motion, normal, and albedo guides.
-     * @param {Record<string, number | string | boolean | null>} context - Frame context.
-     * @returns {Record<string, number | string | boolean | null>} Guide textures.
+     * @param {import('@casimir-gpu/three').PassRecordContext} context - Frame context.
+     * @returns {{ readonly color: import('@casimir-gpu/gpu').TextureResource; readonly depth: import('@casimir-gpu/gpu').TextureResource; readonly motion: import('@casimir-gpu/gpu').TextureResource; readonly normalRoughness: import('@casimir-gpu/gpu').TextureResource; readonly albedoMetallic: import('@casimir-gpu/gpu').TextureResource }} Guide textures.
      */
   guides(context) {
     const g = context.gBuffer || context.renderState?.gBuffer || {};

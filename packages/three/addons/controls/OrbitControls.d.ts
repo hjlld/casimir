@@ -1,52 +1,52 @@
 import type { Camera, Vector3 } from '@casimir-gpu/three';
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface OrbitControlsPointerEvent {
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `pointerId`.
    */
 
   pointerId?: number;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `pointerType`.
    */
 
   pointerType?: 'mouse' | 'pen' | 'touch';
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `button`.
    */
 
   button?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `buttons`.
    */
 
   buttons?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `clientX`.
    */
 
   clientX?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `clientY`.
    */
 
   clientY?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `deltaY`.
    */
 
   deltaY?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `deltaMode`.
    */
 
   deltaMode?: number;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `shiftKey`.
    */
 
   shiftKey?: boolean;
@@ -58,12 +58,12 @@ export interface OrbitControlsPointerEvent {
 }
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface OrbitControlsElement {
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `clientHeight`.
    */
 
   clientHeight?: number;
@@ -71,7 +71,7 @@ export interface OrbitControlsElement {
    * Adds the supplied input to this OrbitControlsElement.
    * @param {string} type - Kind or type selected for this value.
    * @param {(event: OrbitControlsPointerEvent) => void} listener - Callback that handles listener for this operation.
-   * @param {AddEventListenerOptions | boolean} [options] - Options controlling this operation.
+   * @param {AddEventListenerOptions | boolean} [options] - Configuration values for this operation.
    * @returns {void} Completes without returning a value.
    */
   addEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: AddEventListenerOptions | boolean): void;
@@ -79,7 +79,7 @@ export interface OrbitControlsElement {
    * Removes the identified item from this OrbitControlsElement.
    * @param {string} type - Kind or type selected for this value.
    * @param {(event: OrbitControlsPointerEvent) => void} listener - Callback that handles listener for this operation.
-   * @param {EventListenerOptions | boolean} [options] - Options controlling this operation.
+   * @param {EventListenerOptions | boolean} [options] - Configuration values for this operation.
    * @returns {void} Completes without returning a value.
    */
   removeEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: EventListenerOptions | boolean): void;
@@ -91,18 +91,18 @@ export interface OrbitControlsElement {
 
 export class OrbitControls {
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {Camera} camera - Input accepted by this operation.
-   * @param {OrbitControlsElement | null} [domElement] - Selected input accepted by this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {Camera} camera - Value supplied for `camera`.
+   * @param {OrbitControlsElement | null} [domElement] - Value supplied for `domElement`.
    */
   constructor(camera: Camera, domElement?: OrbitControlsElement | null);
   /**
-   * Value stored by the owning declaration.
+   * Current value of `object`.
    */
 
   readonly object: Camera;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `domElement`.
    */
 
   domElement: OrbitControlsElement | null;
@@ -117,37 +117,37 @@ export class OrbitControls {
 
   enabled: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `enableRotate`.
    */
 
   enableRotate: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `enableZoom`.
    */
 
   enableZoom: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `enablePan`.
    */
 
   enablePan: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `enableDamping`.
    */
 
   enableDamping: boolean;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `dampingFactor`.
    */
 
   dampingFactor: number;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `autoRotate`.
    */
 
   autoRotate: boolean;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `autoRotateSpeed`.
    */
 
   autoRotateSpeed: number;
@@ -182,33 +182,33 @@ export class OrbitControls {
 
   maxAzimuthAngle: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `rotateSpeed`.
    */
 
   rotateSpeed: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `zoomSpeed`.
    */
 
   zoomSpeed: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `panSpeed`.
    */
 
   panSpeed: number;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `screenSpacePanning`.
    */
 
   screenSpacePanning: boolean;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `mouseButtons`.
    */
 
   readonly mouseButtons: Readonly<{ LEFT: string; MIDDLE: string; RIGHT: string }>;
   /**
    * Performs the operation declared by this signature.
-   * @param {OrbitControlsElement | null} [element] - Selected input accepted by this operation.
+   * @param {OrbitControlsElement | null} [element] - Value supplied for `element`.
    * @returns {this} Returns this instance for method chaining.
    */
   connect(element?: OrbitControlsElement | null): this;
@@ -219,32 +219,32 @@ export class OrbitControls {
   disconnect(): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Input accepted by this operation.
+   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerDown(event: OrbitControlsPointerEvent): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Input accepted by this operation.
+   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerMove(event: OrbitControlsPointerEvent): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Input accepted by this operation.
+   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerUp(event: OrbitControlsPointerEvent): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Input accepted by this operation.
+   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
    * @returns {this} Returns this instance for method chaining.
    */
   wheel(event: OrbitControlsPointerEvent): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {number} deltaX - Numeric input accepted by this operation.
-   * @param {number} deltaY - Numeric input accepted by this operation.
+   * @param {number} deltaX - Value supplied for `deltaX`.
+   * @param {number} deltaY - Value supplied for `deltaY`.
    * @returns {this} Returns this instance for method chaining.
    */
   rotate(deltaX: number, deltaY: number): this;
@@ -256,8 +256,8 @@ export class OrbitControls {
   dolly(scale: number): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {number} deltaX - Numeric input accepted by this operation.
-   * @param {number} deltaY - Numeric input accepted by this operation.
+   * @param {number} deltaX - Value supplied for `deltaX`.
+   * @param {number} deltaY - Value supplied for `deltaY`.
    * @returns {this} Returns this instance for method chaining.
    */
   pan(deltaX: number, deltaY: number): this;

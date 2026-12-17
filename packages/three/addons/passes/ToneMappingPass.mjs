@@ -6,7 +6,7 @@ const MODES = Object.freeze({ aces: 0, agx: 1, neutral: 2, reinhard: 3, linear: 
 export class ToneMappingPass extends PostPassBase {
     /**
      * Creates a tone-mapping pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Mode, exposure, saturation, and gamma.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/ToneMappingPass').ToneMappingPass>[0]} [options] - Mode, exposure, saturation, and gamma.
      */
   constructor(options = {}) {
     super({ ...options }, 'ToneMappingPass', TONE_MAPPING_SOURCE);
@@ -25,7 +25,7 @@ export class ToneMappingPass extends PostPassBase {
   }
     /**
      * Sets a scalar, buffer, or auto-exposure source.
-     * @param {number|Record<string, number | string | boolean | null>} value - Exposure source.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ToneMappingPass').ToneMappingPass["setExposure"]>[0]} value - Exposure source.
      * @returns {this} This pass.
      */
   setExposure(value) { this.exposure = value; return this; }

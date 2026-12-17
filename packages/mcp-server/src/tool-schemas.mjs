@@ -26,7 +26,7 @@ const directorSchemas = DIRECTOR_TOOL_NAMES.flatMap((name) => [
 
 /**
  * MCP tool schemas advertised by the server.
- * @type {ReadonlyArray<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/mcp').TOOLS}
  */
 export const TOOLS = Object.freeze([
   { name: 'casimir_open_scene', description: 'Open a Casimir application page in the owned CDP target.', inputSchema: object({ url: string }, ['url']) },

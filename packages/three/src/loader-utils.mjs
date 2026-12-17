@@ -1,6 +1,6 @@
 /**
  * Helpers for decoding text, finding base URLs, and resolving resource paths.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/three').LoaderUtils}
  */
 export const LoaderUtils = Object.freeze({
   decodeText(array) {

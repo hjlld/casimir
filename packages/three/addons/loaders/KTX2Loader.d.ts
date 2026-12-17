@@ -7,15 +7,15 @@ import type { CompressedTexture } from '@casimir-gpu/three';
 
 export class KTX2Loader {
   /**
-   * Initializes a new instance with the supplied configuration.
+   * Creates an instance configured by the supplied values.
    * @param {NativeGpuDevice | null} [device] - Native Casimir GPU device that owns and executes the resource.
-   * @param {{ maxAttempts?: number; pollIntervalMs?: number; name?: string; colorSpace?: string; }} [options] - Options controlling this operation.
+   * @param {{ maxAttempts?: number; pollIntervalMs?: number; name?: string; colorSpace?: string; }} [options] - Configuration values for this operation.
    */
   constructor(device?: NativeGpuDevice | null, options?: {
     maxAttempts?: number; pollIntervalMs?: number; name?: string; colorSpace?: string;
   });
   /**
-   * Boolean option for the owning declaration.
+   * Read-only type-guard flag for the `isKTX2Loader` capability check.
    */
 
   readonly isKTX2Loader: true;
@@ -32,20 +32,20 @@ export class KTX2Loader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the transcoder path represented by this KTX2Loader.
-   * @param {string} [path] - Text input accepted by this operation.
-   * @returns {never} Returns the never value produced by the member.
+   * @param {string} [path] - Value supplied for `path`.
+   * @returns {never}
    */
   setTranscoderPath(path?: string): never;
   /**
    * Loads and resolves the requested resource for KTX2Loader.
    * @param {string | ArrayBuffer | ArrayBufferView} urlOrBytes - Size or offset in bytes.
-   * @returns {Promise<CompressedTexture>} Resolves with the CompressedTexture result.
+   * @returns {Promise<CompressedTexture>}
    */
   loadAsync(urlOrBytes: string | ArrayBuffer | ArrayBufferView): Promise<CompressedTexture>;
   /**
    * Performs the operation declared by this signature.
    * @param {ArrayBuffer | ArrayBufferView} bytes - Size or offset in bytes.
-   * @returns {Promise<CompressedTexture>} Resolves with the CompressedTexture result.
+   * @returns {Promise<CompressedTexture>}
    */
   transcodeBufferAsync(bytes: ArrayBuffer | ArrayBufferView): Promise<CompressedTexture>;
   /**

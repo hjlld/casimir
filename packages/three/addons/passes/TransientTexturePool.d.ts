@@ -16,7 +16,7 @@ export interface TransientTextureEntry {
   reuseCount: number;
 }
 /**
- * Result returned by this operation.
+ * Value returned by this operation.
  */
 
 export interface TransientTexturePoolStats {
@@ -41,17 +41,17 @@ export interface TransientTexturePoolStats {
 
   reuseCount: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `allocations`.
    */
 
   allocations: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `acquisitions`.
    */
 
   acquisitions: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `releases`.
    */
 
   releases: number;
@@ -72,34 +72,34 @@ export class TransientTexturePool {
 
   readonly device: NativeGpuDevice;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `textures`.
    */
 
   readonly textures: Map<string, TransientTextureEntry>;
   /**
-   * Initializes a new instance with the supplied configuration.
+   * Creates an instance configured by the supplied values.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {Partial<TransientTextureDescriptor>} [options] - Options controlling this operation.
+   * @param {Partial<TransientTextureDescriptor>} [options] - Configuration values for this operation.
    */
   constructor(device: NativeGpuDevice, options?: Partial<TransientTextureDescriptor>);
   /**
    * Creates a  for TransientTexturePool.
    * @param {string} name - Name used to identify this object in diagnostics.
    * @param {TransientTextureDescriptor} [descriptor] - Descriptor for the object or operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @returns {TextureResource}
    */
   create(name: string, descriptor?: TransientTextureDescriptor): TextureResource;
   /**
    * Registers the supplied entry in TransientTexturePool.
    * @param {string} name - Name used to identify this object in diagnostics.
    * @param {TransientTextureDescriptor} [descriptor] - Descriptor for the object or operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @returns {TextureResource}
    */
   register(name: string, descriptor?: TransientTextureDescriptor): TextureResource;
   /**
    * Resolves a resource reference to the owned resource in TransientTexturePool.
-   * @param {string | TextureResource} handle - Text input accepted by this operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @param {string | TextureResource} handle - Value supplied for `handle`.
+   * @returns {TextureResource}
    */
   resolve(handle: string | TextureResource): TextureResource;
   /**
@@ -111,20 +111,20 @@ export class TransientTexturePool {
   /**
    * Performs the operation declared by this signature.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Text input accepted by this operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @param {string | TextureResource} handle - Value supplied for `handle`.
+   * @returns {TextureResource}
    */
   acquire(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;
   /**
    * Releases native resources held by this TransientTexturePool.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Text input accepted by this operation.
-   * @returns {TextureResource} Returns the TextureResource value produced by the member.
+   * @param {string | TextureResource} handle - Value supplied for `handle`.
+   * @returns {TextureResource}
    */
   release(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;
   /**
    * Returns the stats represented by this TransientTexturePool.
-   * @returns {TransientTexturePoolStats} Returns the TransientTexturePoolStats value produced by the member.
+   * @returns {TransientTexturePoolStats}
    */
   getStats(): TransientTexturePoolStats;
   /**

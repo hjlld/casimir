@@ -4,7 +4,7 @@
 
 export interface GLSLChunkOptions {
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `chunks`.
    */
 
   chunks?: Readonly<Record<string, string>>;

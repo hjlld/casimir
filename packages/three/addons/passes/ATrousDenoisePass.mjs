@@ -6,7 +6,7 @@ import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformP
 export class ATrousDenoisePass extends RTPassBase {
     /**
      * Creates a denoising pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Iterations, input and guide passes, composition, and inherited options.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/ATrousDenoisePass').ATrousDenoisePass>[0]} [options] - Iterations, input and guide passes, composition, and inherited options.
      */
   constructor(options = {}) {
     super(options, 'denoise');
@@ -30,8 +30,8 @@ export class ATrousDenoisePass extends RTPassBase {
 
     /**
      * Compiles filter, copy, and composition pipelines.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ATrousDenoisePass').ATrousDenoisePass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ATrousDenoisePass').ATrousDenoisePass["compile"]>[1]} renderer - Active renderer.
      * @returns {Promise<this>} Compiled pass.
      */
   async compile(device, renderer) {
@@ -89,8 +89,8 @@ export class ATrousDenoisePass extends RTPassBase {
 
     /**
      * Records multi-iteration filtering and optional frame composition.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [context] - Graph, frame targets, and renderer state.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ATrousDenoisePass').ATrousDenoisePass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ATrousDenoisePass').ATrousDenoisePass["record"]>[1]} [context] - Graph, frame targets, and renderer state.
      * @returns {this} This pass.
      */
   record(encoder, context = {}) {

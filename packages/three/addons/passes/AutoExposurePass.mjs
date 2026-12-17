@@ -8,7 +8,7 @@ import { AUTO_EXPOSURE_SOURCE } from './PostShaders.mjs';
 export class AutoExposurePass extends PostPassBase {
     /**
      * Creates an auto-exposure pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Exposure range, adaptation speed, luminance limits, key value, and color-application settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/AutoExposurePass').AutoExposurePass>[0]} [options] - Exposure range, adaptation speed, luminance limits, key value, and color-application settings.
      */
   constructor(options = {}) {
     super({ ...options }, 'AutoExposurePass', AUTO_EXPOSURE_SOURCE);
@@ -30,7 +30,7 @@ export class AutoExposurePass extends PostPassBase {
   get isAutoExposurePass() { return true; }
     /**
      * Returns the current exposure storage buffer.
-     * @returns {Record<string, number | string | boolean | null>|null} Exposure buffer or null before compilation.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/AutoExposurePass').AutoExposurePass["getExposureBuffer"]>} Exposure buffer or null before compilation.
      */
   getExposureBuffer() { return this.exposureBuffer; }
     /**
@@ -45,8 +45,8 @@ export class AutoExposurePass extends PostPassBase {
   }
     /**
      * Compiles histogram, reset, finalize, and optional color-application shaders.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/AutoExposurePass').AutoExposurePass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/AutoExposurePass').AutoExposurePass["compile"]>[1]} [renderer=null] - Active renderer.
      * @returns {Promise<void>} Promise resolved when ready.
      */
   async compile(device, renderer = null) {
@@ -94,8 +94,8 @@ export class AutoExposurePass extends PostPassBase {
   }
     /**
      * Records histogram collection and exposure adaptation.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Frame color target, viewport, and delta time.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/AutoExposurePass').AutoExposurePass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/AutoExposurePass').AutoExposurePass["record"]>[1]} context - Frame color target, viewport, and delta time.
      * @throws {Error} When the pass has not been compiled.
      */
   record(encoder, context) {

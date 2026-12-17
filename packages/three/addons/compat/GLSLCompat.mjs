@@ -12,7 +12,7 @@ const encoder = new TextEncoder();
 
 /**
  * Security limits enforced for supported GLSL and WGSL shader translation.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/three/addons/compat/GLSLCompat').SHADER_TRANSPILER_SECURITY}
  */
 export const SHADER_TRANSPILER_SECURITY = Object.freeze({
   validateSyntaxAndTypes: true,
@@ -36,8 +36,8 @@ function normalizeSourceLanguage(value) {
 
 /**
  * Normalizes and validates shader-translation security limits.
- * @param {Record<string, number | string | boolean | null>} [value] - Optional limits.
- * @returns {Record<string, number | string | boolean | null>} Frozen settings and validation errors.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/compat/GLSLCompat').normalizeShaderSecurityOptions>[0]} [value] - Optional limits.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/compat/GLSLCompat').normalizeShaderSecurityOptions>} Frozen settings and validation errors.
  */
 export function normalizeShaderSecurityOptions(value = {}) {
   if (value == null) value = {};
@@ -202,8 +202,8 @@ class CompatMaterial extends HLSLMaterial {
 export class GLSLCompat {
     /**
      * Creates a translator for a native device.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} [options] - Translation and security settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/compat/GLSLCompat').GLSLCompat>[0]} device - Native graphics device.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/compat/GLSLCompat').GLSLCompat>[1]} [options] - Translation and security settings.
      * @throws {TypeError} When the device is unsuitable.
      */
   constructor(device, options = {}) {
@@ -228,8 +228,8 @@ export class GLSLCompat {
 
     /**
      * Validates and translates one shader stage.
-     * @param {Record<string, number | string | boolean | null>} [request] - Source language, stage, entry point, and shader source.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Native shader, reflection, diagnostic, and cache status.
+     * @param {Parameters<import('@casimir-gpu/three/addons/compat/GLSLCompat').GLSLCompat["transpileShader"]>[0]} [request] - Source language, stage, entry point, and shader source.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/compat/GLSLCompat').GLSLCompat["transpileShader"]>} Native shader, reflection, diagnostic, and cache status.
      */
   async transpileShader(request = {}) {
     if (typeof request.source !== 'string' || !request.source.trim()) {
@@ -334,8 +334,8 @@ export class GLSLCompat {
 
     /**
      * Creates a material from GLSL vertex and fragment sources.
-     * @param {Record<string, number | string | boolean | null>} [options] - Material settings and shader sources.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Material with native compiled shader state.
+     * @param {Parameters<import('@casimir-gpu/three/addons/compat/GLSLCompat').GLSLCompat["createMaterial"]>[0]} [options] - Material settings and shader sources.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/compat/GLSLCompat').GLSLCompat["createMaterial"]>} Material with native compiled shader state.
      * @throws {TypeError} When a required shader source is missing.
      */
   async createMaterial(options = {}) {

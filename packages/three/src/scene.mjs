@@ -251,18 +251,18 @@ export class Object3D extends EventDispatcher {
   getWorldDirection(target = new Vector3()) { this.updateWorldMatrix(true, false); const e = this.matrixWorld.elements; return target.set(e[8], e[9], e[10]).normalize(); }
     /**
      * Visits this object and all descendants.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} callback - Function invoked by the operation.
+     * @param {Parameters<import('@casimir-gpu/three').Object3D["traverse"]>[0]} callback - Function invoked by the operation.
      */
   traverse(callback) { callback(this); for (const child of this.children.slice()) child.traverse(callback); }
     /**
      * Visits visible objects in this subtree.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} callback - Function invoked by the operation.
+     * @param {Parameters<import('@casimir-gpu/three').Object3D["traverseVisible"]>[0]} callback - Function invoked by the operation.
      * @returns {this|undefined} Updated instance.
      */
   traverseVisible(callback) { if (!this.visible) return; callback(this); for (const child of this.children.slice()) child.traverseVisible(callback); }
     /**
      * Visits parent objects up to the root.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} callback - Function invoked by the operation.
+     * @param {(ancestor: import('@casimir-gpu/three').Object3D) => void} callback - Function invoked by the operation.
      */
   traverseAncestors(callback) { if (this.parent) { callback(this.parent); this.parent.traverseAncestors(callback); } }
   /** Composes the local matrix from position, rotation, and scale. */

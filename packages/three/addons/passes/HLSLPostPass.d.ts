@@ -21,12 +21,12 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `hlslSource`.
    */
 
   hlslSource?: string;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `fragment`.
    */
 
   fragment?: string;
@@ -66,8 +66,8 @@ export class HLSLPostPass {
 
   readonly uniforms: Record<string, number | boolean | number[] | Float32Array>;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {HLSLPostPassOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {HLSLPostPassOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: HLSLPostPassOptions);
   /**
@@ -87,13 +87,13 @@ export class HLSLPostPass {
    * Compiles the shader and pipeline resources required by HLSLPostPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Resolves with the void result.
+   * @returns {Promise<void>}
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Records the record command through HLSLPostPass.
+   * Encodes this pass into the command stream through HLSLPostPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

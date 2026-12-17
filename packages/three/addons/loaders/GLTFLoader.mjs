@@ -38,7 +38,7 @@ function convertToMeshlet(object, MeshletAsset, MeshletMesh) {
 export class GLTFLoader {
     /**
      * Creates a loader.
-     * @param {Record<string, number | string | boolean | null>} [options] - Device, KTX2 loader, base URL, and meshlet conversion settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader>[0]} [options] - Device, KTX2 loader, base URL, and meshlet conversion settings.
      */
   constructor(options = {}) {
     this.options = {
@@ -53,7 +53,7 @@ export class GLTFLoader {
 
     /**
      * Sets the native device used for texture decoding.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader["setDevice"]>[0]} device - Native graphics device.
      * @returns {this} This loader.
      */
   setDevice(device) {
@@ -64,7 +64,7 @@ export class GLTFLoader {
 
     /**
      * Sets the KTX2 texture loader.
-     * @param {Record<string, number | string | boolean | null>} loader - Configured KTX2 loader.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader["setKTX2Loader"]>[0]} loader - Configured KTX2 loader.
      * @returns {this} This loader.
      */
   setKTX2Loader(loader) {
@@ -75,7 +75,7 @@ export class GLTFLoader {
 
     /**
      * Configures automatic meshlet conversion.
-     * @param {Record<string, number | string | boolean | null>} [options] - Use flag and triangle-count threshold.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader["setMeshletOptions"]>[0]} [options] - Use flag and triangle-count threshold.
      * @returns {this} This loader.
      */
   setMeshletOptions(options = {}) {
@@ -89,7 +89,7 @@ export class GLTFLoader {
     /**
      * Fetches and parses a glTF resource.
      * @param {string} url - GLB, JSON, or glTF file URL.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed scenes, nodes, materials, and metadata.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader["loadAsync"]>} Parsed scenes, nodes, materials, and metadata.
      * @throws {Error} When fetch is unavailable, the request fails, or parsing fails.
      */
   async loadAsync(url) {
@@ -102,9 +102,9 @@ export class GLTFLoader {
 
     /**
      * Parses inline JSON, GLB bytes, or UTF-8 glTF data.
-     * @param {Record<string, number | string | boolean | null>|ArrayBuffer|ArrayBufferView} input - Document or encoded glTF.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader["parseAsync"]>[0]} input - Document or encoded glTF.
      * @param {string} [path=''] - Base path for external resources.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed scenes, nodes, materials, and metadata.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/GLTFLoader').GLTFLoader["parseAsync"]>} Parsed scenes, nodes, materials, and metadata.
      */
   async parseAsync(input, path = '') {
     let parsed;

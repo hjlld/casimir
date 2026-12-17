@@ -3,7 +3,7 @@ export class EventDispatcher {
     /**
      * Registers a listener.
      * @param {string} type - Event type.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} listener - Callback invoked with the event.
+     * @param {Parameters<import('@casimir-gpu/three').EventDispatcher["addEventListener"]>[1]} listener - Callback invoked with the event.
      */
   addEventListener(type, listener) {
     this._listeners ??= {};
@@ -12,7 +12,7 @@ export class EventDispatcher {
     /**
      * Tests whether a listener is registered.
      * @param {string} type - Event type.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} listener - Registered callback.
+     * @param {Parameters<import('@casimir-gpu/three').EventDispatcher["hasEventListener"]>[1]} listener - Registered callback.
      * @returns {boolean} Whether the listener exists.
      */
   hasEventListener(type, listener) {
@@ -21,7 +21,7 @@ export class EventDispatcher {
     /**
      * Removes one listener registration.
      * @param {string} type - Event type.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} listener - Callback to remove.
+     * @param {Parameters<import('@casimir-gpu/three').EventDispatcher["removeEventListener"]>[1]} listener - Callback to remove.
      */
   removeEventListener(type, listener) {
     const list = this._listeners?.[type];
@@ -31,7 +31,7 @@ export class EventDispatcher {
   }
     /**
      * Dispatches an event to a snapshot of current listeners.
-     * @param {Record<string, number | string | boolean | null>} event - Event with a type field.
+     * @param {Parameters<import('@casimir-gpu/three').EventDispatcher["dispatchEvent"]>[0]} event - Event with a type field.
      */
   dispatchEvent(event) {
     const list = this._listeners?.[event.type];

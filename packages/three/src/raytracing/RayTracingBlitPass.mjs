@@ -31,9 +31,9 @@ float4 PSMain(Input input) : SV_TARGET {
 export class RayTracingBlitPass {
     /**
      * Creates a blit pass.
-     * @param {Record<string, number | string | boolean | null>} tracingPass - Pass that supplies the source texture.
-     * @param {Record<string, number | string | boolean | null>} frameTarget - Destination color target.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, target dimensions, and margin.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').RayTracingBlitPass>[0]} tracingPass - Pass that supplies the source texture.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').RayTracingBlitPass>[1]} frameTarget - Destination color target.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').RayTracingBlitPass>[2]} [options] - Identifier, target dimensions, and margin.
      */
   constructor(tracingPass, frameTarget, options = {}) {
     this.isRayTracingBlitPass = true;
@@ -50,8 +50,8 @@ export class RayTracingBlitPass {
 
     /**
      * Compiles fullscreen vertex and pixel shaders and allocates draw resources.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled pipeline and buffers.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingBlitPass["compile"]>[0]} device - Native graphics device.
+     * @returns {ReturnType<import('@casimir-gpu/three').RayTracingBlitPass["compile"]>} Compiled pipeline and buffers.
      * @throws {Error} When creation fails.
      */
   async compile(device) {
@@ -97,8 +97,8 @@ export class RayTracingBlitPass {
 
     /**
      * Records the inset blit into the destination target.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [context] - Optional fallback frame target.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingBlitPass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingBlitPass["record"]>[1]} [context] - Optional fallback frame target.
      * @returns {this} This pass.
      * @throws {Error} When compilation or source output is unavailable.
      */

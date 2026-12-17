@@ -28,7 +28,7 @@ function rawBytes(attribute) {
 export class GpuResourceCache {
     /**
      * Creates an empty cache.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').GpuResourceCache>[0]} device - Native graphics device.
      */
   constructor(device) {
     this.device = device; this._geometries = new Map(); this._textures = new Map(); this._derived = new Map();
@@ -54,8 +54,8 @@ export class GpuResourceCache {
   }
     /**
      * Uploads or reuses geometry buffers and instance data.
-     * @param {Record<string, number | string | boolean | null>} owner - BufferGeometry or render object that owns it.
-     * @returns {Record<string, number | string | boolean | null>} Cached attribute, index, and instance resource views.
+     * @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["getGeometry"]>[0]} owner - BufferGeometry or render object that owns it.
+     * @returns {ReturnType<import('@casimir-gpu/three').GpuResourceCache["getGeometry"]>} Cached attribute, index, and instance resource views.
      * @throws {Error} When disposed or allocation fails.
      * @throws {TypeError} When owner has no BufferGeometry.
      */
@@ -105,8 +105,8 @@ export class GpuResourceCache {
   }
     /**
      * Uploads or reuses a texture resource.
-     * @param {Record<string, number | string | boolean | null>} texture - Texture definition or a texture with a native resource.
-     * @returns {Record<string, number | string | boolean | null>} Native texture resource.
+     * @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["ensureTexture"]>[0]} texture - Texture definition or a texture with a native resource.
+     * @returns {ReturnType<import('@casimir-gpu/three').GpuResourceCache["ensureTexture"]>} Native texture resource.
      * @throws {Error} When disposed, dimensions are missing, or upload fails.
      * @throws {TypeError} When input is not a Texture.
      */
@@ -130,7 +130,7 @@ export class GpuResourceCache {
   }
     /**
      * Returns and caches a bindless descriptor index.
-     * @param {Record<string, number | string | boolean | null>} resource - GPU resource.
+     * @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["getDescriptorIndex"]>[0]} resource - GPU resource.
      * @param {string} [viewType='srv'] - Descriptor view type.
      * @returns {number} Descriptor index.
      */
@@ -140,14 +140,14 @@ export class GpuResourceCache {
     /**
      * Finds a cached pipeline.
      * @param {string} key - Pipeline cache key.
-     * @returns {Record<string, number | string | boolean | null>|null} Pipeline resource or null.
+     * @returns {ReturnType<import('@casimir-gpu/three').GpuResourceCache["getPipeline"]>} Pipeline resource or null.
      */
   getPipeline(key) { return this._pipelines.get(key) ?? null; }
     /**
      * Stores a pipeline when its key is new.
      * @param {string} key - Pipeline cache key.
-     * @param {Record<string, number | string | boolean | null>} pipeline - Pipeline resource.
-     * @returns {Record<string, number | string | boolean | null>} Stored pipeline.
+     * @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["setPipeline"]>[1]} pipeline - Pipeline resource.
+     * @returns {ReturnType<import('@casimir-gpu/three').GpuResourceCache["setPipeline"]>} Stored pipeline.
      */
   setPipeline(key, pipeline) {
     if (this._pipelines.has(key)) return this._pipelines.get(key);
@@ -155,7 +155,7 @@ export class GpuResourceCache {
   }
     /**
      * Destroys all native buffers owned by a geometry cache entry.
-     * @param {Record<string, number | string | boolean | null>} geometry - Error message says geometry or owner.
+     * @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["releaseGeometry"]>[0]} geometry - Error message says geometry or owner.
      */
   releaseGeometry(geometry) {
     const key = geometry?.isMesh || geometry?.isPoints || geometry?.isLine ? geometry : geometry;
@@ -165,7 +165,7 @@ export class GpuResourceCache {
   }
     /**
      * Destroys the native texture owned by a cache entry.
-     * @param {Record<string, number | string | boolean | null>} texture - Texture to release.
+     * @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["releaseTexture"]>[0]} texture - Texture to release.
      */
   releaseTexture(texture) {
     const resource = this._textures.get(texture); if (!resource) return;

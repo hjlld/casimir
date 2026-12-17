@@ -10,17 +10,17 @@ import type { GLSLChunkOptions } from './ShaderChunkExpander.js';
 
 export interface ShaderSecurityOptions {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `validateSyntaxAndTypes`.
    */
 
   readonly validateSyntaxAndTypes: true;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `enforceRobustBoundsClamping`.
    */
 
   readonly enforceRobustBoundsClamping: true;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `rejectUnsafeExtensions`.
    */
 
   readonly rejectUnsafeExtensions: true;
@@ -42,7 +42,7 @@ export interface ShaderSecurityOptions {
 
 export interface NormalizedShaderSecurityOptions extends ShaderSecurityOptions {
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `errors`.
    */
 
   readonly errors: readonly string[];
@@ -74,7 +74,7 @@ export type GLSLSourceLanguage = 'glsl' | 'glsl-es-300' | 'wgsl';
 export type GLSLShaderStage = 'vertex' | 'fragment' | 'compute';
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface TranspileShaderRequest extends GLSLChunkOptions {
@@ -84,44 +84,44 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 
   source: string;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `sourceLang`.
    */
 
   sourceLang?: GLSLSourceLanguage;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `stage`.
    */
 
   stage: GLSLShaderStage;
   /**
-   * Text associated with the owning declaration.
+   * Shader entry-point name compiled for this stage.
    */
 
   entryPoint?: string;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `security`.
    */
 
   security?: Partial<ShaderSecurityOptions>;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `waitForCompile`.
    */
 
   waitForCompile?: boolean;
 }
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface ShaderCompatDiagnostic {
   /**
-   * Boolean state for the owning declaration.
+   * Current boolean state of `ok`.
    */
 
   readonly ok: boolean;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `status`.
    */
 
   readonly status:
@@ -136,22 +136,22 @@ export interface ShaderCompatDiagnostic {
     | 'native-submit-rejected'
     | 'compile-failed';
   /**
-   * Text associated with the owning declaration.
+   * Human-readable diagnostic describing the operation result or failure.
    */
 
   readonly message?: string;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `backendUsed`.
    */
 
   readonly backendUsed: string;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `cacheHit`.
    */
 
   readonly cacheHit: boolean;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `sourceSha256`.
    */
 
   readonly sourceSha256?: string;
@@ -161,12 +161,12 @@ export interface ShaderCompatDiagnostic {
 
   readonly sourceBytes?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `loopDepth`.
    */
 
   readonly loopDepth?: number;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `diagnostic`.
    */
 
   readonly diagnostic?: ShaderDiagnostic | null;
@@ -175,12 +175,12 @@ export interface ShaderCompatDiagnostic {
 }
 
 /**
- * Result returned by this operation.
+ * Value returned by this operation.
  */
 
 export interface TranspileShaderResult {
   /**
-   * Boolean state for the owning declaration.
+   * Current boolean state of `ok`.
    */
 
   readonly ok: boolean;
@@ -190,12 +190,12 @@ export interface TranspileShaderResult {
 
   readonly shader: ShaderResource | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `reflection`.
    */
 
   readonly reflection: ShaderReflection | null;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `diagnostics`.
    */
 
   readonly diagnostics: ShaderCompatDiagnostic;
@@ -234,9 +234,9 @@ export type CreateGLSLMaterialOptions = Omit<HLSLMaterialOptions, 'defines'> &
 
 export class GLSLCompat {
   /**
-   * Initializes a new instance with the supplied configuration.
+   * Creates an instance configured by the supplied values.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {GLSLCompatOptions} [options] - Options controlling this operation.
+   * @param {GLSLCompatOptions} [options] - Configuration values for this operation.
    */
   constructor(device: NativeGpuDevice, options?: GLSLCompatOptions);
   /**
@@ -245,12 +245,12 @@ export class GLSLCompat {
 
   readonly device: NativeGpuDevice;
   /**
-   * Options controlling this operation.
+   * Configuration values for this operation.
    */
 
   readonly options: GLSLCompatOptions;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `cacheSize`.
    */
 
   readonly cacheSize: number;
@@ -261,14 +261,14 @@ export class GLSLCompat {
   clearCache(): this;
   /**
    * Performs the operation declared by this signature.
-   * @param {TranspileShaderRequest} request - Input accepted by this operation.
-   * @returns {Promise<TranspileShaderResult>} Resolves with the TranspileShaderResult result.
+   * @param {TranspileShaderRequest} request - Value supplied for `request`.
+   * @returns {Promise<TranspileShaderResult>}
    */
   transpileShader(request: TranspileShaderRequest): Promise<TranspileShaderResult>;
   /**
    * Creates a material for GLSLCompat.
-   * @param {CreateGLSLMaterialOptions} options - Options controlling this operation.
-   * @returns {Promise<HLSLMaterial>} Resolves with the HLSLMaterial result.
+   * @param {CreateGLSLMaterialOptions} options - Configuration values for this operation.
+   * @returns {Promise<HLSLMaterial>}
    */
   createMaterial(options: CreateGLSLMaterialOptions): Promise<HLSLMaterial>;
 }

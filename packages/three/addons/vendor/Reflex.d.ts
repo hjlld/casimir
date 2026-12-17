@@ -47,8 +47,8 @@ export class Reflex {
 
   renderer: NativeRenderer | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} [options] - Configuration values for this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 });
   /**
@@ -59,7 +59,7 @@ export class Reflex {
   static isSupported(device: NativeGpuDevice): boolean;
   /**
    * Performs the operation declared by this signature.
-   * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation. supplied to this operation.
+   * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   static modeValue(mode: ReflexMode | 0 | 1 | 2): number;
@@ -71,7 +71,7 @@ export class Reflex {
   attach(renderer: NativeRenderer): this;
   /**
    * Sets the mode represented by this Reflex.
-   * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation. supplied to this operation.
+   * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: ReflexMode | 0 | 1 | 2): this;
@@ -82,7 +82,7 @@ export class Reflex {
    */
   setEnabled(enabled: boolean): this;
   /**
-   * Records the record command through Reflex.
+   * Encodes this pass into the command stream through Reflex.
    * @param {ReflexEncoder} encoder - Command encoder receiving the recorded commands.
    * @returns {void} Completes without returning a value.
    */

@@ -13,7 +13,7 @@ const DISPATCH = (width, height) => [Math.ceil(width / 8), Math.ceil(height / 8)
 export class BloomPass {
     /**
      * Creates a bloom pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, threshold, strength, radius, and enabled state.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass>[0]} [options] - Identifier, threshold, strength, radius, and enabled state.
      */
   constructor(options = {}) {
     this.type = 'BloomPass'; this.id = options.id || this.type; this.name = options.name || this.id;
@@ -26,7 +26,7 @@ export class BloomPass {
   }
     /**
      * Registers the bloom chain with a render graph.
-     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass["attach"]>[0]} renderer - NativeRenderer instance.
      * @returns {this} This pass.
      * @throws {TypeError} When the renderer has no graph.
      */
@@ -46,8 +46,8 @@ export class BloomPass {
   }
     /**
      * Compiles all bloom compute stages.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass["compile"]>[1]} [renderer=null] - Active renderer.
      * @returns {Promise<void>} Promise resolved when all stages compile.
      */
   async compile(device, renderer = null) {
@@ -95,8 +95,8 @@ export class BloomPass {
   }
     /**
      * Records downsample, upsample, and combine dispatches.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Frame color target and viewport.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass["record"]>[1]} context - Frame color target and viewport.
      * @throws {Error} When the pass has not been compiled.
      */
   record(encoder, context) {
@@ -134,7 +134,7 @@ export class BloomPass {
   setEnabled(enabled) { this.enabled = enabled !== false; return this; }
     /**
      * Returns transient-texture allocation and reuse statistics.
-     * @returns {Record<string, number | string | boolean | null>} Pool statistics.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/BloomPass').BloomPass["getStats"]>} Pool statistics.
      */
   getStats() { return this.pool?.getStats?.() || { transientHeapBytes: 0, transientSavedBytes: 0,
     textureCount: 0, reuseCount: 0 }; }

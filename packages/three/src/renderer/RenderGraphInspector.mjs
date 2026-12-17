@@ -11,12 +11,7 @@ function safeCall(owner, name, fallback) {
   }
 }
 
-/**
- * Converts runtime values into a JSON-safe snapshot and replaces cycles.
- * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Value to snapshot.
- * @param {WeakSet} [seen] - Recursion guard.
- * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Serializable snapshot.
- */
+
 export function jsonSnapshot(value, seen = new WeakSet()) {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return value;
@@ -98,11 +93,7 @@ function descriptorSnapshot(renderer, adapter) {
   };
 }
 
-/**
- * Builds the public renderer execution report.
- * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
- * @returns {Record<string, number | string | boolean | null>} Frozen schema 2.0.0 report with passes, timing, resources, memory, and diagnostics.
- */
+
 export function inspectRenderGraph(renderer) {
   const device = renderer.device;
   const adapter = safeCall(device, 'getAdapterInfo', {}) || {};

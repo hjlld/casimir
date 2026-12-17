@@ -19,7 +19,7 @@ function sourcePair(options) {
 export class HLSLMaterial extends Material {
     /**
      * Creates an HLSL material.
-     * @param {Record<string, number | string | boolean | null>} [options] - Shader sources, entry points, defines, uniforms, and input layout.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').HLSLMaterial>[0]} [options] - Shader sources, entry points, defines, uniforms, and input layout.
      * @throws {TypeError} When shader source is missing.
      */
   constructor(options = {}) {
@@ -43,21 +43,21 @@ export class HLSLMaterial extends Material {
     /**
      * Sets a shader uniform and requests recompilation.
      * @param {string} name - Uniform name.
-     * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Uniform value or resource.
+     * @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["setUniform"]>[1]} value - Uniform value or resource.
      * @returns {this} This material.
      */
   setUniform(name, value) { this.uniforms[name] = value; this.needsUpdate = true; return this; }
     /**
      * Reads a shader uniform.
      * @param {string} name - Uniform name.
-     * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Stored value.
+     * @returns {ReturnType<import('@casimir-gpu/three').HLSLMaterial["getUniform"]>} Stored value.
      */
   getUniform(name) { return this.uniforms[name]; }
     /**
      * Compiles shaders, packs uniforms, and creates the graphics pipeline.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [cache=null] - Resource cache.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled shader, reflection, pipeline, and uniform resources.
+     * @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["compile"]>[1]} [cache=null] - Resource cache.
+     * @returns {ReturnType<import('@casimir-gpu/three').HLSLMaterial["compile"]>} Compiled shader, reflection, pipeline, and uniform resources.
      * @throws {Error} When compilation or pipeline creation fails.
      */
   async compile(device, cache = null) {
@@ -110,8 +110,8 @@ export class HLSLMaterial extends Material {
   }
     /**
      * Returns pipeline binding state.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} cbvHandles - Fallback constant-buffer handles; defaults to an empty array.
-     * @returns {Record<string, number | string | boolean | null>} Pipeline and constant-buffer handles.
+     * @param {Array<import('@casimir-gpu/gpu').ResourceRef<import('@casimir-gpu/gpu').BufferResource>>} cbvHandles - Fallback constant-buffer handles; defaults to an empty array.
+     * @returns {{ readonly pipeline: import('@casimir-gpu/gpu').PipelineResource | null; readonly cbvHandles: Array<import('@casimir-gpu/gpu').ResourceRef<import('@casimir-gpu/gpu').BufferResource>> }} Pipeline and constant-buffer handles.
      */
   bind(cbvHandles = []) { return { pipeline: this._pipeline, cbvHandles: this._uniformBuffer ? [this._uniformBuffer] : cbvHandles }; }
   /** Destroys compiled GPU resources without disposing material state. */

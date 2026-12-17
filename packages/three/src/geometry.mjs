@@ -646,8 +646,5 @@ export class TorusGeometry extends BufferGeometry {
     const g=primitive(p,null,u,ix);this.attributes=g.attributes;this.index=g.index;this.computeVertexNormals();
   }
 }
-/**
- * Triangle primitive descriptor.
- * @type {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void}
- */
+
 export const Triangle = class {};

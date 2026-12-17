@@ -4,7 +4,7 @@ import { UnsupportedBackendError } from './errors.mjs';
 export class MetalFX {
     /**
      * Creates a MetalFX pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, device, and enabled state.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX>[0]} [options] - Identifier, name, device, and enabled state.
      */
   constructor(options = {}) {
     this.type = 'MetalFX'; this.id = options.id || 'MetalFX'; this.name = options.name || this.id;
@@ -13,7 +13,7 @@ export class MetalFX {
   }
     /**
      * Tests whether a device exposes MetalFX.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX.isSupported>[0]} device - Graphics device.
      * @returns {boolean} Whether the Metal backend supports MetalFX.
      */
   static isSupported(device) {
@@ -26,21 +26,21 @@ export class MetalFX {
   }
     /**
      * Attaches the pass to a renderer.
-     * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX["attach"]>[0]} renderer - Active renderer.
      * @returns {this} This pass.
      */
   attach(renderer) { this.renderer = renderer; this.device = renderer?.device || this.device; return this; }
     /**
      * Validates MetalFX support.
-     * @param {Record<string, number | string | boolean | null>} [device] - Graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX["compile"]>[0]} [device] - Graphics device.
      * @throws {Error} When MetalFX is unavailable.
      */
   compile(device = this.device) { this._assert(device); }
     /**
      * Records MetalFX through the active render context.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Render context with an optional native execution callback.
-     * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Result from the MetalFX execution callback.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX["record"]>[1]} context - Render context with an optional native execution callback.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/vendor/MetalFX').MetalFX["record"]>} Result from the MetalFX execution callback.
      * @throws {Error} When the backend or binding is unavailable.
      */
   record(encoder, context) {

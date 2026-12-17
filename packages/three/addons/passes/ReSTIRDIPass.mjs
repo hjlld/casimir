@@ -4,14 +4,14 @@ import { buildRestirDiShader } from './ReSTIRDIShader.mjs';
 export class ReSTIRDIPass extends RTPassBase {
     /**
      * Creates a direct-illumination pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, sampling, and inherited ray-tracing settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/ReSTIRDIPass').ReSTIRDIPass>[0]} [options] - Identifier, sampling, and inherited ray-tracing settings.
      */
   constructor(options = {}) { super(options, 'di'); this.type = 'ReSTIRDIPass'; this.id = options.id || this.type; this.name = options.name || this.id; }
   _shaderSource() { return buildRestirDiShader(); }
     /**
      * Compiles the direct-light shader and allocates reservoir storage.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ReSTIRDIPass').ReSTIRDIPass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/ReSTIRDIPass').ReSTIRDIPass["compile"]>[1]} renderer - Active renderer.
      * @returns {Promise<this>} Compiled pass.
      */
   async compile(device, renderer) {

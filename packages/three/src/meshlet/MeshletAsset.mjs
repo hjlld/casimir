@@ -96,8 +96,8 @@ export class MeshletAsset {
 
     /**
      * Partitions indexed triangle geometry into bounded meshlet clusters.
-     * @param {Record<string, number | string | boolean | null>} geometry - BufferGeometry with positions.
-     * @param {Record<string, number | string | boolean | null>} [options] - Vertex, triangle, and update limits.
+     * @param {import('@casimir-gpu/three').BufferGeometry} geometry - BufferGeometry with positions.
+     * @param {import('@casimir-gpu/three').MeshletAssetOptions} [options] - Vertex, triangle, and update limits.
      * @returns {MeshletAsset} Packed meshlet asset.
      * @throws {Error} When geometry data is unsuitable.
      */
@@ -262,7 +262,7 @@ export class MeshletAsset {
 
     /**
      * Creates an asset from CPU or GPU packed buffers.
-     * @param {Record<string, number | string | boolean | null>} [packed] - Packed arrays, counts, options, and resources.
+     * @param {import('@casimir-gpu/three').PackedMeshletBuffers} [packed] - Packed arrays, counts, options, and resources.
      * @returns {MeshletAsset} Restored asset.
      */
   static fromPacked(packed = {}) {
@@ -306,7 +306,7 @@ export class MeshletAsset {
 
     /**
      * Uploads packed arrays to native storage and index buffers.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three').MeshletAsset["upload"]>[0]} device - Native graphics device.
      * @returns {this} This asset.
      * @throws {TypeError} When no device is supplied.
      * @throws {Error} When required data is missing or upload fails.

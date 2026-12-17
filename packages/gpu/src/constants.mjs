@@ -1,6 +1,6 @@
 /**
  * Bit flags describing permitted GPU buffer uses.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').BufferUsage}
  */
 export const BufferUsage = Object.freeze({
   STORAGE: 1 << 0,
@@ -14,7 +14,7 @@ export const BufferUsage = Object.freeze({
 
 /**
  * Bit flags describing permitted GPU texture uses.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').TextureUsage}
  */
 export const TextureUsage = Object.freeze({
   SAMPLED: 1 << 0,
@@ -27,7 +27,7 @@ export const TextureUsage = Object.freeze({
 
 /**
  * Optional rasterization capabilities selected for a pipeline.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').RasterFlags}
  */
 export const RasterFlags = Object.freeze({
   CONSERVATIVE: 1 << 0,
@@ -37,7 +37,7 @@ export const RasterFlags = Object.freeze({
 
 /**
  * Build and update hints for bottom-level acceleration structures.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').BlasFlags}
  */
 export const BlasFlags = Object.freeze({
   PREFER_FAST_BUILD: 1 << 0,
@@ -46,7 +46,7 @@ export const BlasFlags = Object.freeze({
 
 /**
  * Blend modes and flags for compositing a rendered texture.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').CompositeMode}
  */
 export const CompositeMode = Object.freeze({
   REPLACE: 0,
@@ -57,14 +57,14 @@ export const CompositeMode = Object.freeze({
 });
 /**
  * Available temporal and vendor-specific denoiser backends.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').DenoiserBackend}
  */
 export const DenoiserBackend = Object.freeze({
   TEMPORAL: 0, FSR3: 1, DLSS_RR: 2, DLSS_SR: 3,
 });
 /**
  * Variable-rate shading pixel block sizes.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').ShadingRate}
  */
 export const ShadingRate = Object.freeze({
   RATE_1X1: 0, RATE_1X2: 1, RATE_2X1: 4, RATE_2X2: 5,
@@ -72,14 +72,14 @@ export const ShadingRate = Object.freeze({
 });
 /**
  * Operations combining base and image-based shading rates.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').ShadingRateCombiner}
  */
 export const ShadingRateCombiner = Object.freeze({
   PASSTHROUGH: 0, OVERRIDE: 1, MIN: 2, MAX: 3, SUM: 4,
 });
 /**
  * Vertex-buffer component encodings.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').VertexFormat}
  */
 export const VertexFormat = Object.freeze({
   FLOAT: 0, FLOAT2: 1, FLOAT3: 2, FLOAT4: 3,
@@ -87,7 +87,7 @@ export const VertexFormat = Object.freeze({
 });
 /**
  * Depth and stencil comparison operations.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').DepthFunc}
  */
 export const DepthFunc = Object.freeze({
   NEVER: 0, LESS: 1, EQUAL: 2, LESS_EQUAL: 3,
@@ -95,17 +95,17 @@ export const DepthFunc = Object.freeze({
 });
 /**
  * Triangle face-culling modes.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').CullMode}
  */
 export const CullMode = Object.freeze({ NONE: 0, FRONT: 1, BACK: 2 });
 /**
  * Color blending modes.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').BlendMode}
  */
 export const BlendMode = Object.freeze({ OPAQUE: 0, ALPHA: 1, ADDITIVE: 2 });
 /**
  * Native texture formats used by pipelines and render targets.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').GpuTextureFormat}
  */
 export const GpuTextureFormat = Object.freeze({
   RGBA8_UNORM: 0, RGBA16_FLOAT: 1, R32_FLOAT: 2, RG16_FLOAT: 3,
@@ -116,7 +116,7 @@ export const GpuTextureFormat = Object.freeze({
 
 /**
  * Operation identifiers used by the native command stream.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/gpu').FrameOpcode}
  */
 export const FrameOpcode = Object.freeze({
   CREATE_BLAS: 7,

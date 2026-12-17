@@ -30,7 +30,7 @@ export function constantFloat(value) {
 export class PostPassBase {
     /**
      * Creates a post-processing pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, dependencies, HLSL source, and entry point.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/PostPassBase').PostPassBase>[0]} [options] - Identifier, dependencies, HLSL source, and entry point.
      * @param {string} [type='PostPassBase'] - Pass type name.
      * @param {string} [source] - Optional HLSL source.
      */
@@ -57,8 +57,8 @@ export class PostPassBase {
   }
     /**
      * Registers the post pass with a renderer.
-     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
-     * @param {Record<string, number | string | boolean | null>} [options] - Optional pass inserted before this one.
+     * @param {import('@casimir-gpu/three').NativeRenderer} renderer - NativeRenderer instance.
+     * @param {import('@casimir-gpu/three').RenderGraphPass | null} [options] - Optional pass inserted before this one.
      * @returns {this} This pass.
      * @throws {TypeError} When the renderer is invalid.
      */
@@ -78,8 +78,8 @@ export class PostPassBase {
   }
     /**
      * Compiles the compute shader for a device.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Optional attached renderer.
+     * @param {import('@casimir-gpu/gpu').NativeGpuDevice} device - Native graphics device.
+     * @param {import('@casimir-gpu/three').NativeRenderer | null} [renderer=null] - Optional attached renderer.
      * @returns {Promise<void>} Promise resolved after compilation.
      */
   async compile(device, renderer = null) {
@@ -116,8 +116,8 @@ export class PostPassBase {
   afterDispatch() {}
     /**
      * Records the full-screen post-processing dispatch.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Frame targets, viewport, and render state.
+     * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Command encoder.
+     * @param {import('@casimir-gpu/three').PassRecordContext} context - Frame targets, viewport, and render state.
      * @throws {Error} When the pass has not been compiled.
      */
   record(encoder, context) {

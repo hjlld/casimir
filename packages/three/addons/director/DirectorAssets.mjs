@@ -28,9 +28,9 @@ function addPart(root, geometry, material, name, position = [0, 0, 0]) {
 
 /**
  * Builds a procedural scene object from an asset descriptor.
- * @param {Record<string, number | string | boolean | null>} asset - Geometry, bounds, color, and material settings.
- * @param {Record<string, number | string | boolean | null>} [options] - Name, color, and user-data overrides.
- * @returns {Record<string, number | string | boolean | null>} Group containing the generated asset.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').createProceduralAsset>[0]} asset - Geometry, bounds, color, and material settings.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').createProceduralAsset>[1]} [options] - Name, color, and user-data overrides.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').createProceduralAsset>} Group containing the generated asset.
  */
 export function createProceduralAsset(asset, options = {}) {
   const root = new Group();
@@ -73,8 +73,8 @@ export class DirectorAssets {
 
     /**
      * Registers a custom asset descriptor.
-     * @param {Record<string, number | string | boolean | null>} input - Unique identifier, kind, geometry, bounds, and material settings.
-     * @returns {Record<string, number | string | boolean | null>} Frozen asset descriptor.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorAssets').DirectorAssets["registerAsset"]>[0]} input - Unique identifier, kind, geometry, bounds, and material settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorAssets').DirectorAssets["registerAsset"]>} Frozen asset descriptor.
      * @throws {TypeError} When input is not an object.
      * @throws {Error} When the identifier is missing or duplicated.
      */
@@ -94,20 +94,20 @@ export class DirectorAssets {
 
     /**
      * Lists registered assets.
-     * @returns {Record<string, number | string | boolean | null>[]} Asset descriptor copies.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorAssets').DirectorAssets["listAssets"]>} Asset descriptor copies.
      */
   listAssets() { return Array.from(this._assets.values(), (asset) => ({ ...asset, bounds: [...asset.bounds] })); }
     /**
      * Finds a registered asset.
      * @param {string} id - Asset identifier.
-     * @returns {Record<string, number | string | boolean | null>|null} Asset descriptor or null.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorAssets').DirectorAssets["getAsset"]>} Asset descriptor or null.
      */
   getAsset(id) { return this._assets.get(String(id)) ?? null; }
     /**
      * Instantiates a registered asset.
      * @param {string} id - Asset identifier.
-     * @param {Record<string, number | string | boolean | null>} [options] - Instance overrides.
-     * @returns {Record<string, number | string | boolean | null>} Generated scene object.
+     * @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorAssets').DirectorAssets["create"]>[1]} [options] - Instance overrides.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorAssets').DirectorAssets["create"]>} Generated scene object.
      * @throws {RangeError} When the asset is unknown.
      */
   create(id, options) { const asset = this._assets.get(String(id)); if (!asset) throw new RangeError(`Unknown asset: ${id}`); return createProceduralAsset(asset, options); }
@@ -115,8 +115,8 @@ export class DirectorAssets {
 
 /**
  * Normalizes a named scene anchor.
- * @param {Record<string, number | string | boolean | null>} input - Identifier, position, rotation, tags, and group.
- * @returns {Record<string, number | string | boolean | null>} Frozen normalized anchor.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').normalizeAnchor>[0]} input - Identifier, position, rotation, tags, and group.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').normalizeAnchor>} Frozen normalized anchor.
  * @throws {TypeError} When input or its identifier is invalid.
  */
 export function normalizeAnchor(input) {
@@ -132,8 +132,8 @@ export function normalizeAnchor(input) {
 
 /**
  * Tests anchor group and tag requirements.
- * @param {Record<string, number | string | boolean | null>} anchor - Normalized anchor.
- * @param {Record<string, number | string | boolean | null>} [filter] - Group and required tags.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').matchAnchor>[0]} anchor - Normalized anchor.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').matchAnchor>[1]} [filter] - Group and required tags.
  * @returns {boolean} Whether the anchor matches.
  */
 export function matchAnchor(anchor, filter = {}) {
@@ -144,9 +144,9 @@ export function matchAnchor(anchor, filter = {}) {
 
 /**
  * Finds anchors matching group, tag, and proximity filters.
- * @param {Record<string, number | string | boolean | null>[]} anchors - Candidate anchors.
- * @param {Record<string, number | string | boolean | null>} [filter] - Group, tags, center, and radius.
- * @returns {Record<string, number | string | boolean | null>[]} Matching anchor copies.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').queryAnchors>[0]} anchors - Candidate anchors.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').queryAnchors>[1]} [filter] - Group, tags, center, and radius.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorAssets').queryAnchors>} Matching anchor copies.
  */
 export function queryAnchors(anchors, filter = {}) {
   const min = Array.isArray(filter.near) ? filter.near.map(Number) : null;

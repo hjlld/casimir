@@ -98,8 +98,8 @@ export class GpuRaycaster {
 
     /**
      * Sets a world-space ray.
-     * @param {Record<string, number | string | boolean | null>} origin - Ray origin vector.
-     * @param {Record<string, number | string | boolean | null>} direction - Direction vector.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["set"]>[0]} origin - Ray origin vector.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["set"]>[1]} direction - Direction vector.
      * @returns {this} This raycaster.
      */
   set(origin, direction) {
@@ -110,8 +110,8 @@ export class GpuRaycaster {
 
     /**
      * Builds a ray through normalized device coordinates.
-     * @param {Record<string, number | string | boolean | null>} ndc - Screen position with x and y.
-     * @param {Record<string, number | string | boolean | null>} camera - Perspective or orthographic camera.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["setFromCamera"]>[0]} ndc - Screen position with x and y.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["setFromCamera"]>[1]} camera - Perspective or orthographic camera.
      * @returns {this} This raycaster.
      */
   setFromCamera(ndc, camera) {
@@ -155,10 +155,10 @@ export class GpuRaycaster {
 
     /**
      * Traces multiple world-space rays against a scene.
-     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer with acceleration-structure support.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene to query.
-     * @param {Record<string, number | string | boolean | null>[]} rays - Origin, direction, and optional depth limits.
-     * @returns {Promise<Record<string, number | string | boolean | null>[]>} Hits sorted by distance.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["intersectRaysAsync"]>[0]} renderer - NativeRenderer with acceleration-structure support.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["intersectRaysAsync"]>[1]} scene - Scene to query.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["intersectRaysAsync"]>[2]} rays - Origin, direction, and optional depth limits.
+     * @returns {ReturnType<import('@casimir-gpu/three').GpuRaycaster["intersectRaysAsync"]>} Hits sorted by distance.
      * @throws {Error} When DXR 1.1, shader compilation, or dispatch fails.
      */
   async intersectRaysAsync(renderer, scene, rays) {
@@ -241,9 +241,9 @@ export class GpuRaycaster {
 
     /**
      * Traces the configured ray against a scene.
-     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer with acceleration-structure support.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene to query.
-     * @returns {Promise<Record<string, number | string | boolean | null>|null>} Closest hit or null.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["intersectSceneAsync"]>[0]} renderer - NativeRenderer with acceleration-structure support.
+     * @param {Parameters<import('@casimir-gpu/three').GpuRaycaster["intersectSceneAsync"]>[1]} scene - Scene to query.
+     * @returns {ReturnType<import('@casimir-gpu/three').GpuRaycaster["intersectSceneAsync"]>} Closest hit or null.
      * @throws {Error} When GPU ray query setup fails.
      */
   async intersectSceneAsync(renderer, scene) {

@@ -4,39 +4,39 @@
 
 export interface OfflineExportUiOptions {
   /**
-   * Text associated with the owning declaration.
+   * Visible title presented with the progress overlay.
    */
 
   title?: string;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `showOverlay`.
    */
 
   showOverlay?: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `pauseAnimationFrames`.
    */
 
   pauseAnimationFrames?: boolean;
 }
 
 /**
- * Related data structure.
+ * Human-readable diagnostic describing the operation result or failure.
  */
 
 export interface OfflineExportProgress {
   /**
-   * Text associated with the owning declaration.
+   * Human-readable diagnostic describing the operation result or failure.
    */
 
   message?: string;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `current`.
    */
 
   current?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `total`.
    */
 
   total?: number;
@@ -58,34 +58,34 @@ export interface OfflineExportProgress {
 
 export class OfflineExportUi {
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {OfflineExportUiOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {OfflineExportUiOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: OfflineExportUiOptions);
   /**
-   * Text associated with the owning declaration.
+   * Visible title presented with the progress overlay.
    */
 
   readonly title: string;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the progress overlay was displayed during export.
    */
 
   readonly overlayShown: boolean;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of page animation callbacks suppressed while exporting.
    */
 
   readonly rafCallbacksSuppressed: number;
   /**
    * Performs the operation declared by this signature.
-   * @param {string} [message] - Text input accepted by this operation.
+   * @param {string} [message] - Value supplied for `message`.
    * @returns {void} Completes without returning a value.
    */
   open(message?: string): void;
   /**
    * Updates the  state of this OfflineExportUi.
-   * @param {OfflineExportProgress} [progress] - Input accepted by this operation.
+   * @param {OfflineExportProgress} [progress] - Value supplied for `progress`.
    * @returns {void} Completes without returning a value.
    */
   update(progress?: OfflineExportProgress): void;

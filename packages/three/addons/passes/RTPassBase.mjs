@@ -10,7 +10,7 @@ function bindless(device, resource, view) {
 export class RTPassBase {
     /**
      * Creates a ray-tracing pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Dimensions, output, bias, radii, sampling, history, and tone-mapping settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/RTPassBase').RTPassBase>[0]} [options] - Dimensions, output, bias, radii, sampling, history, and tone-mapping settings.
      * @param {string} [mode='shadow'] - Pass behavior such as shadow, reflection, AO, ReSTIR, GI, or denoise.
      */
   constructor(options = {}, mode = 'shadow') {
@@ -53,8 +53,8 @@ export class RTPassBase {
 
     /**
      * Compiles the ray-tracing compute shader and allocates output textures.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+     * @param {import('@casimir-gpu/gpu').NativeGpuDevice} device - Native graphics device.
+     * @param {import('@casimir-gpu/three').NativeRenderer} renderer - Active renderer.
      * @returns {Promise<this>} Compiled pass.
      * @throws {Error} When pipeline creation fails.
      */
@@ -159,8 +159,8 @@ export class RTPassBase {
 
     /**
      * Records a ray-tracing or denoising dispatch.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [context] - Frame scene, lights, camera, and guide resources.
+     * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Command encoder.
+     * @param {import('@casimir-gpu/three').PassRecordContext | undefined} [context] - Frame scene, lights, camera, and guide resources.
      * @returns {this|undefined} This pass when enabled.
      * @throws {Error} When compilation or the G-buffer is unavailable.
      */

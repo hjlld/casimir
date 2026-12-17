@@ -32,8 +32,8 @@ function transferOptions(options = {}) {
 export class DirectAssetLoader {
     /**
      * Creates a direct asset loader.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device with asset-transfer methods.
-     * @param {Record<string, number | string | boolean | null>} [options] - Default transfer and compression options.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader>[0]} device - Native graphics device with asset-transfer methods.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader>[1]} [options] - Default transfer and compression options.
      * @throws {TypeError} When the device lacks direct asset loading.
      */
   constructor(device, options = {}) {
@@ -49,9 +49,9 @@ export class DirectAssetLoader {
     /**
      * Loads an authorized asset into an existing GPU buffer.
      * @param {string} uri - Asset URI.
-     * @param {Record<string, number | string | boolean | null>} destination - Native buffer resource.
-     * @param {Record<string, number | string | boolean | null>} [options] - Offset, size, compression, and buffer-offset settings.
-     * @returns {Record<string, number | string | boolean | null>} Destination buffer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>[1]} destination - Native buffer resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>[2]} [options] - Offset, size, compression, and buffer-offset settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>} Destination buffer.
      * @throws {TypeError} When the destination or compression settings are invalid.
      * @throws {Error} When transfer fails.
      */
@@ -69,10 +69,10 @@ export class DirectAssetLoader {
     /**
      * Loads an authorized asset into an existing GPU texture.
      * @param {string} uri - Asset URI.
-     * @param {Record<string, number | string | boolean | null>} destination - Native texture resource.
-     * @param {Record<string, number | string | boolean | null>} [options] - Transfer range and texture-subresource settings.
-     * @param {Record<string, number | string | boolean | null>} [textureDescriptor] - Native texture metadata.
-     * @returns {Record<string, number | string | boolean | null>} Destination texture.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[1]} destination - Native texture resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[2]} [options] - Transfer range and texture-subresource settings.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[3]} [textureDescriptor] - Native texture metadata.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>} Destination texture.
      * @throws {TypeError} When the destination or compression settings are invalid.
      * @throws {Error} When transfer fails.
      */
@@ -97,8 +97,8 @@ export class DirectAssetLoader {
     /**
      * Allocates a buffer and loads an asset into it.
      * @param {string} uri - Asset URI.
-     * @param {Record<string, number | string | boolean | null>} [options] - Buffer descriptor and transfer settings.
-     * @returns {Record<string, number | string | boolean | null>} Loaded buffer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToStorageBuffer"]>[1]} [options] - Buffer descriptor and transfer settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToStorageBuffer"]>} Loaded buffer.
      * @throws {Error} When allocation or transfer fails.
      */
   loadToStorageBuffer(uri, options = {}) {
@@ -127,9 +127,9 @@ export class DirectAssetLoader {
     /**
      * Allocates a texture and loads an asset into it.
      * @param {string} uri - Asset URI.
-     * @param {Record<string, number | string | boolean | null>} [descriptor] - Texture descriptor.
-     * @param {Record<string, number | string | boolean | null>} [options] - Transfer settings.
-     * @returns {Record<string, number | string | boolean | null>} Loaded texture.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToTexture"]>[1]} [descriptor] - Texture descriptor.
+     * @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToTexture"]>[2]} [options] - Transfer settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToTexture"]>} Loaded texture.
      * @throws {Error} When allocation or transfer fails.
      */
   loadToTexture(uri, descriptor = {}, options = {}) {

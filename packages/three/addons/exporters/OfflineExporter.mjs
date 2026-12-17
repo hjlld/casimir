@@ -16,10 +16,10 @@ import {
 export class OfflineExporter {
     /**
      * Creates a recording session.
-     * @param {Record<string, number | string | boolean | null>} renderer - Native renderer with a recordable color target.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene to render.
-     * @param {Record<string, number | string | boolean | null>} camera - Active camera.
-     * @param {Record<string, number | string | boolean | null>} [options] - Dimensions, frame rate, codec, bitrate, destination, warmup, audio, and callbacks.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter>[0]} renderer - Native renderer with a recordable color target.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter>[1]} scene - Scene to render.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter>[2]} camera - Active camera.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter>[3]} [options] - Dimensions, frame rate, codec, bitrate, destination, warmup, audio, and callbacks.
      * @throws {TypeError} When required objects or numeric options are invalid.
      */
   constructor(renderer, scene, camera, options = {}) {
@@ -84,7 +84,7 @@ export class OfflineExporter {
 
     /**
      * Snapshot of hardware recorder statistics.
-     * @type {Record<string, number | string | boolean | null>}
+     * @type {import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter["recorderStats"]}
      */
   get recorderStats() {
     return Object.freeze({ ...this._recorderStats });
@@ -277,7 +277,7 @@ export class OfflineExporter {
     /**
      * Renders and records one frame at the exporter frame rate.
      * @param {number} [dt] - Positive time increment.
-     * @returns {Record<string, number | string | boolean | null>} Recorded frame index, time, and count.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter["stepFrame"]>} Recorded frame index, time, and count.
      * @throws {Error} When the session is not ready or recording fails.
      * @throws {TypeError} When dt is invalid.
      */
@@ -376,7 +376,7 @@ export class OfflineExporter {
 
     /**
      * Drains, finalizes, and verifies the encoded output.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Final recorder statistics.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter["finish"]>} Final recorder statistics.
      * @throws {Error} When encoding is incomplete or invalid.
      */
   async finish() {
@@ -393,8 +393,8 @@ export class OfflineExporter {
 
     /**
      * Records a requested number of frames and finalizes the video.
-     * @param {Record<string, number | string | boolean | null>} [options] - Frame count, duration, and progress callback.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Export result and statistics.
+     * @param {Parameters<import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter["renderRange"]>[0]} [options] - Frame count, duration, and progress callback.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/exporters/OfflineExporter').OfflineExporter["renderRange"]>} Export result and statistics.
      * @throws {Error} When recording or finalization fails.
      */
   async renderRange(options = {}) {

@@ -117,7 +117,7 @@ function command(op, payload) {
 export class BinaryCommandEncoder {
     /**
      * Creates an encoder whose completed stream is sent to a submit callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} submit - Receives encoded bytes and the active submission flag.
+     * @param {(bytes: Uint8Array, active?: boolean) => boolean | void} submit - Receives encoded bytes and the active submission flag.
      */
   constructor(submit) {
     this._submit = submit;
@@ -133,7 +133,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes a compute dispatch.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, descriptor handles, workgroups, and constants.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["dispatchCompute"]>[0]} [desc] - Pipeline, descriptor handles, workgroups, and constants.
      * @returns {this} This encoder.
      */
   dispatchCompute(desc = {}) {
@@ -150,7 +150,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Begins a render pass and configures attachments.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Color, depth, stencil, and optional shading-rate state.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["beginRenderPass"]>[0]} [desc] - Color, depth, stencil, and optional shading-rate state.
      * @returns {this} This encoder.
      */
   beginRenderPass(desc = {}) {
@@ -181,7 +181,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Sets viewport, depth range, and scissor rectangle.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Viewport and scissor bounds.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["setViewportScissor"]>[0]} [desc] - Viewport and scissor bounds.
      * @returns {this} This encoder.
      */
   setViewportScissor(desc = {}) {
@@ -197,7 +197,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes an indexed draw with vertex, index, constants, and shader resources.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Draw state and resource handles.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["drawIndexed"]>[0]} [desc] - Draw state and resource handles.
      * @returns {this} This encoder.
      */
   drawIndexed(desc = {}) {
@@ -231,7 +231,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes a mesh-shader dispatch.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, thread groups, and constants.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["dispatchMesh"]>[0]} [desc] - Pipeline, thread groups, and constants.
      * @returns {this} This encoder.
      */
   dispatchMesh(desc = {}) {
@@ -244,7 +244,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes compute work for asynchronous queue submission.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, thread groups, and constants.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["dispatchAsyncCompute"]>[0]} [desc] - Pipeline, thread groups, and constants.
      * @returns {this} This encoder.
      */
   dispatchAsyncCompute(desc = {}) {
@@ -257,7 +257,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes a ray-tracing dispatch.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, output, dimensions, and constants.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["dispatchRays"]>[0]} [desc] - Pipeline, output, dimensions, and constants.
      * @returns {this} This encoder.
      */
   dispatchRays(desc = {}) {
@@ -271,7 +271,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes an indirect draw or mesh dispatch.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, argument buffer, and count buffer.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["executeIndirect"]>[0]} [desc] - Pipeline, argument buffer, and count buffer.
      * @returns {this} This encoder.
      */
   executeIndirect(desc = {}) {
@@ -287,7 +287,7 @@ export class BinaryCommandEncoder {
     /**
      * Signals a fence from a queue.
      * @param {string|number} queue - Queue name or index.
-     * @param {Record<string, number | string | boolean | null>|number} fence - Fence resource or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["queueSignal"]>[1]} fence - Fence resource or handle.
      * @param {number} [value=0] - Timeline value.
      * @returns {this} This encoder.
      */
@@ -299,7 +299,7 @@ export class BinaryCommandEncoder {
     /**
      * Makes a queue wait for a fence value.
      * @param {string|number} queue - Queue name or index.
-     * @param {Record<string, number | string | boolean | null>|number} fence - Fence resource or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["queueWait"]>[1]} fence - Fence resource or handle.
      * @param {number} [value=0] - Timeline value.
      * @returns {this} This encoder.
      */
@@ -310,7 +310,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Acquires a pooled transient texture for a pass.
-     * @param {Record<string, number | string | boolean | null>|number} texture - Texture resource or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["acquireTransientTexture"]>[0]} texture - Texture resource or handle.
      * @returns {this} This encoder.
      */
   acquireTransientTexture(texture) {
@@ -319,7 +319,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Releases a transient texture back to its pool.
-     * @param {Record<string, number | string | boolean | null>|number} texture - Texture resource or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["releaseTransientTexture"]>[0]} texture - Texture resource or handle.
      * @returns {this} This encoder.
      */
   releaseTransientTexture(texture) {
@@ -328,7 +328,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Adds a named GPU timestamp marker.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Pass identifier, phase, and marker name.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["timestampMarker"]>[0]} [desc] - Pass identifier, phase, and marker name.
      * @returns {this} This encoder.
      */
   timestampMarker(desc = {}) {
@@ -338,7 +338,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes creation of a bottom-level acceleration structure.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Geometry buffers, counts, offsets, and flags.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["createBLAS"]>[0]} [desc] - Geometry buffers, counts, offsets, and flags.
      * @returns {this} This encoder.
      */
   createBLAS(desc = {}) {
@@ -350,8 +350,8 @@ export class BinaryCommandEncoder {
 
     /**
      * Updates an existing bottom-level acceleration structure.
-     * @param {Record<string, number | string | boolean | null>|number} blas - Acceleration structure or handle.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Replacement geometry data.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["updateBLAS"]>[0]} blas - Acceleration structure or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["updateBLAS"]>[1]} [desc] - Replacement geometry data.
      * @returns {this} This encoder.
      */
   updateBLAS(blas, desc = {}) {
@@ -365,8 +365,8 @@ export class BinaryCommandEncoder {
 
     /**
      * Updates top-level instances from bottom-level acceleration structures.
-     * @param {Record<string, number | string | boolean | null>|number} tlas - Top-level structure or handle.
-     * @param {Record<string, number | string | boolean | null>[]} [instances] - Instance transforms and descriptors.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["updateTLAS"]>[0]} tlas - Top-level structure or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["updateTLAS"]>[1]} [instances] - Instance transforms and descriptors.
      * @returns {this} This encoder.
      */
   updateTLAS(tlas, instances = []) {
@@ -380,8 +380,8 @@ export class BinaryCommandEncoder {
 
     /**
      * Requests a buffer readback.
-     * @param {Record<string, number | string | boolean | null>|number} buffer - Source buffer.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Byte range and request identifier.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["readbackBuffer"]>[0]} buffer - Source buffer.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["readbackBuffer"]>[1]} [desc] - Byte range and request identifier.
      * @returns {this} This encoder.
      */
   readbackBuffer(buffer, desc = {}) {
@@ -391,7 +391,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes a temporal or vendor denoising pass.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Inputs, outputs, history reset, and camera state.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["runDenoiserPass"]>[0]} [desc] - Inputs, outputs, history reset, and camera state.
      * @returns {this} This encoder.
      */
   runDenoiserPass(desc = {}) {
@@ -410,7 +410,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes ReSTIR direct illumination.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Scene, light, output, camera, and sampling settings.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["runRestirDiPass"]>[0]} [desc] - Scene, light, output, camera, and sampling settings.
      * @returns {this} This encoder.
      */
   runRestirDiPass(desc = {}) {
@@ -424,7 +424,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes ReSTIR indirect illumination.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Scene, output, camera, and sampling settings.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["runRestirGiPass"]>[0]} [desc] - Scene, output, camera, and sampling settings.
      * @returns {this} This encoder.
      */
   runRestirGiPass(desc = {}) {
@@ -438,7 +438,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Composites a source texture with a blend mode.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Source, mode, opacity, and alpha policy.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["compositeToCanvas"]>[0]} [desc] - Source, mode, opacity, and alpha policy.
      * @returns {this} This encoder.
      * @throws {TypeError} When the blend mode is unknown.
      */
@@ -452,7 +452,7 @@ export class BinaryCommandEncoder {
 
     /**
      * Encodes preallocation of a pooled transient texture.
-     * @param {Record<string, number | string | boolean | null>} [desc] - Size, format, usage, and lifetime bounds.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["createTransientTexture"]>[0]} [desc] - Size, format, usage, and lifetime bounds.
      * @returns {this} This encoder.
      */
   createTransientTexture(desc = {}) {
@@ -480,8 +480,8 @@ export class BinaryCommandEncoder {
 
     /**
      * Advances a hardware video texture.
-     * @param {Record<string, number | string | boolean | null>|number} texture - Video texture or handle.
-     * @param {Record<string, number | string | boolean | null>} [options] - Frame index, loop, and playback time.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["stepVideoTexture"]>[0]} texture - Video texture or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["stepVideoTexture"]>[1]} [options] - Frame index, loop, and playback time.
      * @returns {this} This encoder.
      */
   stepVideoTexture(texture, options = {}) {
@@ -508,7 +508,7 @@ export class BinaryCommandEncoder {
     /**
      * Finishes and submits the command stream.
      * @param {boolean} [active=true] - Whether to mark the submission active.
-     * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Result returned by the submit callback.
+     * @returns {boolean | void} Result returned by the submit callback.
      */
   submit(active = true) {
     const bytes = this.finish();

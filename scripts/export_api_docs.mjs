@@ -8,11 +8,11 @@ const args = process.argv.slice(2);
 const outputRoot = path.resolve(root, args.includes('--out') ? args[args.indexOf('--out') + 1] : 'F:/Code/casimir-website/src/content/docs/docs');
 
 const addonGroups = [
-  ['rt-and-gi-passes', 'Ray tracing and global illumination passes', ['passes/DXRShadowPass', 'passes/DXRReflectionPass', 'passes/RTAOPass', 'passes/RTPassBase', 'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass']],
-  ['pathtracing-and-denoise', 'Path tracing and denoise', ['passes/PathTracingPass', 'passes/TransientTexturePool']],
+  ['rt-and-gi-passes', 'Ray tracing and global illumination passes', ['passes/DXRShadowPass', 'passes/DXRReflectionPass', 'passes/RTAOPass', 'passes/RTPassBase', 'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass', 'passes/ATrousDenoiseShader', 'passes/ReSTIRDIShader', 'passes/ReSTIRGIShader', 'passes/RTShaderLibrary', 'passes/RTShadowShader']],
+  ['pathtracing-and-denoise', 'Path tracing and denoise', ['passes/PathTracingPass', 'passes/PathTracingShader', 'passes/TransientTexturePool']],
   ['vendor-upscalers-and-reflex', 'Upscalers and Reflex', ['vendor/DLSS', 'vendor/FSR3', 'vendor/MetalFX', 'vendor/Reflex', 'vendor/UpscalerPass', 'vendor/errors']],
-  ['post-processing-and-aa', 'Post processing and antialiasing', ['passes/TAAPass', 'passes/FXAAPass', 'passes/AutoExposurePass', 'passes/BloomPass', 'passes/DepthOfFieldPass', 'passes/MotionBlurPass', 'passes/ToneMappingPass', 'passes/HLSLPostPass', 'passes/PostPassBase']],
-  ['asset-loaders', 'Asset loaders', ['loaders/DirectAssetLoader', 'loaders/KTX2Loader', 'loaders/GLTFLoader', 'loaders/gltf-parser', 'loaders/gltf-utils']],
+  ['post-processing-and-aa', 'Post processing and antialiasing', ['passes/TAAPass', 'passes/FXAAPass', 'passes/AutoExposurePass', 'passes/BloomPass', 'passes/DepthOfFieldPass', 'passes/MotionBlurPass', 'passes/ToneMappingPass', 'passes/HLSLPostPass', 'passes/PostPassBase', 'passes/PostShaders']],
+  ['asset-loaders', 'Asset loaders', ['loaders/DirectAssetLoader', 'loaders/KTX2Loader', 'loaders/GLTFLoader', 'loaders/gltf-parser', 'loaders/gltf-types', 'loaders/gltf-utils']],
   ['physics-and-controls', 'Physics and controls', ['physics/PhysicsWorld', 'physics/shape-extraction', 'controls/OrbitControls']],
   ['offline-exporter-and-lipsync', 'Offline export and lipsync', ['exporters/OfflineExporter', 'exporters/OfflineExportUi', 'exporters/OfflineExportValidation', 'exporters/AudioLipsync']],
   ['director-stage', 'Director stage', ['director/DirectorStage', 'director/DirectorCamera', 'director/DirectorCharacter', 'director/DirectorAssets', 'director/DirectorTelemetry']],
@@ -78,7 +78,7 @@ function route(file, name) {
   if (file.startsWith('packages/sdk/')) return 'sdk-and-mcp/sdk-client-and-settings';
   if (file.startsWith('packages/mcp-server/')) return 'sdk-and-mcp/mcp-server-tools';
   if (file.endsWith('packages/three/index.d.ts') || file.endsWith('packages/three/renderer.d.ts')) return corePage(name);
-  return 'sdk-and-mcp/sdk-client-and-settings';
+  throw new Error(`Unclaimed declaration module: ${file}`);
 }
 
 async function walk(relative) {

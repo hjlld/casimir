@@ -27,12 +27,12 @@ export class BloomPass {
 
   enabled: boolean;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `threshold`.
    */
 
   threshold: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `strength`.
    */
 
   strength: number;
@@ -42,8 +42,8 @@ export class BloomPass {
 
   radius: number;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; threshold?: number; strength?: number; radius?: number }} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {{ id?: string; name?: string; enabled?: boolean; threshold?: number; strength?: number; radius?: number }} [options] - Configuration values for this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean;
     threshold?: number; strength?: number; radius?: number });
@@ -57,13 +57,13 @@ export class BloomPass {
    * Compiles the shader and pipeline resources required by BloomPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Resolves with the void result.
+   * @returns {Promise<void>}
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Records the record command through BloomPass.
+   * Encodes this pass into the command stream through BloomPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
@@ -75,7 +75,7 @@ export class BloomPass {
   setEnabled(enabled: boolean): this;
   /**
    * Returns the stats represented by this BloomPass.
-   * @returns {TransientTexturePoolStats} Returns the TransientTexturePoolStats value produced by the member.
+   * @returns {TransientTexturePoolStats}
    */
   getStats(): TransientTexturePoolStats;
   /**

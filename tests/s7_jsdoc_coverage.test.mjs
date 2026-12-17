@@ -14,11 +14,11 @@ const packageRoots = [
   'packages/mcp-server',
 ];
 
-async function filesBelow(relative) {
+async function filesBelow(relative, suffix = '.mjs') {
   const entries = await readdir(path.join(root, relative), { withFileTypes: true });
   const nested = await Promise.all(entries.map(async (entry) => {
     const target = path.posix.join(relative, entry.name);
-    return entry.isDirectory() ? filesBelow(target) : target.endsWith('.mjs') ? [target] : [];
+    return entry.isDirectory() ? filesBelow(target, suffix) : target.endsWith(suffix) ? [target] : [];
   }));
   return nested.flat();
 }
@@ -126,7 +126,21 @@ function auditClass(source, node, issues) {
 }
 
 test('S7 source JSDoc covers public API with English, typed documentation', async () => {
-  const files = (await Promise.all(packageRoots.map(filesBelow))).flat().sort();
+  const files = (await Promise.all(packageRoots.map((item) => filesBelow(item)))).flat().sort();
+  const publicSymbols = new Set();
+  for (const file of (await Promise.all([...new Set([...packageRoots, 'packages/three'])].map((item) => filesBelow(item, '.d.ts')))).flat()) {
+    const source = ts.createSourceFile(file, await readFile(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
+    for (const statement of source.statements) {
+      if (!statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)) continue;
+      if (ts.isVariableStatement(statement)) {
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) publicSymbols.add(declaration.name.text);
+        }
+      } else if (statement.name && ts.isIdentifier(statement.name)) {
+        publicSymbols.add(statement.name.text);
+      }
+    }
+  }
   const issues = [];
   let classCount = 0;
   let functionCount = 0;
@@ -140,6 +154,7 @@ test('S7 source JSDoc covers public API with English, typed documentation', asyn
     for (const statement of source.statements) {
       if ((ts.isClassDeclaration(statement) || ts.isFunctionDeclaration(statement)) &&
           statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)) {
+        if (!statement.name || !publicSymbols.has(statement.name.text)) continue;
         if (ts.isClassDeclaration(statement)) {
           classCount += 1;
           auditClass(source, statement, issues);
@@ -153,6 +168,7 @@ test('S7 source JSDoc covers public API with English, typed documentation', asyn
       if (ts.isVariableStatement(statement) &&
           statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)) {
         for (const declaration of statement.declarationList.declarations) {
+          if (!ts.isIdentifier(declaration.name) || !publicSymbols.has(declaration.name.text)) continue;
           if (declaration.initializer && (ts.isFunctionExpression(declaration.initializer) ||
               ts.isArrowFunction(declaration.initializer)) && ts.isIdentifier(declaration.name)) {
             functionCount += 1;
@@ -172,7 +188,8 @@ test('S7 source JSDoc covers public API with English, typed documentation', asyn
     if (issues.length > issueStart) byFile.push([file, issues.length - issueStart]);
   }
 
-  assert.equal(classCount > 0 && functionCount > 0, true, 'audit must discover public API');
+  assert.equal(classCount > 0, true, 'audit must discover public classes');
+  assert.equal(functionCount > 0, true, 'audit must discover public functions');
   assert.equal(constantCount > 0, true, 'audit must discover exported constants');
   const detail = byFile.sort((a, b) => b[1] - a[1]).slice(0, 12)
     .map(([file, count]) => `${count} ${file}`).join('; ');

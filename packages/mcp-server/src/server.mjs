@@ -5,7 +5,7 @@ import { TOOLS } from './tool-schemas.mjs';
 
 /**
  * MCP server identity reported during initialization.
- * @type {Readonly<Record<string, number | string | boolean | null>>}
+ * @type {typeof import('@casimir-gpu/mcp').SERVER_INFO}
  */
 export const SERVER_INFO = Object.freeze({ name: '@casimir-gpu/mcp', version: '0.2.0' });
 /**
@@ -21,9 +21,9 @@ function textResult(value) {
 /**
  * Executes a scene, Director, or runtime-health tool.
  * @param {string} name - Tool name.
- * @param {Record<string, number | string | boolean | null>} [args] - Tool arguments.
- * @param {Record<string, number | string | boolean | null>} [options] - Browser client and connection settings.
- * @returns {Promise<Record<string, number | string | boolean | null>>} MCP text-content result.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').executeTool>[1]} [args] - Tool arguments.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').executeTool>[2]} [options] - Browser client and connection settings.
+ * @returns {ReturnType<typeof import('@casimir-gpu/mcp').executeTool>} MCP text-content result.
  * @throws {Error} When the tool is unknown or execution fails.
  */
 export async function executeTool(name, args = {}, options = {}) {
@@ -45,9 +45,9 @@ export async function executeTool(name, args = {}, options = {}) {
 
 /**
  * Handles one JSON-RPC message for the MCP server.
- * @param {Record<string, number | string | boolean | null>} message - JSON-RPC request or notification.
- * @param {Record<string, number | string | boolean | null>} [options] - Tool execution settings.
- * @returns {Promise<Record<string, number | string | boolean | null>|null>} JSON-RPC response, or null for notifications.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').handleJsonRpcMessage>[0]} message - JSON-RPC request or notification.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').handleJsonRpcMessage>[1]} [options] - Tool execution settings.
+ * @returns {ReturnType<typeof import('@casimir-gpu/mcp').handleJsonRpcMessage>} JSON-RPC response, or null for notifications.
  */
 export async function handleJsonRpcMessage(message, options = {}) {
   if (!message || message.jsonrpc !== '2.0' || !message.method) {
@@ -77,7 +77,7 @@ export async function handleJsonRpcMessage(message, options = {}) {
 
 /**
  * Starts line-delimited JSON-RPC handling on standard input and output.
- * @param {Record<string, number | string | boolean | null>} [options] - Browser client and tool settings.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').startStdioServer>[0]} [options] - Browser client and tool settings.
  */
 export function startStdioServer(options = {}) {
   let buffer = ''; let queue = Promise.resolve();

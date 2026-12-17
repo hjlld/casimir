@@ -5,8 +5,8 @@ function finite(value, fallback = 0) { const n = Number(value); return Number.is
 
 /**
  * Computes numeric luminance, channel means, non-black coverage, and a digest for pixel data.
- * @param {Record<string, number | string | boolean | null>} [input] - Width, height, channel count, and bytes.
- * @returns {Record<string, number | string | boolean | null>} Frame metrics.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').analyzeFrame>[0]} [input] - Width, height, channel count, and bytes.
+ * @returns {ReturnType<typeof import('@casimir-gpu/mcp').analyzeFrame>} Frame metrics.
  * @throws {Error} When no pixels are available.
  */
 export function analyzeFrame(input = {}) {
@@ -58,7 +58,7 @@ export function captureInPageExpression() {
 /**
  * Reads an uncompressed 24-bit or 32-bit BMP and computes frame metrics.
  * @param {string} filePath - BMP file path.
- * @returns {Record<string, number | string | boolean | null>} Frame metrics and file metadata.
+ * @returns {ReturnType<typeof import('@casimir-gpu/mcp').readBmpNumericBuffer>} Frame metrics and file metadata.
  * @throws {Error} When the header, encoding, or pixel data is invalid.
  */
 export function readBmpNumericBuffer(filePath) {

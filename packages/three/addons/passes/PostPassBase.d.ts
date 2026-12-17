@@ -40,8 +40,8 @@ export declare function constantFloat(value: number): string;
 
 export declare class PostPassBase {
 /**
- * Initializes a new instance with the supplied configuration.
- * @param {PostPassBaseOptions} [options] - Options controlling this operation.
+ * Creates an instance configured by the supplied values.
+ * @param {PostPassBaseOptions} [options] - Configuration values for this operation.
  */
 constructor(options?: PostPassBaseOptions, type?: string, source?: string);
 }

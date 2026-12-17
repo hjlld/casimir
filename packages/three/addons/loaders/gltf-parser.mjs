@@ -24,9 +24,9 @@ function cloneTransform(target, source) {
 export class GltfParser {
     /**
      * Creates a parser.
-     * @param {Record<string, number | string | boolean | null>} json - glTF document.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/gltf-parser').GltfParser>[0]} json - glTF document.
      * @param {Uint8Array[]} buffers - Resolved binary buffers.
-     * @param {Record<string, number | string | boolean | null>} [options] - Scene, texture, device, and loader settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/loaders/gltf-parser').GltfParser>[2]} [options] - Scene, texture, device, and loader settings.
      */
   constructor(json, buffers, options = {}) {
     this.json = json;
@@ -39,7 +39,7 @@ export class GltfParser {
 
     /**
      * Resolves materials, textures, meshes, skins, scenes, and animations.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed scene, nodes, clips, asset data, and parser reference.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/gltf-parser').GltfParser["parse"]>} Parsed scene, nodes, clips, asset data, and parser reference.
      */
   async parse() {
     const json = this.json;

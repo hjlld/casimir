@@ -31,7 +31,7 @@ enabled?: boolean;
 
 mode?: DLSSMode;
   /**
-   * Boolean option for the owning declaration.
+   * Whether DLSS Ray Reconstruction is enabled for this pass.
    */
 
   rayReconstruction?: boolean;
@@ -41,27 +41,27 @@ mode?: DLSSMode;
 
   sharpness?: number; }
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface DLSSVersions {
 /**
- * Text associated with the owning declaration.
+ * Text identifier or label for `slVersion`.
  */
 
 slVersion: string;
 /**
- * Text associated with the owning declaration.
+ * Installed DLSS super-resolution version string.
  */
 
 dlssVersion: string;
 /**
- * Text associated with the owning declaration.
+ * Installed DLSS Ray Reconstruction version string.
  */
 
 dlssRrVersion: string;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the adapter and driver expose frame-generation support.
    */
 
   frameGenSupported: boolean; }
@@ -96,7 +96,7 @@ export class DLSS {
 
   mode: DLSSMode;
   /**
-   * Boolean option for the owning declaration.
+   * Whether DLSS Ray Reconstruction is enabled for this pass.
    */
 
   rayReconstruction: boolean;
@@ -106,7 +106,7 @@ export class DLSS {
 
   sharpness: number;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `needsGBuffer`.
    */
 
   readonly needsGBuffer: true;
@@ -116,8 +116,8 @@ export class DLSS {
 
   renderer: NativeRenderer | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {DLSSOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {DLSSOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: DLSSOptions);
   /**
@@ -135,7 +135,7 @@ export class DLSS {
   /**
    * Returns the supported versions represented by this DLSS.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @returns {DLSSVersions} Returns the DLSSVersions value produced by the member.
+   * @returns {DLSSVersions}
    */
   static getSupportedVersions(device: NativeGpuDevice): DLSSVersions;
   /**
@@ -152,7 +152,7 @@ export class DLSS {
   setEnabled(enabled: boolean): this;
   /**
    * Sets the mode represented by this DLSS.
-   * @param {DLSSMode} mode - Mode selected for this operation. supplied to this operation.
+   * @param {DLSSMode} mode - Mode selected for this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: DLSSMode): this;
@@ -170,9 +170,9 @@ export class DLSS {
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): void;
   /**
-   * Records the record command through DLSS.
+   * Encodes this pass into the command stream through DLSS.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

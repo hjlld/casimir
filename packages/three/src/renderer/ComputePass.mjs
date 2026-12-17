@@ -8,7 +8,7 @@ function groups(value = [1, 1, 1]) {
 export class ComputePass {
     /**
      * Creates a compute pass.
-     * @param {Record<string, number | string | boolean | null>} options - HLSL source, entry point, uniforms, workgroups, defines, and queue settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').ComputePass>[0]} options - HLSL source, entry point, uniforms, workgroups, defines, and queue settings.
      * @throws {TypeError} When HLSL source is missing.
      */
   constructor(options = {}) {
@@ -25,15 +25,15 @@ export class ComputePass {
     /**
      * Sets a named uniform value.
      * @param {string} name - Uniform name.
-     * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Uniform value.
+     * @param {import('@casimir-gpu/three').UniformValue} value - Uniform value.
      * @returns {this} This pass.
      */
   setUniform(name, value) { this.uniforms[name] = value; return this; }
     /**
      * Compiles the shader and pipeline and packs reflected uniforms.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [cache=null] - Resource cache for uniform buffers.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled shader, pipeline, reflection, and constants.
+     * @param {Parameters<import('@casimir-gpu/three').ComputePass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three').ComputePass["compile"]>[1]} [cache=null] - Resource cache for uniform buffers.
+     * @returns {ReturnType<import('@casimir-gpu/three').ComputePass["compile"]>} Compiled shader, pipeline, reflection, and constants.
      * @throws {Error} When the device is nonnative or pipeline creation fails.
      */
   async compile(device, cache = null) {
@@ -52,7 +52,7 @@ export class ComputePass {
   }
     /**
      * Returns explicit or reflected push constants.
-     * @param {Record<string, number | string | boolean | null>} [overrides] - Constant overrides.
+     * @param {Readonly<Record<string, import('@casimir-gpu/three').UniformValue>>} [overrides] - Constant overrides.
      * @returns {Array|TypedArray|null} Constant values or null.
      */
   constants(overrides = {}) {
@@ -67,9 +67,9 @@ export class ComputePass {
   }
     /**
      * Records a direct or asynchronous dispatch.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [overrides] - Workgroups, constants, and queue settings.
-     * @returns {Record<string, number | string | boolean | null>} The supplied encoder.
+     * @param {Parameters<import('@casimir-gpu/three').ComputePass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three').ComputePass["record"]>[1]} [overrides] - Workgroups, constants, and queue settings.
+     * @returns {ReturnType<import('@casimir-gpu/three').ComputePass["record"]>} The supplied encoder.
      * @throws {Error} When the pass is not compiled.
      */
   record(encoder, overrides = {}) {
@@ -80,9 +80,9 @@ export class ComputePass {
   }
     /**
      * Records and submits one compute dispatch.
-     * @param {Record<string, number | string | boolean | null>} rendererOrEncoder - Renderer or command encoder.
+     * @param {Parameters<import('@casimir-gpu/three').ComputePass["dispatch"]>[0]} rendererOrEncoder - Renderer or command encoder.
      * @param {number[]} [workgroups] - Thread-group dimensions.
-     * @param {Record<string, number | string | boolean | null>} [overrides] - Dispatch overrides.
+     * @param {Parameters<import('@casimir-gpu/three').ComputePass["dispatch"]>[2]} [overrides] - Dispatch overrides.
      * @returns {boolean} Whether submission succeeded.
      */
   dispatch(rendererOrEncoder, workgroups = this.workgroups, overrides = {}) {

@@ -4,7 +4,7 @@ import { UpscalerPass, adapterFeatures } from './UpscalerPass.mjs';
 export class FSR3 extends UpscalerPass {
     /**
      * Creates an FSR 3 pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Upscaler identifier, mode, sharpness, and enabled state.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/vendor/FSR3').FSR3>[0]} [options] - Upscaler identifier, mode, sharpness, and enabled state.
      */
   constructor(options = {}) {
     super({ mode: 'quality', ...options }, 'FSR3');
@@ -12,14 +12,14 @@ export class FSR3 extends UpscalerPass {
   }
     /**
      * Tests adapter support for FSR 3 upscaling.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/FSR3').FSR3.isSupported>[0]} device - Graphics device.
      * @returns {boolean} Whether FSR 3 is available.
      */
   static isSupported(device) { return adapterFeatures(device).features.fsr3 === true; }
     /**
      * Reads upscale, frame-generation, and capability versions.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
-     * @returns {Record<string, number | string | boolean | null>} Version and frame-generation data.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/FSR3').FSR3.getSupportedVersions>[0]} device - Graphics device.
+     * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/vendor/FSR3').FSR3.getSupportedVersions>} Version and frame-generation data.
      */
   static getSupportedVersions(device) {
     const { features, vendor } = adapterFeatures(device);
@@ -42,8 +42,8 @@ export class FSR3 extends UpscalerPass {
   }
     /**
      * Compiles and validates FSR 3 state.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
-     * @param {Record<string, number | string | boolean | null>} [renderer] - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/FSR3').FSR3["compile"]>[0]} device - Graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/FSR3').FSR3["compile"]>[1]} [renderer] - Active renderer.
      * @throws {Error} When FSR 3 is unsupported.
      */
   compile(device, renderer) {

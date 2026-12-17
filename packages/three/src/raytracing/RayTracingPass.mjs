@@ -135,7 +135,7 @@ function isBufferOutput(value) {
 export class RayTracingPass {
     /**
      * Creates a ray-tracing pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Mode, dimensions, shader entries, output, constants, and acceleration-structure manager.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').RayTracingPass>[0]} [options] - Mode, dimensions, shader entries, output, constants, and acceleration-structure manager.
      */
   constructor(options = {}) {
     this.isRayTracingPass = true;
@@ -163,9 +163,9 @@ export class RayTracingPass {
 
     /**
      * Compiles ray-tracing or RayQuery pipelines and optional output storage.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [rendererOrCache=null] - Renderer or resource cache.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled pipeline state.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingPass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingPass["compile"]>[1]} [rendererOrCache=null] - Renderer or resource cache.
+     * @returns {ReturnType<import('@casimir-gpu/three').RayTracingPass["compile"]>} Compiled pipeline state.
      * @throws {Error} When pipeline creation fails.
      */
   async compile(device, rendererOrCache = null) {
@@ -234,7 +234,7 @@ export class RayTracingPass {
 
     /**
      * Native output texture or buffer.
-     * @type {Record<string, number | string | boolean | null>|null}
+     * @type {import('@casimir-gpu/gpu').TextureResource | import('@casimir-gpu/gpu').BufferResource | null}
      */
   get outputResource() {
     return this._outputResource();
@@ -242,8 +242,8 @@ export class RayTracingPass {
 
     /**
      * Records ray dispatch against the scene acceleration structure.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [context] - Scene and acceleration resources.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingPass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three').RayTracingPass["record"]>[1]} [context] - Scene and acceleration resources.
      * @returns {this} This pass.
      * @throws {Error} When compilation, TLAS, or output is unavailable.
      */

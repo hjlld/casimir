@@ -176,8 +176,8 @@ function deriveChannels(raw, gain, frameCount) {
 /**
  * Builds a deterministic viseme envelope from integer PCM or 32-bit float WAV data.
  * @param {ArrayBuffer|ArrayBufferView} input - RIFF/WAVE bytes.
- * @param {Record<string, number | string | boolean | null>} [options] - Analysis and playback settings.
- * @returns {Record<string, number | string | boolean | null>} Frame-aligned viseme envelope.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/exporters/AudioLipsync').buildVisemeEnvelopeFromWav>[1]} [options] - Analysis and playback settings.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/exporters/AudioLipsync').buildVisemeEnvelopeFromWav>} Frame-aligned viseme envelope.
  */
 export function buildVisemeEnvelopeFromWav(input, options = {}) {
   const bytes = asBytes(input);
@@ -214,9 +214,9 @@ export function buildVisemeEnvelopeFromWav(input, options = {}) {
 
 /**
  * Samples a linearly interpolated viseme pose.
- * @param {Record<string, number | string | boolean | null>} envelope - Viseme envelope.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/exporters/AudioLipsync').sampleVisemeWeights>[0]} envelope - Viseme envelope.
  * @param {number} timeSec - Playback time in seconds.
- * @returns {Record<string, number | string | boolean | null>} Named viseme weights.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/exporters/AudioLipsync').sampleVisemeWeights>} Named viseme weights.
  */
 export function sampleVisemeWeights(envelope, timeSec) {
   const empty = Object.fromEntries(VISEME_CHANNELS.map((name) => [name, 0]));

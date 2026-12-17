@@ -72,7 +72,7 @@ export declare class DXRReflectionPass {
 
   enabled: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `needsGBuffer`.
    */
 
   readonly needsGBuffer: true;
@@ -87,21 +87,21 @@ export declare class DXRReflectionPass {
 
   outputResource: TextureResource | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {DXRReflectionPassOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {DXRReflectionPassOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: DXRReflectionPassOptions);
   /**
    * Compiles the shader and pipeline resources required by DXRReflectionPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Resolves with the this result.
+   * @returns {Promise<this>}
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Records the record command through DXRReflectionPass.
+   * Encodes this pass into the command stream through DXRReflectionPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Input accepted by this operation.
+   * @param {PassRecordContext} [context] - Value supplied for `context`.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

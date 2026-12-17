@@ -2,6 +2,8 @@ let boundRenderer = null;
 let published = {};
 let revision = 0;
 
+/** @typedef {{ getGraphicsSettings?: () => import('@casimir-gpu/sdk').RuntimeHealth['settings'] }} RuntimeHost */
+
 function snapshot(value, seen = new WeakSet()) {
   if (value === null || ['string', 'boolean'].includes(typeof value)) return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -70,9 +72,9 @@ function publishGlobal(health) {
 
 /**
  * Publishes immutable runtime health metadata and an optional bound renderer.
- * @param {Record<string, number | string | boolean | null>} [input] - Health fields and optional renderer.
- * @param {Record<string, number | string | boolean | null>|null} [host=null] - Native host bridge.
- * @returns {Record<string, number | string | boolean | null>} Frozen runtime-health snapshot.
+ * @param {import('@casimir-gpu/sdk').RuntimeHealthInput} [input] - Health fields and optional renderer.
+ * @param {RuntimeHost | null} [host=null] - Native host bridge.
+ * @returns {import('@casimir-gpu/sdk').RuntimeHealth} Frozen runtime-health snapshot.
  * @throws {TypeError} When input is not an object.
  */
 export function publishRuntimeHealth(input = {}, host = null) {
@@ -91,8 +93,8 @@ export function publishRuntimeHealth(input = {}, host = null) {
 
 /**
  * Builds and publishes a fresh runtime-health snapshot.
- * @param {Record<string, number | string | boolean | null>|null} [host=null] - Native host bridge.
- * @returns {Record<string, number | string | boolean | null>} Frozen runtime-health snapshot.
+ * @param {RuntimeHost | null} [host=null] - Native host bridge.
+ * @returns {import('@casimir-gpu/sdk').RuntimeHealth} Frozen runtime-health snapshot.
  */
 export function getRuntimeHealth(host = null) {
   return publishGlobal(build(host));

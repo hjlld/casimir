@@ -95,7 +95,7 @@ function finitePose(buffer, offset) {
 export class PhysicsWorld {
     /**
      * Creates a physics world.
-     * @param {Record<string, number | string | boolean | null>} [options] - Physics factory, world instance, and capacity settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld>[0]} [options] - Physics factory, world instance, and capacity settings.
      */
   constructor(options = {}) {
     this._physics = options.physics || requestPhysics();
@@ -111,7 +111,7 @@ export class PhysicsWorld {
 
     /**
      * Lower-level Jolt world.
-     * @type {Record<string, number | string | boolean | null>}
+     * @type {import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["world"]}
      */
   get world() { return this._world; }
     /**
@@ -121,7 +121,7 @@ export class PhysicsWorld {
   get isNative() { return this._world.isNative === true; }
     /**
      * Live body records.
-     * @type {Record<string, number | string | boolean | null>[]}
+     * @type {import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["bodies"]}
      */
   get bodies() { return Array.from(this._bodies.values()); }
     /**
@@ -132,9 +132,9 @@ export class PhysicsWorld {
 
     /**
      * Adds a physics body for an object.
-     * @param {Record<string, number | string | boolean | null>} object3d - Body transform and render object.
-     * @param {Record<string, number | string | boolean | null>} [options] - Motion, shape, mass, friction, damping, and sensor settings.
-     * @returns {Record<string, number | string | boolean | null>} Owned body record.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["addBody"]>[0]} object3d - Body transform and render object.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["addBody"]>[1]} [options] - Motion, shape, mass, friction, damping, and sensor settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["addBody"]>} Owned body record.
      * @throws {TypeError} When no object is supplied.
      */
   addBody(object3d, options = {}) {
@@ -172,7 +172,7 @@ export class PhysicsWorld {
 
     /**
      * Removes a body and its collision shape.
-     * @param {Record<string, number | string | boolean | null>|number} entry - Body record, body, or identifier.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["removeBody"]>[0]} entry - Body record, body, or identifier.
      * @returns {boolean} Whether a body was removed.
      */
   removeBody(entry) {
@@ -198,8 +198,8 @@ export class PhysicsWorld {
 
     /**
      * Adds a constraint between bound bodies.
-     * @param {Record<string, number | string | boolean | null>} [description] - Type, bodies, anchors, axes, limits, and motor settings.
-     * @returns {Record<string, number | string | boolean | null>} Constraint handle.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["addConstraint"]>[0]} [description] - Type, bodies, anchors, axes, limits, and motor settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["addConstraint"]>} Constraint handle.
      * @throws {TypeError} When bodyB is not bound.
      */
   addConstraint(description = {}) {
@@ -238,7 +238,7 @@ export class PhysicsWorld {
 
     /**
      * Removes a constraint.
-     * @param {Record<string, number | string | boolean | null>|number} handle - Constraint handle or identifier.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["removeConstraint"]>[0]} handle - Constraint handle or identifier.
      * @returns {boolean} Whether a constraint was removed.
      */
   removeConstraint(handle) {
@@ -251,9 +251,9 @@ export class PhysicsWorld {
 
     /**
      * Creates a virtual character controller for an object.
-     * @param {Record<string, number | string | boolean | null>} object3d - Render object to move.
-     * @param {Record<string, number | string | boolean | null>} [description] - Capsule dimensions, mass, slope, strength, and step settings.
-     * @returns {Record<string, number | string | boolean | null>} Character handle.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["createCharacter"]>[0]} object3d - Render object to move.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["createCharacter"]>[1]} [description] - Capsule dimensions, mass, slope, strength, and step settings.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["createCharacter"]>} Character handle.
      * @throws {TypeError} When no object is supplied.
      */
   createCharacter(object3d, description = {}) {
@@ -276,10 +276,10 @@ export class PhysicsWorld {
 
     /**
      * Advances a character and updates its object transform.
-     * @param {Record<string, number | string | boolean | null>} handle - Character handle.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["updateCharacter"]>[0]} handle - Character handle.
      * @param {number} deltaSeconds - Time step.
      * @param {number[]} [velocity] - Desired velocity.
-     * @returns {Record<string, number | string | boolean | null>|null} Updated movement state.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["updateCharacter"]>} Updated movement state.
      */
   updateCharacter(handle, deltaSeconds, velocity = [0, 0, 0]) {
     this._assertAlive();
@@ -298,8 +298,8 @@ export class PhysicsWorld {
 
     /**
      * Subscribes to contact events.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} callback - Receives each contact record.
-     * @returns {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} Unsubscribe callback.
+     * @param {Parameters<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["onContact"]>[0]} callback - Receives each contact record.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["onContact"]>} Unsubscribe callback.
      * @throws {TypeError} When callback is not a function.
      */
   onContact(callback) {
@@ -336,7 +336,7 @@ export class PhysicsWorld {
      * @param {number[]} origin - Ray origin.
      * @param {number[]} direction - Ray direction.
      * @param {number} [maxDistance=Infinity] - Query distance.
-     * @returns {Record<string, number | string | boolean | null>|null} Closest hit or null.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["raycast"]>} Closest hit or null.
      */
   raycast(origin, direction, maxDistance = Infinity) {
     if (this._disposed) return null;
@@ -369,7 +369,7 @@ export class PhysicsWorld {
      * Steps simulation and synchronizes moved objects.
      * @param {number} deltaSeconds - Non-negative time step.
      * @param {number} [collisionSteps=1] - Collision substeps.
-     * @returns {Record<string, number | string | boolean | null>} Step, synchronization, and contact statistics.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["step"]>} Step, synchronization, and contact statistics.
      * @throws {RangeError} When the time step is invalid.
      */
   step(deltaSeconds, collisionSteps = 1) {

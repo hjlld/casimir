@@ -9,21 +9,14 @@ export const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
  */
 export const CANVAS_DEPTH_FALLBACK = 0xFFFFFF02;
 
-/**
- * Returns the native GPU host when it is available.
- * @returns {Record<string, number | string | boolean | null>|null} Native GPU object or null.
- */
+
 export function getRawGpu() {
   if (typeof globalThis === 'undefined') return null;
   const c = globalThis.casimir || globalThis.chromeUnlimited;
   return c && c.gpu ? c.gpu : null;
 }
 
-/**
- * Converts a resource or numeric handle to its numeric handle.
- * @param {Record<string, number | string | boolean | null>|number} res - Resource or handle.
- * @returns {number} Unsigned numeric handle, or zero when invalid.
- */
+
 export function unwrap(res) {
   if (res && typeof res === 'object' && typeof res.handle === 'number') {
     return res.handle;
@@ -110,13 +103,7 @@ export function normalizeStencilOp(value, fallback = 'keep') {
   return names[String(value ?? fallback).toLowerCase()] ?? 1;
 }
 
-/**
- * Creates a resource facade with one-time destruction.
- * @param {Record<string, number | string | boolean | null>|null} raw - Native resource owner.
- * @param {string} kind - Resource kind.
- * @param {number} handle - Native handle.
- * @returns {Record<string, number | string | boolean | null>} Facade with handle, kind, and destroy().
- */
+
 export function makeResource(raw, kind, handle) {
   let destroyed = false;
   return {
@@ -130,12 +117,7 @@ export function makeResource(raw, kind, handle) {
   };
 }
 
-/**
- * Creates a hardware recorder facade with audio, texture, finish, and statistics methods.
- * @param {Record<string, number | string | boolean | null>|null} raw - Native recorder owner.
- * @param {number} handle - Recorder handle.
- * @returns {Record<string, number | string | boolean | null>} Recorder facade.
- */
+
 export function makeHardwareRecorder(raw, handle) {
   const resource = makeResource(raw, 'recorder', handle);
   let audioTrackCount = 0;

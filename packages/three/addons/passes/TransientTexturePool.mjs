@@ -7,8 +7,8 @@ function keyOf(handle) {
 export class TransientTexturePool {
     /**
      * Creates a pool.
-     * @param {Record<string, number | string | boolean | null>} device - GPU device that allocates transient textures.
-     * @param {Record<string, number | string | boolean | null>} [options] - Default texture descriptor fields.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool>[0]} device - GPU device that allocates transient textures.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool>[1]} [options] - Default texture descriptor fields.
      * @throws {TypeError} When the device cannot create transient textures.
      */
   constructor(device, options = {}) {
@@ -20,8 +20,8 @@ export class TransientTexturePool {
     /**
      * Allocates a named transient texture.
      * @param {string} name - Unique texture name.
-     * @param {Record<string, number | string | boolean | null>} [descriptor] - Size, format, usage, and lifetime overrides.
-     * @returns {Record<string, number | string | boolean | null>} Transient texture resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["create"]>[1]} [descriptor] - Size, format, usage, and lifetime overrides.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["create"]>} Transient texture resource.
      * @throws {Error} When disposed, duplicated, or allocation fails.
      * @throws {RangeError} When descriptor dimensions are invalid.
      */
@@ -47,14 +47,14 @@ export class TransientTexturePool {
     /**
      * Registers and allocates a transient texture.
      * @param {string} name - Unique texture name.
-     * @param {Record<string, number | string | boolean | null>} descriptor - Texture descriptor.
-     * @returns {Record<string, number | string | boolean | null>} Transient texture resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["register"]>[1]} descriptor - Texture descriptor.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["register"]>} Transient texture resource.
      */
   register(name, descriptor) { return this.create(name, descriptor); }
     /**
      * Resolves a name or handle to a texture resource.
-     * @param {string|Record<string, number | string | boolean | null>} handle - Texture name or resource.
-     * @returns {Record<string, number | string | boolean | null>} Texture resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["resolve"]>[0]} handle - Texture name or resource.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["resolve"]>} Texture resource.
      * @throws {RangeError} When the texture is unknown.
      */
   resolve(handle) {
@@ -66,15 +66,15 @@ export class TransientTexturePool {
   }
     /**
      * Returns a pool entry.
-     * @param {string|Record<string, number | string | boolean | null>} name - Texture reference.
-     * @returns {Record<string, number | string | boolean | null>|null} Pool entry or null.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["get"]>[0]} name - Texture reference.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["get"]>} Pool entry or null.
      */
   get(name) { return this.textures.get(keyOf(name)) || null; }
     /**
      * Acquires a texture for a command stream.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {string|Record<string, number | string | boolean | null>} handle - Texture reference.
-     * @returns {Record<string, number | string | boolean | null>} Acquired texture resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["acquire"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["acquire"]>[1]} handle - Texture reference.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["acquire"]>} Acquired texture resource.
      * @throws {RangeError} When the texture is unknown.
      * @throws {Error} When it is already acquired.
      */
@@ -89,9 +89,9 @@ export class TransientTexturePool {
   }
     /**
      * Releases an acquired texture.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {string|Record<string, number | string | boolean | null>} handle - Texture reference.
-     * @returns {Record<string, number | string | boolean | null>} Released texture resource.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["release"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["release"]>[1]} handle - Texture reference.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["release"]>} Released texture resource.
      * @throws {Error} When the texture is not acquired.
      */
   release(encoder, handle) {
@@ -105,7 +105,7 @@ export class TransientTexturePool {
   }
     /**
      * Returns allocation, reuse, memory, and active-resource statistics.
-     * @returns {Record<string, number | string | boolean | null>} Pool statistics.
+     * @returns {ReturnType<import('@casimir-gpu/three/addons/passes/TransientTexturePool').TransientTexturePool["getStats"]>} Pool statistics.
      */
   getStats() {
     const memory = this.device.getMemoryStats?.() || {};

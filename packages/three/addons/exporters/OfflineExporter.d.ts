@@ -10,17 +10,17 @@ export interface OfflineExporterPhysics {
 }
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface OfflineAudioTrack {
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `uri`.
    */
 
   uri?: string;
   /**
-   * Text associated with the owning declaration.
+   * Authorized casimir-asset URI identifying the source asset.
    */
 
   assetUri?: string;
@@ -30,19 +30,19 @@ export interface OfflineAudioTrack {
 
   startSec?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Linear playback volume multiplier.
    */
 
   volume?: number;
   /**
-   * Boolean state for the owning declaration.
+   * Whether playback restarts after the final frame.
    */
 
   loop?: boolean;
 }
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface OfflineExportStep {
@@ -57,24 +57,24 @@ export interface OfflineExportStep {
 
   readonly timeSec: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `dt`.
    */
 
   readonly dt: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of frames written successfully to the output.
    */
 
   readonly recordedFrames: number;
 }
 
 /**
- * Result returned by this operation.
+ * Value returned by this operation.
  */
 
 export interface OfflineExportResult extends RecorderStats {
   /**
-   * Text associated with the owning declaration.
+   * Authorized destination path for the exported video.
    */
 
   readonly outputPath: string;
@@ -94,22 +94,22 @@ export interface OfflineExportResult extends RecorderStats {
 
   readonly fps: number;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `codec`.
    */
 
   readonly codec: 'h264' | 'hevc' | 'hevc-10bit';
   /**
-   * Numeric value stored by the owning declaration.
+   * Total number of frames requested for the export or measurement.
    */
 
   readonly totalFrames: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Frames rendered before recorded output begins.
    */
 
   readonly warmupFrames: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of frames written successfully to the output.
    */
 
   readonly recordedFrames: number;
@@ -124,32 +124,32 @@ export interface OfflineExportResult extends RecorderStats {
 
   readonly elapsedWallMs: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `effectiveExportFps`.
    */
 
   readonly effectiveExportFps: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of page animation callbacks suppressed while exporting.
    */
 
   readonly rafCallbacksSuppressed: number;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the progress overlay was displayed during export.
    */
 
   readonly overlayShown: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the user cancelled the active operation.
    */
 
   readonly cancelled: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `recorderStats`.
    */
 
   readonly recorderStats: RecorderStats;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `gpuError`.
    */
 
   readonly gpuError: { readonly seq: number; readonly message?: string };
@@ -176,47 +176,47 @@ export interface OfflineExporterOptions {
 
   fps?: number;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `codec`.
    */
 
   codec?: 'h264' | 'hevc' | 'hevc-10bit' | 'hevc10';
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `bitrateMbps`.
    */
 
   bitrateMbps?: number;
   /**
-   * Text associated with the owning declaration.
+   * Authorized destination path for the exported video.
    */
 
   outputPath?: string;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `outputUri`.
    */
 
   outputUri?: string;
   /**
-   * Numeric value stored by the owning declaration.
+   * Frames rendered before recorded output begins.
    */
 
   warmupFrames?: number;
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `audioTracks`.
    */
 
   audioTracks?: readonly OfflineAudioTrack[];
   /**
-   * Value stored by the owning declaration.
+   * Current value of `audioTrack`.
    */
 
   audioTrack?: OfflineAudioTrack;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `physicsWorld`.
    */
 
   physicsWorld?: OfflineExporterPhysics;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `onStep`.
    */
 
   onStep?: (step: {
@@ -226,7 +226,7 @@ export interface OfflineExporterOptions {
     isWarmup: boolean;
   }) => void;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `gpu`.
    */
 
   gpu?: NativeGpuDevice;
@@ -236,17 +236,17 @@ export interface OfflineExporterOptions {
 
   device?: NativeGpuDevice;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `overlayTitle`.
    */
 
   overlayTitle?: string;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `showProgressOverlay`.
    */
 
   showProgressOverlay?: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `pausePageRaf`.
    */
 
   pausePageRaf?: boolean;
@@ -258,12 +258,12 @@ export interface OfflineExporterOptions {
 
 export interface OfflineRenderRangeOptions {
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `frames`.
    */
 
   frames?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Total number of frames requested for the export or measurement.
    */
 
   totalFrames?: number;
@@ -273,7 +273,7 @@ export interface OfflineRenderRangeOptions {
 
   durationSec?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `onProgress`.
    */
 
   onProgress?: (progress: {
@@ -284,12 +284,12 @@ export interface OfflineRenderRangeOptions {
 }
 
 /**
- * Related data structure.
+ * Whether this facade is backed by the native implementation.
  */
 
 export interface OfflineRecordTargetRenderer {
   /**
-   * Boolean option for the owning declaration.
+   * Whether this facade is backed by the native implementation.
    */
 
   readonly isNative?: boolean;
@@ -304,18 +304,18 @@ export interface OfflineRecordTargetRenderer {
 
   readonly height: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Device-pixel ratio applied to the renderer drawing buffer.
    */
 
   readonly pixelRatio?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Scale factor applied to internal render dimensions.
    */
 
   readonly renderScale?: number;
   /**
    * Sets the pixel ratio represented by this OfflineRecordTargetRenderer.
-   * @param {number} ratio - Numeric input accepted by this operation.
+   * @param {number} ratio - Value supplied for `ratio`.
    * @returns {this} Returns this instance for method chaining.
    */
   setPixelRatio?(ratio: number): this;
@@ -346,16 +346,16 @@ export interface OfflineRecordTargetRenderer {
   getRecordTarget(): { readonly handle: number } | null;
   /**
    * Performs the operation declared by this signature.
-   * @param {Scene} scene - Input accepted by this operation.
-   * @param {Camera} camera - Input accepted by this operation.
+   * @param {Scene} scene - Value supplied for `scene`.
+   * @param {Camera} camera - Value supplied for `camera`.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
   /**
    * Returns the y for OfflineRecordTargetRenderer.
-   * @param {Scene} [scene] - Input accepted by this operation.
-   * @returns {Promise<boolean>} Resolves with the boolean result.
+   * @param {Scene} [scene] - Value supplied for `scene`.
+   * @returns {Promise<boolean>}
    */
   ready?(scene?: Scene): Promise<boolean>;
 }
@@ -366,11 +366,11 @@ export interface OfflineRecordTargetRenderer {
 
 export class OfflineExporter {
   /**
-   * Initializes a new instance with the supplied configuration.
+   * Creates an instance configured by the supplied values.
    * @param {OfflineRecordTargetRenderer} renderer - Casimir renderer associated with the operation.
-   * @param {Scene} scene - Input accepted by this operation.
-   * @param {Camera} camera - Input accepted by this operation.
-   * @param {OfflineExporterOptions} options - Options controlling this operation.
+   * @param {Scene} scene - Value supplied for `scene`.
+   * @param {Camera} camera - Value supplied for `camera`.
+   * @param {OfflineExporterOptions} options - Configuration values for this operation.
    */
   constructor(
     renderer: OfflineRecordTargetRenderer,
@@ -394,32 +394,32 @@ export class OfflineExporter {
 
   readonly fps: number;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `codec`.
    */
 
   readonly codec: 'h264' | 'hevc' | 'hevc-10bit';
   /**
-   * Text associated with the owning declaration.
+   * Authorized destination path for the exported video.
    */
 
   readonly outputPath: string;
   /**
-   * Boolean option for the owning declaration.
+   * Whether this facade is backed by the native implementation.
    */
 
   readonly isNative: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `recorderStats`.
    */
 
   readonly recorderStats: Readonly<RecorderStats>;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the user cancelled the active operation.
    */
 
   readonly cancelled: boolean;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of page animation callbacks suppressed while exporting.
    */
 
   readonly rafCallbacksSuppressed: number;
@@ -434,40 +434,40 @@ export class OfflineExporter {
 
   timeSec: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of frames written successfully to the output.
    */
 
   recordedFrames: number;
   /**
    * Performs the operation declared by this signature.
-   * @returns {Promise<this>} Resolves with the this result.
+   * @returns {Promise<this>}
    */
   start(): Promise<this>;
   /**
    * Updates frame on OfflineExporter.
-   * @param {number} [dt] - Numeric input accepted by this operation.
-   * @returns {OfflineExportStep} Returns the OfflineExportStep value produced by the member.
+   * @param {number} [dt] - Value supplied for `dt`.
+   * @returns {OfflineExportStep}
    */
   stepFrame(dt?: number): OfflineExportStep;
   /**
    * Performs the operation declared by this signature.
-   * @returns {Promise<RecorderStats & { gpuError: { seq: number } }>} Resolves with the RecorderStats & { gpuError: { seq: number } } result.
+   * @returns {Promise<RecorderStats & { gpuError: { seq: number } }>}
    */
   finish(): Promise<RecorderStats & { gpuError: { seq: number } }>;
   /**
    * Performs the operation declared by this signature.
-   * @param {OfflineRenderRangeOptions} [options] - Options controlling this operation.
-   * @returns {Promise<OfflineExportResult>} Resolves with the OfflineExportResult result.
+   * @param {OfflineRenderRangeOptions} [options] - Configuration values for this operation.
+   * @returns {Promise<OfflineExportResult>}
    */
   renderRange(options?: OfflineRenderRangeOptions): Promise<OfflineExportResult>;
   /**
-   * Returns the boolean result of this operation.
-   * @returns {Promise<void>} Resolves with the void result.
+   * Aborts an active recording session and restores the renderer and camera state.
+   * @returns {Promise<void>}
    */
   cancel(): Promise<void>;
   /**
    * Releases native resources held by this OfflineExporter.
-   * @returns {Promise<void>} Resolves with the void result.
+   * @returns {Promise<void>}
    */
   dispose(): Promise<void>;
 }

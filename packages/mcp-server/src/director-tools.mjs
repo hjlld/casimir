@@ -57,9 +57,9 @@ const DIRECTOR_METHODS = Object.freeze({
 /**
  * Invokes a Director tool against the page stage.
  * @param {string} name - Tool name.
- * @param {Record<string, number | string | boolean | null>} [args] - Tool arguments.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').invokeDirectorTool>[1]} [args] - Tool arguments.
  * @param {CdpClient} [client] - Browser automation client.
- * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response containing the JSON result.
+ * @returns {ReturnType<typeof import('@casimir-gpu/mcp').invokeDirectorTool>} Tool response containing the JSON result.
  * @throws {Error} When the tool is unknown or the stage is unavailable.
  */
 export async function invokeDirectorTool(name, args = {}, client = getCdpClient()) {

@@ -19,7 +19,7 @@ function formatElapsed(milliseconds) {
 export class OfflineExportUi {
     /**
      * Creates the progress UI.
-     * @param {Record<string, number | string | boolean | null>} [options] - Title, overlay, and animation-frame suppression settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/exporters/OfflineExportUi').OfflineExportUi>[0]} [options] - Title, overlay, and animation-frame suppression settings.
      */
   constructor(options = {}) {
     this.title = String(options.title || DEFAULT_TITLE);

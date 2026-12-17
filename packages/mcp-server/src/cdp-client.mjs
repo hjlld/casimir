@@ -2,7 +2,7 @@
 export class CdpClient {
     /**
      * Creates a client.
-     * @param {Record<string, number | string | boolean | null>} [options] - Host, port, page URL match, and request timeout.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/mcp').CdpClient>[0]} [options] - Host, port, page URL match, and request timeout.
      */
   constructor(options = {}) {
     this.port = Number(options.port ?? process.env.CASIMIR_CDP_PORT ?? 9222);
@@ -56,8 +56,8 @@ export class CdpClient {
     /**
      * Sends a protocol command.
      * @param {string} method - CDP method name.
-     * @param {Record<string, number | string | boolean | null>} [params] - Method parameters.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Command result.
+     * @param {Parameters<import('@casimir-gpu/mcp').CdpClient["send"]>[1]} [params] - Method parameters.
+     * @returns {ReturnType<import('@casimir-gpu/mcp').CdpClient["send"]>} Command result.
      * @throws {Error} When disconnected, timed out, or rejected by the page.
      */
   send(method, params = {}) {
@@ -78,7 +78,7 @@ export class CdpClient {
     /**
      * Evaluates an async-capable function in the page.
      * @param {string} expression - Function source.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} [args] - Serializable call arguments.
+     * @param {Parameters<import('@casimir-gpu/mcp').CdpClient["evaluate"]>[1]} [args] - Serializable call arguments.
      * @returns {Promise<*>} Evaluated value.
      * @throws {Error} When page evaluation fails.
      */
@@ -126,7 +126,7 @@ export class CdpClient {
 let defaultClient = null;
 /**
  * Returns the shared client, replacing it when options are supplied.
- * @param {Record<string, number | string | boolean | null>} [options] - Client connection options.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').getCdpClient>[0]} [options] - Client connection options.
  * @returns {CdpClient} Active client.
  */
 export function getCdpClient(options = {}) {

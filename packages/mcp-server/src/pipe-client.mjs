@@ -9,10 +9,10 @@ export const DEFAULT_PIPE_PATH =
 
 /**
  * Sends one JSON request to the Casimir control pipe.
- * @param {Record<string, number | string | boolean | null>} payload - Request object.
+ * @param {Parameters<typeof import('@casimir-gpu/mcp').callCasimirPipe>[0]} payload - Request object.
  * @param {number} [timeoutMs=15000] - Timeout in milliseconds.
  * @param {string} [pipePath] - Named-pipe path.
- * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed response.
+ * @returns {ReturnType<typeof import('@casimir-gpu/mcp').callCasimirPipe>} Parsed response.
  * @throws {Error} When connecting, parsing, or waiting fails.
  */
 export function callCasimirPipe(

@@ -4,6 +4,9 @@ import {
 } from './constants.mjs';
 import { Quaternion, Vector2, Vector3, Vector4 } from './math.mjs';
 
+/** @typedef {{ name?: string; duration?: number; tracks?: Array<{ name: string; times: number[]; values: number[]; interpolation?: number }> }} SerializedAnimationClip */
+/** @typedef {{ name: string; vertices: number[] }} MorphTargetSample */
+
 /** Timed keyframes with interpolation data for one property. */
 export class KeyframeTrack {
     /**
@@ -80,7 +83,7 @@ export class NumberKeyframeTrack extends KeyframeTrack {
      * Creates Keyframe track containing scalar number values.
      * @param {string} n - Property or track name.
      * @param {number[]} t - Keyframe times or parameter.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} v - Vector or scalar value.
+     * @param {number[]} v - Vector or scalar value.
      * @param {number} i - Vertex or sample index.
      */
   constructor(n, t, v, i) {
@@ -115,7 +118,7 @@ export class QuaternionKeyframeTrack extends KeyframeTrack {
      * Creates Keyframe track containing normalized quaternion values.
      * @param {string} n - Property or track name.
      * @param {number[]} t - Keyframe times or parameter.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} v - Vector or scalar value.
+     * @param {number[]} v - Vector or scalar value.
      * @param {number} i - Vertex or sample index.
      */
   constructor(n,t,v,i){super(n,t,v,i);this.ValueTypeName='quaternion';}
@@ -132,7 +135,7 @@ export class BooleanKeyframeTrack extends KeyframeTrack {
      * Creates Keyframe track containing boolean values.
      * @param {string} n - Property or track name.
      * @param {number[]} t - Keyframe times or parameter.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} v - Vector or scalar value.
+     * @param {boolean[]} v - Vector or scalar value.
      * @param {number} i - Vertex or sample index.
      */
   constructor(n, t, v, i) {
@@ -146,7 +149,7 @@ export class StringKeyframeTrack extends KeyframeTrack {
      * Creates Keyframe track containing string values.
      * @param {string} n - Property or track name.
      * @param {number[]} t - Keyframe times or parameter.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} v - Vector or scalar value.
+     * @param {string[]} v - Vector or scalar value.
      * @param {number} i - Vertex or sample index.
      */
   constructor(n,t,v,i){super(n,t,[],i);this.values=v;this.ValueTypeName='string';this.ValueBufferType=Array;}
@@ -226,40 +229,35 @@ export class AnimationClip {
   clone() { return new AnimationClip(this.name, this.duration, this.tracks.map((t) => t.clone())); }
     /**
      * Finds a clip by name.
-     * @param {AnimationClip[]|Record<string, number | string | boolean | null>[]} clips - Candidate clips.
+     * @param {AnimationClip[]} clips - Candidate clips.
      * @param {string} name - Name.
      * @returns {AnimationClip|undefined} Returns the selected animation clip, or undefined when absent.
      */
   static findByName(clips, name) { return clips.find((clip) => clip.name === name); }
     /**
      * Creates a clip from serialized animation data.
-     * @param {Record<string, number | string | boolean | null>} json - Serialized document data.
+     * @param {SerializedAnimationClip} json - Serialized document data.
      * @returns {AnimationClip} Returns the animation clip selected by this call.
      */
   static parse(json) { return new AnimationClip(json.name, json.duration, (json.tracks || []).map((t) => new KeyframeTrack(t.name, t.times, t.values, t.interpolation))); }
     /**
      * Creates a clip from a morph-target sequence.
      * @param {string} name - Name.
-     * @param {Record<string, number | string | boolean | null>[]} morphTargetSequence - Morph-target sequence.
+     * @param {MorphTargetSample[]} morphTargetSequence - Morph-target sequence.
      * @returns {AnimationClip|AnimationClip[]} Returns the animation clip or clips produced by this call.
      */
   static CreateFromMorphTargetSequence(name, morphTargetSequence) { return new AnimationClip(name, 0, []); }
     /**
      * Creates one clip for each morph-target sequence.
      * @param {string} name - Name.
-     * @param {AnimationClip[]|Record<string, number | string | boolean | null>[]} sequences - Morph-target sequences.
+     * @param {MorphTargetSample[][]} sequences - Morph-target sequences.
      * @returns {AnimationClip|AnimationClip[]} Returns the animation clip or clips produced by this call.
      */
   static CreateClipsFromMorphTargetSequences(name, sequences) { return sequences.map((s, i) => new AnimationClip(`${name}_${i}`, 0, [])); }
 }
 /** Resolves an animated path against a target object. */
 export class PropertyBinding {
-    /**
-     * Creates Resolves an animated path against a target object.
-     * @param {Object3D} rootNode - Property target root.
-     * @param {string} path - Property or resource path.
-     * @param {Record<string, number | string | boolean | null>} parsedPath - Parsed property path.
-     */
+
   constructor(rootNode, path, parsedPath) { this.rootNode = rootNode; this.path = path; this.parsedPath = parsedPath ?? parsePath(path); this.node = null; this.targetObject = null; }
     /**
      * Resolves the target node for this property path.
@@ -292,11 +290,7 @@ export class PropertyBinding {
      * @returns {Object3D} Returns the selected scene object.
      */
   static findNode(root, nodeName) { return root.getObjectByName?.(nodeName) ?? root; }
-    /**
-     * Parses a property track path.
-     * @param {string} trackName - Property track path.
-     * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
-     */
+
   static parseTrackName(trackName) { return parsePath(trackName); }
 }
 function parsePath(path) {
@@ -344,7 +338,7 @@ export class AnimationAction {
   }
     /**
      * Root object controlled by this action.
-     * @type {Record<string, number | string | boolean | null>}
+     * @type {import('@casimir-gpu/three').Object3D}
      */
   get root() { return this._localRoot ?? this._mixer.getRoot(); }
     /**
@@ -555,13 +549,7 @@ export class AnimationMixer extends EventDispatcher {
      */
   getAction() { return null; }
 }
-/**
- * Loader placeholder for animation clips.
- * @type {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void}
- */
+
 export const AnimationClipLoader = class {};
-/**
- * Loader placeholder for animation resources.
- * @type {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void}
- */
+
 export const AnimationLoader = class {};

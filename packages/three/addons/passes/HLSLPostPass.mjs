@@ -33,7 +33,7 @@ float4 UserPost(uint2 pixel, float2 uv, float4 inputColor) {
 export class HLSLPostPass extends PostPassBase {
     /**
      * Creates a custom post pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Uniform values, HLSL body, and inherited pass options.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/HLSLPostPass').HLSLPostPass>[0]} [options] - Uniform values, HLSL body, and inherited pass options.
      * @throws {TypeError} When a uniform name is invalid.
      * @throws {RangeError} When a vector uniform exceeds four components.
      */
@@ -65,8 +65,8 @@ export class HLSLPostPass extends PostPassBase {
   }
     /**
      * Compiles the generated shader and validates PostUniforms reflection.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/HLSLPostPass').HLSLPostPass["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/HLSLPostPass').HLSLPostPass["compile"]>[1]} [renderer=null] - Active renderer.
      * @returns {Promise<void>} Promise resolved when compiled.
      * @throws {Error} When reflection is missing or compilation fails.
      */

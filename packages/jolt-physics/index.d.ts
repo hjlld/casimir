@@ -72,22 +72,22 @@ export const GroundState: Readonly<{
 }>;
 
 /**
- * Related data structure.
+ * Native C structure size reported by the runtime ABI.
  */
 
 export interface PhysicsCapabilities {
   /**
-   * Numeric value stored by the owning declaration.
+   * Native C structure size reported by the runtime ABI.
    */
 
   readonly structSize: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `abiVersion`.
    */
 
   readonly abiVersion: number;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `joltVersion`.
    */
 
   readonly joltVersion: string;
@@ -97,7 +97,7 @@ export interface PhysicsCapabilities {
 
   readonly deterministic: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `avx2`.
    */
 
   readonly avx2: boolean;
@@ -107,7 +107,7 @@ export interface PhysicsCapabilities {
 
   readonly maxThreads: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `supportedShapes`.
    */
 
   readonly supportedShapes: number;
@@ -143,7 +143,7 @@ export interface WorldOptions {
 
   maxThreads?: number;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `gravity`.
    */
 
   gravity?: Vec3;
@@ -200,32 +200,32 @@ export interface ConstraintDescriptor {
 
   type: 0 | 1 | 2 | 3 | 4;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `bodyA`.
    */
 
   bodyA?: HandleId<BodyId> | 0;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `bodyB`.
    */
 
   bodyB: HandleId<BodyId>;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `pointA`.
    */
 
   pointA: Vec3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `pointB`.
    */
 
   pointB: Vec3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `axis`.
    */
 
   axis?: Vec3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `secondaryAxis`.
    */
 
   secondaryAxis?: Vec3;
@@ -240,7 +240,7 @@ export interface ConstraintDescriptor {
 
   limitMax?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Desired joint velocity used by the enabled motor.
    */
 
   targetVelocity?: number;
@@ -250,12 +250,12 @@ export interface ConstraintDescriptor {
 
   maxForce?: number;
   /**
-   * Boolean option for the owning declaration.
+   * Whether joint limits are enforced during simulation.
    */
 
   enableLimits?: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the joint motor drives toward targetVelocity.
    */
 
   enableMotor?: boolean;
@@ -271,7 +271,7 @@ export interface CharacterDescriptor {
 
   radius: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Half-height of the capsule segment in scene units.
    */
 
   halfHeight: number;
@@ -286,7 +286,7 @@ export interface CharacterDescriptor {
 
   maxSlopeAngleDeg?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Rigid-body mass in kilograms; zero denotes an immovable body.
    */
 
   mass?: number;
@@ -296,13 +296,13 @@ export interface CharacterDescriptor {
 
   maxStrength?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Maximum obstacle height the character may step over.
    */
 
   stepUpHeight?: number;
 }
 /**
- * Result returned by this operation.
+ * Value returned by this operation.
  */
 
 export interface CharacterState {
@@ -312,59 +312,59 @@ export interface CharacterState {
 
   readonly position: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `velocity`.
    */
 
   readonly velocity: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `groundNormal`.
    */
 
   readonly groundNormal: readonly [number, number, number];
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `groundState`.
    */
 
   readonly groundState: 0 | 1 | 2 | 3;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `groundBodyId`.
    */
 
   readonly groundBodyId: BodyId | 0;
 }
 /**
- * Related data structure.
+ * Whether the query found an intersection.
  */
 
 export interface ShapeCastHit {
   /**
-   * Boolean option for the owning declaration.
+   * Whether the query found an intersection.
    */
 
   readonly hit: boolean;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `bodyId`.
    */
 
   readonly bodyId: BodyId | 0;
   /**
-   * Numeric value stored by the owning declaration.
+   * Normalized distance to the first hit along the cast segment.
    */
 
   readonly fraction: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Hit position in world space as x, y, z components.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Surface normal at the intersection in world space.
    */
 
   readonly normal: readonly [number, number, number];
 }
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface ContactEvent {
@@ -374,33 +374,33 @@ export interface ContactEvent {
 
   readonly type: 1 | 2 | 3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `bodyA`.
    */
 
   readonly bodyA: BodyId;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `bodyB`.
    */
 
   readonly bodyB: BodyId;
   /**
-   * Numeric value stored by the owning declaration.
+   * Hit position in world space as x, y, z components.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Surface normal at the intersection in world space.
    */
 
   readonly normal: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Contact impulse magnitude applied during the simulation step.
    */
 
   readonly impulse: number;
 }
 /**
- * Result returned by this operation.
+ * Value returned by this operation.
  */
 
 export interface StepStats {
@@ -410,7 +410,7 @@ export interface StepStats {
 
   readonly activeCount: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `totalBodies`.
    */
 
   readonly totalBodies: number;
@@ -420,23 +420,23 @@ export interface StepStats {
 
   readonly stepMs: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `errorSeq`.
    */
 
   readonly errorSeq: number;
 }
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface RaycastScratch {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `origins`.
    */
 
   readonly origins: Float32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `directions`.
    */
 
   readonly directions: Float32Array;
@@ -446,12 +446,12 @@ export interface RaycastScratch {
 
   readonly maxDistances: Float32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `bodyIds`.
    */
 
   readonly bodyIds: Uint32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `hits`.
    */
 
   readonly hits: Float32Array;
@@ -468,7 +468,7 @@ export class ShapeHandle {
 
   readonly id: ShapeId | 0;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the owning resource has been destroyed and must no longer be used.
    */
 
   readonly destroyed: boolean;
@@ -489,7 +489,7 @@ export class BodyHandle {
 
   readonly id: BodyId | 0;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the owning resource has been destroyed and must no longer be used.
    */
 
   readonly destroyed: boolean;
@@ -510,7 +510,7 @@ export class ConstraintHandle {
 
   readonly id: ConstraintId | 0;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the owning resource has been destroyed and must no longer be used.
    */
 
   readonly destroyed: boolean;
@@ -531,7 +531,7 @@ export class CharacterHandle {
 
   readonly id: CharacterId | 0;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the owning resource has been destroyed and must no longer be used.
    */
 
   readonly destroyed: boolean;
@@ -553,12 +553,12 @@ export class JoltWorld {
 
   readonly id: WorldId | 0;
   /**
-   * Boolean option for the owning declaration.
+   * Whether this facade is backed by the native implementation.
    */
 
   readonly isNative: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the owning resource has been destroyed and must no longer be used.
    */
 
   readonly destroyed: boolean;
@@ -573,7 +573,7 @@ export class JoltWorld {
 
   readonly maxContactEvents: number;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `raycastScratch`.
    */
 
   readonly raycastScratch: RaycastScratch;
@@ -588,37 +588,37 @@ export class JoltWorld {
 
   readonly lastContactDroppedCount: number;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `lastStepStats`.
    */
 
   readonly lastStepStats: StepStats;
   /**
    * Creates a shape for JoltWorld.
    * @param {ShapeDescriptor} descriptor - Descriptor for the object or operation.
-   * @returns {ShapeHandle} Returns the ShapeHandle value produced by the member.
+   * @returns {ShapeHandle}
    */
   createShape(descriptor: ShapeDescriptor): ShapeHandle;
   /**
    * Releases native resources held by this JoltWorld.
-   * @param {HandleId<ShapeId>} shape - Input accepted by this operation.
+   * @param {HandleId<ShapeId>} shape - Value supplied for `shape`.
    * @returns {void} Completes without returning a value.
    */
   destroyShape(shape: HandleId<ShapeId>): void;
   /**
    * Creates a body for JoltWorld.
    * @param {BodyDescriptor} descriptor - Descriptor for the object or operation.
-   * @returns {BodyHandle} Returns the BodyHandle value produced by the member.
+   * @returns {BodyHandle}
    */
   createBody(descriptor: BodyDescriptor): BodyHandle;
   /**
    * Removes the identified item from this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input accepted by this operation.
+   * @param {HandleId<BodyId>} body - Value supplied for `body`.
    * @returns {void} Completes without returning a value.
    */
   removeBody(body: HandleId<BodyId>): void;
   /**
    * Sets the body transform represented by this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input accepted by this operation.
+   * @param {HandleId<BodyId>} body - Value supplied for `body`.
    * @param {Vec3} position - Position vector in the coordinate space documented by the owner.
    * @param {Quat} rotation - Rotation represented in the convention documented by the owner.
    * @param {boolean} [activate] - Whether activate is enabled for this operation.
@@ -627,35 +627,35 @@ export class JoltWorld {
   setBodyTransform(body: HandleId<BodyId>, position: Vec3, rotation: Quat, activate?: boolean): void;
   /**
    * Sets the body velocity represented by this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input accepted by this operation.
-   * @param {Vec3} linearVelocity - Input accepted by this operation.
-   * @param {Vec3} angularVelocity - Input accepted by this operation.
+   * @param {HandleId<BodyId>} body - Value supplied for `body`.
+   * @param {Vec3} linearVelocity - Value supplied for `linearVelocity`.
+   * @param {Vec3} angularVelocity - Value supplied for `angularVelocity`.
    * @returns {void} Completes without returning a value.
    */
   setBodyVelocity(body: HandleId<BodyId>, linearVelocity: Vec3, angularVelocity: Vec3): void;
   /**
    * Applies impulse to the values held by JoltWorld.
-   * @param {HandleId<BodyId>} body - Input accepted by this operation.
-   * @param {Vec3} impulse - Input accepted by this operation.
-   * @param {Vec3 | null} [worldPoint] - Selected input accepted by this operation.
+   * @param {HandleId<BodyId>} body - Value supplied for `body`.
+   * @param {Vec3} impulse - Value supplied for `impulse`.
+   * @param {Vec3 | null} [worldPoint] - Value supplied for `worldPoint`.
    * @returns {void} Completes without returning a value.
    */
   applyImpulse(body: HandleId<BodyId>, impulse: Vec3, worldPoint?: Vec3 | null): void;
   /**
    * Applies force to the values held by JoltWorld.
-   * @param {HandleId<BodyId>} body - Input accepted by this operation.
-   * @param {Vec3} force - Input accepted by this operation.
-   * @param {Vec3 | null} [worldPoint] - Selected input accepted by this operation.
+   * @param {HandleId<BodyId>} body - Value supplied for `body`.
+   * @param {Vec3} force - Value supplied for `force`.
+   * @param {Vec3 | null} [worldPoint] - Value supplied for `worldPoint`.
    * @returns {void} Completes without returning a value.
    */
   applyForce(body: HandleId<BodyId>, force: Vec3, worldPoint?: Vec3 | null): void;
   /**
    * Computes raycast batch results for JoltWorld.
-   * @param {Float32Array} origins - Input accepted by this operation.
-   * @param {Float32Array} directions - Input accepted by this operation.
-   * @param {Float32Array} maxDistances - max distances bound used by this operation. supplied to this operation.
-   * @param {Uint32Array | null} [outBodyIds] - Selected input accepted by this operation.
-   * @param {Float32Array | null} [outHits] - Selected input accepted by this operation.
+   * @param {Float32Array} origins - Value supplied for `origins`.
+   * @param {Float32Array} directions - Value supplied for `directions`.
+   * @param {Float32Array} maxDistances - max distances bound used by this operation.
+   * @param {Uint32Array | null} [outBodyIds] - Value supplied for `outBodyIds`.
+   * @param {Float32Array | null} [outHits] - Value supplied for `outHits`.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   raycastBatch(
@@ -671,63 +671,63 @@ export class JoltWorld {
   /**
    * Creates a constraint for JoltWorld.
    * @param {ConstraintDescriptor} descriptor - Descriptor for the object or operation.
-   * @returns {ConstraintHandle} Returns the ConstraintHandle value produced by the member.
+   * @returns {ConstraintHandle}
    */
   createConstraint(descriptor: ConstraintDescriptor): ConstraintHandle;
   /**
    * Removes the identified item from this JoltWorld.
-   * @param {HandleId<ConstraintId>} constraint - Input accepted by this operation.
+   * @param {HandleId<ConstraintId>} constraint - Value supplied for `constraint`.
    * @returns {void} Completes without returning a value.
    */
   removeConstraint(constraint: HandleId<ConstraintId>): void;
   /**
    * Removes and returns queued contact events records for JoltWorld.
-   * @returns {Readonly<{ count: number; droppedCount: number }>} Returns the Readonly<{ count: number; droppedCount: number }> value produced by the member.
+   * @returns {Readonly<{ count: number; droppedCount: number }>}
    */
   drainContactEvents(): Readonly<{ count: number; droppedCount: number }>;
   /**
    * Returns the contact event represented by this JoltWorld.
-   * @param {number} index - Zero-based position in the owning collection. supplied to this operation.
+   * @param {number} index - Zero-based position in the owning collection.
    * @returns {ContactEvent | null} Returns the ContactEvent value, or null when unavailable.
    */
   getContactEvent(index: number): ContactEvent | null;
   /**
    * Creates a character for JoltWorld.
    * @param {CharacterDescriptor} descriptor - Descriptor for the object or operation.
-   * @returns {CharacterHandle} Returns the CharacterHandle value produced by the member.
+   * @returns {CharacterHandle}
    */
   createCharacter(descriptor: CharacterDescriptor): CharacterHandle;
   /**
    * Updates the character state of this JoltWorld.
-   * @param {HandleId<CharacterId>} character - Input accepted by this operation.
+   * @param {HandleId<CharacterId>} character - Value supplied for `character`.
    * @param {number} fixedDeltaSeconds - Duration or time value in seconds.
-   * @param {Vec3} desiredVelocity - Input accepted by this operation.
+   * @param {Vec3} desiredVelocity - Value supplied for `desiredVelocity`.
    * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(character: HandleId<CharacterId>, fixedDeltaSeconds: number, desiredVelocity: Vec3): CharacterState | null;
   /**
    * Releases native resources held by this JoltWorld.
-   * @param {HandleId<CharacterId>} character - Input accepted by this operation.
+   * @param {HandleId<CharacterId>} character - Value supplied for `character`.
    * @returns {void} Completes without returning a value.
    */
   destroyCharacter(character: HandleId<CharacterId>): void;
   /**
    * Updates  on JoltWorld.
    * @param {number} fixedDeltaSeconds - Duration or time value in seconds.
-   * @param {number} [collisionSteps] - Numeric input accepted by this operation.
-   * @returns {StepStats} Returns the StepStats value produced by the member.
+   * @param {number} [collisionSteps] - Value supplied for `collisionSteps`.
+   * @returns {StepStats}
    */
   step(fixedDeltaSeconds: number, collisionSteps?: number): StepStats;
   /**
    * Returns the active transforms for JoltWorld.
-   * @param {Uint32Array} bodyIds - Input accepted by this operation.
-   * @param {Float32Array} transforms - transforms time in milliseconds. supplied to this operation.
+   * @param {Uint32Array} bodyIds - Value supplied for `bodyIds`.
+   * @param {Float32Array} transforms - transforms time in milliseconds.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   readActiveTransforms(bodyIds: Uint32Array, transforms: Float32Array): number;
   /**
    * Returns the last error represented by this JoltWorld.
-   * @returns {Readonly<{ seq: number; message: string }>} Returns the Readonly<{ seq: number; message: string }> value produced by the member.
+   * @returns {Readonly<{ seq: number; message: string }>}
    */
   getLastError(): Readonly<{ seq: number; message: string }>;
   /**
@@ -742,24 +742,24 @@ export class JoltWorld {
 
 export class JoltPhysics {
   /**
-   * Boolean option for the owning declaration.
+   * Whether this facade is backed by the native implementation.
    */
 
   readonly isNative: boolean;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `capabilities`.
    */
 
   readonly capabilities: PhysicsCapabilities | null;
   /**
    * Creates a world for JoltPhysics.
-   * @param {WorldOptions} [options] - Options controlling this operation.
-   * @returns {JoltWorld} Returns the JoltWorld value produced by the member.
+   * @param {WorldOptions} [options] - Configuration values for this operation.
+   * @returns {JoltWorld}
    */
   createWorld(options?: WorldOptions): JoltWorld;
   /**
    * Returns the last error represented by this JoltPhysics.
-   * @returns {Readonly<{ seq: number; message: string }>} Returns the Readonly<{ seq: number; message: string }> value produced by the member.
+   * @returns {Readonly<{ seq: number; message: string }>}
    */
   getLastError(): Readonly<{ seq: number; message: string }>;
 }

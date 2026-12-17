@@ -118,8 +118,8 @@ function encodeTyped(bytes, variable, value) {
 export class CBufferPacker {
     /**
      * Creates a packer for one reflected constant buffer.
-     * @param {Record<string, number | string | boolean | null>} reflection - Shader reflection data.
-     * @param {Record<string, number | string | boolean | null>} [options] - Buffer name, bind point, and alignment.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/gpu').CBufferPacker>[0]} reflection - Shader reflection data.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/gpu').CBufferPacker>[1]} [options] - Buffer name, bind point, and alignment.
      * @throws {TypeError} When reflection is unsuccessful or invalid.
      * @throws {RangeError} When the buffer or alignment is invalid.
      */
@@ -144,7 +144,7 @@ export class CBufferPacker {
 
     /**
      * Reflected variable descriptions in declaration order.
-     * @type {ReadonlyArray<Record<string, number | string | boolean | null>>}
+     * @type {import('@casimir-gpu/gpu').CBufferPacker["variables"]}
      */
   get variables() {
     return Object.freeze([...this._vars.values()]);
@@ -153,7 +153,7 @@ export class CBufferPacker {
     /**
      * Encodes one reflected variable.
      * @param {string} name - Variable name.
-     * @param {number|Array|ArrayBuffer|ArrayBufferView|Record<string, number | string | boolean | null>} value - Value to encode.
+     * @param {Parameters<import('@casimir-gpu/gpu').CBufferPacker["set"]>[1]} value - Value to encode.
      * @returns {this} This packer.
      * @throws {RangeError} When the variable is unknown or the value is too large.
      */
@@ -182,8 +182,8 @@ export class CBufferPacker {
 
     /**
      * Uploads packed bytes to a GPU buffer.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|number} gpuBuffer - Destination buffer or handle.
+     * @param {Parameters<import('@casimir-gpu/gpu').CBufferPacker["writeToBuffer"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/gpu').CBufferPacker["writeToBuffer"]>[1]} gpuBuffer - Destination buffer or handle.
      * @param {number} [dstOffset=0] - Destination byte offset.
      * @returns {boolean} Whether the upload succeeded.
      * @throws {TypeError} When the device cannot write buffers.

@@ -36,8 +36,8 @@ export class MetalFX {
 
   device: NativeGpuDevice | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} [options] - Configuration values for this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice });
   /**
@@ -59,9 +59,9 @@ export class MetalFX {
    */
   compile(device?: NativeGpuDevice): void;
   /**
-   * Records the record command through MetalFX.
+   * Encodes this pass into the command stream through MetalFX.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

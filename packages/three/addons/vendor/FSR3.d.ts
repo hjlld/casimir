@@ -36,22 +36,22 @@ mode?: FSR3Mode;
 
 sharpness?: number; }
 /**
- * Related data structure.
+ * Installed FSR upscaling version string.
  */
 
 export interface FSR3Versions {
 /**
- * Text associated with the owning declaration.
+ * Installed FSR upscaling version string.
  */
 
 upscaleVersion: string;
 /**
- * Text associated with the owning declaration.
+ * Installed FSR frame-generation version string.
  */
 
 frameGenVersion: string;
 /**
- * Boolean option for the owning declaration.
+ * Whether the adapter and driver expose frame-generation support.
  */
 
 frameGenSupported: boolean; }
@@ -91,7 +91,7 @@ export class FSR3 {
 
   sharpness: number;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `needsGBuffer`.
    */
 
   readonly needsGBuffer: true;
@@ -101,8 +101,8 @@ export class FSR3 {
 
   renderer: NativeRenderer | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {FSR3Options} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {FSR3Options} [options] - Configuration values for this operation.
    */
   constructor(options?: FSR3Options);
   /**
@@ -114,7 +114,7 @@ export class FSR3 {
   /**
    * Returns the supported versions represented by this FSR3.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @returns {FSR3Versions} Returns the FSR3Versions value produced by the member.
+   * @returns {FSR3Versions}
    */
   static getSupportedVersions(device: NativeGpuDevice): FSR3Versions;
   /**
@@ -131,7 +131,7 @@ export class FSR3 {
   setEnabled(enabled: boolean): this;
   /**
    * Sets the mode represented by this FSR3.
-   * @param {FSR3Mode} mode - Mode selected for this operation. supplied to this operation.
+   * @param {FSR3Mode} mode - Mode selected for this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: FSR3Mode): this;
@@ -143,9 +143,9 @@ export class FSR3 {
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): void;
   /**
-   * Records the record command through FSR3.
+   * Encodes this pass into the command stream through FSR3.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

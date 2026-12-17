@@ -15,8 +15,8 @@ function stable(value) {
 
 /**
  * Serializes deterministic public stage state.
- * @param {Record<string, number | string | boolean | null>} stage - Director stage.
- * @returns {Record<string, number | string | boolean | null>} Stable entity, camera, audio, and timeline snapshot.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorTelemetry').serializeDirectorState>[0]} stage - Director stage.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorTelemetry').serializeDirectorState>} Stable entity, camera, audio, and timeline snapshot.
  */
 export function serializeDirectorState(stage) {
   const entities = stage.listEntityRecords().map((entity) => ({
@@ -32,7 +32,7 @@ export function serializeDirectorState(stage) {
 
 /**
  * Computes an FNV-1a hash of serialized stage state.
- * @param {Record<string, number | string | boolean | null>} state - Stage state object.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorTelemetry').hashDirectorState>[0]} state - Stage state object.
  * @returns {string} Prefixed 32-bit hexadecimal hash.
  */
 export function hashDirectorState(state) {

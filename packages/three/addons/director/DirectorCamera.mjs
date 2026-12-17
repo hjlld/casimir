@@ -10,8 +10,8 @@ export const CAMERA_SHOTS = Object.freeze(['wide', 'medium', 'closeup', 'orbit',
  * Computes a named camera composition.
  * @param {string} name - Shot name.
  * @param {number[]} [subject] - Target position.
- * @param {Record<string, number | string | boolean | null>} [options] - Distance, time, angles, and field of view.
- * @returns {Record<string, number | string | boolean | null>} Position, target, and lens preset.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').cameraPreset>[2]} [options] - Distance, time, angles, and field of view.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').cameraPreset>} Position, target, and lens preset.
  * @throws {RangeError} When the shot name is unknown.
  */
 export function cameraPreset(name, subject = [0, 1, 0], options = {}) {
@@ -36,9 +36,9 @@ export function cameraPreset(name, subject = [0, 1, 0], options = {}) {
 
 /**
  * Applies a named shot to a camera.
- * @param {Record<string, number | string | boolean | null>} camera - Camera to update.
- * @param {Record<string, number | string | boolean | null>} [spec] - Shot, subject, and composition settings.
- * @returns {Record<string, number | string | boolean | null>} Applied camera preset.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').applyCameraShot>[0]} camera - Camera to update.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').applyCameraShot>[1]} [spec] - Shot, subject, and composition settings.
+ * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').applyCameraShot>} Applied camera preset.
  */
 export function applyCameraShot(camera, spec = {}) {
   const preset = cameraPreset(spec.name ?? spec.preset ?? spec.shot, spec.subject ?? spec.target ?? [0, 1, 0], spec);
@@ -52,9 +52,9 @@ export function applyCameraShot(camera, spec = {}) {
 
 /**
  * Tests for scene geometry between a camera and target.
- * @param {Record<string, number | string | boolean | null>} camera - Source camera.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').hasCameraObstruction>[0]} camera - Source camera.
  * @param {number[]} target - Target position.
- * @param {Record<string, number | string | boolean | null>} physicsWorld - Physics world used for ray queries.
+ * @param {Parameters<typeof import('@casimir-gpu/three/addons/director/DirectorCamera').hasCameraObstruction>[2]} physicsWorld - Physics world used for ray queries.
  * @returns {boolean} Whether an obstruction lies before the target.
  */
 export function hasCameraObstruction(camera, target, physicsWorld) {

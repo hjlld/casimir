@@ -18,8 +18,8 @@ function outputKey(passId, output, index) {
 export class RenderGraph {
     /**
      * Creates an empty graph.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} [options] - Graph naming options.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').RenderGraph>[0]} device - Native graphics device.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').RenderGraph>[1]} [options] - Graph naming options.
      */
   constructor(device, options = {}) {
     this.device = device; this.name = options.name || 'RenderGraph'; this._passes = []; this._nextPassId = 0;
@@ -28,13 +28,13 @@ export class RenderGraph {
   }
     /**
      * Registered pass declarations.
-     * @type {Record<string, number | string | boolean | null>[]}
+     * @type {import('@casimir-gpu/three').RenderGraphPass[]}
      */
   get passes() { return this._passes.slice(); }
     /**
      * Appends a pass declaration.
-     * @param {Record<string, number | string | boolean | null>|Function} input - Pass object or recording callback.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, dependencies, inputs, and outputs.
+     * @param {import('@casimir-gpu/three').RenderGraphPass | import('@casimir-gpu/three').RenderPassCallback} input - Pass object or recording callback.
+     * @param {import('@casimir-gpu/three').RenderGraphPassReference | undefined} [options] - Identifier, name, dependencies, inputs, and outputs.
      * @returns {string} Pass identifier.
      * @throws {Error} When the identifier is missing or duplicated.
      */
@@ -52,9 +52,9 @@ export class RenderGraph {
   }
     /**
      * Inserts a pass before an existing pass.
-     * @param {string|Record<string, number | string | boolean | null>} reference - Existing pass reference.
-     * @param {Record<string, number | string | boolean | null>|Function} input - Pass declaration or callback.
-     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, and dependency settings.
+     * @param {string | import('@casimir-gpu/three').RenderGraphPass} reference - Existing pass reference.
+     * @param {import('@casimir-gpu/three').RenderGraphPass | import('@casimir-gpu/three').RenderPassCallback} input - Pass declaration or callback.
+     * @param {import('@casimir-gpu/three').RenderGraphPassReference | undefined} [options] - Identifier, name, and dependency settings.
      * @returns {string} Inserted pass identifier.
      * @throws {Error} When the identifier is duplicated.
      */
@@ -80,21 +80,21 @@ export class RenderGraph {
   }
     /**
      * Removes a pass and its dependency references.
-     * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
-     * @returns {Record<string, number | string | boolean | null>} Removed declaration.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["removePass"]>[0]} reference - Pass reference.
+     * @returns {ReturnType<import('@casimir-gpu/three').RenderGraph["removePass"]>} Removed declaration.
      */
   removePass(reference) { const index = this._indexOf(reference); const [removed] = this._passes.splice(index, 1); for (const pass of this._passes) pass.dependencies = pass.dependencies.filter((d) => referenceName(d) !== removed.id); return removed; }
     /**
      * Enables or disables one pass.
-     * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["setPassEnabled"]>[0]} reference - Pass reference.
      * @param {boolean} enabled - Whether the pass runs.
      * @returns {this} This graph.
      */
   setPassEnabled(reference, enabled) { this._passes[this._indexOf(reference)].enabled = enabled !== false; return this; }
     /**
      * Sets variable-rate shading for a pass.
-     * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
-     * @param {Record<string, number | string | boolean | null>} [options] - Shading-rate image, base rate, and combiner.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["setShadingRate"]>[0]} reference - Pass reference.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["setShadingRate"]>[1]} [options] - Shading-rate image, base rate, and combiner.
      * @returns {this} This graph.
      * @throws {TypeError} When no image is supplied.
      */
@@ -109,7 +109,7 @@ export class RenderGraph {
   }
     /**
      * Clears variable-rate shading from a pass.
-     * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["clearShadingRate"]>[0]} reference - Pass reference.
      * @returns {this} This graph.
      */
   clearShadingRate(reference) {
@@ -123,14 +123,14 @@ export class RenderGraph {
   clearPasses() { for (const pass of this._passes) this.disposeTransients(pass); this._passes.length = 0; return this; }
     /**
      * Replaces pass dependencies.
-     * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
-     * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} dependencies - Pass identifiers or names.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["setPassDependencies"]>[0]} reference - Pass reference.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["setPassDependencies"]>[1]} dependencies - Pass identifiers or names.
      * @returns {this} This graph.
      */
   setPassDependencies(reference, dependencies) { this._passes[this._indexOf(reference)].dependencies = Array.from(dependencies || []); return this; }
     /**
      * Releases transient textures owned by a pass.
-     * @param {Record<string, number | string | boolean | null>} pass - Pass declaration.
+     * @param {import('@casimir-gpu/three').RenderGraphPass} pass - Pass declaration.
      */
   disposeTransients(pass) {
     for (const resource of pass._transients || []) { if (typeof this.device?.destroy === 'function') this.device.destroy(resource); }
@@ -179,9 +179,9 @@ export class RenderGraph {
   }
     /**
      * Orders passes, allocates transient resources, and records commands.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [context] - Frame resources supplied to passes.
-     * @returns {Record<string, number | string | boolean | null>} The supplied encoder.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three').RenderGraph["record"]>[1]} [context] - Frame resources supplied to passes.
+     * @returns {ReturnType<import('@casimir-gpu/three').RenderGraph["record"]>} The supplied encoder.
      * @throws {Error} When dependencies cycle.
      * @throws {TypeError} When a pass cannot record.
      */
@@ -233,7 +233,7 @@ export class RenderGraph {
   }
     /**
      * Returns pass ordering, resources, state, and GPU timing.
-     * @returns {Record<string, number | string | boolean | null>} Render-graph inspection.
+     * @returns {ReturnType<import('@casimir-gpu/three').RenderGraph["inspect"]>} Render-graph inspection.
      */
   inspect() {
     const timingRoot = this._timings;

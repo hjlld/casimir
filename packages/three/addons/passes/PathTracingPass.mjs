@@ -5,7 +5,7 @@ import { buildPathTracingShader } from './PathTracingShader.mjs';
 export class PathTracingPass extends RTPassBase {
     /**
      * Creates a path-tracing pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Samples per frame, takeover, output target, dependencies, and inherited tracing options.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/PathTracingPass').PathTracingPass>[0]} [options] - Samples per frame, takeover, output target, dependencies, and inherited tracing options.
      */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'path');
@@ -21,8 +21,8 @@ export class PathTracingPass extends RTPassBase {
 
     /**
      * Records progressive path-tracing samples.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} [context] - Scene, camera, lights, and G-buffer resources.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/PathTracingPass').PathTracingPass["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/passes/PathTracingPass').PathTracingPass["record"]>[1]} [context] - Scene, camera, lights, and G-buffer resources.
      * @returns {this} This pass.
      */
   record(encoder, context = {}) {

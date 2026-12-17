@@ -7,7 +7,7 @@ let texture;
 const state = await startSample({
   color: 0x8ac9e6,
   async prepare({ scene, device, renderer, camera, state }) {
-    const assetUri = 'casimir-asset://s5-video/gate.mp4';
+    const assetUri = 'casimir-asset://video-demo/gate.mp4';
     texture = new HardwareVideoTexture(device, assetUri, {
       width: 256, height: 256, fps: 30, frameCount: 3, loop: true, playing: true,
     });

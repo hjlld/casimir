@@ -7,7 +7,7 @@ import {
 export class DLSS extends UpscalerPass {
     /**
      * Creates a DLSS pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Upscaler options plus the rayReconstruction flag.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/vendor/DLSS').DLSS>[0]} [options] - Upscaler options plus the rayReconstruction flag.
      */
   constructor(options = {}) {
     super({ mode: 'quality', ...options }, 'DLSS');
@@ -16,13 +16,13 @@ export class DLSS extends UpscalerPass {
   }
     /**
      * Tests adapter support for DLSS super resolution.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/DLSS').DLSS.isSupported>[0]} device - Graphics device.
      * @returns {boolean} Whether DLSS is available.
      */
   static isSupported(device) { return adapterFeatures(device).features.dlss === true; }
     /**
      * Tests adapter support for DLSS Ray Reconstruction.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/DLSS').DLSS.isRayReconstructionSupported>[0]} device - Graphics device.
      * @returns {boolean} Whether Ray Reconstruction is available.
      */
   static isRayReconstructionSupported(device) {
@@ -31,8 +31,8 @@ export class DLSS extends UpscalerPass {
   }
     /**
      * Reads Streamline, DLSS, and Ray Reconstruction versions.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
-     * @returns {Record<string, number | string | boolean | null>} Version and frame-generation capability data.
+     * @param {Parameters<typeof import('@casimir-gpu/three/addons/vendor/DLSS').DLSS.getSupportedVersions>[0]} device - Graphics device.
+     * @returns {ReturnType<typeof import('@casimir-gpu/three/addons/vendor/DLSS').DLSS.getSupportedVersions>} Version and frame-generation capability data.
      */
   static getSupportedVersions(device) {
     const { features, vendor } = adapterFeatures(device);
@@ -58,8 +58,8 @@ export class DLSS extends UpscalerPass {
   }
     /**
      * Compiles and validates the selected DLSS mode.
-     * @param {Record<string, number | string | boolean | null>} device - Graphics device.
-     * @param {Record<string, number | string | boolean | null>} [renderer] - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/DLSS').DLSS["compile"]>[0]} device - Graphics device.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/DLSS').DLSS["compile"]>[1]} [renderer] - Active renderer.
      * @throws {Error} When Ray Reconstruction is unsupported.
      */
   compile(device, renderer) {
@@ -71,8 +71,8 @@ export class DLSS extends UpscalerPass {
   }
     /**
      * Records DLSS super resolution or Ray Reconstruction.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} context - Frame targets and guide buffers.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/DLSS').DLSS["record"]>[0]} encoder - Command encoder.
+     * @param {Parameters<import('@casimir-gpu/three/addons/vendor/DLSS').DLSS["record"]>[1]} context - Frame targets and guide buffers.
      * @throws {Error} When required guide buffers are missing.
      */
   record(encoder, context) {

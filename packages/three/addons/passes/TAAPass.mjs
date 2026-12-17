@@ -7,7 +7,7 @@ import { halton } from '../vendor/UpscalerPass.mjs';
 export class TAAPass extends PostPassBase {
     /**
      * Creates a TAA pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - History blend, velocity weight, and camera-jump threshold.
+     * @param {import('@casimir-gpu/three/addons/passes/TAAPass').TAAPassOptions} [options] - History blend, velocity weight, and camera-jump threshold.
      */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'TAAPass', TAA_SOURCE);
@@ -25,7 +25,7 @@ export class TAAPass extends PostPassBase {
   reset() { this._resetHistory = true; this._previousCamera = null; return this; }
     /**
      * Detects camera discontinuities and sets the next jitter sample.
-     * @param {Record<string, number | string | boolean | null>} context - Contains renderer and camera.
+     * @param {import('@casimir-gpu/three').RenderGraphContext} context - Contains renderer and camera.
      */
   beforeRender({ renderer, camera }) {
     if (!this.enabled) return;
@@ -57,9 +57,9 @@ export class TAAPass extends PostPassBase {
     /**
      * Adds guide textures, history resources, and blend settings to constants.
      * @param {Uint32Array} constants - Destination constant words.
-     * @param {Record<string, number | string | boolean | null>} context - Frame context.
-     * @param {Record<string, number | string | boolean | null>} input - Current color texture.
-     * @param {Record<string, number | string | boolean | null>} output - Output texture.
+     * @param {import('@casimir-gpu/three').PassRecordContext} context - Frame context.
+     * @param {import('@casimir-gpu/gpu').TextureResource} input - Current color texture.
+     * @param {import('@casimir-gpu/gpu').TextureResource} output - Output texture.
      * @param {number} width - Pixel width.
      * @param {number} height - Pixel height.
      * @returns {Uint32Array} Updated constants.

@@ -21,17 +21,17 @@ export interface PhysicsWorldOptions extends WorldOptions {
 
 export interface PhysicsBodyOptions {
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `motionType`.
    */
 
   motionType?: 'static' | 'kinematic' | 'dynamic' | 0 | 1 | 2;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `shapeType`.
    */
 
   shapeType?: 'box' | 'sphere' | 'convexHull' | 'convex' | 'staticMesh' | 'mesh' | number;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `collisionShape`.
    */
 
   collisionShape?: PhysicsBodyOptions['shapeType'];
@@ -46,42 +46,42 @@ export interface PhysicsBodyOptions {
 
   rotation?: readonly [number, number, number, number] | Float32Array;
   /**
-   * Numeric value stored by the owning declaration.
+   * Rigid-body mass in kilograms; zero denotes an immovable body.
    */
 
   mass?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `friction`.
    */
 
   friction?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `restitution`.
    */
 
   restitution?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `linearDamping`.
    */
 
   linearDamping?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `angularDamping`.
    */
 
   angularDamping?: number;
   /**
-   * Boolean option for the owning declaration.
+   * Read-only type-guard flag for the `isSensor` capability check.
    */
 
   isSensor?: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the body reports contacts without participating in collision response.
    */
 
   sensor?: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `geometry`.
    */
 
   geometry?: PhysicsGeometrySource;
@@ -93,32 +93,32 @@ export interface PhysicsBodyOptions {
 
 export interface PhysicsBodyEntry {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `body`.
    */
 
   readonly body: BodyHandle;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `shape`.
    */
 
   readonly shape: ShapeHandle;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `object`.
    */
 
   readonly object: Object3D;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `motionType`.
    */
 
   readonly motionType: 0 | 1 | 2;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `motionName`.
    */
 
   readonly motionName: 'static' | 'kinematic' | 'dynamic';
   /**
-   * Boolean option for the owning declaration.
+   * Whether the body reports contacts without participating in collision response.
    */
 
   readonly sensor: boolean;
@@ -135,32 +135,32 @@ export interface PhysicsConstraintOptions {
 
   type?: 'fixed' | 'hinge' | 'point' | 'distance' | 'sixDOF' | 0 | 1 | 2 | 3 | 4;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `bodyA`.
    */
 
   bodyA?: PhysicsBodyEntry | BodyHandle | Object3D;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `bodyB`.
    */
 
   bodyB?: PhysicsBodyEntry | BodyHandle | Object3D;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `pointA`.
    */
 
   pointA?: Vec3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `pointB`.
    */
 
   pointB?: Vec3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `axis`.
    */
 
   axis?: Vec3;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `secondaryAxis`.
    */
 
   secondaryAxis?: Vec3;
@@ -175,7 +175,7 @@ export interface PhysicsConstraintOptions {
 
   limitMax?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Desired joint velocity used by the enabled motor.
    */
 
   targetVelocity?: number;
@@ -185,12 +185,12 @@ export interface PhysicsConstraintOptions {
 
   maxForce?: number;
   /**
-   * Boolean option for the owning declaration.
+   * Whether joint limits are enforced during simulation.
    */
 
   enableLimits?: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Whether the joint motor drives toward targetVelocity.
    */
 
   enableMotor?: boolean;
@@ -207,7 +207,7 @@ export interface PhysicsCharacterOptions {
 
   radius?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Half-height of the capsule segment in scene units.
    */
 
   halfHeight?: number;
@@ -222,7 +222,7 @@ export interface PhysicsCharacterOptions {
 
   maxSlopeAngleDeg?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Rigid-body mass in kilograms; zero denotes an immovable body.
    */
 
   mass?: number;
@@ -232,14 +232,14 @@ export interface PhysicsCharacterOptions {
 
   maxStrength?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Maximum obstacle height the character may step over.
    */
 
   stepUpHeight?: number;
 }
 
 /**
- * Related data structure.
+ * Record carrying the values associated with this declaration.
  */
 
 export interface PhysicsContactEvent {
@@ -249,84 +249,84 @@ export interface PhysicsContactEvent {
 
   readonly type: 1 | 2 | 3;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `typeName`.
    */
 
   readonly typeName: 'added' | 'persisted' | 'removed';
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `bodyA`.
    */
 
   readonly bodyA: PhysicsBodyEntry | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `bodyB`.
    */
 
   readonly bodyB: PhysicsBodyEntry | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `objectA`.
    */
 
   readonly objectA: Object3D | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `objectB`.
    */
 
   readonly objectB: Object3D | null;
   /**
-   * Numeric value stored by the owning declaration.
+   * Hit position in world space as x, y, z components.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Surface normal at the intersection in world space.
    */
 
   readonly normal: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Contact impulse magnitude applied during the simulation step.
    */
 
   readonly impulse: number;
 }
 
 /**
- * Related data structure.
+ * Whether the query found an intersection.
  */
 
 export interface PhysicsRaycastHit {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `hit`.
    */
 
   readonly hit: true;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `body`.
    */
 
   readonly body: PhysicsBodyEntry | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `object`.
    */
 
   readonly object: Object3D | null;
   /**
-   * Numeric value stored by the owning declaration.
+   * Distance along the ray from its origin to the intersection.
    */
 
   readonly distance: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Normalized distance to the first hit along the cast segment.
    */
 
   readonly fraction: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Hit position in world space as x, y, z components.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * Numeric value stored by the owning declaration.
+   * Surface normal at the intersection in world space.
    */
 
   readonly normal: readonly [number, number, number];
@@ -338,77 +338,77 @@ export interface PhysicsRaycastHit {
 
 export class PhysicsWorld {
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {PhysicsWorldOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {PhysicsWorldOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: PhysicsWorldOptions);
   /**
-   * Value stored by the owning declaration.
+   * Current value of `world`.
    */
 
   readonly world: JoltWorld;
   /**
-   * Boolean option for the owning declaration.
+   * Whether this facade is backed by the native implementation.
    */
 
   readonly isNative: boolean;
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `bodies`.
    */
 
   readonly bodies: readonly PhysicsBodyEntry[];
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `disposed`.
    */
 
   readonly disposed: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `lastStepStats`.
    */
 
   readonly lastStepStats: StepStats;
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `lastContacts`.
    */
 
   readonly lastContacts: readonly PhysicsContactEvent[];
   /**
    * Adds the supplied input to this PhysicsWorld.
-   * @param {Object3D} object3d - Input accepted by this operation.
-   * @param {PhysicsBodyOptions} [options] - Options controlling this operation.
-   * @returns {PhysicsBodyEntry} Returns the PhysicsBodyEntry value produced by the member.
+   * @param {Object3D} object3d - Value supplied for `object3d`.
+   * @param {PhysicsBodyOptions} [options] - Configuration values for this operation.
+   * @returns {PhysicsBodyEntry}
    */
   addBody(object3d: Object3D, options?: PhysicsBodyOptions): PhysicsBodyEntry;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {PhysicsBodyEntry | BodyHandle} entry - Selected input accepted by this operation.
+   * @param {PhysicsBodyEntry | BodyHandle} entry - Value supplied for `entry`.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   removeBody(entry: PhysicsBodyEntry | BodyHandle): boolean;
   /**
    * Adds the supplied input to this PhysicsWorld.
    * @param {PhysicsConstraintOptions} description - Description of the object or operation.
-   * @returns {ConstraintHandle} Returns the ConstraintHandle value produced by the member.
+   * @returns {ConstraintHandle}
    */
   addConstraint(description: PhysicsConstraintOptions): ConstraintHandle;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {ConstraintHandle | number} handle - Numeric input accepted by this operation.
+   * @param {ConstraintHandle | number} handle - Value supplied for `handle`.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   removeConstraint(handle: ConstraintHandle | number): boolean;
   /**
    * Creates a character for PhysicsWorld.
-   * @param {Object3D} object3d - Input accepted by this operation.
+   * @param {Object3D} object3d - Value supplied for `object3d`.
    * @param {PhysicsCharacterOptions} [description] - Description of the object or operation.
-   * @returns {CharacterHandle} Returns the CharacterHandle value produced by the member.
+   * @returns {CharacterHandle}
    */
   createCharacter(object3d: Object3D, description?: PhysicsCharacterOptions): CharacterHandle;
   /**
    * Updates the character state of this PhysicsWorld.
-   * @param {CharacterHandle | number} handle - Numeric input accepted by this operation.
+   * @param {CharacterHandle | number} handle - Value supplied for `handle`.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {Vec3} [velocity] - Input accepted by this operation.
+   * @param {Vec3} [velocity] - Value supplied for `velocity`.
    * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(
@@ -417,22 +417,22 @@ export class PhysicsWorld {
   /**
    * Performs the operation declared by this signature.
    * @param {(event: PhysicsContactEvent) => void} callback - Callback that handles callback for this operation.
-   * @returns {() => boolean} Returns the () => boolean value produced by the member.
+   * @returns {() => boolean}
    */
   onContact(callback: (event: PhysicsContactEvent) => void): () => boolean;
   /**
    * Computes raycast results for PhysicsWorld.
-   * @param {Vec3} origin - Input accepted by this operation.
-   * @param {Vec3} direction - Input accepted by this operation.
-   * @param {number} [maxDistance] - max distance bound used by this operation. supplied to this operation.
+   * @param {Vec3} origin - Value supplied for `origin`.
+   * @param {Vec3} direction - Value supplied for `direction`.
+   * @param {number} [maxDistance] - max distance bound used by this operation.
    * @returns {PhysicsRaycastHit | null} Returns the PhysicsRaycastHit value, or null when unavailable.
    */
   raycast(origin: Vec3, direction: Vec3, maxDistance?: number): PhysicsRaycastHit | null;
   /**
    * Updates  on PhysicsWorld.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {number} [collisionSteps] - Numeric input accepted by this operation.
-   * @returns {{ syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; }} Returns the { syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; } value produced by the member.
+   * @param {number} [collisionSteps] - Value supplied for `collisionSteps`.
+   * @returns {{ syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; }}
    */
   step(deltaSeconds: number, collisionSteps?: number): {
     syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number;

@@ -38,8 +38,8 @@ function signature(parts) {
 export class AccelerationStructureManager {
     /**
      * Creates a manager.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>} cache - Geometry resource cache.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').AccelerationStructureManager>[0]} device - Native graphics device.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').AccelerationStructureManager>[1]} cache - Geometry resource cache.
      */
   constructor(device, cache) {
     this.device = device;
@@ -245,9 +245,9 @@ export class AccelerationStructureManager {
 
     /**
      * Creates or updates acceleration structures for visible ray-tracing objects.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene or object hierarchy.
-     * @param {Record<string, number | string | boolean | null>} [options] - Optional command encoder or update callbacks.
-     * @returns {Record<string, number | string | boolean | null>|null} Scene acceleration record or null when no geometry is eligible.
+     * @param {Parameters<import('@casimir-gpu/three').AccelerationStructureManager["ensure"]>[0]} scene - Scene or object hierarchy.
+     * @param {Parameters<import('@casimir-gpu/three').AccelerationStructureManager["ensure"]>[1]} [options] - Optional command encoder or update callbacks.
+     * @returns {ReturnType<import('@casimir-gpu/three').AccelerationStructureManager["ensure"]>} Scene acceleration record or null when no geometry is eligible.
      * @throws {Error} When disposed or structure creation fails.
      * @throws {TypeError} When scene traversal is unavailable.
      */
@@ -291,9 +291,9 @@ export class AccelerationStructureManager {
 
     /**
      * Resolves a ray-hit instance identifier to its object and source geometry.
-     * @param {Record<string, number | string | boolean | null>} scene - Queried scene.
+     * @param {Parameters<import('@casimir-gpu/three').AccelerationStructureManager["resolveInstance"]>[0]} scene - Queried scene.
      * @param {number} instanceId - GPU instance identifier.
-     * @returns {Record<string, number | string | boolean | null>|null} Instance mapping or null.
+     * @returns {ReturnType<import('@casimir-gpu/three').AccelerationStructureManager["resolveInstance"]>} Instance mapping or null.
      */
   resolveInstance(scene, instanceId) {
     const record = this.scenes.get(scene);
@@ -302,8 +302,8 @@ export class AccelerationStructureManager {
 
     /**
      * Returns cached acceleration data for a scene.
-     * @param {Record<string, number | string | boolean | null>} scene - Scene key.
-     * @returns {Record<string, number | string | boolean | null>|null} Acceleration record or null.
+     * @param {Parameters<import('@casimir-gpu/three').AccelerationStructureManager["get"]>[0]} scene - Scene key.
+     * @returns {ReturnType<import('@casimir-gpu/three').AccelerationStructureManager["get"]>} Acceleration record or null.
      */
   get(scene) {
     return this.scenes.get(scene) ?? null;

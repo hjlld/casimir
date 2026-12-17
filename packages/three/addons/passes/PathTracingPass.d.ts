@@ -26,17 +26,17 @@ export interface PathTracingPassOptions {
 
   maxBounces?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of path or reconstruction samples accumulated per frame.
    */
 
   samplesPerFrame?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `fireflyClamp`.
    */
 
   fireflyClamp?: number;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `toneMap`.
    */
 
   toneMap?: boolean;
@@ -56,7 +56,7 @@ export interface PathTracingPassOptions {
 
   output?: TextureResource;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `takeover`.
    */
 
   takeover?: boolean;
@@ -92,7 +92,7 @@ export declare class PathTracingPass {
 
   enabled: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `needsGBuffer`.
    */
 
   readonly needsGBuffer: true;
@@ -107,12 +107,12 @@ export declare class PathTracingPass {
 
   maxBounces: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Number of path or reconstruction samples accumulated per frame.
    */
 
   samplesPerFrame: number;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `takeover`.
    */
 
   takeover: boolean;
@@ -122,21 +122,21 @@ export declare class PathTracingPass {
 
   outputResource: TextureResource | null;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {PathTracingPassOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {PathTracingPassOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: PathTracingPassOptions);
   /**
    * Compiles the shader and pipeline resources required by PathTracingPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Resolves with the this result.
+   * @returns {Promise<this>}
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Records the record command through PathTracingPass.
+   * Encodes this pass into the command stream through PathTracingPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Input accepted by this operation.
+   * @param {PassRecordContext} [context] - Value supplied for `context`.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

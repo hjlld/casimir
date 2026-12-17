@@ -31,12 +31,12 @@ enabled?: boolean;
 
   maxExposure?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Exponential rate at which exposure approaches the measured luminance.
    */
 
   adaptationSpeed?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Packed constant-buffer value associated with this uniform key.
    */
 
   keyValue?: number;
@@ -76,12 +76,12 @@ export class AutoExposurePass {
 
   enabled: boolean;
   /**
-   * Boolean option for the owning declaration.
+   * Read-only type-guard flag identifying AutoExposurePass instances.
    */
 
   readonly isAutoExposurePass: true;
   /**
-   * Numeric value stored by the owning declaration.
+   * Exposure multiplier in scene-referred linear units.
    */
 
   exposure: number;
@@ -101,18 +101,18 @@ export class AutoExposurePass {
 
   maxExposure: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Exponential rate at which exposure approaches the measured luminance.
    */
 
   adaptationSpeed: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Packed constant-buffer value associated with this uniform key.
    */
 
   keyValue: number;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {AutoExposurePassOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {AutoExposurePassOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: AutoExposurePassOptions);
   /**
@@ -135,13 +135,13 @@ export class AutoExposurePass {
    * Compiles the shader and pipeline resources required by AutoExposurePass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Resolves with the void result.
+   * @returns {Promise<void>}
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Records the record command through AutoExposurePass.
+   * Encodes this pass into the command stream through AutoExposurePass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

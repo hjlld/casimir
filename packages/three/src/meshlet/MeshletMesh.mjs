@@ -34,9 +34,9 @@ function cameraMatrices(camera) {
 export class MeshletMesh extends Object3D {
     /**
      * Creates a meshlet object.
-     * @param {Record<string, number | string | boolean | null>} asset - Prepared MeshletAsset.
-     * @param {Record<string, number | string | boolean | null>} [material] - Standard or basic material.
-     * @param {Record<string, number | string | boolean | null>} [options] - Culling, indirect-dispatch, and statistics settings.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').MeshletMesh>[0]} asset - Prepared MeshletAsset.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').MeshletMesh>[1]} [material] - Standard or basic material.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').MeshletMesh>[2]} [options] - Culling, indirect-dispatch, and statistics settings.
      * @throws {TypeError} When asset is not a MeshletAsset.
      */
   constructor(asset, material = new MeshStandardMaterial(), options = {}) {
@@ -60,8 +60,8 @@ export class MeshletMesh extends Object3D {
 
     /**
      * Uploads meshlet data and compiles its mesh pipeline.
-     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-     * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+     * @param {Parameters<import('@casimir-gpu/three').MeshletMesh["compile"]>[0]} device - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three').MeshletMesh["compile"]>[1]} [renderer=null] - Active renderer.
      * @returns {Promise<this>} Compiled meshlet object.
      */
   async compile(device, renderer = null) {
@@ -86,8 +86,8 @@ export class MeshletMesh extends Object3D {
 
     /**
      * Records direct or indirect mesh-shader dispatch with cluster culling.
-     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-     * @param {Record<string, number | string | boolean | null>} frame - Camera, lights, scene, and texture resources.
+     * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Command encoder.
+     * @param {import('@casimir-gpu/three').PassRecordContext} frame - Camera, lights, scene, and texture resources.
      * @returns {this} This meshlet object.
      * @throws {Error} When compilation has not completed.
      */
@@ -139,8 +139,8 @@ export class MeshletMesh extends Object3D {
 
     /**
      * Reads surviving-cluster statistics from the GPU.
-     * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
-     * @returns {Promise<Record<string, number | string | boolean | null>>} Surviving and total meshlet counts.
+     * @param {Parameters<import('@casimir-gpu/three').MeshletMesh["readStatisticsAsync"]>[0]} [device] - Native graphics device.
+     * @returns {ReturnType<import('@casimir-gpu/three').MeshletMesh["readStatisticsAsync"]>} Surviving and total meshlet counts.
      */
   async readStatisticsAsync(device = this._device) {
     if (!this._statisticsBuffer) return { surviving: 0, total: this.asset.meshletCount };
@@ -151,7 +151,7 @@ export class MeshletMesh extends Object3D {
 
     /**
      * Clears GPU cluster statistics.
-     * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
+     * @param {Parameters<import('@casimir-gpu/three').MeshletMesh["resetStatistics"]>[0]} [device] - Native graphics device.
      * @returns {this} This meshlet object.
      */
   resetStatistics(device = this._device) {
@@ -165,7 +165,7 @@ export class MeshletMesh extends Object3D {
      * @param {number[]} direction - Ray direction.
      * @param {number} [near=0] - Minimum distance.
      * @param {number} [far=Infinity] - Maximum distance.
-     * @returns {Record<string, number | string | boolean | null>|null} Closest hit or null.
+     * @returns {ReturnType<import('@casimir-gpu/three').MeshletMesh["castRay"]>} Closest hit or null.
      */
   castRay(origin, direction, near = 0, far = Infinity) {
     const vertices = this.asset.vertexData || this.asset.cpuBuffers?.vertexData;

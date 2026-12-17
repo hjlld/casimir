@@ -4,7 +4,7 @@ import { Texture } from './materials.mjs';
 
 /**
  * Shared cache for loaded resource data.
- * @type {Record<string, number | string | boolean | null>}
+ * @type {typeof import('@casimir-gpu/three').Cache}
  */
 export const Cache = {
   enabled: false, files: new Map(),
@@ -16,9 +16,9 @@ export const Cache = {
 export class LoadingManager {
     /**
      * Creates a loading manager.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onLoad] - Called when all items finish.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onProgress] - Progress callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onError] - Error callback.
+     * @param {() => void} [onLoad] - Called when all items finish.
+     * @param {(event: ProgressEvent<EventTarget>) => void} [onProgress] - Progress callback.
+     * @param {(error: Error | string) => void} [onError] - Error callback.
      */
   constructor(onLoad, onProgress, onError) {
     this.isLoadingManager = true; this.resolveURL = (url) => url; this.itemStart = (url) => {};
@@ -33,7 +33,7 @@ export class LoadingManager {
   itemError(url) { this.onError?.(url); }
     /**
      * Installs a URL rewrite callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} callback - Receives and returns a URL.
+     * @param {(url: string) => string} callback - Receives and returns a URL.
      * @returns {this} This manager.
      */
   setURLModifier(callback) { this.urlModifier = callback; return this; }
@@ -75,22 +75,22 @@ export class Loader {
     /**
      * Starts a resource load.
      * @param {string} url - Resource URL.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onLoad] - Success callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onProgress] - Progress callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onError] - Error callback.
+     * @param {(resource: ArrayBuffer | Blob | string | import('@casimir-gpu/three').Texture | ImageBitmap) => void} [onLoad] - Success callback.
+     * @param {(event: ProgressEvent<EventTarget>) => void} [onProgress] - Progress callback.
+     * @param {(error: Error | string) => void} [onError] - Error callback.
      */
   load(url, onLoad, onProgress, onError) {}
     /**
      * Loads a resource as a promise.
      * @param {string} url - Resource URL.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onProgress] - Progress callback.
+     * @param {Parameters<import('@casimir-gpu/three').Loader["loadAsync"]>[1]} [onProgress] - Progress callback.
      * @returns {Promise<*>} Loaded resource.
      */
   loadAsync(url, onProgress) { return new Promise((resolve, reject) => this.load(url, resolve, onProgress, reject)); }
     /**
      * Parses resource data.
-     * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} data - Serialized or binary input.
-     * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Parsed result.
+     * @param {ArrayBuffer | Blob | string} data - Serialized or binary input.
+     * @returns {ArrayBuffer | Blob | string | object} Parsed result.
      */
   parse(data) { return data; }
     /**
@@ -107,7 +107,7 @@ export class Loader {
   setResourcePath(path) { this.resourcePath = path; return this; }
     /**
      * Merges HTTP request headers.
-     * @param {Record<string, number | string | boolean | null>} header - Header values.
+     * @param {Readonly<Record<string, string>>} header - Header values.
      * @returns {this} This loader.
      */
   setRequestHeader(header) { this.requestHeader = { ...this.requestHeader, ...header }; return this; }
@@ -129,9 +129,9 @@ export class FileLoader extends Loader {
     /**
      * Loads a file.
      * @param {string} url - File URL.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onLoad] - Receives an ArrayBuffer.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onProgress] - Progress callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onError] - Receives load errors.
+     * @param {Parameters<import('@casimir-gpu/three').FileLoader["load"]>[1]} [onLoad] - Receives an ArrayBuffer.
+     * @param {Parameters<import('@casimir-gpu/three').FileLoader["load"]>[2]} [onProgress] - Progress callback.
+     * @param {Parameters<import('@casimir-gpu/three').FileLoader["load"]>[3]} [onError] - Receives load errors.
      */
   load(url, onLoad, onProgress, onError) {
     const resolved = this.manager.resolveURL(this.path + url);
@@ -151,16 +151,16 @@ export class ImageBitmapLoader extends Loader {
   constructor(manager) { super(manager); this.options = undefined; this.isImageBitmapLoader = true; }
     /**
      * Sets image decoding options.
-     * @param {Record<string, number | string | boolean | null>} options - Options passed to createImageBitmap.
+     * @param {Parameters<import('@casimir-gpu/three').ImageBitmapLoader["setOptions"]>[0]} options - Options passed to createImageBitmap.
      * @returns {this} This loader.
      */
   setOptions(options) { this.options = options; return this; }
     /**
      * Loads an image bitmap.
      * @param {string} url - Image URL.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onLoad] - Receives the bitmap.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onProgress] - Progress callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onError] - Receives load errors.
+     * @param {(bitmap: ImageBitmap) => void} [onLoad] - Receives the bitmap.
+     * @param {(event: ProgressEvent<EventTarget>) => void} [onProgress] - Progress callback.
+     * @param {(error: Error | string) => void} [onError] - Receives load errors.
      */
   load(url, onLoad, onProgress, onError) {
     if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') { onError?.(new Error('ImageBitmap loading is unavailable')); return; }
@@ -178,9 +178,9 @@ export class TextureLoader extends Loader {
     /**
      * Loads an image into a texture.
      * @param {string} url - Image URL.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onLoad] - Receives the updated texture.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onProgress] - Progress callback.
-     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} [onError] - Receives load errors.
+     * @param {Parameters<import('@casimir-gpu/three').TextureLoader["load"]>[1]} [onLoad] - Receives the updated texture.
+     * @param {Parameters<import('@casimir-gpu/three').TextureLoader["load"]>[2]} [onProgress] - Progress callback.
+     * @param {Parameters<import('@casimir-gpu/three').TextureLoader["load"]>[3]} [onError] - Receives load errors.
      * @returns {Texture} Texture populated by the asynchronous load.
      */
   load(url, onLoad, onProgress, onError) {

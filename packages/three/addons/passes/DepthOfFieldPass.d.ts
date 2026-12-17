@@ -26,22 +26,22 @@ export class DepthOfFieldPass {
 
   enabled: boolean;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `needsGBuffer`.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `focusDistance`.
    */
 
   focusDistance: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `focalLength`.
    */
 
   focalLength: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `fStop`.
    */
 
   fStop: number;
@@ -51,8 +51,8 @@ export class DepthOfFieldPass {
 
   maxBlur: number;
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; focusDistance?: number; focalLength?: number; fStop?: number; maxBlur?: number }} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {{ id?: string; name?: string; enabled?: boolean; focusDistance?: number; focalLength?: number; fStop?: number; maxBlur?: number }} [options] - Configuration values for this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; focusDistance?: number;
     focalLength?: number; fStop?: number; maxBlur?: number });
@@ -66,13 +66,13 @@ export class DepthOfFieldPass {
    * Compiles the shader and pipeline resources required by DepthOfFieldPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Resolves with the void result.
+   * @returns {Promise<void>}
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Records the record command through DepthOfFieldPass.
+   * Encodes this pass into the command stream through DepthOfFieldPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Input accepted by this operation.
+   * @param {PassRecordContext} context - Value supplied for `context`.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

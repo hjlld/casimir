@@ -5,7 +5,7 @@ import { FXAA_SOURCE } from './PostShaders.mjs';
 export class FXAAPass extends PostPassBase {
     /**
      * Creates an FXAA pass.
-     * @param {Record<string, number | string | boolean | null>} [options] - Filtering thresholds and inherited pass options.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three/addons/passes/FXAAPass').FXAAPass>[0]} [options] - Filtering thresholds and inherited pass options.
      */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: options.needsGBuffer === true }, 'FXAAPass', FXAA_SOURCE);

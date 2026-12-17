@@ -16,68 +16,68 @@ export interface GLTFLoaderOptions {
 
   device?: NativeGpuDevice;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `ktx2Loader`.
    */
 
   ktx2Loader?: KTX2Loader;
   /**
-   * Boolean option for the owning declaration.
+   * Current boolean state of `useMeshlets`.
    */
 
   useMeshlets?: boolean;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `meshletThreshold`.
    */
 
   meshletThreshold?: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `scene`.
    */
 
   scene?: number;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `baseUrl`.
    */
 
   baseUrl?: string;
 }
 /**
- * Result returned by this operation.
+ * Value returned by this operation.
  */
 
 export interface GLTFResult {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `scene`.
    */
 
   scene: Scene;
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `scenes`.
    */
 
   scenes: Scene[];
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `animations`.
    */
 
   animations: AnimationClip[];
   /**
-   * Value stored by the owning declaration.
+   * Current value of `asset`.
    */
 
   asset: Readonly<GltfAssetInfo>;
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `nodes`.
    */
 
   nodes: Object3D[];
   /**
-   * Ordered values used by the owning declaration.
+   * Ordered entries exposed through `meshlets`.
    */
 
   meshlets?: MeshletMesh[];
   /**
-   * Value stored by the owning declaration.
+   * Current value of `json`.
    */
 
   json: GltfDocument;
@@ -88,12 +88,12 @@ export interface GLTFResult {
 
 export class GLTFLoader {
   /**
-   * Initializes a new instance with the supplied configuration.
-   * @param {GLTFLoaderOptions} [options] - Options controlling this operation.
+   * Creates an instance configured by the supplied values.
+   * @param {GLTFLoaderOptions} [options] - Configuration values for this operation.
    */
   constructor(options?: GLTFLoaderOptions);
   /**
-   * Boolean option for the owning declaration.
+   * Read-only type-guard flag for the `isGLTFLoader` capability check.
    */
 
   readonly isGLTFLoader: true;
@@ -103,7 +103,7 @@ export class GLTFLoader {
 
   device: NativeGpuDevice | null;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `ktx2Loader`.
    */
 
   ktx2Loader: KTX2Loader | null;
@@ -115,27 +115,27 @@ export class GLTFLoader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the ktx2 loader represented by this GLTFLoader.
-   * @param {KTX2Loader} loader - Input accepted by this operation.
+   * @param {KTX2Loader} loader - Value supplied for `loader`.
    * @returns {this} Returns this instance for method chaining.
    */
   setKTX2Loader(loader: KTX2Loader): this;
   /**
    * Sets the meshlet options represented by this GLTFLoader.
-   * @param {{ useMeshlets?: boolean; meshletThreshold?: number }} options - Options controlling this operation.
+   * @param {{ useMeshlets?: boolean; meshletThreshold?: number }} options - Configuration values for this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setMeshletOptions(options: { useMeshlets?: boolean; meshletThreshold?: number }): this;
   /**
    * Loads and resolves the requested resource for GLTFLoader.
-   * @param {string} url - Text input accepted by this operation.
-   * @returns {Promise<GLTFResult>} Resolves with the GLTFResult result.
+   * @param {string} url - Value supplied for `url`.
+   * @returns {Promise<GLTFResult>}
    */
   loadAsync(url: string): Promise<GLTFResult>;
   /**
    * Parses the supplied document and resolves the GLTFLoader result.
-   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Selected input accepted by this operation.
-   * @param {string} [path] - Text input accepted by this operation.
-   * @returns {Promise<GLTFResult>} Resolves with the GLTFResult result.
+   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Value supplied for `input`.
+   * @param {string} [path] - Value supplied for `path`.
+   * @returns {Promise<GLTFResult>}
    */
   parseAsync(input: ArrayBuffer | ArrayBufferView | GltfDocument, path?: string): Promise<GLTFResult>;
 }

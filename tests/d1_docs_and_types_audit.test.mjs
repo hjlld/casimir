@@ -112,6 +112,57 @@ test('D1 source documentation excludes generated low-signal phrases', async () =
   }
 });
 
+test('D1.2 source documentation has no template placeholders or catch-all records', async () => {
+  const files = await walk(path.join(root, 'packages'), (file) => /\.(d\.ts|mjs)$/.test(file));
+  const banned = [
+    /\bvas color\b/i, /\bvas depth\b/i, /back buffer async/i,
+    /Creates a empty/i, /Sets the from /i, /Copies the supplied values into/i,
+    /Controls whether .+ uses /i, /Invokes the .+ operation on /i,
+    /Tests whether .+ holds for /i, /Numeric .+ parameter retained by /i,
+    /Text identifying .+ for /i, /Structured .+ value retained by /i,
+    /Ordered .+ values consumed by /i, /Selection for .+ accepted by /i,
+    /Describes .+ data exchanged with/i, /Reports .+ values returned by/i,
+    /Numeric value stored by the owning declaration/i,
+    /Boolean option for the owning declaration/i,
+    /Boolean state for the owning declaration/i,
+    /Text associated with the owning declaration/i,
+    /Record\.colou?rs?[^\n]*Numeric value stored/i,
+    /(?:depth|stencil|vrs|workgroups|exposure|adaptationSpeed|keyValue|encodedFrames|droppedFrames|itemSize)[^\n]*Numeric value stored/i,
+    /(?:isComputePass|isAutoExposurePass|isStorageBuffer|zeroCopyInput|cpuPixelReadback|hdr10Bit)[^\n]*Boolean (?:option|state) for the owning declaration/i,
+    /Options controlling this operation/i, /Records the record command through/i,
+    /Resolves with the .+ result/i, /Returns the .+ value produced by the member/i,
+    /Input accepted by this operation/i, /Selected input accepted by this operation/i,
+    /Numeric input accepted by this operation/i,
+  ];
+  let fakeRecords = 0;
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    const relative = path.relative(root, file).replaceAll('\\', '/');
+    for (const pattern of banned) assert.doesNotMatch(text, pattern, `${relative} contains template documentation`);
+    if (file.endsWith('.mjs')) fakeRecords += text.split('Record<string, number | string | boolean | null>').length - 1;
+  }
+  assert.equal(fakeRecords, 0, 'JavaScript JSDoc must not use the scalar catch-all record');
+});
+
+test('D1.2 website docs use clean identifiers and sequential headings', async () => {
+  const files = await walk(path.join(website, 'src/content/docs'), (file) => /\.(md|mdx)$/.test(file));
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    assert.doesNotMatch(text, /s5-video/, `${path.relative(website, file)} exposes a development slice name`);
+    let previous = 1;
+    let fenced = false;
+    for (const line of text.split(/\r?\n/)) {
+      if (/^\s*```/.test(line)) { fenced = !fenced; continue; }
+      if (fenced) continue;
+      const heading = line.match(/^(#{1,6})\s+/);
+      if (!heading) continue;
+      const level = heading[1].length;
+      assert.ok(level <= previous + 1, `${path.relative(website, file)} skips from H${previous} to H${level}`);
+      previous = level;
+    }
+  }
+});
+
 test('D1 public copy and Starlight Markdown exclude migration artifacts', async () => {
   const sdkCopy = ['README.md', 'llms.txt', 'skills/casimir/SKILL.md'].map((file) => path.join(root, file));
   const siteCopy = await walk(path.join(website, 'src/content/docs'), (file) => /\.(md|mdx)$/.test(file));

@@ -1,77 +1,77 @@
 /**
- * Related data structure.
+ * Normalized jaw-opening weight from zero to one.
  */
 
 export interface VisemeWeights {
   /**
-   * Numeric value stored by the owning declaration.
+   * Normalized jaw-opening weight from zero to one.
    */
 
   readonly jawOpen: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `visemeAa`.
    */
 
   readonly visemeAa: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `visemeEe`.
    */
 
   readonly visemeEe: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `visemeOo`.
    */
 
   readonly visemeOo: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `energy`.
    */
 
   readonly energy: number;
 }
 
 /**
- * Related data structure.
+ * Normalized jaw-opening weight from zero to one.
  */
 
 export interface VisemeEnvelope {
   /**
-   * Value stored by the owning declaration.
+   * Current value of `jawOpen`.
    */
 
   readonly jawOpen: Float32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `visemeAa`.
    */
 
   readonly visemeAa: Float32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `visemeEe`.
    */
 
   readonly visemeEe: Float32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `visemeOo`.
    */
 
   readonly visemeOo: Float32Array;
   /**
-   * Value stored by the owning declaration.
+   * Current value of `energy`.
    */
 
   readonly energy: Float32Array;
   /**
-   * Text associated with the owning declaration.
+   * Text identifier or label for `channelNames`.
    */
 
   readonly channelNames: readonly string[];
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `sampleRate`.
    */
 
   readonly sampleRate: number;
   /**
-   * Selected value carried by the owning declaration.
+   * Selected state of `channels`.
    */
 
   readonly channels: 1 | 2;
@@ -91,7 +91,7 @@ export interface VisemeEnvelope {
 
   readonly frameCount: number;
   /**
-   * Numeric value stored by the owning declaration.
+   * Numeric setting or measurement for `normalizedGain`.
    */
 
   readonly normalizedGain: number;

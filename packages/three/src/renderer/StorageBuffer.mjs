@@ -15,7 +15,7 @@ export class StorageBuffer {
     /**
      * Creates a storage buffer.
      * @param {number|ArrayBuffer|ArrayBufferView} dataOrByteLength - Initial data or capacity in bytes.
-     * @param {Record<string, number | string | boolean | null>} [options] - Device, stride, item size, count, usage, binding, and label.
+     * @param {ConstructorParameters<typeof import('@casimir-gpu/three').StorageBuffer>[1]} [options] - Device, stride, item size, count, usage, binding, and label.
      * @throws {TypeError} When initial data is unsupported.
      * @throws {RangeError} When the byte length is invalid.
      */
@@ -37,13 +37,13 @@ export class StorageBuffer {
   }
     /**
      * Native buffer after allocation.
-     * @type {Record<string, number | string | boolean | null>|null}
+     * @type {import('@casimir-gpu/three').StorageBuffer["buffer"]}
      */
   get buffer() { return this._resource; }
     /**
      * Allocates and uploads initial data when needed.
-     * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
-     * @returns {Record<string, number | string | boolean | null>} Native buffer resource.
+     * @param {Parameters<import('@casimir-gpu/three').StorageBuffer["ensure"]>[0]} [device] - Native graphics device.
+     * @returns {ReturnType<import('@casimir-gpu/three').StorageBuffer["ensure"]>} Native buffer resource.
      * @throws {Error} When disposed, nonnative, or allocation fails.
      */
   ensure(device = this._device) {
@@ -109,7 +109,7 @@ export class StorageBuffer {
      * @param {number} [itemSize] - Components per vertex.
      * @param {number} [byteOffset=0] - First byte offset.
      * @param {number} [byteStride] - Bytes between vertices.
-     * @returns {Record<string, number | string | boolean | null>} BufferAttribute view.
+     * @returns {ReturnType<import('@casimir-gpu/three').StorageBuffer["asBufferAttribute"]>} BufferAttribute view.
      * @throws {RangeError} When the layout is invalid.
      */
   asBufferAttribute(itemSize = this.itemSize, byteOffset = 0, byteStride = this.stride) {
