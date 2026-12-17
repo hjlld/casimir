@@ -1,12 +1,27 @@
-/** Default recording frame rate. @type {number} */
+/**
+ * Default recording frame rate.
+ * @type {number}
+ */
 export const DEFAULT_FPS = 60;
-/** Default number of frames rendered before recording. @type {number} */
+/**
+ * Default number of frames rendered before recording.
+ * @type {number}
+ */
 export const DEFAULT_WARMUP_FRAMES = 12;
-/** Default recording codec. @type {string} */
+/**
+ * Default recording codec.
+ * @type {string}
+ */
 export const DEFAULT_CODEC = 'hevc-10bit';
-/** Maximum audio tracks accepted by one export. @type {number} */
+/**
+ * Maximum audio tracks accepted by one export.
+ * @type {number}
+ */
 export const MAX_AUDIO_TRACKS = 8;
-/** Maximum native-operation wait in milliseconds. @type {number} */
+/**
+ * Maximum native-operation wait in milliseconds.
+ * @type {number}
+ */
 export const MAX_WAIT_MS = 30000;
 const CODECS = new Map([
   ['h264', 'h264'], ['hevc', 'hevc'],
@@ -14,18 +29,32 @@ const CODECS = new Map([
   ['hdr10', 'hevc-10bit'],
 ]);
 
-/** Returns a monotonic timestamp in milliseconds. @returns {number} Current high-resolution time. */
+/**
+ * Returns a monotonic timestamp in milliseconds.
+ * @returns {number} Current high-resolution time.
+ */
 export function nowMs() {
   return globalThis.performance?.now?.() ??
     Number(globalThis.process?.hrtime?.bigint?.() / 1000000n);
 }
 
-/** Waits for a duration. @param {number} milliseconds - Delay in milliseconds. @returns {Promise<void>} Promise resolved after the delay. */
+/**
+ * Waits for a duration.
+ * @param {number} milliseconds - Delay in milliseconds.
+ * @returns {Promise<void>} Promise resolved after the delay.
+ */
 export function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-/** Normalizes a positive integer option. @param {*} value - Candidate value. @param {number} fallback - Value used when input is absent. @param {string} label - Option name for errors. @returns {number} Positive integer. @throws {RangeError} When input is not a positive integer. */
+/**
+ * Normalizes a positive integer option.
+ * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Candidate value.
+ * @param {number} fallback - Value used when input is absent.
+ * @param {string} label - Option name for errors.
+ * @returns {number} Positive integer.
+ * @throws {RangeError} When input is not a positive integer.
+ */
 export function positiveInteger(value, fallback, label) {
   const number = Number(value ?? fallback);
   if (!Number.isSafeInteger(number) || number <= 0) {
@@ -34,7 +63,14 @@ export function positiveInteger(value, fallback, label) {
   return number;
 }
 
-/** Normalizes a non-negative integer option. @param {*} value - Candidate value. @param {number} fallback - Value used when input is absent. @param {string} label - Option name for errors. @returns {number} Non-negative integer. @throws {RangeError} When input is not a non-negative integer. */
+/**
+ * Normalizes a non-negative integer option.
+ * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Candidate value.
+ * @param {number} fallback - Value used when input is absent.
+ * @param {string} label - Option name for errors.
+ * @returns {number} Non-negative integer.
+ * @throws {RangeError} When input is not a non-negative integer.
+ */
 export function nonNegativeInteger(value, fallback, label) {
   const number = Number(value ?? fallback);
   if (!Number.isSafeInteger(number) || number < 0) {
@@ -43,7 +79,14 @@ export function nonNegativeInteger(value, fallback, label) {
   return number;
 }
 
-/** Normalizes a positive number option. @param {*} value - Candidate value. @param {number} fallback - Value used when input is absent. @param {string} label - Option name for errors. @returns {number} Positive finite number. @throws {RangeError} When input is not positive and finite. */
+/**
+ * Normalizes a positive number option.
+ * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Candidate value.
+ * @param {number} fallback - Value used when input is absent.
+ * @param {string} label - Option name for errors.
+ * @returns {number} Positive finite number.
+ * @throws {RangeError} When input is not positive and finite.
+ */
 export function positiveNumber(value, fallback, label) {
   const number = Number(value ?? fallback);
   if (!Number.isFinite(number) || number <= 0) {
@@ -52,7 +95,12 @@ export function positiveNumber(value, fallback, label) {
   return number;
 }
 
-/** Resolves a supported recording codec. @param {string} [value] - Requested codec name. @returns {string} Canonical codec name. @throws {TypeError} When the codec is unsupported. */
+/**
+ * Resolves a supported recording codec.
+ * @param {string} [value] - Requested codec name.
+ * @returns {string} Canonical codec name.
+ * @throws {TypeError} When the codec is unsupported.
+ */
 export function normalizeCodec(value) {
   const codec = CODECS.get(String(value ?? DEFAULT_CODEC).toLowerCase());
   if (!codec) throw new TypeError(`Unsupported codec: ${value}`);
@@ -90,12 +138,22 @@ function checkedAssetUri(value, label, extensions) {
   return uri;
 }
 
-/** Validates and normalizes a recording destination URI. @param {string} value - Destination URI. @returns {string} Authorized URI. @throws {TypeError} When the URI is missing or unauthorized. */
+/**
+ * Validates and normalizes a recording destination URI.
+ * @param {string} value - Destination URI.
+ * @returns {string} Authorized URI.
+ * @throws {TypeError} When the URI is missing or unauthorized.
+ */
 export function normalizeOutputUri(value) {
   return checkedAssetUri(value, 'outputPath', ['mp4', 'mkv']);
 }
 
-/** Normalizes recorder audio-track descriptions. @param {object[]} [value] - Audio track inputs. @returns {object[]} Validated track descriptions. @throws {TypeError} When a track is malformed. */
+/**
+ * Normalizes recorder audio-track descriptions.
+ * @param {Record<string, number | string | boolean | null>[]} [value] - Audio track inputs.
+ * @returns {Record<string, number | string | boolean | null>[]} Validated track descriptions.
+ * @throws {TypeError} When a track is malformed.
+ */
 export function normalizeAudioTracks(value) {
   if (value == null) return Object.freeze([]);
   if (!Array.isArray(value) || value.length > MAX_AUDIO_TRACKS) {
@@ -123,7 +181,10 @@ export function normalizeAudioTracks(value) {
   }));
 }
 
-/** Creates zeroed recorder statistics. @returns {object} Empty statistics record. */
+/**
+ * Creates zeroed recorder statistics.
+ * @returns {Record<string, number | string | boolean | null>} Empty statistics record.
+ */
 export function emptyStats() {
   return Object.freeze({
     backend: 'unavailable', zeroCopyInput: false, cpuPixelReadback: false,
@@ -132,14 +193,22 @@ export function emptyStats() {
   });
 }
 
-/** Copies the projection matrices needed for deterministic recording. @param {object} camera - Source camera. @returns {object} Projection snapshot. */
+/**
+ * Copies the projection matrices needed for deterministic recording.
+ * @param {Record<string, number | string | boolean | null>} camera - Source camera.
+ * @returns {Record<string, number | string | boolean | null>} Projection snapshot.
+ */
 export function copyProjection(camera) {
   const elements = camera?.projectionMatrix?.elements;
   if (!elements || typeof elements.length !== 'number') return null;
   return Array.from(elements, (value) => Number(value));
 }
 
-/** Waits for pending device work to complete. @param {object} device - Native graphics device. @returns {Promise<void>} Promise resolved when the device is idle. */
+/**
+ * Waits for pending device work to complete.
+ * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+ * @returns {void} Completes after requesting one native frame pump.
+ */
 export function pumpDevice(device) {
   try {
     device?.pumpFrame?.();
@@ -148,7 +217,11 @@ export function pumpDevice(device) {
   }
 }
 
-/** Reads the native execution frame count. @param {object} device - Native graphics device. @returns {number} Executed frame count. */
+/**
+ * Reads the native execution frame count.
+ * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+ * @returns {number} Executed frame count.
+ */
 export function framesExecuted(device) {
   const value = Number(device?.getAdapterInfo?.()?.framesExecuted);
   if (!Number.isFinite(value)) {
@@ -157,7 +230,15 @@ export function framesExecuted(device) {
   return value;
 }
 
-/** Waits until the native frame sequence advances. @param {object} device - Native graphics device. @param {number} previous - Previous executed-frame count. @param {string} label - Operation label for timeout errors. @param {number} [timeoutMs] - Maximum wait in milliseconds. @returns {Promise<number>} New executed-frame count. @throws {Error} When the frame sequence does not advance. */
+/**
+ * Waits until the native frame sequence advances.
+ * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+ * @param {number} previous - Previous executed-frame count.
+ * @param {string} label - Operation label for timeout errors.
+ * @param {number} [timeoutMs] - Maximum wait in milliseconds.
+ * @returns {Promise<number>} New executed-frame count.
+ * @throws {Error} When the frame sequence does not advance.
+ */
 export async function waitForNativeFrame(device, previous, label,
   timeoutMs = MAX_WAIT_MS) {
   const deadline = nowMs() + timeoutMs;
@@ -170,12 +251,23 @@ export async function waitForNativeFrame(device, previous, label,
   throw new Error(`${label} did not advance the native GPU frame sequence`);
 }
 
-/** Reads the device error sequence. @param {object} device - Native graphics device. @returns {number} Current error sequence. */
+/**
+ * Reads the device error sequence.
+ * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+ * @returns {number} Current error sequence.
+ */
 export function gpuErrorSequence(device) {
   return Number(device?.getLastError?.()?.seq) || 0;
 }
 
-/** Throws when the device reports a new GPU error. @param {object} device - Native graphics device. @param {number} previousSequence - Error sequence before the operation. @param {string} label - Operation name for the diagnostic. @returns {object} Current error state. @throws {Error} When the error sequence advanced. */
+/**
+ * Throws when the device reports a new GPU error.
+ * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+ * @param {number} previousSequence - Error sequence before the operation.
+ * @param {string} label - Operation name for the diagnostic.
+ * @returns {Record<string, number | string | boolean | null>} Current error state.
+ * @throws {Error} When the error sequence advanced.
+ */
 export function throwOnNewGpuError(device, previousSequence, label) {
   const error = device?.getLastError?.() ?? {};
   if (Number(error.seq || 0) > Number(previousSequence || 0)) {
@@ -185,7 +277,15 @@ export function throwOnNewGpuError(device, previousSequence, label) {
   return error;
 }
 
-/** Polls an exporter condition while pumping device work. @param {object} exporter - Export session. @param {Function} check - Async or synchronous condition. @param {string} label - Operation label. @param {number} [timeoutMs] - Maximum wait. @returns {Promise<*>} Truthy condition result. @throws {Error} When the condition times out or reports a fatal error. */
+/**
+ * Polls an exporter condition while pumping device work.
+ * @param {Record<string, number | string | boolean | null>} exporter - Export session.
+ * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} check - Async or synchronous condition.
+ * @param {string} label - Operation label.
+ * @param {number} [timeoutMs] - Maximum wait.
+ * @returns {Promise<*>} Truthy condition result.
+ * @throws {Error} When the condition times out or reports a fatal error.
+ */
 export async function pollExporter(exporter, check, label, timeoutMs = MAX_WAIT_MS) {
   const deadline = nowMs() + timeoutMs;
   let lastError = null;
@@ -204,7 +304,11 @@ export async function pollExporter(exporter, check, label, timeoutMs = MAX_WAIT_
   throw lastError ?? new Error(`${label} timed out`);
 }
 
-/** Refreshes and freezes statistics from the active hardware recorder. @param {object} exporter - Export session. @returns {Promise<object>} Latest recorder statistics. */
+/**
+ * Refreshes and freezes statistics from the active hardware recorder.
+ * @param {Record<string, number | string | boolean | null>} exporter - Export session.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Latest recorder statistics.
+ */
 export async function refreshRecorderStats(exporter) {
   if (exporter._recorder) {
     const stats = exporter._recorder.getStats?.();
@@ -215,13 +319,22 @@ export async function refreshRecorderStats(exporter) {
   return exporter._recorderStats;
 }
 
-/** Tests whether recorder statistics indicate an active session. @param {object} stats - Recorder statistics. @returns {boolean} Whether recording is ready. */
+/**
+ * Tests whether recorder statistics indicate an active session.
+ * @param {Record<string, number | string | boolean | null>} stats - Recorder statistics.
+ * @returns {boolean} Whether recording is ready.
+ */
 export function recorderReady(stats) {
   return !!stats && stats.valid !== false && Boolean(stats.backend) &&
     stats.backend !== 'unavailable';
 }
 
-/** Tests whether every required audio lease is ready. @param {object} exporter - Recorder instance. @param {object} stats - Recorder statistics. @returns {boolean} Whether audio tracks are ready. */
+/**
+ * Tests whether every required audio lease is ready.
+ * @param {Record<string, number | string | boolean | null>} exporter - Recorder instance.
+ * @param {Record<string, number | string | boolean | null>} stats - Recorder statistics.
+ * @returns {boolean} Whether audio tracks are ready.
+ */
 export function audioLeasesReady(exporter, stats) {
   const reported = stats.valid === undefined
     ? exporter._recorder?.audioTrackCount
@@ -229,7 +342,11 @@ export function audioLeasesReady(exporter, stats) {
   return Number(reported ?? 0) >= exporter.audioTrackCount;
 }
 
-/** Restores full resolution when recording cannot use an active upscaler. @param {object} renderer - Active renderer. @returns {boolean} Whether the render scale changed. */
+/**
+ * Restores full resolution when recording cannot use an active upscaler.
+ * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+ * @returns {boolean} Whether the render scale changed.
+ */
 export function ensureRecordResolution(renderer) {
   if (!(Number(renderer.renderScale) < 1)) return false;
   const upscaler = (renderer.renderGraph?.passes ?? []).some((entry) => {

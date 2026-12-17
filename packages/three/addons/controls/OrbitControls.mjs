@@ -23,7 +23,12 @@ function elementHeight(element) {
 
 /** Orbiting camera controller with rotate, pan, zoom, touch, damping, and optional auto-rotation. */
 export class OrbitControls extends EventDispatcher {
-  /** Creates controls for a camera. @param {object} camera - Camera with position and quaternion. @param {object|null} [domElement] - Element that receives input events. @throws {TypeError} When the camera is invalid. */
+    /**
+   * Creates controls for a camera.
+   * @param {Record<string, number | string | boolean | null>} camera - Camera with position and quaternion.
+   * @param {Record<string, number | string | boolean | null>|null} [domElement] - Element that receives input events.
+   * @throws {TypeError} When the camera is invalid.
+   */
   constructor(camera, domElement = null) {
     super();
     if (!camera?.position || !camera?.quaternion) {
@@ -71,7 +76,11 @@ export class OrbitControls extends EventDispatcher {
     this.connect(domElement);
   }
 
-  /** Connects input listeners to an element. @param {object|null} [element] - Input target. @returns {this} These controls. */
+    /**
+   * Connects input listeners to an element.
+   * @param {Record<string, number | string | boolean | null>|null} [element] - Input target.
+   * @returns {this} These controls.
+   */
   connect(element = this.domElement) {
     this.disconnect();
     this.domElement = element;
@@ -86,7 +95,10 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Disconnects input listeners. @returns {this|undefined} These controls when a connection existed. */
+    /**
+   * Disconnects input listeners.
+   * @returns {this|undefined} These controls when a connection existed.
+   */
   disconnect() {
     if (!this._connected || !this.domElement?.removeEventListener) return this;
     this.domElement.removeEventListener('pointerdown', this._onPointerDown);
@@ -99,7 +111,11 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Starts tracking a pointer or touch interaction. @param {object} event - Pointer or touch event. @returns {this|undefined} These controls when enabled. */
+    /**
+   * Starts tracking a pointer or touch interaction.
+   * @param {Record<string, number | string | boolean | null>} event - Pointer or touch event.
+   * @returns {this|undefined} These controls when enabled.
+   */
   pointerDown(event) {
     if (!this.enabled || this._disposed) return this;
     const [x, y] = clientCoordinates(event);
@@ -112,7 +128,11 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Applies an active pointer movement to rotate, pan, or zoom. @param {object} event - Pointer or touch event. @returns {this|undefined} These controls when enabled and tracked. */
+    /**
+   * Applies an active pointer movement to rotate, pan, or zoom.
+   * @param {Record<string, number | string | boolean | null>} event - Pointer or touch event.
+   * @returns {this|undefined} These controls when enabled and tracked.
+   */
   pointerMove(event) {
     if (!this.enabled || this._disposed) return this;
     const id = finite(event?.pointerId ?? event?.touchId ?? event?.identifier, 0);
@@ -138,7 +158,11 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Ends tracking for a pointer or touch. @param {object} event - Pointer or touch event. @returns {this} These controls. */
+    /**
+   * Ends tracking for a pointer or touch.
+   * @param {Record<string, number | string | boolean | null>} event - Pointer or touch event.
+   * @returns {this} These controls.
+   */
   pointerUp(event) {
     const id = finite(event?.pointerId ?? event?.touchId ?? event?.identifier, 0);
     this._pointers.delete(id);
@@ -146,7 +170,11 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Applies a mouse-wheel zoom gesture. @param {object} event - Wheel event. @returns {this|undefined} These controls when zoom is enabled. */
+    /**
+   * Applies a mouse-wheel zoom gesture.
+   * @param {Record<string, number | string | boolean | null>} event - Wheel event.
+   * @returns {this|undefined} These controls when zoom is enabled.
+   */
   wheel(event) {
     if (!this.enabled || !this.enableZoom || this._disposed) return this;
     let delta = finite(event?.deltaY, 0);
@@ -157,7 +185,12 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Queues a camera rotation. @param {number} deltaX - Horizontal movement in pixels. @param {number} deltaY - Vertical movement in pixels. @returns {this|undefined} These controls when rotation is enabled. */
+    /**
+   * Queues a camera rotation.
+   * @param {number} deltaX - Horizontal movement in pixels.
+   * @param {number} deltaY - Vertical movement in pixels.
+   * @returns {this|undefined} These controls when rotation is enabled.
+   */
   rotate(deltaX, deltaY) {
     if (!this.enableRotate) return this;
     const scale = TWO_PI / elementHeight(this.domElement);
@@ -166,7 +199,11 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Queues a radial zoom factor. @param {number} scale - Positive multiplicative scale. @returns {this|undefined} These controls when zoom is enabled. */
+    /**
+   * Queues a radial zoom factor.
+   * @param {number} scale - Positive multiplicative scale.
+   * @returns {this|undefined} These controls when zoom is enabled.
+   */
   dolly(scale) {
     if (!this.enableZoom) return this;
     const value = finite(scale, 1);
@@ -174,7 +211,12 @@ export class OrbitControls extends EventDispatcher {
     return this;
   }
 
-  /** Queues a camera-target translation. @param {number} deltaX - Horizontal movement in pixels. @param {number} deltaY - Vertical movement in pixels. @returns {this|undefined} These controls when panning is enabled. */
+    /**
+   * Queues a camera-target translation.
+   * @param {number} deltaX - Horizontal movement in pixels.
+   * @param {number} deltaY - Vertical movement in pixels.
+   * @returns {this|undefined} These controls when panning is enabled.
+   */
   pan(deltaX, deltaY) {
     if (!this.enablePan) return this;
     const height = elementHeight(this.domElement);
@@ -214,7 +256,11 @@ export class OrbitControls extends EventDispatcher {
     this._spherical.setFromVector3(offset);
   }
 
-  /** Applies queued input, constraints, damping, and auto-rotation to the camera. @param {number} [deltaSeconds] - Elapsed time. @returns {boolean} Whether the camera moved. */
+    /**
+   * Applies queued input, constraints, damping, and auto-rotation to the camera.
+   * @param {number} [deltaSeconds] - Elapsed time.
+   * @returns {boolean} Whether the camera moved.
+   */
   update(deltaSeconds = 1 / 60) {
     if (this._disposed) return false;
     const dt = Math.max(0, finite(deltaSeconds, 1 / 60));

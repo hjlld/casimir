@@ -1,126 +1,90 @@
-# Casimir OpenSDK v2 — LLM Guide
+# Casimir SDK 0.2.0 Integration Guide
 
-Use this file as the compact integration contract for `@casimir-gpu/*` 0.2.0.
+Casimir SDK `0.2.0` targets Casimir Browser on Windows hardware with Direct3D 12 and Shader Model 6.6. The packages use ES modules and include compiler-checked TypeScript declarations.
 
-## Package map
+## Packages
 
-- `@casimir-gpu/gpu`: Layer-0 D3D12 device and resources.
-- `@casimir-gpu/jolt-physics`: Layer-1 native physics.
-- `@casimir-gpu/three`: Layer-2 scene API, renderer, graph, passes, and addons.
-- `@casimir-gpu/sdk`: Layer-3 host settings and runtime health.
-- `@casimir-gpu/mcp`: Layer-3 stdio/CDP automation.
+- `@casimir-gpu/gpu`: native device, resources, command encoding, fences, diagnostics, ray tracing, video, and DirectStorage.
+- `@casimir-gpu/jolt-physics`: native Jolt worlds, shapes, bodies, constraints, characters, contacts, queries, and step results.
+- `@casimir-gpu/three`: scene authoring, `NativeRenderer`, `RenderGraph`, HLSL materials, passes, and addon services.
+- `@casimir-gpu/sdk`: host detection, graphics settings, mounts, telemetry, renderer binding, and health snapshots.
+- `@casimir-gpu/mcp`: stdio JSON-RPC automation for sessions, structured capture, timing, scene control, and Director shots.
 
-Import only public entry points. Layer 0–2 never read host globals. Use `three -> @casimir-gpu/three` in a bundler or the README import map in a browser.
+Import package entry points and addon subpaths. In a bundler, map `three` to `@casimir-gpu/three` only when the application wants the Three package name.
 
-## Minimal scene
+## Scene setup
 
 ```js
 import {
-  AmbientLight, DirectionalLight, Mesh, MeshStandardMaterial,
-  NativeRenderer, PerspectiveCamera, Scene, SphereGeometry,
+  DirectionalLight,
+  HLSLMaterial,
+  Mesh,
+  NativeRenderer,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
 } from '@casimir-gpu/three';
 
-const renderer = new NativeRenderer({ canvas, width: 640, height: 360 });
 const scene = new Scene();
-scene.add(new AmbientLight(0xffffff, 0.3));
-const sun = new DirectionalLight(0xffffff, 3);
-sun.position.set(3, 5, 4); scene.add(sun);
-const mesh = new Mesh(new SphereGeometry(), new MeshStandardMaterial({ color: 0x2ea8c7 }));
-scene.add(mesh);
-const camera = new PerspectiveCamera(45, 16 / 9, 0.05, 100);
-camera.position.set(0, 0, 4); camera.lookAt(0, 0, 0);
+scene.add(new DirectionalLight(0xffffff, 3));
+const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+camera.position.set(0, 1.5, 5);
+const material = new HLSLMaterial({ vertexSource, pixelSource });
+scene.add(new Mesh(new PlaneGeometry(4, 2), material));
+
+const renderer = new NativeRenderer({ canvas, width: 1280, height: 720 });
 await renderer.ready(scene);
 renderer.render(scene, camera, 1 / 60);
 ```
 
-## Shader authoring
+Check `renderer.ready` failures before entering the frame loop. Use `renderer.inspectRenderGraph()` to confirm which passes executed. GPU time is a number only when timing is available.
 
-Prefer HLSL SM 6.6 through `HLSLMaterial`, `ComputePass`, and ray-tracing passes. Uniforms and resource bindings are obtained from native DXC reflection.
+## Shader contract
 
-For existing GLSL/WGSL:
+New shaders use Shader Model 6.6 HLSL. Compile a shader module to obtain reflection and diagnostics. Use `CBufferPacker` with reflected constant-buffer fields instead of duplicating byte offsets.
 
-```js
-const compat = new GLSLCompat(renderer.device);
-const material = await compat.createMaterial({ vertexShader, fragmentShader });
-```
-
-Security defaults cannot be relaxed. Limits are 262144 source bytes and loop depth 32; unsafe extensions are rejected and bounds are clamped. Rejections are structured and must not crash or restart the GPU process.
+`GLSLCompat` accepts supported existing shader chunks and submits translation to the native compiler. Treat rejection diagnostics as errors. Do not replace a failed native compilation with a JavaScript shader translation that reports success.
 
 ## Render graph
 
-Passes expose IDs, dependencies, inputs, outputs, kind, async state, and transient resource declarations. Use `renderer.renderGraph.insertPassBefore('CompositePass', pass)` or `addPass(pass)`. A disabled pass remains in the ordered diagnostic list and includes a reason.
+Each pass has an identifier, resource roles, optional dependencies, queue state, and a recording callback. Add or insert passes through `renderer.renderGraph`. A consumer depends on the pass that produces its input. Async compute still waits when a later pass consumes its output.
 
-Read `renderer.inspectRenderGraph()` after at least one render. The `2.0.0` snapshot is frozen and JSON-safe:
+Read these snapshot fields when diagnosis matters:
 
-```js
-const graph = renderer.inspectRenderGraph();
-const executed = graph.passes.filter((pass) => pass.executed);
-```
-
-Use `renderSize` for internal ray work, `displaySize` for presentation, `memory` and `descriptors` for budgets, `vendor` for evaluated features, and `lastError.seq` as the device health indicator.
-
-## DirectorStage
-
-```js
-import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage';
-const stage = new DirectorStage({ renderer, scene, camera });
-stage.spawnEntity({ id: 'hero', asset: 'character', position: [0, -0.8, 0] });
-stage.attachJoltBody('hero', { motionType: 'kinematic' });
-stage.setAnimPose('hero', { pose: 'wave', time: 0.25 });
-stage.setLookAt('hero', [0, 1, 2]);
-stage.setCameraShot({ name: 'medium', subject: [0, 0, 0] });
-```
-
-`addAudioLipsync` accepts a WAV `ArrayBuffer`/typed array, URI, or envelope. Browser stages publish `globalThis.__casimirDirectorStage` unless `exposeGlobal: false`; disposal clears it. State is serializable and `computeStateHash()` is deterministic.
-
-## Offline export
-
-```js
-import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter';
-const exporter = new OfflineExporter(renderer, scene, camera, {
-  width: 640, height: 360, fps: 24, codec: 'h264',
-  outputUri: 'casimir-asset://captures/shot.mp4',
-  audioTracks: [{ assetUri: 'casimir-asset://captures/dialogue.wav' }],
-});
-const stats = await exporter.renderRange({ frames: 12 });
-```
-
-Codes are `h264`, `hevc`, and `hevc-10bit`. Recording is zero-copy from `renderer.getRecordTarget()`. Export fails if NVENC, decode, or an authorized URI is unavailable. State restoration is guaranteed through finish, cancel, dispose, and error paths.
+- ordered pass identifiers and execution state;
+- graphics or compute queue assignment;
+- recorded GPU duration or `null`;
+- resource roles and transient lifetimes;
+- active descriptor and memory counts;
+- device error sequence and message;
+- vendor feature evaluation state.
 
 ## Physics
 
-`PhysicsWorld` is native Jolt. Create it from `@casimir-gpu/three/addons/physics/PhysicsWorld`, add bodies from Three objects, use constraints and raycasts, and advance by a fixed timestep. `createCharacter` and `updateCharacter` drive `CharacterVirtual`.
+`JoltWorld` owns native simulation objects. `PhysicsWorld` maps them to scene objects. Advance with a fixed timestep, apply gameplay intent at a documented point, then copy transforms to the rendered scene.
 
-## SDK
+Character movement returns collision-resolved displacement and grounding state. Use that result for the rendered capsule. Do not apply the requested movement twice.
+
+## SDK client
 
 ```js
-import { createClient, getRuntimeHealth } from '@casimir-gpu/sdk';
+import { createClient } from '@casimir-gpu/sdk';
+
 const client = createClient().bindRenderer(renderer);
-const health = getRuntimeHealth();
+const settings = client.graphics.get();
+const accepted = client.graphics.set({ preset: 'high', ao: 'gtao' });
 ```
 
-`GRAPHICS_SETTINGS_KEYS` is generated from the same 34-field schema as host `casimir_graphics_settings.h`. Invalid enums and ranges are host errors, never silently coerced. Runtime health includes graph passes, descriptor/memory counts, vendor state, and settings.
+The client remains safe to construct in a standard browser. Use `client.isNative`, `client.version`, and capability fields to choose an application fallback.
 
-## MCP
+## Video and Director
 
-Start `@casimir-gpu/mcp` as a stdio server. Configure CDP with `CASIMIR_CDP_PORT` or tool options. Scene tools include:
+`OfflineExporter` records native frames at a fixed frame interval. Supply a typed output target and supported codec. It restores renderer and camera state after completion, cancellation, or failure.
 
-- `casimir_open_scene`
-- `casimir_capture_frame`
-- `casimir_get_diagnostics`
-- `casimir_set_graphics`
-- `casimir_list_mounted_assets`
-- `casimir_render_video`
+`DirectorStage` owns camera shots and staged scene state on a timeline. Do not let interactive controls modify the same camera while recording evaluates it.
 
-Director tools are prefixed `casimir_director_` and map directly to public stage methods. `capture_preview` returns numeric luminance/RGB, NaN count, and digest. Diagnostics must contain a valid graph snapshot and healthy error sequence.
+MCP capture tools return numeric statistics and digests. Inspect the values, renderer error sequence, and executed passes. A successful JSON-RPC response does not by itself prove that a frame rendered.
 
-`casimir-pix-mcp` exposes environment, capture, GPU-event, and timing-query tools. Pass classification accepts modular and legacy names.
+## Hard failure rules
 
-## Validation rules
-
-1. Never treat a missing native feature as a successful fallback.
-2. Keep shader modules in the native process; do not transpile on CPU as a substitute.
-3. Use fixed timesteps for deterministic capture and export.
-4. Inspect JSON snapshots, frame statistics, container atoms, decode buffers, and digests.
-5. Track spawned browser processes and verify zero owned processes after every test.
-6. Keep public class names prefix-free and source modules below 500 lines.
+Report an unavailable feature. Do not treat a software drawing, skipped pass, empty data, or mocked timer as a successful native operation. Measure pixel buffers, frame counts, digests, container structure, timing records, and device errors. Close every browser or server process created by a tool and verify that none remain in both success and failure paths.

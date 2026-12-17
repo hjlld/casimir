@@ -16,15 +16,28 @@ function outputKey(passId, output, index) {
 }
 /** Ordered graph of render and compute passes with dependency and transient-resource management. */
 export class RenderGraph {
-  /** Creates an empty graph. @param {object} device - Native graphics device. @param {object} [options] - Graph naming options. */
+    /**
+   * Creates an empty graph.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>} [options] - Graph naming options.
+   */
   constructor(device, options = {}) {
     this.device = device; this.name = options.name || 'RenderGraph'; this._passes = []; this._nextPassId = 0;
     this._timings = null; this._lastFramePasses = []; this._lastOrderedPasses = [];
     this._transients = new Map(); this.frame = 0;
   }
-  /** Registered pass declarations. @type {object[]} */
+    /**
+   * Registered pass declarations.
+   * @type {Record<string, number | string | boolean | null>[]}
+   */
   get passes() { return this._passes.slice(); }
-  /** Appends a pass declaration. @param {object|Function} input - Pass object or recording callback. @param {object} [options] - Identifier, name, dependencies, inputs, and outputs. @returns {string} Pass identifier. @throws {Error} When the identifier is missing or duplicated. */
+    /**
+   * Appends a pass declaration.
+   * @param {Record<string, number | string | boolean | null>|Function} input - Pass object or recording callback.
+   * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, dependencies, inputs, and outputs.
+   * @returns {string} Pass identifier.
+   * @throws {Error} When the identifier is missing or duplicated.
+   */
   addPass(input, options = {}) {
     const declaration = normalizePass(input, options.name || `Pass${this._nextPassId + 1}`);
     if (declaration.id === undefined) declaration.id = declaration.pass?.id ?? declaration.pass?.name ?? declaration.name ?? `pass-${++this._nextPassId}`;
@@ -37,7 +50,14 @@ export class RenderGraph {
     declaration.enabled = declaration.enabled !== false;
     this._passes.push(declaration); return declaration.id;
   }
-  /** Inserts a pass before an existing pass. @param {string|object} reference - Existing pass reference. @param {object|Function} input - Pass declaration or callback. @param {object} [options] - Identifier, name, and dependency settings. @returns {string} Inserted pass identifier. @throws {Error} When the identifier is duplicated. */
+    /**
+   * Inserts a pass before an existing pass.
+   * @param {string|Record<string, number | string | boolean | null>} reference - Existing pass reference.
+   * @param {Record<string, number | string | boolean | null>|Function} input - Pass declaration or callback.
+   * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, and dependency settings.
+   * @returns {string} Inserted pass identifier.
+   * @throws {Error} When the identifier is duplicated.
+   */
   insertPassBefore(reference, input, options = {}) {
     const index = this._indexOf(reference);
     const target = this._passes[index];
@@ -58,11 +78,26 @@ export class RenderGraph {
     const id = referenceName(reference); const index = this._passes.findIndex((entry) => entry.id === id);
     if (index === -1) throw new RangeError(`Unknown RenderGraph pass: ${id}`); return index;
   }
-  /** Removes a pass and its dependency references. @param {string|object} reference - Pass reference. @returns {object} Removed declaration. */
+    /**
+   * Removes a pass and its dependency references.
+   * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+   * @returns {Record<string, number | string | boolean | null>} Removed declaration.
+   */
   removePass(reference) { const index = this._indexOf(reference); const [removed] = this._passes.splice(index, 1); for (const pass of this._passes) pass.dependencies = pass.dependencies.filter((d) => referenceName(d) !== removed.id); return removed; }
-  /** Enables or disables one pass. @param {string|object} reference - Pass reference. @param {boolean} enabled - Whether the pass runs. @returns {this} This graph. */
+    /**
+   * Enables or disables one pass.
+   * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+   * @param {boolean} enabled - Whether the pass runs.
+   * @returns {this} This graph.
+   */
   setPassEnabled(reference, enabled) { this._passes[this._indexOf(reference)].enabled = enabled !== false; return this; }
-  /** Sets variable-rate shading for a pass. @param {string|object} reference - Pass reference. @param {object} [options] - Shading-rate image, base rate, and combiner. @returns {this} This graph. @throws {TypeError} When no image is supplied. */
+    /**
+   * Sets variable-rate shading for a pass.
+   * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+   * @param {Record<string, number | string | boolean | null>} [options] - Shading-rate image, base rate, and combiner.
+   * @returns {this} This graph.
+   * @throws {TypeError} When no image is supplied.
+   */
   setShadingRate(reference, options = {}) {
     if (!options || options.image == null && options.texture == null) {
       throw new TypeError('setShadingRate requires an image');
@@ -72,16 +107,31 @@ export class RenderGraph {
       baseRate: options.baseRate ?? '1x1', combiner: options.combiner ?? 'passthrough' };
     return this;
   }
-  /** Clears variable-rate shading from a pass. @param {string|object} reference - Pass reference. @returns {this} This graph. */
+    /**
+   * Clears variable-rate shading from a pass.
+   * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+   * @returns {this} This graph.
+   */
   clearShadingRate(reference) {
     delete this._passes[this._indexOf(reference)].vrs;
     return this;
   }
-  /** Removes all passes and their transient resources. @returns {this} This graph. */
+    /**
+   * Removes all passes and their transient resources.
+   * @returns {this} This graph.
+   */
   clearPasses() { for (const pass of this._passes) this.disposeTransients(pass); this._passes.length = 0; return this; }
-  /** Replaces pass dependencies. @param {string|object} reference - Pass reference. @param {Array} dependencies - Pass identifiers or names. @returns {this} This graph. */
+    /**
+   * Replaces pass dependencies.
+   * @param {string|Record<string, number | string | boolean | null>} reference - Pass reference.
+   * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} dependencies - Pass identifiers or names.
+   * @returns {this} This graph.
+   */
   setPassDependencies(reference, dependencies) { this._passes[this._indexOf(reference)].dependencies = Array.from(dependencies || []); return this; }
-  /** Releases transient textures owned by a pass. @param {object} pass - Pass declaration. */
+    /**
+   * Releases transient textures owned by a pass.
+   * @param {Record<string, number | string | boolean | null>} pass - Pass declaration.
+   */
   disposeTransients(pass) {
     for (const resource of pass._transients || []) { if (typeof this.device?.destroy === 'function') this.device.destroy(resource); }
     pass._transients = [];
@@ -127,7 +177,14 @@ export class RenderGraph {
     }
     return { resources, lifetimes, newlyCreated };
   }
-  /** Orders passes, allocates transient resources, and records commands. @param {object} encoder - Command encoder. @param {object} [context] - Frame resources supplied to passes. @returns {object} The supplied encoder. @throws {Error} When dependencies cycle. @throws {TypeError} When a pass cannot record. */
+    /**
+   * Orders passes, allocates transient resources, and records commands.
+   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+   * @param {Record<string, number | string | boolean | null>} [context] - Frame resources supplied to passes.
+   * @returns {Record<string, number | string | boolean | null>} The supplied encoder.
+   * @throws {Error} When dependencies cycle.
+   * @throws {TypeError} When a pass cannot record.
+   */
   record(encoder, context = {}) {
     for (const pass of this._passes) this.disposeTransients(pass);
     const ordered = this._orderedPasses(); const { resources, lifetimes, newlyCreated } = this._prepareTransients(ordered);
@@ -174,7 +231,10 @@ export class RenderGraph {
     this._timings = this.device?.getPassTimings?.() ?? null; this.frame++;
     return encoder;
   }
-  /** Returns pass ordering, resources, state, and GPU timing. @returns {object} Render-graph inspection. */
+    /**
+   * Returns pass ordering, resources, state, and GPU timing.
+   * @returns {Record<string, number | string | boolean | null>} Render-graph inspection.
+   */
   inspect() {
     const timingRoot = this._timings;
     const timingEntries = Array.isArray(timingRoot?.passes) ? timingRoot.passes

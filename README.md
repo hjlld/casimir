@@ -1,72 +1,81 @@
-# Casimir OpenSDK v2
+# Casimir SDK
 
-Casimir OpenSDK is a four-layer, native D3D12 graphics stack for browser applications. Version 0.2.0 targets D3D12 Ultimate hardware for rendering, compute, ray tracing, vendor upscalers, video, and native Jolt physics. Unsupported hardware is reported explicitly; packages do not substitute CPU renders or fake device data.
+Casimir SDK `0.2.0` exposes native graphics, physics, rendering, and diagnostic tools in Casimir Browser. The published `@casimir-gpu/*` packages use ECMAScript modules and ship TypeScript declarations for every supported entry point.
 
-## Architecture
+Windows hardware with Direct3D 12 and Shader Model 6.6 is the current native target. Ray tracing requires DXR 1.1. Vendor reconstruction, hardware encoding, and video decoding also depend on the selected adapter. Unsupported capabilities are reported explicitly.
 
-1. **Layer 0 — `@casimir-gpu/gpu`**: native device, resources, command encoders, callbacks, descriptors, shaders, timelines, video, and hardware recording.
-2. **Layer 1 — `@casimir-gpu/jolt-physics`**: deterministic native physics worlds, rigid bodies, constraints, queries, and character controllers.
-3. **Layer 2 — `@casimir-gpu/three`**: the browser-safe Three-compatible scene API, `NativeRenderer`, `RenderGraph`, HLSL materials, payload and ray-tracing passes, vendor modules, and addons.
-4. **Layer 3 — `@casimir-gpu/sdk` and `@casimir-gpu/mcp`**: host settings, runtime-health publication, renderer binding, CDP automation, and PIX analysis.
+## Packages
 
-Only Layer 3 may access host-integration objects. Layer 0–2 packages, including every module under `packages/three`, use public package APIs.
+| Package | Public responsibility |
+| --- | --- |
+| `@casimir-gpu/gpu` | Native device, resources, command encoding, synchronization, ray tracing, DirectStorage, video, and diagnostics |
+| `@casimir-gpu/jolt-physics` | Native Jolt worlds, shapes, bodies, constraints, characters, contacts, and queries |
+| `@casimir-gpu/three` | Scene graph, cameras, geometry, materials, `NativeRenderer`, render graphs, and addon passes |
+| `@casimir-gpu/sdk` | Host detection, graphics settings, mounts, telemetry, renderer binding, and health |
+| `@casimir-gpu/mcp` | JSON-RPC tools for sessions, capture, timing, scenes, and Director workflows |
 
-## Browser setup
+Only `@casimir-gpu/sdk` communicates with the Casimir Browser host bridge. GPU, physics, and rendering packages use their public package APIs.
 
-Use an import map in a local HTML page:
+## Install and map Three.js
 
-```html
-<script type="importmap">
-{
-  "imports": {
-    "@casimir-gpu/gpu": "/open_sdk/packages/gpu/index.mjs",
-    "@casimir-gpu/gpu/": "/open_sdk/packages/gpu/",
-    "@casimir-gpu/jolt-physics": "/open_sdk/packages/jolt-physics/index.mjs",
-    "@casimir-gpu/three": "/open_sdk/packages/three/index.mjs",
-    "@casimir-gpu/three/": "/open_sdk/packages/three/",
-    "@casimir-gpu/sdk": "/open_sdk/packages/sdk/index.mjs",
-    "@casimir-gpu/mcp": "/open_sdk/packages/mcp-server/index.mjs"
-  }
-}
-</script>
+Install packages from the same release:
+
+```sh
+npm install @casimir-gpu/three@0.2.0 @casimir-gpu/sdk@0.2.0
 ```
 
-A bundler uses the equivalent alias `three -> @casimir-gpu/three`. Imports of addons use the public subpaths, for example `@casimir-gpu/three/addons/director/DirectorStage` and `@casimir-gpu/three/addons/exporters/OfflineExporter`.
+An application can import `@casimir-gpu/three` directly. To retain a `three` import name, use one package alias in the package manager or bundler:
+
+```json
+{
+  "dependencies": {
+    "three": "npm:@casimir-gpu/three@0.2.0"
+  }
+}
+```
+
+Do not map the same scene classes through both names in one page. Two package instances can create incompatible vector and node identities.
+
+Browser import maps can point `three` at `index.mjs`, but dependencies such as `@casimir-gpu/gpu` and `@casimir-gpu/jolt-physics` must also have explicit map entries. Bundler resolution is simpler for deployed applications.
 
 ## Native rendering
 
-`NativeRenderer` owns the D3D12 frame targets, descriptor cache, built-in pipelines, G-buffer, acceleration structures, and `RenderGraph`. Create a renderer, await `renderer.ready(scene)`, then call `renderer.render(scene, camera, deltaSeconds)`.
+Create a scene, camera, geometry, and material, then construct `NativeRenderer`. Await `renderer.ready(scene)` to compile shaders, create native resources, and prepare pipelines. Call `renderer.render(scene, camera, deltaSeconds)` from the frame loop after updating scene state.
 
-Native HLSL SM 6.6 is the single source for hardware shaders. `HLSLMaterial` accepts vertex and fragment HLSL, reflected uniforms and resources, and uses DXC reflection for packing. `GLSLCompat` is an optional compatibility path: it expands local GLSL chunks, enforces security limits, asks the native transpiler to produce HLSL SM 6.6, waits for DXC completion, and returns an `HLSLMaterial`.
+`HLSLMaterial` uses Shader Model 6.6 sources. Native shader reflection supplies constant-buffer offsets and resource ranges. `CBufferPacker` writes values using that reflected layout. `GLSLCompat` is available for supported existing shader chunks; it translates through the native compiler and preserves structured diagnostics.
 
-The atomic graph nodes include `GBuffer`, `Opaque`, `Transparent`, `DXRShadow`, `DXRReflection`, `RTAO`, `ReSTIRDI`, `ReSTIRGI`, `ATrousDenoise`, `PathTracing`, `DLSS`, `FSR3`, `MetalFX`, `TAA`, `FXAA`, `AutoExposure`, `Bloom`, `DepthOfField`, `MotionBlur`, `ToneMapping`, `HLSLPost`, `ComputePass`, and `RayTracingPass`. Passes declare inputs, outputs, dependencies, async-compute state, and transient lifetimes. Disabled or skipped passes retain an explicit reason.
+Passes declare inputs, outputs, dependencies, queue choice, and recording callbacks. A pass that consumes another pass's texture has an explicit graph edge. Transient resources have bounded lifetimes and may alias storage after their last consumer. A disabled pass remains visible with its state rather than disappearing from diagnostics.
 
-`renderer.inspectRenderGraph()` returns a frozen, JSON-serializable schema `2.0.0` snapshot. It contains render/display sizes, render scale, G-buffer and VRS state, descriptor and cache counts, device memory statistics, vendor evaluation flags, ordered passes and GPU timings, transient textures, and the last device error.
+Call `renderer.inspectRenderGraph()` after execution. The schema `2.0.0` snapshot reports order, execution state, queue assignment, resource roles, device errors, and GPU timing. An unavailable timer is `null`, not a zero duration.
 
-## Director and export
+## Physics
 
-`DirectorStage` is a real scene and physics controller. It registers procedural assets and anchors, spawns real Three objects, binds Jolt bodies, poses characters, applies gaze and WAV viseme envelopes, evaluates camera shots, records deterministic state hashes, and renders through the native renderer.
+Use `@casimir-gpu/jolt-physics` directly for native simulation, queries, constraints, contacts, and character controllers. `PhysicsWorld` in the Three addons synchronizes native bodies with scene objects. `JoltWorld` exposes the direct interface when an application owns transform storage or needs lower-level control.
 
-`OfflineExporter` uses hardware recording and zero-copy render targets returned by `renderer.getRecordTarget()`. H.264 accepts NV12 input; HEVC and HEVC-10bit use the native HDR path. Audio tracks are muxed by the native recorder. Export runs at a deterministic `dt = 1 / fps`, warms up, records a declared frame range, and restores renderer size, pixel ratio, render scale, camera aspect, and projection matrix on completion, cancellation, disposal, or error.
+Advance simulation with a fixed timestep and copy results to rendered objects in a defined order. Native character movement resolves collision and slope constraints before returning a position and ground state. Do not integrate the same character a second time in JavaScript.
 
-`AudioLipsync` converts deterministic PCM or float WAV buffers into viseme envelopes. `OfflineExportUi` is optional and owns its progress overlay and page animation-frame guard.
+## SDK client
 
-## SDK and automation
+`createClient()` returns a frozen client with host capabilities, graphics settings, mounts, telemetry, and renderer binding. `client.graphics.set(patch)` sends validated settings through the Casimir Browser host bridge. The declarations use literal unions for presets, quality tiers, upscalers, denoisers, and graphics modes.
 
-`createClient()` returns native runtime capabilities, graphics settings, mounts, telemetry, and `bindRenderer(renderer)`. Binding publishes live graph diagnostics through `publishRuntimeHealth` and `getRuntimeHealth`.
+Binding a renderer publishes its inspection data in runtime health. The graph snapshot and settings remain accessible to browser diagnostics and MCP tools. Creating a client in a standard browser remains safe; `client.isNative` reports whether native host operations are available.
 
-`@casimir-gpu/mcp` is a stdio MCP server over CDP. Scene tools open pages, set validated graphics values, list mounted assets, capture numeric frame statistics and SHA-256 digests, inspect graph diagnostics, and render video. Director tools drive the live `DirectorStage` without private renderer fields. `casimir-pix-mcp` discovers PIX, captures timing or GPU events, queries SQLite timing data, and classifies modular OpenSDK pass names.
+## Director, recording, and automation
 
-## Samples and verification
+`DirectorStage` owns camera shots and staged scene changes for deterministic timelines. `OfflineExporter` records native render targets at explicit frame times and can mux audio. Recording uses a fixed `dt = 1 / fps`, restores renderer and camera state on every exit path, and reports encoder or output authorization failures.
 
-The twelve files in `samples/` cover explicit RHI, PBR/HLSL, compute, meshlets, asset loading, hybrid lighting, ReSTIR, path tracing, upscaling and post, video textures, Jolt characters, and director export. Each page publishes `window.__sampleState` with the renderer and live graph diagnostics.
+MCP tools expose sessions, graphics settings, numeric capture, graph diagnostics, and Director operations. A transport response is not proof of a rendered frame. Inspect the tool result, device error sequence, executed passes, and frame counters.
 
-Run package checks from this directory:
+## Development checks
 
-```powershell
+Run the repository checks from this directory:
+
+```sh
 npm run check:types
 npm test
-node tools/casimir-pix-mcp/index.mjs --self-test
+npm run docs:export
 ```
 
-Hardware acceptance lives under `C:\cu_x\scripts\verify_clean_rhi_browser.mjs` and the S6 end-to-end suite. Verification is numeric and byte-based: pixel buffers, luminance and NaN counts, digests, container atoms, decoder readback, device error sequences, and binary SHA-256 parity. No visual inspection is required or permitted.
+The type check verifies package declarations. Unit tests cover declaration documentation, package exports, public copy, layout, physics, rendering, and behavior. Use `npm pack --dry-run` in each publishable package to confirm that its runtime modules and declarations are included.
+
+Hardware acceptance is numeric and byte-based. Check frame statistics, decoded pixels, image digests, container structure, device error sequences, process cleanup, and deployed binary hashes. Reports belong in `C:\cu_x\captures`, outside the SDK repository.

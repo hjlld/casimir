@@ -22,7 +22,12 @@ function cloneTransform(target, source) {
 
 /** Builds Three-compatible scenes, materials, skins, and animations from glTF JSON. */
 export class GltfParser {
-  /** Creates a parser. @param {object} json - glTF document. @param {Uint8Array[]} buffers - Resolved binary buffers. @param {object} [options] - Scene, texture, device, and loader settings. */
+    /**
+   * Creates a parser.
+   * @param {Record<string, number | string | boolean | null>} json - glTF document.
+   * @param {Uint8Array[]} buffers - Resolved binary buffers.
+   * @param {Record<string, number | string | boolean | null>} [options] - Scene, texture, device, and loader settings.
+   */
   constructor(json, buffers, options = {}) {
     this.json = json;
     this.buffers = buffers;
@@ -32,7 +37,10 @@ export class GltfParser {
     if (!this._ktx2 && options.device?.isNative) this._ktx2 = new KTX2Loader(options.device);
   }
 
-  /** Resolves materials, textures, meshes, skins, scenes, and animations. @returns {Promise<object>} Parsed scene, nodes, clips, asset data, and parser reference. */
+    /**
+   * Resolves materials, textures, meshes, skins, scenes, and animations.
+   * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed scene, nodes, clips, asset data, and parser reference.
+   */
   async parse() {
     const json = this.json;
     const materials = [];

@@ -1,4 +1,7 @@
-/** Graphics setting keys accepted by the SDK client. @type {ReadonlyArray<string>} */
+/**
+ * Graphics setting keys accepted by the SDK client.
+ * @type {ReadonlyArray<string>}
+ */
 export const GRAPHICS_SETTINGS_KEYS = Object.freeze([
   'preset',
   'upscaler',

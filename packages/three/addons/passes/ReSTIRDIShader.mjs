@@ -1,6 +1,9 @@
 import { RT_COMMON_HEADER } from './RTShaderLibrary.mjs';
 
-/** Builds the ReSTIR direct-illumination shader. @returns {string} HLSL source. */
+/**
+ * Builds the ReSTIR direct-illumination shader.
+ * @returns {string} HLSL source.
+ */
 export function buildRestirDiShader() {
   return `${RT_COMMON_HEADER}
 struct DIReservoir {

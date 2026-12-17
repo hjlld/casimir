@@ -36,7 +36,11 @@ function signature(parts) {
 
 /** Manages DXR 1.1 bottom-level geometry and top-level scene acceleration structures. */
 export class AccelerationStructureManager {
-  /** Creates a manager. @param {object} device - Native graphics device. @param {object} cache - Geometry resource cache. */
+    /**
+   * Creates a manager.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>} cache - Geometry resource cache.
+   */
   constructor(device, cache) {
     this.device = device;
     this.cache = cache;
@@ -239,7 +243,14 @@ export class AccelerationStructureManager {
     return { record, objects, instances };
   }
 
-  /** Creates or updates acceleration structures for visible ray-tracing objects. @param {object} scene - Scene or object hierarchy. @param {object} [options] - Optional command encoder or update callbacks. @returns {object|null} Scene acceleration record or null when no geometry is eligible. @throws {Error} When disposed or structure creation fails. @throws {TypeError} When scene traversal is unavailable. */
+    /**
+   * Creates or updates acceleration structures for visible ray-tracing objects.
+   * @param {Record<string, number | string | boolean | null>} scene - Scene or object hierarchy.
+   * @param {Record<string, number | string | boolean | null>} [options] - Optional command encoder or update callbacks.
+   * @returns {Record<string, number | string | boolean | null>|null} Scene acceleration record or null when no geometry is eligible.
+   * @throws {Error} When disposed or structure creation fails.
+   * @throws {TypeError} When scene traversal is unavailable.
+   */
   ensure(scene, options = {}) {
     if (this._disposed) throw new Error('AccelerationStructureManager is disposed');
     if (!scene?.traverseVisible) throw new TypeError('ensure requires a Scene or Object3D');
@@ -278,13 +289,22 @@ export class AccelerationStructureManager {
     return record;
   }
 
-  /** Resolves a ray-hit instance identifier to its object and source geometry. @param {object} scene - Queried scene. @param {number} instanceId - GPU instance identifier. @returns {object|null} Instance mapping or null. */
+    /**
+   * Resolves a ray-hit instance identifier to its object and source geometry.
+   * @param {Record<string, number | string | boolean | null>} scene - Queried scene.
+   * @param {number} instanceId - GPU instance identifier.
+   * @returns {Record<string, number | string | boolean | null>|null} Instance mapping or null.
+   */
   resolveInstance(scene, instanceId) {
     const record = this.scenes.get(scene);
     return record?.mapping.get(Number(instanceId) & 0xffffffff) ?? null;
   }
 
-  /** Returns cached acceleration data for a scene. @param {object} scene - Scene key. @returns {object|null} Acceleration record or null. */
+    /**
+   * Returns cached acceleration data for a scene.
+   * @param {Record<string, number | string | boolean | null>} scene - Scene key.
+   * @returns {Record<string, number | string | boolean | null>|null} Acceleration record or null.
+   */
   get(scene) {
     return this.scenes.get(scene) ?? null;
   }
@@ -306,5 +326,8 @@ export class AccelerationStructureManager {
   }
 }
 
-/** Identity transform for top-level instances. @type {ReadonlyArray<number>} */
+/**
+ * Identity transform for top-level instances.
+ * @type {ReadonlyArray<number>}
+ */
 export { IDENTITY as IDENTITY_TLAS_TRANSFORM };

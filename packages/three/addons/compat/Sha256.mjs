@@ -11,7 +11,11 @@ const K = new Uint32Array([
 const rotr = (value, bits) => (value >>> bits) | (value << (32 - bits));
 const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
 
-/** Computes SHA-256 without relying on platform cryptography. @param {string|Uint8Array} input - Text or bytes to hash. @returns {string} Lowercase hexadecimal digest. */
+/**
+ * Computes SHA-256 without relying on platform cryptography.
+ * @param {string|Uint8Array} input - Text or bytes to hash.
+ * @returns {string} Lowercase hexadecimal digest.
+ */
 export function sha256HexPure(input) {
   const source = input instanceof Uint8Array ? input : new TextEncoder().encode(String(input));
   const size = Math.ceil((source.length + 9) / 64) * 64;
@@ -52,7 +56,11 @@ export function sha256HexPure(input) {
   return Array.from(hash, (value) => value.toString(16).padStart(8, '0')).join('');
 }
 
-/** Computes SHA-256 with the best available platform implementation. @param {string|Uint8Array} input - Text or bytes to hash. @returns {Promise<string>} Lowercase hexadecimal digest. */
+/**
+ * Computes SHA-256 with the best available platform implementation.
+ * @param {string|Uint8Array} input - Text or bytes to hash.
+ * @returns {Promise<string>} Lowercase hexadecimal digest.
+ */
 export async function sha256Hex(input) {
   const bytes = input instanceof Uint8Array ? input : new TextEncoder().encode(String(input));
   if (globalThis.crypto?.subtle) {

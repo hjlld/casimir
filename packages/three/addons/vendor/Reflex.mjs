@@ -1,24 +1,41 @@
 const MODES = Object.freeze({ off: 0, on: 1, boost: 2 });
 /** Reflex latency-control pass for supported NVIDIA graphics adapters. */
 export class Reflex {
-  /** Creates a Reflex controller. @param {object} [options] - Identifier, name, mode, and enabled state. */
+    /**
+   * Creates a Reflex controller.
+   * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, mode, and enabled state.
+   */
   constructor(options = {}) {
     this.type = 'Reflex'; this.id = options.id || 'Reflex'; this.name = options.name || this.id;
     this.mode = options.mode || 'off'; this.renderer = null; this.enabled = options.enabled !== false;
     this.needsGBuffer = false;
   }
-  /** Tests adapter support for Reflex. @param {object} device - Graphics device. @returns {boolean} Whether Reflex is available. */
+    /**
+   * Tests adapter support for Reflex.
+   * @param {Record<string, number | string | boolean | null>} device - Graphics device.
+   * @returns {boolean} Whether Reflex is available.
+   */
   static isSupported(device) {
     return device?.getAdapterInfo?.()?.features?.reflex === true;
   }
-  /** Converts a Reflex mode name or number to its command value. @param {string|number} mode - Off, on, boost, or 0 through 2. @returns {number} Numeric mode. @throws {RangeError} When the mode is invalid. */
+    /**
+   * Converts a Reflex mode name or number to its command value.
+   * @param {string|number} mode - Off, on, boost, or 0 through 2.
+   * @returns {number} Numeric mode.
+   * @throws {RangeError} When the mode is invalid.
+   */
   static modeValue(mode) {
     if (typeof mode === 'number') {
       if (Number.isInteger(mode) && mode >= 0 && mode <= 2) return mode;
     } else if (MODES[mode] !== undefined) return MODES[mode];
     throw new RangeError('Reflex mode must be off, on, boost, 0, 1, or 2');
   }
-  /** Registers the Reflex pass with a renderer. @param {object} renderer - NativeRenderer instance. @returns {this} This controller. @throws {Error} When the adapter lacks Reflex support. */
+    /**
+   * Registers the Reflex pass with a renderer.
+   * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
+   * @returns {this} This controller.
+   * @throws {Error} When the adapter lacks Reflex support.
+   */
   attach(renderer) {
     if (!Reflex.isSupported(renderer?.device)) throw new Error('Reflex is not supported by this adapter');
     this.renderer = renderer;
@@ -31,15 +48,26 @@ export class Reflex {
     }
     this._registered = true; return this;
   }
-  /** Selects the Reflex mode. @param {string|number} mode - Requested latency mode. @returns {this} This controller. */
+    /**
+   * Selects the Reflex mode.
+   * @param {string|number} mode - Requested latency mode.
+   * @returns {this} This controller.
+   */
   setMode(mode) { this.mode = mode; return this; }
-  /** Enables or disables Reflex. @param {boolean} enabled - Desired state. @returns {this} This controller. */
+    /**
+   * Enables or disables Reflex.
+   * @param {boolean} enabled - Desired state.
+   * @returns {this} This controller.
+   */
   setEnabled(enabled) {
     const next = enabled !== false;
     if (!next && this.enabled) this._send(0);
     this.enabled = next; return this;
   }
-  /** Records the selected Reflex mode. @param {object} encoder - Command encoder. */
+    /**
+   * Records the selected Reflex mode.
+   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+   */
   record(encoder) {
     encoder.setReflexMode(this.enabled ? this.mode : 'off');
   }

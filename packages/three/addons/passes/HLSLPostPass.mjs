@@ -31,7 +31,12 @@ float4 UserPost(uint2 pixel, float2 uv, float4 inputColor) {
 
 /** Full-screen post pass authored as an HLSL color transform with typed uniforms. */
 export class HLSLPostPass extends PostPassBase {
-  /** Creates a custom post pass. @param {object} [options] - Uniform values, HLSL body, and inherited pass options. @throws {TypeError} When a uniform name is invalid. @throws {RangeError} When a vector uniform exceeds four components. */
+    /**
+   * Creates a custom post pass.
+   * @param {Record<string, number | string | boolean | null>} [options] - Uniform values, HLSL body, and inherited pass options.
+   * @throws {TypeError} When a uniform name is invalid.
+   * @throws {RangeError} When a vector uniform exceeds four components.
+   */
   constructor(options = {}) {
     const uniforms = { ...(options.uniforms || {}) };
     const body = options.hlslSource || options.fragment || '';
@@ -40,7 +45,13 @@ export class HLSLPostPass extends PostPassBase {
     this._body = body; this.uniforms = uniforms;
     this.entryPoint = 'CSMain'; this._reflection = null;
   }
-  /** Updates a declared uniform. @param {string} name - Declared uniform name. @param {number|boolean|Array} value - New value. @returns {this} This pass. @throws {RangeError} When the uniform is not declared. */
+    /**
+   * Updates a declared uniform.
+   * @param {string} name - Declared uniform name.
+   * @param {number|boolean|Array} value - New value.
+   * @returns {this} This pass.
+   * @throws {RangeError} When the uniform is not declared.
+   */
   setUniform(name, value) {
     if (!Object.hasOwn(this.uniforms, name)) {
       throw new RangeError(`Unknown HLSLPostPass uniform: ${name}`);
@@ -52,7 +63,13 @@ export class HLSLPostPass extends PostPassBase {
     this._compute.hlslSource = source;
     this._compute._compiled = null;
   }
-  /** Compiles the generated shader and validates PostUniforms reflection. @param {object} device - Native graphics device. @param {object|null} [renderer=null] - Active renderer. @returns {Promise<void>} Promise resolved when compiled. @throws {Error} When reflection is missing or compilation fails. */
+    /**
+   * Compiles the generated shader and validates PostUniforms reflection.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+   * @returns {Promise<void>} Promise resolved when compiled.
+   * @throws {Error} When reflection is missing or compilation fails.
+   */
   async compile(device, renderer = null) {
     await super.compile(device, renderer);
     this._reflection = this.device.getShaderReflection?.(this._compute._compiled.shader) ||
@@ -65,7 +82,12 @@ export class HLSLPostPass extends PostPassBase {
     }
     packer.toUint8Array();
   }
-  /** Packs resource indices and user uniforms. @param {Uint32Array} baseConstants - Input, output, width, and height constants. @returns {Uint32Array} Packed constant words. @throws {Error} When reflection is missing. */
+    /**
+   * Packs resource indices and user uniforms.
+   * @param {Uint32Array} baseConstants - Input, output, width, and height constants.
+   * @returns {Uint32Array} Packed constant words.
+   * @throws {Error} When reflection is missing.
+   */
   constants(baseConstants) {
     const cbuffer = this._reflection.cbuffers.find((entry) => entry.name === 'PostUniforms');
     if (!cbuffer) throw new Error('HLSLPostPass PostUniforms reflection is missing');

@@ -5,7 +5,10 @@ import { halton } from '../vendor/UpscalerPass.mjs';
 
 /** Temporal antialiasing pass using projection jitter and motion-vector history reprojection. */
 export class TAAPass extends PostPassBase {
-  /** Creates a TAA pass. @param {object} [options] - History blend, velocity weight, and camera-jump threshold. */
+    /**
+   * Creates a TAA pass.
+   * @param {Record<string, number | string | boolean | null>} [options] - History blend, velocity weight, and camera-jump threshold.
+   */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'TAAPass', TAA_SOURCE);
     this.historyBlend = Number(options.historyBlend ?? 0.1);
@@ -15,9 +18,15 @@ export class TAAPass extends PostPassBase {
     this._historyHeight = 0; this._previousCamera = null; this._resetHistory = true;
     this._taaFrame = 0;
   }
-  /** Invalidates temporal history. @returns {this} This pass. */
+    /**
+   * Invalidates temporal history.
+   * @returns {this} This pass.
+   */
   reset() { this._resetHistory = true; this._previousCamera = null; return this; }
-  /** Detects camera discontinuities and sets the next jitter sample. @param {object} context - Contains renderer and camera. */
+    /**
+   * Detects camera discontinuities and sets the next jitter sample.
+   * @param {Record<string, number | string | boolean | null>} context - Contains renderer and camera.
+   */
   beforeRender({ renderer, camera }) {
     if (!this.enabled) return;
     if (this.renderer && renderer !== this.renderer) this.attach(renderer);
@@ -45,7 +54,17 @@ export class TAAPass extends PostPassBase {
     this._historyRead = create('history read'); this._historyWrite = create('history write');
     this._historyWidth = width; this._historyHeight = height; this._resetHistory = true;
   }
-  /** Adds guide textures, history resources, and blend settings to constants. @param {Uint32Array} constants - Destination constant words. @param {object} context - Frame context. @param {object} input - Current color texture. @param {object} output - Output texture. @param {number} width - Pixel width. @param {number} height - Pixel height. @returns {Uint32Array} Updated constants. @throws {Error} When motion vectors or depth are missing. */
+    /**
+   * Adds guide textures, history resources, and blend settings to constants.
+   * @param {Uint32Array} constants - Destination constant words.
+   * @param {Record<string, number | string | boolean | null>} context - Frame context.
+   * @param {Record<string, number | string | boolean | null>} input - Current color texture.
+   * @param {Record<string, number | string | boolean | null>} output - Output texture.
+   * @param {number} width - Pixel width.
+   * @param {number} height - Pixel height.
+   * @returns {Uint32Array} Updated constants.
+   * @throws {Error} When motion vectors or depth are missing.
+   */
   pack(constants, context, input, output, width, height) {
     this._ensureHistory(width, height);
     const g = context.gBuffer || context.renderState?.gBuffer;

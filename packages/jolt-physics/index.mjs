@@ -2,14 +2,20 @@
 // Native availability is detected once at the package boundary. In a regular
 // browser every world and handle remains a safe no-op object.
 
-/** Rigid-body motion behaviors. @type {Readonly<object>} */
+/**
+ * Rigid-body motion behaviors.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const MotionType = Object.freeze({
   STATIC: 0,
   KINEMATIC: 1,
   DYNAMIC: 2,
 });
 
-/** Collision-shape kinds. @type {Readonly<object>} */
+/**
+ * Collision-shape kinds.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const ShapeType = Object.freeze({
   BOX: 0,
   SPHERE: 1,
@@ -18,7 +24,10 @@ export const ShapeType = Object.freeze({
   STATIC_MESH: 4,
 });
 
-/** Supported joint and constraint kinds. @type {Readonly<object>} */
+/**
+ * Supported joint and constraint kinds.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const ConstraintType = Object.freeze({
   FIXED: 0,
   HINGE: 1,
@@ -27,14 +36,20 @@ export const ConstraintType = Object.freeze({
   SIX_DOF: 4,
 });
 
-/** Lifecycle values for contact events. @type {Readonly<object>} */
+/**
+ * Lifecycle values for contact events.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const ContactEventType = Object.freeze({
   ADDED: 1,
   PERSISTED: 2,
   REMOVED: 3,
 });
 
-/** Surface-support classifications for character controllers. @type {Readonly<object>} */
+/**
+ * Surface-support classifications for character controllers.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const GroundState = Object.freeze({
   ON_GROUND: 0,
   STEEP_GROUND: 1,
@@ -106,7 +121,10 @@ function resolveHandleId(value) {
   return Number(value) || 0;
 }
 
-/** Reports whether the current host provides native physics. @returns {boolean} True when a native world factory is available. */
+/**
+ * Reports whether the current host provides native physics.
+ * @returns {boolean} True when a native world factory is available.
+ */
 export function isNativePhysicsSupported() {
   const native = globalThis.casimir?.physics;
   return !!native && typeof native.createWorld === 'function';
@@ -114,7 +132,10 @@ export function isNativePhysicsSupported() {
 
 /** Factory for independent Jolt simulation worlds. */
 export class JoltPhysics {
-  /** Creates a physics factory. @param {object|null} [native=null] - Native host implementation. */
+    /**
+   * Creates a physics factory.
+   * @param {Record<string, number | string | boolean | null>|null} [native=null] - Native host implementation.
+   */
   constructor(native = null) {
     this._native = native ?? createFallbackNative();
     this.isNative = native !== null;
@@ -123,7 +144,11 @@ export class JoltPhysics {
       : null;
   }
 
-  /** Creates an isolated simulation world. @param {object} [options] - Capacity limits for rays and contact events. @returns {JoltWorld} New world. */
+    /**
+   * Creates an isolated simulation world.
+   * @param {Record<string, number | string | boolean | null>} [options] - Capacity limits for rays and contact events.
+   * @returns {JoltWorld} New world.
+   */
   createWorld(options = {}) {
     const worldId = this.isNative
       ? Number(this._native.createWorld(options)) || 0
@@ -131,7 +156,10 @@ export class JoltPhysics {
     return new JoltWorld(this, worldId, options);
   }
 
-  /** Returns the most recent native physics error. @returns {object} Error sequence and message. */
+    /**
+   * Returns the most recent native physics error.
+   * @returns {Record<string, number | string | boolean | null>} Error sequence and message.
+   */
   getLastError() {
     return this._native.getLastError?.() ?? {
       seq: 0,
@@ -142,7 +170,12 @@ export class JoltPhysics {
 
 /** Physics world containing owned bodies, constraints, characters, and query storage. */
 export class JoltWorld {
-  /** Creates a world owned by a physics factory. @param {JoltPhysics} physics - Owning factory. @param {number} worldId - Native world identifier. @param {object} [options] - Query capacity limits. */
+    /**
+   * Creates a world owned by a physics factory.
+   * @param {JoltPhysics} physics - Owning factory.
+   * @param {number} worldId - Native world identifier.
+   * @param {Record<string, number | string | boolean | null>} [options] - Query capacity limits.
+   */
   constructor(physics, worldId, options = {}) {
     this._physics = physics;
     this._native = physics._native;
@@ -175,12 +208,19 @@ export class JoltWorld {
     this.lastStepStats = EMPTY_STEP_STATS;
   }
 
-  /** Whether this world is backed by native simulation. @type {boolean} */
+    /**
+   * Whether this world is backed by native simulation.
+   * @type {boolean}
+   */
   get isNative() {
     return this._nativeWorld;
   }
 
-  /** Creates a collision shape. @param {object} desc - Shape type and dimensions. @returns {ShapeHandle} Shape reference. */
+    /**
+   * Creates a collision shape.
+   * @param {Record<string, number | string | boolean | null>} desc - Shape type and dimensions.
+   * @returns {ShapeHandle} Shape reference.
+   */
   createShape(desc) {
     if (!this._nativeWorld) return new ShapeHandle(this, 0);
     return new ShapeHandle(
@@ -189,14 +229,21 @@ export class JoltWorld {
     );
   }
 
-  /** Destroys a collision shape. @param {ShapeHandle|number} shapeId - Shape to release. */
+    /**
+   * Destroys a collision shape.
+   * @param {ShapeHandle|number} shapeId - Shape to release.
+   */
   destroyShape(shapeId) {
     const id = resolveHandleId(shapeId);
     if (!this._nativeWorld || !id) return;
     this._native.destroyShape(this.id, id);
   }
 
-  /** Creates a rigid body. @param {object} desc - Shape, motion type, mass, and transform settings. @returns {BodyHandle} Body reference. */
+    /**
+   * Creates a rigid body.
+   * @param {Record<string, number | string | boolean | null>} desc - Shape, motion type, mass, and transform settings.
+   * @returns {BodyHandle} Body reference.
+   */
   createBody(desc) {
     if (!this._nativeWorld) return new BodyHandle(this, 0);
     return new BodyHandle(
@@ -208,14 +255,23 @@ export class JoltWorld {
     );
   }
 
-  /** Removes a rigid body from the world. @param {BodyHandle|number} bodyId - Body to remove. */
+    /**
+   * Removes a rigid body from the world.
+   * @param {BodyHandle|number} bodyId - Body to remove.
+   */
   removeBody(bodyId) {
     const id = resolveHandleId(bodyId);
     if (!this._nativeWorld || !id) return;
     this._native.removeBody(this.id, id);
   }
 
-  /** Sets a body transform. @param {BodyHandle|number} bodyId - Target body. @param {number[]} position - World position. @param {number[]} rotation - Rotation quaternion. @param {boolean} [activate=true] - Whether to wake the body. */
+    /**
+   * Sets a body transform.
+   * @param {BodyHandle|number} bodyId - Target body.
+   * @param {number[]} position - World position.
+   * @param {number[]} rotation - Rotation quaternion.
+   * @param {boolean} [activate=true] - Whether to wake the body.
+   */
   setBodyTransform(bodyId, position, rotation, activate = true) {
     const id = resolveHandleId(bodyId);
     if (!this._nativeWorld || !id) return;
@@ -228,7 +284,12 @@ export class JoltWorld {
     );
   }
 
-  /** Sets linear and angular velocity. @param {BodyHandle|number} bodyId - Target body. @param {number[]} linearVelocity - Linear velocity. @param {number[]} angularVelocity - Angular velocity. */
+    /**
+   * Sets linear and angular velocity.
+   * @param {BodyHandle|number} bodyId - Target body.
+   * @param {number[]} linearVelocity - Linear velocity.
+   * @param {number[]} angularVelocity - Angular velocity.
+   */
   setBodyVelocity(bodyId, linearVelocity, angularVelocity) {
     const id = resolveHandleId(bodyId);
     if (!this._nativeWorld || !id) return;
@@ -240,7 +301,12 @@ export class JoltWorld {
     );
   }
 
-  /** Applies an impulse. @param {BodyHandle|number} bodyId - Target body. @param {number[]} impulse - Linear impulse. @param {number[]|null} [worldPoint=null] - Optional contact point. */
+    /**
+   * Applies an impulse.
+   * @param {BodyHandle|number} bodyId - Target body.
+   * @param {number[]} impulse - Linear impulse.
+   * @param {number[]|null} [worldPoint=null] - Optional contact point.
+   */
   applyImpulse(bodyId, impulse, worldPoint = null) {
     const id = resolveHandleId(bodyId);
     if (!this._nativeWorld || !id) return;
@@ -252,7 +318,12 @@ export class JoltWorld {
     );
   }
 
-  /** Applies a force. @param {BodyHandle|number} bodyId - Target body. @param {number[]} force - Force vector. @param {number[]|null} [worldPoint=null] - Optional application point. */
+    /**
+   * Applies a force.
+   * @param {BodyHandle|number} bodyId - Target body.
+   * @param {number[]} force - Force vector.
+   * @param {number[]|null} [worldPoint=null] - Optional application point.
+   */
   applyForce(bodyId, force, worldPoint = null) {
     const id = resolveHandleId(bodyId);
     if (!this._nativeWorld || !id) return;
@@ -264,7 +335,12 @@ export class JoltWorld {
     );
   }
 
-  /** Advances the simulation. @param {number} fixedDeltaSeconds - Fixed time step. @param {number} [collisionSteps=1] - Collision substeps. @returns {object} Step statistics. */
+    /**
+   * Advances the simulation.
+   * @param {number} fixedDeltaSeconds - Fixed time step.
+   * @param {number} [collisionSteps=1] - Collision substeps.
+   * @returns {Record<string, number | string | boolean | null>} Step statistics.
+   */
   step(fixedDeltaSeconds, collisionSteps = 1) {
     if (!this._nativeWorld) return this.lastStepStats;
     const stats = this._native.step(
@@ -276,7 +352,12 @@ export class JoltWorld {
     return this.lastStepStats;
   }
 
-  /** Reads transforms for active bodies. @param {TypedArray|number[]} bodyIds - Body identifiers. @param {Float32Array} transforms - Destination matrix storage. @returns {number} Transforms written. */
+    /**
+   * Reads transforms for active bodies.
+   * @param {TypedArray|number[]} bodyIds - Body identifiers.
+   * @param {Float32Array} transforms - Destination matrix storage.
+   * @returns {number} Transforms written.
+   */
   readActiveTransforms(bodyIds, transforms) {
     if (!this._nativeWorld) return 0;
     return Number(
@@ -284,7 +365,16 @@ export class JoltWorld {
     ) || 0;
   }
 
-  /** Traces a batch of rays. @param {Float32Array} origins - Packed origin coordinates. @param {Float32Array} directions - Packed directions. @param {Float32Array} maxDistances - Distance limit per ray. @param {Uint32Array|null} [outBodyIds=null] - Body hit output. @param {Float32Array|null} [outHits=null] - Packed hit output. @returns {number} Hits written. @throws {RangeError} When output buffers are too small. */
+    /**
+   * Traces a batch of rays.
+   * @param {Float32Array} origins - Packed origin coordinates.
+   * @param {Float32Array} directions - Packed directions.
+   * @param {Float32Array} maxDistances - Distance limit per ray.
+   * @param {Uint32Array|null} [outBodyIds=null] - Body hit output.
+   * @param {Float32Array|null} [outHits=null] - Packed hit output.
+   * @returns {number} Hits written.
+   * @throws {RangeError} When output buffers are too small.
+   */
   raycastBatch(
     origins,
     directions,
@@ -341,13 +431,20 @@ export class JoltWorld {
     ) || 0;
   }
 
-  /** Performs a shape-cast query. @param {object} desc - Shape, start, direction, and filter settings. @returns {object|null} Closest hit or null. */
+    /**
+   * Performs a shape-cast query.
+   * @param {Record<string, number | string | boolean | null>} desc - Shape, start, direction, and filter settings.
+   * @returns {Record<string, number | string | boolean | null>|null} Closest hit or null.
+   */
   shapeCast(desc) {
     if (!this._nativeWorld) return null;
     return this._native.shapeCast(this.id, desc) ?? null;
   }
 
-  /** Copies and clears queued contact events. @returns {object} Delivered and dropped event counts. */
+    /**
+   * Copies and clears queued contact events.
+   * @returns {Record<string, number | string | boolean | null>} Delivered and dropped event counts.
+   */
   drainContactEvents() {
     if (!this._nativeWorld) {
       return this.lastContactDrain;
@@ -364,7 +461,11 @@ export class JoltWorld {
     return this.lastContactDrain;
   }
 
-  /** Reads a delivered contact event. @param {number} index - Event index. @returns {object|null} Contact data or null when out of range. */
+    /**
+   * Reads a delivered contact event.
+   * @param {number} index - Event index.
+   * @returns {Record<string, number | string | boolean | null>|null} Contact data or null when out of range.
+   */
   getContactEvent(index) {
     const eventIndex = Math.trunc(Number(index));
     if (eventIndex < 0 || eventIndex >= this.lastContactCount) return null;
@@ -388,7 +489,11 @@ export class JoltWorld {
     };
   }
 
-  /** Creates a constraint between bodies. @param {object} desc - Constraint type, bodies, anchors, and limits. @returns {ConstraintHandle} Constraint reference. */
+    /**
+   * Creates a constraint between bodies.
+   * @param {Record<string, number | string | boolean | null>} desc - Constraint type, bodies, anchors, and limits.
+   * @returns {ConstraintHandle} Constraint reference.
+   */
   createConstraint(desc) {
     if (!this._nativeWorld) return new ConstraintHandle(this, 0);
     return new ConstraintHandle(
@@ -401,14 +506,21 @@ export class JoltWorld {
     );
   }
 
-  /** Removes a constraint. @param {ConstraintHandle|number} constraintId - Constraint to remove. */
+    /**
+   * Removes a constraint.
+   * @param {ConstraintHandle|number} constraintId - Constraint to remove.
+   */
   removeConstraint(constraintId) {
     const id = resolveHandleId(constraintId);
     if (!this._nativeWorld || !id) return;
     this._native.removeConstraint(this.id, id);
   }
 
-  /** Creates a virtual character. @param {object} desc - Capsule, movement, and collision settings. @returns {CharacterHandle} Character reference. */
+    /**
+   * Creates a virtual character.
+   * @param {Record<string, number | string | boolean | null>} desc - Capsule, movement, and collision settings.
+   * @returns {CharacterHandle} Character reference.
+   */
   createCharacter(desc) {
     if (!this._nativeWorld) return new CharacterHandle(this, 0);
     return new CharacterHandle(
@@ -417,7 +529,13 @@ export class JoltWorld {
     );
   }
 
-  /** Advances a virtual character. @param {CharacterHandle|number} characterId - Character to update. @param {number} fixedDeltaSeconds - Fixed time step. @param {number[]} desiredVelocity - Requested velocity. @returns {object|null} Updated movement state or null. */
+    /**
+   * Advances a virtual character.
+   * @param {CharacterHandle|number} characterId - Character to update.
+   * @param {number} fixedDeltaSeconds - Fixed time step.
+   * @param {number[]} desiredVelocity - Requested velocity.
+   * @returns {Record<string, number | string | boolean | null>|null} Updated movement state or null.
+   */
   updateCharacter(characterId, fixedDeltaSeconds, desiredVelocity) {
     const id = resolveHandleId(characterId);
     if (!this._nativeWorld || !id) return null;
@@ -429,14 +547,20 @@ export class JoltWorld {
     ) ?? null;
   }
 
-  /** Destroys a virtual character. @param {CharacterHandle|number} characterId - Character to release. */
+    /**
+   * Destroys a virtual character.
+   * @param {CharacterHandle|number} characterId - Character to release.
+   */
   destroyCharacter(characterId) {
     const id = resolveHandleId(characterId);
     if (!this._nativeWorld || !id) return;
     this._native.destroyCharacter(this.id, id);
   }
 
-  /** Returns the most recent world error. @returns {object} Error sequence and message. */
+    /**
+   * Returns the most recent world error.
+   * @returns {Record<string, number | string | boolean | null>} Error sequence and message.
+   */
   getLastError() {
     return this._native.getLastError?.() ?? {
       seq: 0,
@@ -459,7 +583,10 @@ function controlsLength(value) {
 
 let sharedPhysics = null;
 
-/** Returns the shared physics factory. @returns {JoltPhysics} Shared factory. */
+/**
+ * Returns the shared physics factory.
+ * @returns {JoltPhysics} Shared factory.
+ */
 export function requestPhysics() {
   if (sharedPhysics) return sharedPhysics;
   const native = isNativePhysicsSupported()
@@ -469,7 +596,10 @@ export function requestPhysics() {
   return sharedPhysics;
 }
 
-/** Returns native physics capabilities. @returns {object|null} Capability data, or null without native physics. */
+/**
+ * Returns native physics capabilities.
+ * @returns {Record<string, number | string | boolean | null>|null} Capability data, or null without native physics.
+ */
 export function getPhysicsCapabilities() {
   return isNativePhysicsSupported()
     ? globalThis.casimir.physics.getCaps?.() ?? null

@@ -1,9 +1,19 @@
 import { Vector3 } from '@casimir-gpu/three';
 
-/** Supported Director camera shot names. @type {ReadonlyArray<string>} */
+/**
+ * Supported Director camera shot names.
+ * @type {ReadonlyArray<string>}
+ */
 export const CAMERA_SHOTS = Object.freeze(['wide', 'medium', 'closeup', 'orbit', 'tracking']);
 
-/** Computes a named camera composition. @param {string} name - Shot name. @param {number[]} [subject] - Target position. @param {object} [options] - Distance, time, angles, and field of view. @returns {object} Position, target, and lens preset. @throws {RangeError} When the shot name is unknown. */
+/**
+ * Computes a named camera composition.
+ * @param {string} name - Shot name.
+ * @param {number[]} [subject] - Target position.
+ * @param {Record<string, number | string | boolean | null>} [options] - Distance, time, angles, and field of view.
+ * @returns {Record<string, number | string | boolean | null>} Position, target, and lens preset.
+ * @throws {RangeError} When the shot name is unknown.
+ */
 export function cameraPreset(name, subject = [0, 1, 0], options = {}) {
   const shot = String(name ?? 'medium');
   if (!CAMERA_SHOTS.includes(shot)) throw new RangeError(`Unknown camera shot: ${shot}`);
@@ -24,7 +34,12 @@ export function cameraPreset(name, subject = [0, 1, 0], options = {}) {
   });
 }
 
-/** Applies a named shot to a camera. @param {object} camera - Camera to update. @param {object} [spec] - Shot, subject, and composition settings. @returns {object} Applied camera preset. */
+/**
+ * Applies a named shot to a camera.
+ * @param {Record<string, number | string | boolean | null>} camera - Camera to update.
+ * @param {Record<string, number | string | boolean | null>} [spec] - Shot, subject, and composition settings.
+ * @returns {Record<string, number | string | boolean | null>} Applied camera preset.
+ */
 export function applyCameraShot(camera, spec = {}) {
   const preset = cameraPreset(spec.name ?? spec.preset ?? spec.shot, spec.subject ?? spec.target ?? [0, 1, 0], spec);
   camera.position.set(...preset.position);
@@ -35,7 +50,13 @@ export function applyCameraShot(camera, spec = {}) {
   return preset;
 }
 
-/** Tests for scene geometry between a camera and target. @param {object} camera - Source camera. @param {number[]} target - Target position. @param {object} physicsWorld - Physics world used for ray queries. @returns {boolean} Whether an obstruction lies before the target. */
+/**
+ * Tests for scene geometry between a camera and target.
+ * @param {Record<string, number | string | boolean | null>} camera - Source camera.
+ * @param {number[]} target - Target position.
+ * @param {Record<string, number | string | boolean | null>} physicsWorld - Physics world used for ray queries.
+ * @returns {boolean} Whether an obstruction lies before the target.
+ */
 export function hasCameraObstruction(camera, target, physicsWorld) {
   if (!physicsWorld?.raycast) return false;
   const direction = new Vector3(...target).sub(camera.position);

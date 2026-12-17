@@ -11,11 +11,19 @@
       "import": "./index.mjs"
     },
     "./binary-command-encoder": {
-      "types": "./index.d.ts",
+      "types": "./binary-command-encoder.d.ts",
+      "import": "./binary-command-encoder.mjs"
+    },
+    "./binary-command-encoder.mjs": {
+      "types": "./binary-command-encoder.d.ts",
       "import": "./binary-command-encoder.mjs"
     },
     "./cbuffer-packer": {
-      "types": "./index.d.ts",
+      "types": "./cbuffer-packer.d.ts",
+      "import": "./cbuffer-packer.mjs"
+    },
+    "./cbuffer-packer.mjs": {
+      "types": "./cbuffer-packer.d.ts",
       "import": "./cbuffer-packer.mjs"
     }
   },
@@ -23,7 +31,9 @@
     "index.mjs",
     "index.d.ts",
     "binary-command-encoder.mjs",
+    "binary-command-encoder.d.ts",
     "cbuffer-packer.mjs",
+    "cbuffer-packer.d.ts",
     "src",
     "tsconfig.json"
   ],

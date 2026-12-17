@@ -17,7 +17,11 @@ function sourcePair(options) {
 }
 /** Material compiled from HLSL vertex and pixel entry points with reflected uniform packing. */
 export class HLSLMaterial extends Material {
-  /** Creates an HLSL material. @param {object} [options] - Shader sources, entry points, defines, uniforms, and input layout. @throws {TypeError} When shader source is missing. */
+    /**
+   * Creates an HLSL material.
+   * @param {Record<string, number | string | boolean | null>} [options] - Shader sources, entry points, defines, uniforms, and input layout.
+   * @throws {TypeError} When shader source is missing.
+   */
   constructor(options = {}) {
     super(options);
     this.isHLSLMaterial = true; this.type = 'HLSLMaterial';
@@ -36,11 +40,26 @@ export class HLSLMaterial extends Material {
     ];
     this._compiled = null; this._pipeline = null; this._uniformBuffer = null; this._device = null;
   }
-  /** Sets a shader uniform and requests recompilation. @param {string} name - Uniform name. @param {*} value - Uniform value or resource. @returns {this} This material. */
+    /**
+   * Sets a shader uniform and requests recompilation.
+   * @param {string} name - Uniform name.
+   * @param {number | string | boolean | Record<string, number | string | boolean | null> | null} value - Uniform value or resource.
+   * @returns {this} This material.
+   */
   setUniform(name, value) { this.uniforms[name] = value; this.needsUpdate = true; return this; }
-  /** Reads a shader uniform. @param {string} name - Uniform name. @returns {*} Stored value. */
+    /**
+   * Reads a shader uniform.
+   * @param {string} name - Uniform name.
+   * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Stored value.
+   */
   getUniform(name) { return this.uniforms[name]; }
-  /** Compiles shaders, packs uniforms, and creates the graphics pipeline. @param {object} device - Native graphics device. @param {object|null} [cache=null] - Resource cache. @returns {Promise<object>} Compiled shader, reflection, pipeline, and uniform resources. @throws {Error} When compilation or pipeline creation fails. */
+    /**
+   * Compiles shaders, packs uniforms, and creates the graphics pipeline.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>|null} [cache=null] - Resource cache.
+   * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled shader, reflection, pipeline, and uniform resources.
+   * @throws {Error} When compilation or pipeline creation fails.
+   */
   async compile(device, cache = null) {
     if (!device?.isNative) throw new Error('HLSLMaterial.compile requires a native GPU device');
     if (this._compiled?.device === device && !this.needsUpdate) return this._compiled;
@@ -89,7 +108,11 @@ export class HLSLMaterial extends Material {
       inputStreams: activeInputStreams.map((stream) => ({ ...stream })) };
     return this._compiled;
   }
-  /** Returns pipeline binding state. @param {Array} cbvHandles - Fallback constant-buffer handles; defaults to an empty array. @returns {object} Pipeline and constant-buffer handles. */
+    /**
+   * Returns pipeline binding state.
+   * @param {Array<number | string | boolean | Record<string, number | string | boolean | null> | null>} cbvHandles - Fallback constant-buffer handles; defaults to an empty array.
+   * @returns {Record<string, number | string | boolean | null>} Pipeline and constant-buffer handles.
+   */
   bind(cbvHandles = []) { return { pipeline: this._pipeline, cbvHandles: this._uniformBuffer ? [this._uniformBuffer] : cbvHandles }; }
   /** Destroys compiled GPU resources without disposing material state. */
   disposeGPU() {

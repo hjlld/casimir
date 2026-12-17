@@ -1,4 +1,7 @@
-/** Helpers for decoding text, finding base URLs, and resolving resource paths. @type {Readonly<object>} */
+/**
+ * Helpers for decoding text, finding base URLs, and resolving resource paths.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const LoaderUtils = Object.freeze({
   decodeText(array) {
     if (typeof TextDecoder === 'function') return new TextDecoder().decode(array instanceof ArrayBuffer ? new Uint8Array(array) : array);

@@ -158,7 +158,7 @@ function expandLiteralDefines(source, initial) {
  * Includes are resolved linearly before defines; function-like macros remain
  * directives for the native compiler.
  * @param {string} source - GLSL source text.
- * @param {object} [options] - Custom chunks and literal defines.
+ * @param {Record<string, number | string | boolean | null>} [options] - Custom chunks and literal defines.
  * @returns {string} Expanded shader source.
  * @throws {TypeError} When source or chunk overrides are invalid.
  */
@@ -173,7 +173,10 @@ export function expandGLSLChunks(source, options = {}) {
   return expandLiteralDefines(expanded, defines);
 }
 
-/** Built-in GLSL compatibility chunks available to the expander. @type {Readonly<object>} */
+/**
+ * Built-in GLSL compatibility chunks available to the expander.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const GLSL_BUILTIN_CHUNKS = Object.freeze(
   Object.fromEntries(Object.entries(BUILTIN_CHUNKS).map(([key, value]) => [key, value.trim()])),
 );

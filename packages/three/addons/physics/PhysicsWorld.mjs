@@ -93,7 +93,10 @@ function finitePose(buffer, offset) {
 
 /** Three-scene adapter for owned rigid bodies, constraints, characters, and queries. */
 export class PhysicsWorld {
-  /** Creates a physics world. @param {object} [options] - Physics factory, world instance, and capacity settings. */
+    /**
+   * Creates a physics world.
+   * @param {Record<string, number | string | boolean | null>} [options] - Physics factory, world instance, and capacity settings.
+   */
   constructor(options = {}) {
     this._physics = options.physics || requestPhysics();
     this._world = options.world || this._physics.createWorld(options);
@@ -106,16 +109,34 @@ export class PhysicsWorld {
     this.lastContacts = [];
   }
 
-  /** Lower-level Jolt world. @type {object} */
+    /**
+   * Lower-level Jolt world.
+   * @type {Record<string, number | string | boolean | null>}
+   */
   get world() { return this._world; }
-  /** Whether native simulation backs the world. @type {boolean} */
+    /**
+   * Whether native simulation backs the world.
+   * @type {boolean}
+   */
   get isNative() { return this._world.isNative === true; }
-  /** Live body records. @type {object[]} */
+    /**
+   * Live body records.
+   * @type {Record<string, number | string | boolean | null>[]}
+   */
   get bodies() { return Array.from(this._bodies.values()); }
-  /** Whether the world has been disposed. @type {boolean} */
+    /**
+   * Whether the world has been disposed.
+   * @type {boolean}
+   */
   get disposed() { return this._disposed; }
 
-  /** Adds a physics body for an object. @param {object} object3d - Body transform and render object. @param {object} [options] - Motion, shape, mass, friction, damping, and sensor settings. @returns {object} Owned body record. @throws {TypeError} When no object is supplied. */
+    /**
+   * Adds a physics body for an object.
+   * @param {Record<string, number | string | boolean | null>} object3d - Body transform and render object.
+   * @param {Record<string, number | string | boolean | null>} [options] - Motion, shape, mass, friction, damping, and sensor settings.
+   * @returns {Record<string, number | string | boolean | null>} Owned body record.
+   * @throws {TypeError} When no object is supplied.
+   */
   addBody(object3d, options = {}) {
     this._assertAlive();
     if (!object3d) throw new TypeError('PhysicsWorld.addBody requires an Object3D');
@@ -149,7 +170,11 @@ export class PhysicsWorld {
     return entry;
   }
 
-  /** Removes a body and its collision shape. @param {object|number} entry - Body record, body, or identifier. @returns {boolean} Whether a body was removed. */
+    /**
+   * Removes a body and its collision shape.
+   * @param {Record<string, number | string | boolean | null>|number} entry - Body record, body, or identifier.
+   * @returns {boolean} Whether a body was removed.
+   */
   removeBody(entry) {
     if (this._disposed) return false;
     const id = handleId(entry?.body ?? entry);
@@ -171,7 +196,12 @@ export class PhysicsWorld {
     return null;
   }
 
-  /** Adds a constraint between bound bodies. @param {object} [description] - Type, bodies, anchors, axes, limits, and motor settings. @returns {object} Constraint handle. @throws {TypeError} When bodyB is not bound. */
+    /**
+   * Adds a constraint between bound bodies.
+   * @param {Record<string, number | string | boolean | null>} [description] - Type, bodies, anchors, axes, limits, and motor settings.
+   * @returns {Record<string, number | string | boolean | null>} Constraint handle.
+   * @throws {TypeError} When bodyB is not bound.
+   */
   addConstraint(description = {}) {
     this._assertAlive();
     const type = constraintType(description.type ?? description.constraintType);
@@ -206,7 +236,11 @@ export class PhysicsWorld {
     return handle;
   }
 
-  /** Removes a constraint. @param {object|number} handle - Constraint handle or identifier. @returns {boolean} Whether a constraint was removed. */
+    /**
+   * Removes a constraint.
+   * @param {Record<string, number | string | boolean | null>|number} handle - Constraint handle or identifier.
+   * @returns {boolean} Whether a constraint was removed.
+   */
   removeConstraint(handle) {
     if (this._disposed) return false;
     const id = handleId(handle);
@@ -215,7 +249,13 @@ export class PhysicsWorld {
     return true;
   }
 
-  /** Creates a virtual character controller for an object. @param {object} object3d - Render object to move. @param {object} [description] - Capsule dimensions, mass, slope, strength, and step settings. @returns {object} Character handle. @throws {TypeError} When no object is supplied. */
+    /**
+   * Creates a virtual character controller for an object.
+   * @param {Record<string, number | string | boolean | null>} object3d - Render object to move.
+   * @param {Record<string, number | string | boolean | null>} [description] - Capsule dimensions, mass, slope, strength, and step settings.
+   * @returns {Record<string, number | string | boolean | null>} Character handle.
+   * @throws {TypeError} When no object is supplied.
+   */
   createCharacter(object3d, description = {}) {
     this._assertAlive();
     if (!object3d) throw new TypeError('PhysicsWorld.createCharacter requires an Object3D');
@@ -234,7 +274,13 @@ export class PhysicsWorld {
     return handle;
   }
 
-  /** Advances a character and updates its object transform. @param {object} handle - Character handle. @param {number} deltaSeconds - Time step. @param {number[]} [velocity] - Desired velocity. @returns {object|null} Updated movement state. */
+    /**
+   * Advances a character and updates its object transform.
+   * @param {Record<string, number | string | boolean | null>} handle - Character handle.
+   * @param {number} deltaSeconds - Time step.
+   * @param {number[]} [velocity] - Desired velocity.
+   * @returns {Record<string, number | string | boolean | null>|null} Updated movement state.
+   */
   updateCharacter(handle, deltaSeconds, velocity = [0, 0, 0]) {
     this._assertAlive();
     const id = handleId(handle);
@@ -250,7 +296,12 @@ export class PhysicsWorld {
     return state;
   }
 
-  /** Subscribes to contact events. @param {Function} callback - Receives each contact record. @returns {Function} Unsubscribe callback. @throws {TypeError} When callback is not a function. */
+    /**
+   * Subscribes to contact events.
+   * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} callback - Receives each contact record.
+   * @returns {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} Unsubscribe callback.
+   * @throws {TypeError} When callback is not a function.
+   */
   onContact(callback) {
     if (typeof callback !== 'function') throw new TypeError('contact callback must be a function');
     this._contactCallbacks.add(callback);
@@ -280,7 +331,13 @@ export class PhysicsWorld {
     return { ...drain, events };
   }
 
-  /** Traces one ray through the world. @param {number[]} origin - Ray origin. @param {number[]} direction - Ray direction. @param {number} [maxDistance=Infinity] - Query distance. @returns {object|null} Closest hit or null. */
+    /**
+   * Traces one ray through the world.
+   * @param {number[]} origin - Ray origin.
+   * @param {number[]} direction - Ray direction.
+   * @param {number} [maxDistance=Infinity] - Query distance.
+   * @returns {Record<string, number | string | boolean | null>|null} Closest hit or null.
+   */
   raycast(origin, direction, maxDistance = Infinity) {
     if (this._disposed) return null;
     const originArray = vec3(origin);
@@ -308,7 +365,13 @@ export class PhysicsWorld {
     };
   }
 
-  /** Steps simulation and synchronizes moved objects. @param {number} deltaSeconds - Non-negative time step. @param {number} [collisionSteps=1] - Collision substeps. @returns {object} Step, synchronization, and contact statistics. @throws {RangeError} When the time step is invalid. */
+    /**
+   * Steps simulation and synchronizes moved objects.
+   * @param {number} deltaSeconds - Non-negative time step.
+   * @param {number} [collisionSteps=1] - Collision substeps.
+   * @returns {Record<string, number | string | boolean | null>} Step, synchronization, and contact statistics.
+   * @throws {RangeError} When the time step is invalid.
+   */
   step(deltaSeconds, collisionSteps = 1) {
     this._assertAlive();
     const dt = Number(deltaSeconds);

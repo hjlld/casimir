@@ -7,9 +7,20 @@
   "types": "./index.d.ts",
   "exports": {
     ".": { "types": "./index.d.ts", "import": "./index.mjs" },
-    "./renderer": { "types": "./index.d.ts", "import": "./src/renderer/index.mjs" },
-    "./addons/*": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" }
+    "./renderer": { "types": "./renderer.d.ts", "import": "./renderer.mjs" },
+    "./renderer.mjs": { "types": "./renderer.d.ts", "import": "./renderer.mjs" },
+    "./addons/*": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" },
+    "./addons/*.mjs": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" }
   },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "renderer.mjs",
+    "renderer.d.ts",
+    "src",
+    "addons",
+    "LICENSE.THREE.md"
+  ],
   "dependencies": {
     "@casimir-gpu/gpu": "0.2.0",
     "@casimir-gpu/jolt-physics": "0.2.0"

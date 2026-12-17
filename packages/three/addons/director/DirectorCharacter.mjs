@@ -2,7 +2,12 @@ import { Group, Vector3 } from '@casimir-gpu/three';
 
 function clamp01(value) { return Math.max(0, Math.min(1, Number(value) || 0)); }
 
-/** Creates a procedural articulated character group. @param {string} name - Rig name. @param {number|string} [color] - Optional rig color. @returns {object} Character rig with named body parts. */
+/**
+ * Creates a procedural articulated character group.
+ * @param {string} name - Rig name.
+ * @param {number|string} [color] - Optional rig color.
+ * @returns {Record<string, number | string | boolean | null>} Character rig with named body parts.
+ */
 export function createCharacterRig(name, color) {
   const rig = new Group();
   rig.name = name;
@@ -16,7 +21,12 @@ export function createCharacterRig(name, color) {
   return rig;
 }
 
-/** Applies a named procedural body pose. @param {object} rig - Character rig. @param {object} [spec] - Pose name, time, phase, and intensity. @returns {object} Updated rig state. */
+/**
+ * Applies a named procedural body pose.
+ * @param {Record<string, number | string | boolean | null>} rig - Character rig.
+ * @param {Record<string, number | string | boolean | null>} [spec] - Pose name, time, phase, and intensity.
+ * @returns {Record<string, number | string | boolean | null>} Updated rig state.
+ */
 export function setCharacterPose(rig, spec = {}) {
   const state = rig.userData.rig;
   state.pose = String(spec.pose ?? spec.name ?? 'idle');
@@ -43,7 +53,13 @@ export function setCharacterPose(rig, spec = {}) {
   return rig.userData.rig;
 }
 
-/** Aims a character head toward a world-space point. @param {object} rig - Character rig. @param {object|number[]|null} target - Target vector, array, or null. @param {object} [options] - Gaze weight. @returns {object} Updated rig state. */
+/**
+ * Aims a character head toward a world-space point.
+ * @param {Record<string, number | string | boolean | null>} rig - Character rig.
+ * @param {Record<string, number | string | boolean | null>|number[]|null} target - Target vector, array, or null.
+ * @param {Record<string, number | string | boolean | null>} [options] - Gaze weight.
+ * @returns {Record<string, number | string | boolean | null>} Updated rig state.
+ */
 export function setCharacterLookAt(rig, target, options = {}) {
   const state = rig.userData.rig;
   state.lookTarget = target == null ? null : [
@@ -62,7 +78,12 @@ export function setCharacterLookAt(rig, target, options = {}) {
   return state;
 }
 
-/** Applies normalized speech viseme weights to a character mouth. @param {object} rig - Character rig. @param {object} [weights] - Named viseme weights. @returns {object} Clamped morph weights. */
+/**
+ * Applies normalized speech viseme weights to a character mouth.
+ * @param {Record<string, number | string | boolean | null>} rig - Character rig.
+ * @param {Record<string, number | string | boolean | null>} [weights] - Named viseme weights.
+ * @returns {Record<string, number | string | boolean | null>} Clamped morph weights.
+ */
 export function applyVisemeWeights(rig, weights = {}) {
   const state = rig.userData.rig;
   state.visemes = Object.fromEntries(Object.entries(weights).map(([key, value]) => [key, clamp01(value)]));

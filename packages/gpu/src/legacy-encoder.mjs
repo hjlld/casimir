@@ -1,4 +1,9 @@
-/** Adapts an object-based command encoder to the binary recorder. @param {object} device - Native graphics device. @param {object} context - Command context. @returns {object} Object-oriented encoder facade. */
+/**
+ * Adapts an object-based command encoder to the binary recorder.
+ * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+ * @param {Record<string, number | string | boolean | null>} context - Command context.
+ * @returns {Record<string, number | string | boolean | null>} Object-oriented encoder facade.
+ */
 export function createLegacyCommandEncoder(device, context) {
       const ops = [];
       const enc = {

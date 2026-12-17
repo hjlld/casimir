@@ -39,7 +39,11 @@ function meshSignature(entry, index) {
 
 /** GPU-resident scene records for ray-tracing instance transforms, geometry, and materials. */
 export class RayTracingSceneTable {
-  /** Creates a table. @param {object} device - Native graphics device. @param {object} renderer - Owning renderer and resource cache. */
+    /**
+   * Creates a table.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>} renderer - Owning renderer and resource cache.
+   */
   constructor(device, renderer) {
     this.device = device;
     this.renderer = renderer;
@@ -131,7 +135,12 @@ export class RayTracingSceneTable {
     return parts.join('|');
   }
 
-  /** Updates packed instance records when their signature changes. @param {object} acceleration - Scene acceleration record. @param {object|null} [encoder=null] - Optional command encoder. @returns {this} This table. */
+    /**
+   * Updates packed instance records when their signature changes.
+   * @param {Record<string, number | string | boolean | null>} acceleration - Scene acceleration record.
+   * @param {Record<string, number | string | boolean | null>|null} [encoder=null] - Optional command encoder.
+   * @returns {this} This table.
+   */
   update(acceleration, encoder = null) {
     if (!acceleration?.instances?.length) {
       this.instances = [];

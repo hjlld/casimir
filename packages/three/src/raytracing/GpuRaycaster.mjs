@@ -96,14 +96,24 @@ export class GpuRaycaster {
     this._compiled = null;
   }
 
-  /** Sets a world-space ray. @param {object} origin - Ray origin vector. @param {object} direction - Direction vector. @returns {this} This raycaster. */
+    /**
+   * Sets a world-space ray.
+   * @param {Record<string, number | string | boolean | null>} origin - Ray origin vector.
+   * @param {Record<string, number | string | boolean | null>} direction - Direction vector.
+   * @returns {this} This raycaster.
+   */
   set(origin, direction) {
     this.origin.copy(origin);
     this.direction.copy(direction).normalize();
     return this;
   }
 
-  /** Builds a ray through normalized device coordinates. @param {object} ndc - Screen position with x and y. @param {object} camera - Perspective or orthographic camera. @returns {this} This raycaster. */
+    /**
+   * Builds a ray through normalized device coordinates.
+   * @param {Record<string, number | string | boolean | null>} ndc - Screen position with x and y.
+   * @param {Record<string, number | string | boolean | null>} camera - Perspective or orthographic camera.
+   * @returns {this} This raycaster.
+   */
   setFromCamera(ndc, camera) {
     camera.updateWorldMatrix?.(true, false);
     this.origin.copy(camera.getWorldPosition?.(new Vector3()) ?? camera.position);
@@ -143,7 +153,14 @@ export class GpuRaycaster {
     return { data, normalized };
   }
 
-  /** Traces multiple world-space rays against a scene. @param {object} renderer - NativeRenderer with acceleration-structure support. @param {object} scene - Scene to query. @param {object[]} rays - Origin, direction, and optional depth limits. @returns {Promise<object[]>} Hits sorted by distance. @throws {Error} When DXR 1.1, shader compilation, or dispatch fails. */
+    /**
+   * Traces multiple world-space rays against a scene.
+   * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer with acceleration-structure support.
+   * @param {Record<string, number | string | boolean | null>} scene - Scene to query.
+   * @param {Record<string, number | string | boolean | null>[]} rays - Origin, direction, and optional depth limits.
+   * @returns {Promise<Record<string, number | string | boolean | null>[]>} Hits sorted by distance.
+   * @throws {Error} When DXR 1.1, shader compilation, or dispatch fails.
+   */
   async intersectRaysAsync(renderer, scene, rays) {
     if (!renderer?.device?.isNative || !rays?.length) return [];
     const device = renderer.device;
@@ -222,7 +239,13 @@ export class GpuRaycaster {
     }
   }
 
-  /** Traces the configured ray against a scene. @param {object} renderer - NativeRenderer with acceleration-structure support. @param {object} scene - Scene to query. @returns {Promise<object|null>} Closest hit or null. @throws {Error} When GPU ray query setup fails. */
+    /**
+   * Traces the configured ray against a scene.
+   * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer with acceleration-structure support.
+   * @param {Record<string, number | string | boolean | null>} scene - Scene to query.
+   * @returns {Promise<Record<string, number | string | boolean | null>|null>} Closest hit or null.
+   * @throws {Error} When GPU ray query setup fails.
+   */
   async intersectSceneAsync(renderer, scene) {
     const hits = await this.intersectRaysAsync(renderer, scene, [{
       origin: this.origin.clone(), direction: this.direction.clone(),

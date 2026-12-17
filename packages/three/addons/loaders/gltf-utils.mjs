@@ -11,14 +11,24 @@ const COMPONENT_TYPES = Object.freeze({
   5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array,
 });
 
-/** Views binary input as bytes without copying. @param {ArrayBuffer|ArrayBufferView} input - Binary data. @returns {Uint8Array} Byte view. @throws {TypeError} When input is not binary data. */
+/**
+ * Views binary input as bytes without copying.
+ * @param {ArrayBuffer|ArrayBufferView} input - Binary data.
+ * @returns {Uint8Array} Byte view.
+ * @throws {TypeError} When input is not binary data.
+ */
 export function bytesOf(input) {
   if (input instanceof ArrayBuffer) return new Uint8Array(input);
   if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
   throw new TypeError('glTF input must be an ArrayBuffer or ArrayBuffer view');
 }
 
-/** Decodes a data URI payload. @param {string} uri - Data URI. @returns {Uint8Array} Decoded bytes. @throws {Error} When the URI is invalid. */
+/**
+ * Decodes a data URI payload.
+ * @param {string} uri - Data URI.
+ * @returns {Uint8Array} Decoded bytes.
+ * @throws {Error} When the URI is invalid.
+ */
 export function decodeDataUri(uri) {
   const comma = uri.indexOf(',');
   if (comma < 0) throw new Error('Invalid glTF data URI');
@@ -33,7 +43,12 @@ export function decodeDataUri(uri) {
   return new Uint8Array(Buffer.from(payload, 'base64'));
 }
 
-/** Parses a binary glTF 2.0 container. @param {ArrayBuffer|ArrayBufferView} input - GLB bytes. @returns {object} Parsed JSON and optional binary chunk. @throws {Error} When the GLB header or chunks are invalid. */
+/**
+ * Parses a binary glTF 2.0 container.
+ * @param {ArrayBuffer|ArrayBufferView} input - GLB bytes.
+ * @returns {Record<string, number | string | boolean | null>} Parsed JSON and optional binary chunk.
+ * @throws {Error} When the GLB header or chunks are invalid.
+ */
 export function parseGlb(input) {
   const bytes = bytesOf(input), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) {
@@ -58,7 +73,12 @@ export function parseGlb(input) {
   return { json, binary };
 }
 
-/** Parses binary GLB or UTF-8 glTF JSON. @param {ArrayBuffer|ArrayBufferView} input - Source bytes. @returns {object} Parsed JSON and optional binary chunk. @throws {Error} When the source is invalid. */
+/**
+ * Parses binary GLB or UTF-8 glTF JSON.
+ * @param {ArrayBuffer|ArrayBufferView} input - Source bytes.
+ * @returns {Record<string, number | string | boolean | null>} Parsed JSON and optional binary chunk.
+ * @throws {Error} When the source is invalid.
+ */
 export function parseGltf(input) {
   const bytes = bytesOf(input), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength >= 4 && view.getUint32(0, true) === 0x46546c67) return parseGlb(bytes);
@@ -67,7 +87,15 @@ export function parseGltf(input) {
   return { json: JSON.parse(text), binary: null };
 }
 
-/** Resolves one glTF buffer from a binary chunk, data URI, or URL. @param {object} json - glTF document. @param {number} index - Buffer index. @param {string|null} baseUrl - Base URL for external resources. @param {Uint8Array|null} binary - Binary container chunk. @returns {Promise<Uint8Array>} Buffer bytes. @throws {Error} When the buffer is missing or cannot be loaded. */
+/**
+ * Resolves one glTF buffer from a binary chunk, data URI, or URL.
+ * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {number} index - Buffer index.
+ * @param {string|null} baseUrl - Base URL for external resources.
+ * @param {Uint8Array|null} binary - Binary container chunk.
+ * @returns {Promise<Uint8Array>} Buffer bytes.
+ * @throws {Error} When the buffer is missing or cannot be loaded.
+ */
 export async function resolveBuffer(json, index, baseUrl, binary) {
   const buffer = json.buffers?.[index];
   if (!buffer) throw new Error(`glTF buffer ${index} is missing`);
@@ -82,7 +110,13 @@ export async function resolveBuffer(json, index, baseUrl, binary) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Resolves an image or resource URI. @param {string} uri - Data URI or relative URL. @param {string|null} baseUrl - Base URL for relative resources. @returns {Promise<Uint8Array>} Resource bytes. @throws {Error} When the resource cannot be loaded. */
+/**
+ * Resolves an image or resource URI.
+ * @param {string} uri - Data URI or relative URL.
+ * @param {string|null} baseUrl - Base URL for relative resources.
+ * @returns {Promise<Uint8Array>} Resource bytes.
+ * @throws {Error} When the resource cannot be loaded.
+ */
 export async function resolveResourceUri(uri, baseUrl) {
   if (uri.startsWith('data:')) return decodeDataUri(uri);
   if (!baseUrl || typeof fetch !== 'function') throw new Error(`Cannot resolve external glTF resource ${uri}`);
@@ -97,7 +131,14 @@ function normalizeValue(value, array) {
   return max ? value / max : value;
 }
 
-/** Reads an accessor, including sparse overrides. @param {object} json - glTF document. @param {Uint8Array[]} buffers - Resolved buffer bytes. @param {number} index - Accessor index. @returns {object} Typed array, layout, bounds, and normalization helper. @throws {Error} When the accessor or buffer view is invalid. */
+/**
+ * Reads an accessor, including sparse overrides.
+ * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Uint8Array[]} buffers - Resolved buffer bytes.
+ * @param {number} index - Accessor index.
+ * @returns {Record<string, number | string | boolean | null>} Typed array, layout, bounds, and normalization helper.
+ * @throws {Error} When the accessor or buffer view is invalid.
+ */
 export function readAccessor(json, buffers, index) {
   const accessor = json.accessors?.[index];
   if (!accessor) throw new Error(`glTF accessor ${index} is missing`);
@@ -147,14 +188,28 @@ function attributeConstructor(array) {
   return Uint8BufferAttribute;
 }
 
-/** Reads an accessor as a typed buffer attribute. @param {object} json - glTF document. @param {Uint8Array[]} buffers - Resolved buffer bytes. @param {number} index - Accessor index. @returns {object} Typed buffer attribute. @throws {Error} When the accessor is invalid. */
+/**
+ * Reads an accessor as a typed buffer attribute.
+ * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Uint8Array[]} buffers - Resolved buffer bytes.
+ * @param {number} index - Accessor index.
+ * @returns {Record<string, number | string | boolean | null>} Typed buffer attribute.
+ * @throws {Error} When the accessor is invalid.
+ */
 export function readAttribute(json, buffers, index) {
   const result = readAccessor(json, buffers, index);
   const Attribute = attributeConstructor(result.array);
   return new Attribute(result.array, result.itemSize, result.normalized);
 }
 
-/** Reads an optional index accessor. @param {object} json - glTF document. @param {Uint8Array[]} buffers - Resolved buffer bytes. @param {number|null|undefined} index - Accessor index. @returns {object|null} Index attribute or null. @throws {Error} When the accessor is invalid. */
+/**
+ * Reads an optional index accessor.
+ * @param {Record<string, number | string | boolean | null>} json - glTF document.
+ * @param {Uint8Array[]} buffers - Resolved buffer bytes.
+ * @param {number|null|undefined} index - Accessor index.
+ * @returns {Record<string, number | string | boolean | null>|null} Index attribute or null.
+ * @throws {Error} When the accessor is invalid.
+ */
 export function readIndices(json, buffers, index) {
   if (index === undefined || index === null) return null;
   const result = readAccessor(json, buffers, index);

@@ -256,10 +256,28 @@ test('packages/three stays native-only, self-contained and modular', () => {
   const files = []; const walk = (dir) => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name); if (entry.isDirectory()) walk(full); else if (/\.(mjs|js)$/.test(entry.name)) files.push(full);
   } }; walk(THREE_ROOT);
+  const effectiveLines = (text) => {
+    let inBlock = false;
+    return text.split(/\r?\n/).filter((line) => {
+      let code = line.trim();
+      if (inBlock) {
+        const end = code.indexOf('*/');
+        if (end < 0) return false;
+        inBlock = false;
+        code = code.slice(end + 2).trim();
+      }
+      while (code.startsWith('/*')) {
+        const end = code.indexOf('*/', 2);
+        if (end < 0) { inBlock = true; return false; }
+        code = code.slice(end + 2).trim();
+      }
+      return code.length > 0 && !code.startsWith('//');
+    }).length;
+  };
   let rendererLines = 0;
   for (const file of files) {
-    const text = fs.readFileSync(file, 'utf8'), lines = text.split(/\r?\n/).length;
-    assert.ok(lines < 900, `${file} has ${lines} lines`);
+    const text = fs.readFileSync(file, 'utf8'), lines = effectiveLines(text);
+    assert.ok(lines < 500, `${file} has ${lines} effective code lines`);
     assert.doesNotMatch(text, /window\.casimir\b/);
     assert.doesNotMatch(text, /WebGLRenderer|WebGPURenderer/);
     assert.doesNotMatch(text, /(?:class|export\s+(?:class|const|function))\s+(?:Casimir|D3D12|DXR)[A-Z]/);

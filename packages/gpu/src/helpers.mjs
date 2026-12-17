@@ -1,16 +1,29 @@
-/** Reserved handle for the fallback canvas color target. @type {number} */
+/**
+ * Reserved handle for the fallback canvas color target.
+ * @type {number}
+ */
 export const CANVAS_COLOR_FALLBACK = 0xFFFFFF01;
-/** Reserved handle for the fallback canvas depth target. @type {number} */
+/**
+ * Reserved handle for the fallback canvas depth target.
+ * @type {number}
+ */
 export const CANVAS_DEPTH_FALLBACK = 0xFFFFFF02;
 
-/** Returns the native GPU host when it is available. @returns {object|null} Native GPU object or null. */
+/**
+ * Returns the native GPU host when it is available.
+ * @returns {Record<string, number | string | boolean | null>|null} Native GPU object or null.
+ */
 export function getRawGpu() {
   if (typeof globalThis === 'undefined') return null;
   const c = globalThis.casimir || globalThis.chromeUnlimited;
   return c && c.gpu ? c.gpu : null;
 }
 
-/** Converts a resource or numeric handle to its numeric handle. @param {object|number} res - Resource or handle. @returns {number} Unsigned numeric handle, or zero when invalid. */
+/**
+ * Converts a resource or numeric handle to its numeric handle.
+ * @param {Record<string, number | string | boolean | null>|number} res - Resource or handle.
+ * @returns {number} Unsigned numeric handle, or zero when invalid.
+ */
 export function unwrap(res) {
   if (res && typeof res === 'object' && typeof res.handle === 'number') {
     return res.handle;
@@ -18,7 +31,11 @@ export function unwrap(res) {
   return typeof res === 'number' ? res : 0;
 }
 
-/** Normalizes common depth and floating-point format aliases. @param {string} value - Texture format name. @returns {string} Canonical format name. */
+/**
+ * Normalizes common depth and floating-point format aliases.
+ * @param {string} value - Texture format name.
+ * @returns {string} Canonical format name.
+ */
 export function normalizeTextureFormat(value) {
   const format = String(value ?? '').toLowerCase().replace(/[_\s-]/g, '');
   if (format === 'd32float' || format === 'depth32float') return 'depth32float';
@@ -28,7 +45,12 @@ export function normalizeTextureFormat(value) {
   return value;
 }
 
-/** Converts stencil comparison names or numeric aliases to the API enum. @param {string|number} value - Comparison value. @param {string} [fallback='always'] - Value used when input is absent. @returns {number} Stencil comparison value from 1 to 8. */
+/**
+ * Converts stencil comparison names or numeric aliases to the API enum.
+ * @param {string|number} value - Comparison value.
+ * @param {string} [fallback='always'] - Value used when input is absent.
+ * @returns {number} Stencil comparison value from 1 to 8.
+ */
 export function normalizeStencilCompare(value, fallback = 'always') {
   if (typeof value === 'number' && Number.isFinite(value)) {
     const numeric = Math.trunc(value);
@@ -51,7 +73,12 @@ export function normalizeStencilCompare(value, fallback = 'always') {
   return names[String(value ?? fallback).toLowerCase()] ?? 8;
 }
 
-/** Converts stencil operation names or numeric aliases to the API enum. @param {string|number} value - Operation value. @param {string} [fallback='keep'] - Value used when input is absent. @returns {number} Stencil operation value from 1 to 8. */
+/**
+ * Converts stencil operation names or numeric aliases to the API enum.
+ * @param {string|number} value - Operation value.
+ * @param {string} [fallback='keep'] - Value used when input is absent.
+ * @returns {number} Stencil operation value from 1 to 8.
+ */
 export function normalizeStencilOp(value, fallback = 'keep') {
   if (typeof value === 'number' && Number.isFinite(value)) {
     const numeric = Math.trunc(value);
@@ -83,7 +110,13 @@ export function normalizeStencilOp(value, fallback = 'keep') {
   return names[String(value ?? fallback).toLowerCase()] ?? 1;
 }
 
-/** Creates a resource facade with one-time destruction. @param {object|null} raw - Native resource owner. @param {string} kind - Resource kind. @param {number} handle - Native handle. @returns {object} Facade with handle, kind, and destroy(). */
+/**
+ * Creates a resource facade with one-time destruction.
+ * @param {Record<string, number | string | boolean | null>|null} raw - Native resource owner.
+ * @param {string} kind - Resource kind.
+ * @param {number} handle - Native handle.
+ * @returns {Record<string, number | string | boolean | null>} Facade with handle, kind, and destroy().
+ */
 export function makeResource(raw, kind, handle) {
   let destroyed = false;
   return {
@@ -97,7 +130,12 @@ export function makeResource(raw, kind, handle) {
   };
 }
 
-/** Creates a hardware recorder facade with audio, texture, finish, and statistics methods. @param {object|null} raw - Native recorder owner. @param {number} handle - Recorder handle. @returns {object} Recorder facade. */
+/**
+ * Creates a hardware recorder facade with audio, texture, finish, and statistics methods.
+ * @param {Record<string, number | string | boolean | null>|null} raw - Native recorder owner.
+ * @param {number} handle - Recorder handle.
+ * @returns {Record<string, number | string | boolean | null>} Recorder facade.
+ */
 export function makeHardwareRecorder(raw, handle) {
   const resource = makeResource(raw, 'recorder', handle);
   let audioTrackCount = 0;

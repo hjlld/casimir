@@ -3,16 +3,20 @@ import { createLegacyCommandEncoder } from './legacy-encoder.mjs';
 import { makeResource, normalizeStencilCompare, normalizeStencilOp, unwrap } from './helpers.mjs';
 import { BlasFlags } from './constants.mjs';
 
-/** Installs device diagnostics, encoding, submission, and synchronization helpers. @param {object} device - Device facade. @param {object} context - Native GPU and canvas context. */
+/**
+ * Installs device diagnostics, encoding, submission, and synchronization helpers.
+ * @param {Record<string, number | string | boolean | null>} device - Device facade.
+ * @param {Record<string, number | string | boolean | null>} context - Native GPU and canvas context.
+ */
 export function installDeviceBindings(device, context) {
   Object.assign(device, {
-    /**
+        /**
      * Returns native GPU memory statistics.
      * @function
      * @name getMemoryStats
      * @memberof NativeGpuDevice#
      * @instance
-     * @returns {object} Computed value.
+     * @returns {Record<string, number | string | boolean | null>} Computed value.
      */
     getMemoryStats() {
       if (context.raw && typeof context.raw.getMemoryStats === 'function') return context.raw.getMemoryStats();
@@ -26,23 +30,21 @@ export function installDeviceBindings(device, context) {
       };
     },
 
-    /**
+        /**
      * Returns native GPU pass timing data.
-
      * @function
      * @name getPassTimings
      * @memberof NativeGpuDevice#
      * @instance
-     * @returns {object|Array} Computed value.
+     * @returns {Record<string, number | string | boolean | null>|Array} Computed value.
      */
     getPassTimings() {
       if (!context.raw || typeof context.raw.getPassTimings !== 'function') return null;
       return context.raw.getPassTimings();
     },
 
-    /**
+        /**
      * Sets the physical size of the target canvas.
-
      * @param {number} width - Width in pixels.
      * @param {number} height - Height in pixels.
      * @function
@@ -58,11 +60,10 @@ export function installDeviceBindings(device, context) {
       );
     },
 
-    /**
+        /**
      * Uploads pixel data to a texture subresource.
-
      * @param {TextureResource|Handle} texture - GPU texture.
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
      * @function
      * @name writeTexture
@@ -89,10 +90,9 @@ export function installDeviceBindings(device, context) {
       );
     },
 
-    /**
+        /**
      * Wraps an external WebGPU texture for native use.
-
-     * @param {object} gpuTexture - Imported GPU texture.
+     * @param {Record<string, number | string | boolean | null>} gpuTexture - Imported GPU texture.
      * @function
      * @name importWebGPUTexture
      * @memberof NativeGpuDevice#
@@ -107,10 +107,9 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'texture', h);
     },
 
-    /**
+        /**
      * Wraps an external WebGPU buffer for native use.
-
-     * @param {object} gpuBuffer - Imported GPU buffer.
+     * @param {Record<string, number | string | boolean | null>} gpuBuffer - Imported GPU buffer.
      * @function
      * @name importWebGPUBuffer
      * @memberof NativeGpuDevice#
@@ -125,9 +124,8 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'buffer', h);
     },
 
-    /**
+        /**
      * Wraps an external GPU resource by label or type.
-
      * @param {string} label - Human-readable diagnostic label.
      * @param {boolean} isBuffer - Whether the imported resource is a buffer.
      * @function
@@ -144,10 +142,9 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, isBuffer ? 'buffer' : 'texture', h);
     },
 
-    /**
+        /**
      * Compiles a shader module from the supplied descriptor.
-
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @function
      * @name createShaderModule
      * @memberof NativeGpuDevice#
@@ -160,9 +157,8 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'shader', h);
     },
 
-    /**
+        /**
      * Imports a shared Direct3D 11 texture.
-
      * @function
      * @name importD3D11SharedTexture
      * @memberof NativeGpuDevice#
@@ -176,10 +172,9 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'texture', context.raw.importD3D11SharedTexture());
     },
 
-    /**
+        /**
      * Creates a graphics pipeline state object.
-
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @function
      * @name createGraphicsPipeline
      * @memberof NativeGpuDevice#
@@ -209,10 +204,9 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'pipeline', h);
     },
 
-    /**
+        /**
      * Creates a bottom-level acceleration structure.
-
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @function
      * @name createBLAS
      * @memberof NativeGpuDevice#
@@ -239,10 +233,9 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'blas', h);
     },
 
-    /**
+        /**
      * Creates a top-level acceleration structure.
-
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @function
      * @name createTLAS
      * @memberof NativeGpuDevice#
@@ -261,11 +254,10 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'tlas', h);
     },
 
-    /**
+        /**
      * Updates top-level acceleration-structure instances.
-
      * @param {TlasResource} tlas - Top-level acceleration structure.
-     * @param {object[]} instances - Top-level instance records.
+     * @param {Record<string, number | string | boolean | null>[]} instances - Top-level instance records.
      * @function
      * @name updateTLAS
      * @memberof NativeGpuDevice#
@@ -284,14 +276,13 @@ export function installDeviceBindings(device, context) {
       return !!context.raw.updateTLAS(unwrap(tlas), mapped);
     },
 
-    /**
+        /**
      * Collects a completed buffer readback.
-
      * @function
      * @name getBufferReadback
      * @memberof NativeGpuDevice#
      * @instance
-     * @returns {ArrayBuffer|object} Computed value.
+     * @returns {ArrayBuffer|Record<string, number | string | boolean | null>} Computed value.
      */
     getBufferReadback() {
       if (!context.raw || typeof context.raw.getBufferReadback !== 'function') {
@@ -305,7 +296,15 @@ export function installDeviceBindings(device, context) {
       };
     },
 
-    /** Reads a buffer range asynchronously. @param {BufferResource} buffer - GPU buffer. @param {number} offsetBytes - Byte offset. @param {number} sizeBytes - Size in bytes. @param {object} options - Optional settings. @memberof NativeGpuDevice @method @returns {Promise<ArrayBufferView>} Promise for the asynchronous result. */
+        /**
+     * Reads a buffer range asynchronously.
+     * @param {BufferResource} buffer - GPU buffer.
+     * @param {number} offsetBytes - Byte offset.
+     * @param {number} sizeBytes - Size in bytes.
+     * @param {Record<string, number | string | boolean | null>} options - Optional settings.
+     * @memberof NativeGpuDevice @method
+     * @returns {Promise<ArrayBufferView>} Promise for the asynchronous result.
+     */
     async readbackBufferAsync(buffer, offsetBytes = 0, sizeBytes = 0, options = {}) {
       const nativeBuffer = unwrap(buffer);
       const nativeOffset = Math.max(0, Math.trunc(Number(offsetBytes) || 0));
@@ -340,10 +339,9 @@ export function installDeviceBindings(device, context) {
       throw new Error(`Buffer readback request ${requestId} timed out`);
     },
 
-    /**
+        /**
      * Creates a compute pipeline state object.
-
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @function
      * @name createComputePipeline
      * @memberof NativeGpuDevice#
@@ -358,10 +356,9 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'pipeline', h);
     },
 
-    /**
+        /**
      * Creates a mesh-shader pipeline state object.
-
-     * @param {object} desc - Descriptor values.
+     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
      * @function
      * @name createMeshPipeline
      * @memberof NativeGpuDevice#
@@ -402,9 +399,8 @@ export function installDeviceBindings(device, context) {
       return makeResource(context.raw, 'pipeline', h);
     },
 
-    /**
+        /**
      * Destroys a native resource.
-
      * @param {number} resource - GPU resource.
      * @function
      * @name destroy
@@ -421,11 +417,9 @@ export function installDeviceBindings(device, context) {
     },
 
 
-    /**
+        /**
      * Creates an encoder for native GPU commands.
-
-
-     * @param {object} options - Optional settings.
+     * @param {Record<string, number | string | boolean | null>} options - Optional settings.
      * @function
      * @name createCommandEncoder
      * @memberof NativeGpuDevice#
@@ -440,9 +434,8 @@ export function installDeviceBindings(device, context) {
       return createLegacyCommandEncoder(device, context);
     },
 
-    /**
+        /**
      * Submits object-form command records.
-
      * @param {Array|ArrayBufferView} commands - Recorded commands.
      * @param {boolean} active - Active submission flag.
      * @function
@@ -480,9 +473,8 @@ export function installDeviceBindings(device, context) {
       return accepted;
     },
 
-    /**
+        /**
      * Submits a binary command stream.
-
      * @param {Array|ArrayBufferView} commands - Recorded commands.
      * @param {boolean} active - Active submission flag.
      * @function

@@ -2,7 +2,10 @@ import {
   RAY_TRACING_COMMON_HLSL, RT_SURFACE_STRUCT,
 } from '../../src/raytracing/RayTracingCommonHlsl.mjs';
 
-/** HLSL source for ray-traced directional shadows. @type {string} */
+/**
+ * HLSL source for ray-traced directional shadows.
+ * @type {string}
+ */
 export const RT_SHADOW_SHADER = `
 cbuffer Params : register(b0) {
   uint4 g0; uint4 g1; uint4 g2; uint4 g3;

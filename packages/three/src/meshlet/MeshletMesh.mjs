@@ -32,7 +32,13 @@ function cameraMatrices(camera) {
 
 /** Renderable meshlet cluster object using mesh-shader execution on compatible hardware. */
 export class MeshletMesh extends Object3D {
-  /** Creates a meshlet object. @param {object} asset - Prepared MeshletAsset. @param {object} [material] - Standard or basic material. @param {object} [options] - Culling, indirect-dispatch, and statistics settings. @throws {TypeError} When asset is not a MeshletAsset. */
+    /**
+   * Creates a meshlet object.
+   * @param {Record<string, number | string | boolean | null>} asset - Prepared MeshletAsset.
+   * @param {Record<string, number | string | boolean | null>} [material] - Standard or basic material.
+   * @param {Record<string, number | string | boolean | null>} [options] - Culling, indirect-dispatch, and statistics settings.
+   * @throws {TypeError} When asset is not a MeshletAsset.
+   */
   constructor(asset, material = new MeshStandardMaterial(), options = {}) {
     super();
     if (asset?.isMeshletAsset !== true) throw new TypeError('MeshletMesh requires a MeshletAsset');
@@ -52,7 +58,12 @@ export class MeshletMesh extends Object3D {
     this._statisticsIndex = 0;
   }
 
-  /** Uploads meshlet data and compiles its mesh pipeline. @param {object} device - Native graphics device. @param {object|null} [renderer=null] - Active renderer. @returns {Promise<this>} Compiled meshlet object. */
+    /**
+   * Uploads meshlet data and compiles its mesh pipeline.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+   * @returns {Promise<this>} Compiled meshlet object.
+   */
   async compile(device, renderer = null) {
     if (this._pipeline?.pipeline || this._pendingCompile) return this._pendingCompile ?? this;
     this._device = device;
@@ -73,7 +84,13 @@ export class MeshletMesh extends Object3D {
     try { return await this._pendingCompile; } finally { this._pendingCompile = null; }
   }
 
-  /** Records direct or indirect mesh-shader dispatch with cluster culling. @param {object} encoder - Command encoder. @param {object} frame - Camera, lights, scene, and texture resources. @returns {this} This meshlet object. @throws {Error} When compilation has not completed. */
+    /**
+   * Records direct or indirect mesh-shader dispatch with cluster culling.
+   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+   * @param {Record<string, number | string | boolean | null>} frame - Camera, lights, scene, and texture resources.
+   * @returns {this} This meshlet object.
+   * @throws {Error} When compilation has not completed.
+   */
   record(encoder, frame) {
     if (!this._pipeline?.pipeline) throw new Error('MeshletMesh is not compiled');
     const asset = this.asset;
@@ -120,7 +137,11 @@ export class MeshletMesh extends Object3D {
     return this;
   }
 
-  /** Reads surviving-cluster statistics from the GPU. @param {object} [device] - Native graphics device. @returns {Promise<object>} Surviving and total meshlet counts. */
+    /**
+   * Reads surviving-cluster statistics from the GPU.
+   * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
+   * @returns {Promise<Record<string, number | string | boolean | null>>} Surviving and total meshlet counts.
+   */
   async readStatisticsAsync(device = this._device) {
     if (!this._statisticsBuffer) return { surviving: 0, total: this.asset.meshletCount };
     const bytes = await device.readbackBufferAsync(this._statisticsBuffer, 0, 4);
@@ -128,13 +149,24 @@ export class MeshletMesh extends Object3D {
     return { surviving, total: this.asset.meshletCount };
   }
 
-  /** Clears GPU cluster statistics. @param {object} [device] - Native graphics device. @returns {this} This meshlet object. */
+    /**
+   * Clears GPU cluster statistics.
+   * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
+   * @returns {this} This meshlet object.
+   */
   resetStatistics(device = this._device) {
     if (this._statisticsBuffer) device.writeBuffer(this._statisticsBuffer, 0, new Uint32Array([0]));
     return this;
   }
 
-  /** Intersects a world-space ray with triangle data available on the CPU. @param {number[]} origin - Ray origin. @param {number[]} direction - Ray direction. @param {number} [near=0] - Minimum distance. @param {number} [far=Infinity] - Maximum distance. @returns {object|null} Closest hit or null. */
+    /**
+   * Intersects a world-space ray with triangle data available on the CPU.
+   * @param {number[]} origin - Ray origin.
+   * @param {number[]} direction - Ray direction.
+   * @param {number} [near=0] - Minimum distance.
+   * @param {number} [far=Infinity] - Maximum distance.
+   * @returns {Record<string, number | string | boolean | null>|null} Closest hit or null.
+   */
   castRay(origin, direction, near = 0, far = Infinity) {
     const vertices = this.asset.vertexData || this.asset.cpuBuffers?.vertexData;
     const indices = this.asset.triangleIndices || this.asset.cpuBuffers?.triangleIndices;
@@ -182,7 +214,10 @@ export class MeshletMesh extends Object3D {
   }
 }
 
-/** Material class names supported by the meshlet pipeline. @type {ReadonlyArray<string>} */
+/**
+ * Material class names supported by the meshlet pipeline.
+ * @type {ReadonlyArray<string>}
+ */
 export const MESHLET_MATERIAL_TYPES = Object.freeze([
   MeshBasicMaterial.name, MeshStandardMaterial.name,
 ]);

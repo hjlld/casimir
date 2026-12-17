@@ -6,7 +6,10 @@ import { AUTO_EXPOSURE_SOURCE } from './PostShaders.mjs';
 
 /** HDR auto-exposure pass using scene luminance histograms and temporal adaptation. */
 export class AutoExposurePass extends PostPassBase {
-  /** Creates an auto-exposure pass. @param {object} [options] - Exposure range, adaptation speed, luminance limits, key value, and color-application settings. */
+    /**
+   * Creates an auto-exposure pass.
+   * @param {Record<string, number | string | boolean | null>} [options] - Exposure range, adaptation speed, luminance limits, key value, and color-application settings.
+   */
   constructor(options = {}) {
     super({ ...options }, 'AutoExposurePass', AUTO_EXPOSURE_SOURCE);
     this.minExposure = Number(options.minExposure ?? 0.25);
@@ -20,18 +23,32 @@ export class AutoExposurePass extends PostPassBase {
     this._previousBuffer = null; this._histogram = null;
     this._histogramPipeline = null; this._finalize = null; this._apply = null; this._resetExposure = true;
   }
-  /** Identifies this object as an auto-exposure pass. @type {boolean} */
+    /**
+   * Identifies this object as an auto-exposure pass.
+   * @type {boolean}
+   */
   get isAutoExposurePass() { return true; }
-  /** Returns the current exposure storage buffer. @returns {object|null} Exposure buffer or null before compilation. */
+    /**
+   * Returns the current exposure storage buffer.
+   * @returns {Record<string, number | string | boolean | null>|null} Exposure buffer or null before compilation.
+   */
   getExposureBuffer() { return this.exposureBuffer; }
-  /** Resets adapted exposure to one. @returns {this} This pass. */
+    /**
+   * Resets adapted exposure to one.
+   * @returns {this} This pass.
+   */
   reset() {
     this._resetExposure = true; this.exposure = 1;
     if (this.exposureBuffer) this.device?.writeBuffer(this.exposureBuffer, 0, new Float32Array([1]));
     if (this._previousBuffer) this.device?.writeBuffer(this._previousBuffer, 0, new Float32Array([1]));
     return this;
   }
-  /** Compiles histogram, reset, finalize, and optional color-application shaders. @param {object} device - Native graphics device. @param {object|null} [renderer=null] - Active renderer. @returns {Promise<void>} Promise resolved when ready. */
+    /**
+   * Compiles histogram, reset, finalize, and optional color-application shaders.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+   * @returns {Promise<void>} Promise resolved when ready.
+   */
   async compile(device, renderer = null) {
     if (this._histogramPipeline && this.device === device) return;
     this.device = device; this.renderer = renderer || this.renderer;
@@ -59,7 +76,11 @@ export class AutoExposurePass extends PostPassBase {
       device.writeBuffer(this._previousBuffer, 0, new Float32Array([1]));
     }
   }
-  /** Adds exposure parameters and resource indices to constants. @param {Uint32Array} constants - Destination constant words. @returns {Uint32Array} Updated constants. */
+    /**
+   * Adds exposure parameters and resource indices to constants.
+   * @param {Uint32Array} constants - Destination constant words.
+   * @returns {Uint32Array} Updated constants.
+   */
   pack(constants) {
     constants[8] = this.device.getDescriptorIndex(this._histogram, 'uav');
     constants[9] = this.device.getDescriptorIndex(this._previousBuffer, 'srv');
@@ -71,7 +92,12 @@ export class AutoExposurePass extends PostPassBase {
     constants[21] = constantFloat(this.maxExposure);
     return constants;
   }
-  /** Records histogram collection and exposure adaptation. @param {object} encoder - Command encoder. @param {object} context - Frame color target, viewport, and delta time. @throws {Error} When the pass has not been compiled. */
+    /**
+   * Records histogram collection and exposure adaptation.
+   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+   * @param {Record<string, number | string | boolean | null>} context - Frame color target, viewport, and delta time.
+   * @throws {Error} When the pass has not been compiled.
+   */
   record(encoder, context) {
     if (!this.enabled) return;
     this.device ||= context.device || context.renderer?.device;

@@ -116,7 +116,13 @@ function encodeTyped(bytes, variable, value) {
 
 /** Packs named values according to HLSL constant-buffer reflection and alignment rules. */
 export class CBufferPacker {
-  /** Creates a packer for one reflected constant buffer. @param {object} reflection - Shader reflection data. @param {object} [options] - Buffer name, bind point, and alignment. @throws {TypeError} When reflection is unsuccessful or invalid. @throws {RangeError} When the buffer or alignment is invalid. */
+    /**
+   * Creates a packer for one reflected constant buffer.
+   * @param {Record<string, number | string | boolean | null>} reflection - Shader reflection data.
+   * @param {Record<string, number | string | boolean | null>} [options] - Buffer name, bind point, and alignment.
+   * @throws {TypeError} When reflection is unsuccessful or invalid.
+   * @throws {RangeError} When the buffer or alignment is invalid.
+   */
   constructor(reflection, options = {}) {
     this.cbuffer = selectedCBuffer(reflection, options);
     this.name = this.cbuffer.name;
@@ -136,12 +142,21 @@ export class CBufferPacker {
     this._vars = new Map(this.cbuffer.vars.map((entry) => [entry.name, Object.freeze({ ...entry })]));
   }
 
-  /** Reflected variable descriptions in declaration order. @type {ReadonlyArray<object>} */
+    /**
+   * Reflected variable descriptions in declaration order.
+   * @type {ReadonlyArray<Record<string, number | string | boolean | null>>}
+   */
   get variables() {
     return Object.freeze([...this._vars.values()]);
   }
 
-  /** Encodes one reflected variable. @param {string} name - Variable name. @param {number|Array|ArrayBuffer|ArrayBufferView|object} value - Value to encode. @returns {this} This packer. @throws {RangeError} When the variable is unknown or the value is too large. */
+    /**
+   * Encodes one reflected variable.
+   * @param {string} name - Variable name.
+   * @param {number|Array|ArrayBuffer|ArrayBufferView|Record<string, number | string | boolean | null>} value - Value to encode.
+   * @returns {this} This packer.
+   * @throws {RangeError} When the variable is unknown or the value is too large.
+   */
   set(name, value) {
     const variable = this._vars.get(String(name));
     if (!variable) throw new RangeError(`Unknown cbuffer variable: ${name}`);
@@ -157,12 +172,22 @@ export class CBufferPacker {
     return this;
   }
 
-  /** Returns a copy of the packed constant bytes. @returns {Uint8Array} Packed bytes. */
+    /**
+   * Returns a copy of the packed constant bytes.
+   * @returns {Uint8Array} Packed bytes.
+   */
   toUint8Array() {
     return this._bytes.slice();
   }
 
-  /** Uploads packed bytes to a GPU buffer. @param {object} device - Native graphics device. @param {object|number} gpuBuffer - Destination buffer or handle. @param {number} [dstOffset=0] - Destination byte offset. @returns {boolean} Whether the upload succeeded. @throws {TypeError} When the device cannot write buffers. */
+    /**
+   * Uploads packed bytes to a GPU buffer.
+   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+   * @param {Record<string, number | string | boolean | null>|number} gpuBuffer - Destination buffer or handle.
+   * @param {number} [dstOffset=0] - Destination byte offset.
+   * @returns {boolean} Whether the upload succeeded.
+   * @throws {TypeError} When the device cannot write buffers.
+   */
   writeToBuffer(device, gpuBuffer, dstOffset = 0) {
     if (!device || typeof device.writeBuffer !== 'function') {
       throw new TypeError('writeToBuffer requires a native GPU device');

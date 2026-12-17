@@ -228,7 +228,10 @@ float4 PSMain(PixelInput input) : SV_TARGET {
   return float4(result, baseColor.a * input.color.a);
 }`;
 
-/** HLSL sources for meshlet amplification, culling, mesh, and pixel stages. @type {Readonly<object>} */
+/**
+ * HLSL sources for meshlet amplification, culling, mesh, and pixel stages.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const MESHLET_SHADER_SOURCES = Object.freeze({
   amplification: AMPLIFICATION,
   mesh: MESH,

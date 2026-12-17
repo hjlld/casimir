@@ -1,5 +1,10 @@
 const DEFAULT_TITLE = 'Rendering Offline Video';
 
+/**
+ * Progress values accepted by the offline export overlay.
+ * @typedef {{ message?: string; current?: number; total?: number; indeterminate?: boolean; elapsedMs?: number }} OfflineExportUiUpdate
+ */
+
 function formatElapsed(milliseconds) {
   if (!Number.isFinite(milliseconds) || milliseconds < 0) return '--:--';
   const total = Math.ceil(milliseconds / 1000);
@@ -12,7 +17,10 @@ function formatElapsed(milliseconds) {
  * The original animation-frame functions are restored exactly on close().
  */
 export class OfflineExportUi {
-  /** Creates the progress UI. @param {object} [options] - Title, overlay, and animation-frame suppression settings. */
+    /**
+   * Creates the progress UI.
+   * @param {Record<string, number | string | boolean | null>} [options] - Title, overlay, and animation-frame suppression settings.
+   */
   constructor(options = {}) {
     this.title = String(options.title || DEFAULT_TITLE);
     this.showOverlay = options.showOverlay !== false &&
@@ -27,7 +35,10 @@ export class OfflineExportUi {
     this._guard = null;
   }
 
-  /** Opens the progress overlay and pauses page animation callbacks. @param {string} [message='Preparing'] - Initial status. */
+    /**
+   * Opens the progress overlay and pauses page animation callbacks.
+   * @param {string} [message='Preparing'] - Initial status.
+   */
   open(message = 'Preparing') {
     this._installRafGuard();
     if (!this.showOverlay || this._overlay) return;
@@ -67,9 +78,13 @@ export class OfflineExportUi {
     this.update({ message });
   }
 
-  /** Updates status, progress, and elapsed time. @param {string} [message] - Status text. @param {number} [current=0] - Completed units. @param {number} [total=0] - Total units. @param {boolean} [indeterminate=false] - Whether progress is indeterminate. @param {number} [elapsedMs=0] - Elapsed milliseconds. */
-  update({ message, current = 0, total = 0, indeterminate = false,
-    elapsedMs = 0 } = {}) {
+    /**
+   * Updates status, progress, and elapsed time.
+   * @param {OfflineExportUiUpdate} [options] - Status and progress values.
+   */
+  update(options = {}) {
+    const { message, current = 0, total = 0, indeterminate = false,
+      elapsedMs = 0 } = options;
     if (!this._overlay) return;
     if (message !== undefined) this._message.textContent = String(message);
     this._progress.toggleAttribute('data-indeterminate', indeterminate);

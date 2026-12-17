@@ -1,80 +1,93 @@
 ---
-name: casimir-opensdk-v2
-description: Build and debug browser applications with Casimir OpenSDK v2 native D3D12 rendering, physics, director, export, SDK, MCP, and PIX tools.
+name: casimir-sdk
+description: Build and diagnose Casimir Browser applications with Casimir SDK 0.2.0 native rendering, physics, recording, SDK, and MCP tools.
 ---
 
-# Casimir OpenSDK v2
+# Casimir SDK
 
-## Start with the runtime boundary
+## Inspect the host boundary
 
-Use `@casimir-gpu/gpu` for native resources and recording, `@casimir-gpu/jolt-physics` for Layer-1 physics, `@casimir-gpu/three` for scene APIs and passes, and Layers 3 (`@casimir-gpu/sdk`, `@casimir-gpu/mcp`) for host integration. Never add host-global reads to `packages/three`.
+Use `createClient()` from `@casimir-gpu/sdk` to read host capabilities and create one renderer binding. The client is safe in a standard browser. Check `client.isNative` and version before constructing native resources.
 
-Map `three` to `@casimir-gpu/three` in a bundler, or use a browser import map. Load addons by public files, such as `addons/director/DirectorStage`.
+Use `@casimir-gpu/gpu` for devices, resources, encoders, synchronization, ray tracing, and video. Use `@casimir-gpu/jolt-physics` for simulation. Scene authoring and graph passes live in `@casimir-gpu/three`. MCP automation is in `@casimir-gpu/mcp`.
 
-## Establish a healthy native frame
+Do not add host-global reads to rendering, GPU, or physics packages. Those packages consume public device APIs and package state.
 
-1. Create `NativeRenderer`, scene, camera, lights, and mesh.
-2. Call `await renderer.ready(scene)` before `renderer.render(...)`.
-3. Confirm `device.isNative`, `device.getLastError().seq === 0`, and an advancing `framesExecuted`.
-4. Bind the renderer with `createClient().bindRenderer(renderer)`.
-5. Read `renderer.inspectRenderGraph()` and require schema `2.0.0`, positive render and display sizes, active descriptors, and executed passes.
+## Establish a native frame
 
-Never call a CPU canvas, software rasterizer, or mocked timing a fallback. Report unsupported hardware.
+1. Create a scene, camera, geometry, material, and `NativeRenderer`.
+2. Await `renderer.ready(scene)` and handle compilation or resource failures.
+3. Render only after the application has chosen the native path.
+4. Confirm device error sequence remains zero and submitted frames advance.
+5. Bind the renderer with `client.bindRenderer(renderer)`.
+6. Inspect the graph after execution and compare pass execution with the requested configuration.
 
-## Choose the right shader path
+Do not classify a CPU canvas, skipped native pass, empty capture, or fabricated timing as a complete native path. Report unsupported hardware and absent features.
 
-Write new shaders in HLSL SM 6.6 using `HLSLMaterial`, `ComputePass`, and ray-tracing passes. Reflection owns cbuffer offsets and resource bindings.
+## Author shaders
 
-Use `GLSLCompat` only for existing GLSL/WGSL. Its defaults reject unsafe extensions, clamp bounds, limit source to 262144 bytes and loop depth to 32, and wait for native compile completion. `createMaterial` must produce a native HLSL material. Preserve structured rejection diagnostics.
+Write new Shader Model 6.6 code in HLSL through material, compute, and ray-tracing APIs. Compile through the native shader service and read DXC diagnostics and reflection. Pack constant values with the reflected layout.
 
-## Compose RenderGraph
+Use `GLSLCompat` for supported existing shader chunks. It enforces source limits, loop limits, and extension policy before native translation. Preserve rejection diagnostics. Do not report a rejected translation as a usable material.
 
-Insert atomic passes before `CompositePass`. Keep IDs stable. Declare dependencies, inputs, outputs, kind, async execution, and transient textures. Inspect `executed`, `gpuTimeMs`, `skippedReason`, `degradedReason`, fence values, and the ordered pass list.
+## Compose and inspect a graph
 
-Order hybrid lighting as G-buffer, shadow/reflection/AO or ReSTIR/path tracing, denoise/takeover, upscale/post, composite. Do not claim a pass ran because it is registered; check `executed` and timing/error evidence.
+Passes declare inputs, outputs, dependencies, queue type, and callbacks. Keep identifiers stable for diagnostics. A graphics pass that consumes async compute output must wait for the relevant timeline value. Declare transient resources so lifetimes can be bounded.
 
-## Control scenes
+Inspect these facts after a frame:
 
-`DirectorStage` uses real Three classes and physics. Spawn a character or prop, optionally attach a Jolt body, set animation/gaze/lipsync, choose a camera shot, and step deterministically. Use `getTelemetry()` and `computeStateHash()` for state evidence. Accept WAV bytes or an authorized URI for lipsync.
+- the pass is present, enabled, and executed;
+- inputs and outputs resolved to their producers;
+- graphics, asynchronous compute, and transfer work use the intended queue;
+- GPU time is numeric or explicitly unavailable;
+- device error sequence did not increase;
+- requested vendor features report their actual availability.
 
-For scripts over CDP, call `casimir_director_*` tools. They invoke public stage methods. Do not reach into `renderer._frameTarget` or private cache fields from application code.
+Read schema `2.0.0` inspection data through the public renderer method. Do not infer execution from a pass object's existence.
 
-## Export deterministic media
+## Coordinate physics
 
-Use `OfflineExporter(renderer, scene, camera, options)`. Select `h264`, `hevc`, or `hevc-10bit`; give an authorized `casimir-asset://captures/...` or mounted asset URI. Audio uses `audioTracks` or the native `addRecorderAudioTrack` path.
+Choose `JoltWorld` for direct native simulation or `PhysicsWorld` for scene-object synchronization. Keep every body under one controller. Use a fixed update order for gameplay intent, simulation, transform synchronization, and rendering.
 
-Warmup and capture at `dt = 1 / fps`. The exporter calls `renderer.getRecordTarget()` so NVENC consumes the post-processed native texture without CPU readback. It restores renderer dimensions, pixel ratio, render scale, camera aspect, and projection matrix on every exit path.
+Move a character through its native capsule controller. Use the collision-resolved result for rendering and animation. Do not integrate the same movement in JavaScript after requesting the native move.
 
-Use `AudioLipsync` for deterministic WAV envelopes and `OfflineExportUi` only when an overlay or page animation pause is wanted.
+Track contact queue capacity. Compare delivered and dropped records before concluding that a collision did not occur. Destroy constraints before the bodies they reference and never reuse a handle after its owner is destroyed.
 
-## Drive physics
+## Record deterministic media
 
-Construct native `PhysicsWorld`. Extract collision shapes from real Three objects, add rigid bodies or constraints, issue raycasts, and create a `CharacterVirtual` with `createCharacter`. Advance both rendering and physics with a fixed step. Verify bodies, contacts, ray hits, and native capability flags.
+Construct `OfflineExporter` with renderer, scene, camera, and a typed options object. Select a supported codec and authorized output target. Advance animation and physics on the export timeline rather than the page clock.
 
-## Automate with MCP
+Use `start`, `renderRange`, and `finish` or the complete range method exposed by the installed declaration. Always dispose the exporter. Check completed frames, encoder results, audio duration, and restored camera state.
 
-Start `@casimir-gpu/mcp` over stdio and point it at the owned browser CDP port. Use scene tools for pages, settings, mounts, diagnostics, numeric captures, and export. Use Director tools for scene operations and previews.
+Do not retry from a late frame after a partial failure without resetting animation, physics, and temporal history.
 
-`casimir_capture_frame` and `casimir_director_capture_preview` return numeric luminance/RGB statistics, NaN count, and a digest. Diagnostics join `inspectRenderGraph()` with runtime health. A tool transport success is not a render success; inspect `isError`, error sequence, and frame advancement.
+## Direct shots
 
-Use `casimir-pix-mcp` to detect PIX, capture `.wpix`, query timing SQLite, and classify modular pass names. Do not require one rigid legacy pass list.
+`DirectorStage` owns shot cameras and staged object changes. Evaluate a shot at an exact timestamp. Do not let interactive controls modify its camera during recording.
 
-## Verify without guessing
+A camera cut invalidates more than projection state. Reset path accumulation, reservoir history, temporal antialiasing, and reconstruction history according to the passes in the graph.
 
-Use numeric assertions:
+## Automate through MCP
 
-- luminance and RGB means, peaks, non-black coverage, NaN/Infinity counts;
-- distinct SHA-256 frame digests;
-- ISO BMFF `ftyp`, `moov`, `mdat`, and audio `trak` boxes;
-- hardware decode/readback pixels and frame counts;
-- NVENC zero-copy and CPU-readback flags, encoded/dropped counts;
-- adapter frames executed and device error sequence;
-- graph pass execution and timing metadata;
-- binary SHA-256 parity before browser launch;
-- zero owned browser processes after cleanup.
+Start the MCP package as a stdio server and give it a browser endpoint owned by the operation. Validate tool arguments at the server boundary. Capture tools return structured numeric data. Inspect the result and renderer state.
 
-When a fix fails twice for the same root cause, stop extending the attempt. Record confirmed facts, unknowns, the current artifact, and the smallest discriminating diagnostic. Do not tune metrics or weaken assertions to get green.
+Every browser, server, and transport created for a task has an owner. Terminate those owned processes in both success and failure paths. Verify that the owned process count is zero before reporting completion.
+
+## Verify with evidence
+
+Use numeric and byte-level checks:
+
+- luminance, color components, non-black coverage, and non-finite sample counts;
+- distinct frame digests when pixels must change;
+- decoded frame dimensions and counts;
+- container atoms and audio track presence;
+- encoder completed and dropped counts;
+- device error sequence, frame counter, and graph execution state;
+- deployed binary hash before launching hardware checks;
+- zero remaining processes after cleanup.
+
+When the same fix has failed twice for one cause, stop broadening it. Record confirmed facts, unknowns, and the smallest discriminating diagnostic. Fix the product behavior before changing acceptance thresholds.
 
 ## Release checks
 
-Run `npm run check:types`, `npm test`, the PIX self-test, packed-tarball import audits, and the repository line-count scan. Every `.mjs` stays below 500 lines. Package files must not import outside their tarball, leak captures, or include tests. Build Casimir only through the ACL build client, verify deployed binary hashes, run hardware gates, then commit and push without creating a release tag before audit sign-off.
+Run `npm run check:types`, `npm test`, `npm run docs:export`, and package dry-run checks. Confirm declarations, modules, and export maps agree. Keep source files below 500 effective code lines, commit only repository work, and write reports under `C:\cu_x\captures`.

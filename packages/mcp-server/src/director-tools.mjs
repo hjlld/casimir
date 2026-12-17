@@ -27,12 +27,19 @@ function argumentsFor(method, args) {
   }
 }
 
-/** Lists supported Director tool names. @returns {string[]} Tool names without the Casimir prefix. */
+/**
+ * Lists supported Director tool names.
+ * @returns {string[]} Tool names without the Casimir prefix.
+ */
 export function directorToolNames() {
   return [...DIRECTOR_TOOL_NAMES];
 }
 
-/** Removes the optional Director tool prefix. @param {string} name - Full or short tool name. @returns {string} Normalized method name. */
+/**
+ * Removes the optional Director tool prefix.
+ * @param {string} name - Full or short tool name.
+ * @returns {string} Normalized method name.
+ */
 export function normalizeDirectorToolName(name) {
   const value = String(name || '');
   return value.startsWith('casimir_director_')
@@ -47,7 +54,14 @@ const DIRECTOR_METHODS = Object.freeze({
   render_offscreen: 'renderOffscreen', get_telemetry: 'getTelemetry',
 });
 
-/** Invokes a Director tool against the page stage. @param {string} name - Tool name. @param {object} [args] - Tool arguments. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response containing the JSON result. @throws {Error} When the tool is unknown or the stage is unavailable. */
+/**
+ * Invokes a Director tool against the page stage.
+ * @param {string} name - Tool name.
+ * @param {Record<string, number | string | boolean | null>} [args] - Tool arguments.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response containing the JSON result.
+ * @throws {Error} When the tool is unknown or the stage is unavailable.
+ */
 export async function invokeDirectorTool(name, args = {}, client = getCdpClient()) {
   const method = normalizeDirectorToolName(name);
   if (!DIRECTOR_TOOL_NAMES.includes(method)) throw new Error(`Unknown Director tool: ${name}`);
@@ -71,7 +85,11 @@ export async function invokeDirectorTool(name, args = {}, client = getCdpClient(
   return response(value, value?.ok === false);
 }
 
-/** Tests whether a name identifies a supported Director tool. @param {string} name - Tool name. @returns {boolean} Whether the name is supported. */
+/**
+ * Tests whether a name identifies a supported Director tool.
+ * @param {string} name - Tool name.
+ * @returns {boolean} Whether the name is supported.
+ */
 export function isDirectorTool(name) {
   const value = String(name || '');
   return DIRECTOR_TOOL_NAMES.includes(value) ||

@@ -26,7 +26,12 @@ function addPart(root, geometry, material, name, position = [0, 0, 0]) {
   return mesh;
 }
 
-/** Builds a procedural scene object from an asset descriptor. @param {object} asset - Geometry, bounds, color, and material settings. @param {object} [options] - Name, color, and user-data overrides. @returns {object} Group containing the generated asset. */
+/**
+ * Builds a procedural scene object from an asset descriptor.
+ * @param {Record<string, number | string | boolean | null>} asset - Geometry, bounds, color, and material settings.
+ * @param {Record<string, number | string | boolean | null>} [options] - Name, color, and user-data overrides.
+ * @returns {Record<string, number | string | boolean | null>} Group containing the generated asset.
+ */
 export function createProceduralAsset(asset, options = {}) {
   const root = new Group();
   root.name = String(options.name ?? asset.id ?? 'asset');
@@ -66,7 +71,13 @@ export class DirectorAssets {
     }
   }
 
-  /** Registers a custom asset descriptor. @param {object} input - Unique identifier, kind, geometry, bounds, and material settings. @returns {object} Frozen asset descriptor. @throws {TypeError} When input is not an object. @throws {Error} When the identifier is missing or duplicated. */
+    /**
+   * Registers a custom asset descriptor.
+   * @param {Record<string, number | string | boolean | null>} input - Unique identifier, kind, geometry, bounds, and material settings.
+   * @returns {Record<string, number | string | boolean | null>} Frozen asset descriptor.
+   * @throws {TypeError} When input is not an object.
+   * @throws {Error} When the identifier is missing or duplicated.
+   */
   registerAsset(input) {
     if (!input || typeof input !== 'object') throw new TypeError('asset must be an object');
     const id = String(input.id ?? input.name ?? '').trim();
@@ -81,15 +92,33 @@ export class DirectorAssets {
     return normalized;
   }
 
-  /** Lists registered assets. @returns {object[]} Asset descriptor copies. */
+    /**
+   * Lists registered assets.
+   * @returns {Record<string, number | string | boolean | null>[]} Asset descriptor copies.
+   */
   listAssets() { return Array.from(this._assets.values(), (asset) => ({ ...asset, bounds: [...asset.bounds] })); }
-  /** Finds a registered asset. @param {string} id - Asset identifier. @returns {object|null} Asset descriptor or null. */
+    /**
+   * Finds a registered asset.
+   * @param {string} id - Asset identifier.
+   * @returns {Record<string, number | string | boolean | null>|null} Asset descriptor or null.
+   */
   getAsset(id) { return this._assets.get(String(id)) ?? null; }
-  /** Instantiates a registered asset. @param {string} id - Asset identifier. @param {object} [options] - Instance overrides. @returns {object} Generated scene object. @throws {RangeError} When the asset is unknown. */
+    /**
+   * Instantiates a registered asset.
+   * @param {string} id - Asset identifier.
+   * @param {Record<string, number | string | boolean | null>} [options] - Instance overrides.
+   * @returns {Record<string, number | string | boolean | null>} Generated scene object.
+   * @throws {RangeError} When the asset is unknown.
+   */
   create(id, options) { const asset = this._assets.get(String(id)); if (!asset) throw new RangeError(`Unknown asset: ${id}`); return createProceduralAsset(asset, options); }
 }
 
-/** Normalizes a named scene anchor. @param {object} input - Identifier, position, rotation, tags, and group. @returns {object} Frozen normalized anchor. @throws {TypeError} When input or its identifier is invalid. */
+/**
+ * Normalizes a named scene anchor.
+ * @param {Record<string, number | string | boolean | null>} input - Identifier, position, rotation, tags, and group.
+ * @returns {Record<string, number | string | boolean | null>} Frozen normalized anchor.
+ * @throws {TypeError} When input or its identifier is invalid.
+ */
 export function normalizeAnchor(input) {
   if (!input || typeof input !== 'object') throw new TypeError('anchor must be an object');
   const id = String(input.id ?? input.name ?? '').trim();
@@ -101,14 +130,24 @@ export function normalizeAnchor(input) {
   });
 }
 
-/** Tests anchor group and tag requirements. @param {object} anchor - Normalized anchor. @param {object} [filter] - Group and required tags. @returns {boolean} Whether the anchor matches. */
+/**
+ * Tests anchor group and tag requirements.
+ * @param {Record<string, number | string | boolean | null>} anchor - Normalized anchor.
+ * @param {Record<string, number | string | boolean | null>} [filter] - Group and required tags.
+ * @returns {boolean} Whether the anchor matches.
+ */
 export function matchAnchor(anchor, filter = {}) {
   if (filter.group != null && anchor.group !== String(filter.group)) return false;
   const tags = Array.from(filter.tags ?? [], String);
   return tags.every((tag) => anchor.tags.includes(tag));
 }
 
-/** Finds anchors matching group, tag, and proximity filters. @param {object[]} anchors - Candidate anchors. @param {object} [filter] - Group, tags, center, and radius. @returns {object[]} Matching anchor copies. */
+/**
+ * Finds anchors matching group, tag, and proximity filters.
+ * @param {Record<string, number | string | boolean | null>[]} anchors - Candidate anchors.
+ * @param {Record<string, number | string | boolean | null>} [filter] - Group, tags, center, and radius.
+ * @returns {Record<string, number | string | boolean | null>[]} Matching anchor copies.
+ */
 export function queryAnchors(anchors, filter = {}) {
   const min = Array.isArray(filter.near) ? filter.near.map(Number) : null;
   const radius = Number(filter.radius ?? Infinity);

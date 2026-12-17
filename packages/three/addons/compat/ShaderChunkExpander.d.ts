@@ -1,7 +1,23 @@
+/**
+ * Defines the fields required to configure or inspect glslchunk options.
+ */
+
 export interface GLSLChunkOptions {
+  /**
+   * The chunks setting or value used by GLSLChunkOptions.
+   */
+
   chunks?: Readonly<Record<string, string>>;
+  /**
+   * The defines setting or value used by GLSLChunkOptions.
+   */
+
   defines?: Readonly<Record<string, string | number | boolean>>;
 }
+
+/**
+ * Constants or factory values exported as GLSL_BUILTIN_CHUNKS.
+ */
 
 export const GLSL_BUILTIN_CHUNKS: Readonly<Record<
   | 'common'
@@ -16,5 +32,9 @@ export const GLSL_BUILTIN_CHUNKS: Readonly<Record<
   | 'fog_pars_fragment',
   string
 >>;
+
+/**
+ * Expand local, built-in or caller-supplied GLSL chunks and literal defines.
+ */
 
 export function expandGLSLChunks(source: string, options?: GLSLChunkOptions): string;

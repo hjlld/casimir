@@ -3,14 +3,23 @@ import { MOTION_BLUR_SOURCE } from './PostShaders.mjs';
 
 /** Motion-blur post pass using camera-relative motion vectors and depth. */
 export class MotionBlurPass extends PostPassBase {
-  /** Creates a motion-blur pass. @param {object} [options] - Velocity scale, sample count, and maximum velocity. */
+    /**
+   * Creates a motion-blur pass.
+   * @param {Record<string, number | string | boolean | null>} [options] - Velocity scale, sample count, and maximum velocity.
+   */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'MotionBlurPass', MOTION_BLUR_SOURCE);
     this.velocityScale = Number(options.velocityScale ?? 1);
     this.sampleCount = Math.max(1, Math.min(8, Math.trunc(options.sampleCount ?? 6)));
     this.maxVelocity = Number(options.maxVelocity ?? 0.05);
   }
-  /** Adds motion-vector, depth, and blur constants. @param {Uint32Array} constants - Destination constant words. @param {object} context - Frame context with guides. @returns {Uint32Array} Updated constants. @throws {Error} When motion vectors or depth are missing. */
+    /**
+   * Adds motion-vector, depth, and blur constants.
+   * @param {Uint32Array} constants - Destination constant words.
+   * @param {Record<string, number | string | boolean | null>} context - Frame context with guides.
+   * @returns {Uint32Array} Updated constants.
+   * @throws {Error} When motion vectors or depth are missing.
+   */
   pack(constants, context) {
     const g = context.gBuffer || context.renderState?.gBuffer;
     if (!g?.motionVectors?.handle || !g?.depth?.handle) {

@@ -5,7 +5,12 @@ function result(value, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], isError };
 }
 
-/** Opens a page and reports scene readiness. @param {object} args - Target URL. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response with page state. */
+/**
+ * Opens a page and reports scene readiness.
+ * @param {Record<string, number | string | boolean | null>} args - Target URL.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response with page state.
+ */
 export async function openScene(args, client = getCdpClient()) {
   await client.navigate(args.url);
   const state = await client.evaluate(`() => ({
@@ -16,12 +21,22 @@ export async function openScene(args, client = getCdpClient()) {
   return result(state, state.ready === false);
 }
 
-/** Captures numeric frame diagnostics. @param {object} [args] - Capture options. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response containing capture data. */
+/**
+ * Captures numeric frame diagnostics.
+ * @param {Record<string, number | string | boolean | null>} [args] - Capture options.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response containing capture data.
+ */
 export async function captureFrame(args = {}, client = getCdpClient()) {
   return result(await captureNumericFrame(client, args));
 }
 
-/** Reads render-graph, runtime-health, adapter, and error diagnostics. @param {object} [args] - Diagnostic options. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response containing diagnostics. */
+/**
+ * Reads render-graph, runtime-health, adapter, and error diagnostics.
+ * @param {Record<string, number | string | boolean | null>} [args] - Diagnostic options.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response containing diagnostics.
+ */
 export async function getDiagnostics(args = {}, client = getCdpClient()) {
   const diagnostics = await client.evaluate(`async (options) => {
     const state = globalThis.__sampleState || {};
@@ -38,7 +53,12 @@ export async function getDiagnostics(args = {}, client = getCdpClient()) {
   return result(diagnostics);
 }
 
-/** Applies a graphics-settings patch through the host bridge. @param {object} args - Patch to apply. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response reporting the applied patch. */
+/**
+ * Applies a graphics-settings patch through the host bridge.
+ * @param {Record<string, number | string | boolean | null>} args - Patch to apply.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response reporting the applied patch.
+ */
 export async function setGraphics(args, client = getCdpClient()) {
   const response = await client.evaluate(`async (patch) => {
     if (typeof globalThis.casimir?.setGraphicsSettings !== 'function') {
@@ -49,7 +69,12 @@ export async function setGraphics(args, client = getCdpClient()) {
   return result(response, response.ok === false);
 }
 
-/** Lists mounted assets, optionally filtered by mount. @param {object} [args] - Optional mount identifier. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response containing assets. */
+/**
+ * Lists mounted assets, optionally filtered by mount.
+ * @param {Record<string, number | string | boolean | null>} [args] - Optional mount identifier.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response containing assets.
+ */
 export async function listMountedAssets(args = {}, client = getCdpClient()) {
   const assets = await client.evaluate(`async (mountId) => {
     const mounts = globalThis.casimir?.mounts;
@@ -61,7 +86,12 @@ export async function listMountedAssets(args = {}, client = getCdpClient()) {
   return result({ assets });
 }
 
-/** Renders video through the page exporter or Director stage. @param {object} [args] - Export options. @param {CdpClient} [client] - Browser automation client. @returns {Promise<object>} Tool response containing export results. */
+/**
+ * Renders video through the page exporter or Director stage.
+ * @param {Record<string, number | string | boolean | null>} [args] - Export options.
+ * @param {CdpClient} [client] - Browser automation client.
+ * @returns {Promise<Record<string, number | string | boolean | null>>} Tool response containing export results.
+ */
 export async function renderVideo(args = {}, client = getCdpClient()) {
   const exported = await client.evaluate(`async (options) => {
     const state = globalThis.__sampleState || {};
@@ -75,7 +105,10 @@ export async function renderVideo(args = {}, client = getCdpClient()) {
   return result(exported, exported?.ok === false);
 }
 
-/** MCP tool names mapped to scene automation handlers. @type {Readonly<object>} */
+/**
+ * MCP tool names mapped to scene automation handlers.
+ * @type {Readonly<Record<string, number | string | boolean | null>>}
+ */
 export const SCENE_TOOL_HANDLERS = Object.freeze({
   casimir_open_scene: openScene,
   casimir_capture_frame: captureFrame,
