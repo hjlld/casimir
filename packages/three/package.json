@@ -11,6 +11,7 @@
     "./addons/*": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" }
   },
   "dependencies": {
-    "@casimir-gpu/gpu": "0.2.0-alpha.1"
+    "@casimir-gpu/gpu": "0.2.0-alpha.1",
+    "@casimir-gpu/jolt-physics": "0.2.0-alpha.1"
   }
 }

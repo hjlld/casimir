@@ -22,6 +22,8 @@ const OP = Object.freeze({
   READBACK_BUFFER: 41,
   SET_VIEWPORT_SCISSOR: 43,
   DRAW_INDEXED: 45,
+  SET_REFLEX_MODE: 46,
+  STEP_VIDEO_TEXTURE: 47,
 });
 
 const COMPOSITE_MODES = Object.freeze({ replace: 0, alpha: 1, additive: 2, multiply: 3 });
@@ -331,6 +333,24 @@ export class BinaryCommandEncoder {
       .u32(count(desc.width)).u32(count(desc.height)).u32(desc.format).u32(desc.usage)
       .u32(count(desc.mipLevels, 1)).u32(count(desc.arrayLayers, 1)).u32(desc.bindlessToken ?? 0)
       .u32(desc.aliasGroup ?? 0).u32(count(desc.lifetimeStartPass)).u32(count(desc.lifetimeEndPass)));
+  }
+
+  setReflexMode(mode) {
+    const numeric = typeof mode === 'string'
+      ? Object.freeze({ off: 0, on: 1, boost: 2 })[mode.toLowerCase()]
+      : Number(mode);
+    if (!Number.isInteger(numeric) || numeric < 0 || numeric > 2) {
+      throw new TypeError(`Invalid Reflex mode: ${mode}`);
+    }
+    return this._push(OP.SET_REFLEX_MODE, new Writer().u32(numeric).u32(0));
+  }
+
+  stepVideoTexture(texture, options = {}) {
+    const loop = options.loop === true ? 1 : 0;
+    return this._push(OP.STEP_VIDEO_TEXTURE, new Writer()
+      .u32(handle(texture)).u32(count(options.frameIndex))
+      .u32(loop).f32(Number.isFinite(Number(options.playbackTimeSec))
+        ? Number(options.playbackTimeSec) : 0));
   }
 
   finish() {

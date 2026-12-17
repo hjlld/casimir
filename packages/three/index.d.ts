@@ -1,5 +1,5 @@
 import type {
-  BinaryCommandEncoder, BufferResource, NativeGpuDevice, PipelineResource, ShaderReflection,
+  BinaryCommandEncoder, BufferResource, Handle, NativeGpuDevice, PipelineResource, ShaderReflection,
   TextureResource, TlasResource,
 } from '@casimir-gpu/gpu';
 
@@ -154,6 +154,19 @@ export class Texture extends EventDispatcher {
   flipY: boolean; generateMipmaps: boolean; needsUpdate: boolean; userData: Record<string, unknown>; gpuResource?: TextureResource;
   dispose(): void; clone(): Texture; copy(source: Texture): this;
 }
+export class HardwareVideoTexture extends Texture {
+  readonly isHardwareVideoTexture: true; readonly device: NativeGpuDevice;
+  readonly assetUri: string; fps: number; loop: boolean; playing: boolean;
+  currentFrame: number; currentTime: number; frameCount: number;
+  gpuResource: TextureResource | undefined; readonly handle: Handle;
+  constructor(device: NativeGpuDevice, assetUri: string, options?: Record<string, unknown>);
+  constructor(assetUri: string, options: Record<string, unknown> & { device: NativeGpuDevice });
+  play(): this; pause(): this; seek(frameOrTimeSec: number | string,
+    options?: { unit?: 'frames' | 'seconds'; frame?: number; timeSec?: number }): this;
+  stepFrame(frameIndex: number): this; update(deltaSeconds?: number,
+    encoder?: { stepVideoTexture?: (texture: HardwareVideoTexture, options: Record<string, unknown>) => unknown }): boolean;
+  dispose(): void;
+}
 export class DataTexture extends Texture { constructor(data: ArrayBufferView, width: number, height: number, format?: number, type?: number); width: number; height: number; }
 export class CompressedTexture extends Texture { constructor(mipmaps: unknown[], width: number, height: number, format: number, type?: number); mipmaps: unknown[]; }
 export class CubeTexture extends Texture { constructor(images?: unknown[]); isCubeTexture: true; images: unknown[]; }
@@ -253,6 +266,7 @@ export type RenderPassCallback = (encoder: BinaryCommandEncoder | CommandEncoder
 export interface RenderGraphPass {
   id?: string; name?: string; pass?: { record?: RenderPassCallback; execute?: RenderPassCallback; isComputePass?: boolean; asyncCompute?: boolean };
   callback?: RenderPassCallback; inputs?: unknown[]; outputs?: unknown[]; dependencies?: unknown[]; enabled?: boolean; asyncCompute?: boolean; kind?: string;
+  vrs?: { image?: TextureResource; baseRate?: string; combiner?: string | number };
 }
 export interface RenderGraphContext { device: NativeGpuDevice; graph: RenderGraph; passId: string; resources: Map<string, { resource: TextureResource }>; [key: string]: unknown }
 export interface RenderGraphInspection {
@@ -264,6 +278,8 @@ export class RenderGraph {
   constructor(device: NativeGpuDevice, options?: { name?: string }); device: NativeGpuDevice; frame: number;
   addPass(pass: RenderGraphPass | RenderPassCallback): string; insertPassBefore(reference: string | RenderGraphPass, pass: RenderGraphPass | RenderPassCallback): string;
   removePass(reference: string | RenderGraphPass): RenderGraphPass; setPassEnabled(reference: string | RenderGraphPass, enabled: boolean): this;
+  setShadingRate(reference: string | RenderGraphPass, options: { image: TextureResource; baseRate?: string; combiner?: string | number }): this;
+  clearShadingRate(reference: string | RenderGraphPass): this;
   setPassDependencies(reference: string | RenderGraphPass, dependencies: unknown[]): this; clearPasses(): this;
   record(encoder: BinaryCommandEncoder | CommandEncoderLike, context?: Record<string, unknown>): typeof encoder; inspect(): RenderGraphInspection; dispose(): void;
 }
@@ -284,9 +300,13 @@ export class NativeRenderer {
   readonly gBufferPipeline: unknown; gBuffer: unknown; gBufferEnabled: boolean;
   readonly info: { render: { frame: number; calls: number; triangles: number }; memory: { geometries: number; textures: number; buffers: number } };
   width: number; height: number; pixelRatio: number;
+  renderScale: number;
   ready(scene?: Scene): Promise<boolean>; setSize(width: number, height: number, updateStyle?: boolean): this; setPixelRatio(pixelRatio: number): this;
+  setRenderScale(scale: number): this;
+  setShadingRate(options: { image: TextureResource; baseRate?: string; combiner?: string | number }): this;
+  clearShadingRate(): this;
   setViewport(x: number, y: number, width: number, height: number): this; setScissor(x: number, y: number, width: number, height: number): this;
-  setClearColor(color: number | string | Color, alpha?: number): this; render(scene: Scene, camera: Camera): boolean;
+  setClearColor(color: number | string | Color, alpha?: number): this; render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
   setJitter(x?: number, y?: number): this; clearJitter(): this;
   updateRayTracingScene(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   setAnimationLoop(callback: ((time: number, frame: unknown) => void) | null): void; dispose(): void;

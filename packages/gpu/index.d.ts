@@ -181,7 +181,7 @@ export interface NativeGpuDevice {
   }): Promise<{ diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null }>;
   reset(): boolean;
   getResetGeneration(): number;
-  getAdapterInfo(): Record<string, unknown>;
+  getAdapterInfo(): AdapterInfo;
   getMemoryStats(): {
     transientHeapBytes: number; transientSavedBytes: number;
     textureCommittedBytes: number; videoMemoryBudgetBytes: number;
@@ -241,6 +241,35 @@ export interface NativeGpuDevice {
   recordTexture(recorder: ResourceRef<RecorderResource>, texture: ResourceRef<TextureResource>, frameIndex?: number): boolean;
   finishHardwareRecorder(recorder: ResourceRef<RecorderResource>): boolean;
   getRecorderStats(recorder: ResourceRef<RecorderResource>): RecorderStats;
+}
+
+export interface VendorAdapterInfo {
+  slVersion: string;
+  dlssVersion: string;
+  dlssRrVersion: string;
+  fsrUpscaleVersion: string;
+  fsrFrameGenVersion: string;
+  reflexMode: 0 | 1 | 2 | number;
+  dlssSrEvaluated: boolean;
+  dlssRrEvaluated: boolean;
+  fsr3Evaluated: boolean;
+}
+export interface AdapterInfo extends Record<string, unknown> {
+  valid: boolean;
+  vendorId: number;
+  api: string;
+  dxrTier: number;
+  shaderModel: number;
+  deviceName: string;
+  features: Record<string, boolean> & {
+    dlss: boolean;
+    dlssRayReconstruction: boolean;
+    dlssFrameGen: boolean;
+    reflex: boolean;
+    fsr3: boolean;
+    fsr3FrameGen: boolean;
+  };
+  vendor: VendorAdapterInfo;
 }
 
 export interface TlasInstance {
@@ -307,6 +336,12 @@ export interface ExecuteIndirectDescriptor extends CommandConstants {
   maxCommandCount?: number; countBuffer?: ResourceRef<BufferResource>; countOffsetBytes?: number;
 }
 export interface OverlapDescriptor { overlap?: boolean; }
+export type ReflexModeName = 'off' | 'on' | 'boost';
+export interface StepVideoTextureOptions {
+  frameIndex?: number;
+  loop?: boolean;
+  playbackTimeSec?: number;
+}
 export class BinaryCommandEncoder {
   dispatchCompute(descriptor: DispatchDescriptor): this;
   beginRenderPass(descriptor: RenderPassDescriptor): this;
@@ -349,6 +384,11 @@ export class BinaryCommandEncoder {
     opacity?: number; preserveSourceAlpha?: boolean;
   }): this;
   createTransientTexture(descriptor: TransientTextureDescriptor & { handle: ResourceRef<TextureResource> }): this;
+  setReflexMode(mode: ReflexModeName | 0 | 1 | 2): this;
+  stepVideoTexture(
+    texture: ResourceRef<TextureResource>,
+    options?: StepVideoTextureOptions,
+  ): this;
   finish(): Uint8Array;
   submit(active?: boolean): boolean;
 }

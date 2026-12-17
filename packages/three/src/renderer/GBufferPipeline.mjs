@@ -202,8 +202,9 @@ export class GBufferPipeline {
   }
 
   ensureTargets() {
-    const width = this.renderer.viewport.width;
-    const height = this.renderer.viewport.height;
+    const target = this.renderer._frameTarget;
+    const width = this.renderer.renderWidth || target?.width || this.renderer.viewport.width;
+    const height = this.renderer.renderHeight || target?.height || this.renderer.viewport.height;
     if (this.gBuffer?.width === width && this.gBuffer?.height === height) return this.gBuffer;
     if (this.gBuffer) {
       for (const texture of Object.values(this.gBuffer)) {
@@ -279,8 +280,11 @@ export class GBufferPipeline {
       ...right, 0, ...up, 0], 8);
     f.set(viewProj, 24);
     f.set(previous, 40);
-    f[60] = this._jitter[0] * 2 / target.width;
-    f[61] = -this._jitter[1] * 2 / target.height;
+    // GBufferMain subtracts this vector from the pixel-centre NDC.  Storing
+    // the negative X and positive Y offsets makes the traced sample move by
+    // (+jx, +jy) pixels in the same screen-space convention as _drawObject.
+    f[60] = -this._jitter[0] * 2 / target.width;
+    f[61] = this._jitter[1] * 2 / target.height;
     encoder.dispatchCompute({
       pipeline: this.compiled.pipeline,
       workgroups: [Math.ceil(target.width / 8), Math.ceil(target.height / 8), 1],

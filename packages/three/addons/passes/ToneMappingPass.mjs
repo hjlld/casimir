@@ -1,0 +1,31 @@
+import { PostPassBase, constantFloat } from './PostPassBase.mjs';
+import { TONE_MAPPING_SOURCE } from './PostShaders.mjs';
+
+const MODES = Object.freeze({ aces: 0, agx: 1, neutral: 2, reinhard: 3, linear: 4 });
+export class ToneMappingPass extends PostPassBase {
+  constructor(options = {}) {
+    super({ ...options }, 'ToneMappingPass', TONE_MAPPING_SOURCE);
+    this.mode = options.mode || 'aces'; this.exposure = options.exposure ?? 1;
+    this.saturation = Number(options.saturation ?? 1); this.gamma = Number(options.gamma ?? 1);
+  }
+  setMode(mode) {
+    if (MODES[mode] === undefined) throw new RangeError(`Unknown tone mapping mode: ${mode}`);
+    this.mode = mode; return this;
+  }
+  setExposure(value) { this.exposure = value; return this; }
+  pack(constants) {
+    const mode = MODES[this.mode];
+    if (mode === undefined) throw new RangeError(`Unknown tone mapping mode: ${this.mode}`);
+    let exposure = 1, bufferIndex = 0;
+    if (typeof this.exposure === 'number') exposure = this.exposure;
+    else if (this.exposure?.isAutoExposurePass) {
+      exposure = Number(this.exposure.exposure ?? 1);
+      const buffer = this.exposure.getExposureBuffer?.(this.device);
+      if (buffer?.handle) bufferIndex = this.device.getDescriptorIndex(buffer, 'srv');
+    } else if (this.exposure?.handle) bufferIndex = this.device.getDescriptorIndex(this.exposure, 'srv');
+    constants[8] = bufferIndex; constants[9] = mode;
+    constants[16] = constantFloat(exposure); constants[17] = mode;
+    constants[18] = constantFloat(this.saturation); constants[19] = constantFloat(this.gamma);
+    return constants;
+  }
+}

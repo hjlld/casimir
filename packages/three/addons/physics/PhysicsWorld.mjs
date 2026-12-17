@@ -1,0 +1,351 @@
+import {
+  ConstraintType, ContactEventType, MotionType, requestPhysics,
+} from '@casimir-gpu/jolt-physics';
+import { Quaternion, Vector3 } from '../../src/math.mjs';
+import { extractCollisionShape } from './shape-extraction.mjs';
+
+const MOTION_NAMES = ['static', 'kinematic', 'dynamic'];
+const CONSTRAINT_NAMES = {
+  fixed: ConstraintType.FIXED,
+  hinge: ConstraintType.HINGE,
+  point: ConstraintType.POINT,
+  distance: ConstraintType.DISTANCE,
+  'sixdof': ConstraintType.SIX_DOF,
+  six_dof: ConstraintType.SIX_DOF,
+  sixdofconstraint: ConstraintType.SIX_DOF,
+};
+const CONTACT_NAMES = [];
+CONTACT_NAMES[ContactEventType.ADDED] = 'added';
+CONTACT_NAMES[ContactEventType.PERSISTED] = 'persisted';
+CONTACT_NAMES[ContactEventType.REMOVED] = 'removed';
+
+function handleId(value) {
+  if (typeof value === 'number') return Math.trunc(value);
+  return Math.trunc(Number(value?.id) || 0);
+}
+
+function motionInfo(value) {
+  if (typeof value === 'number') {
+    const name = MOTION_NAMES[value] || 'dynamic';
+    return { type: value, name };
+  }
+  const name = String(value || 'dynamic').toLowerCase();
+  const type = MotionType[name.toUpperCase()] ?? MotionType.DYNAMIC;
+  return { type, name: MOTION_NAMES[type] || 'dynamic' };
+}
+
+function constraintType(value) {
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  const normalized = String(value || 'fixed').replace(/[\s_-]/g, '').toLowerCase();
+  const type = CONSTRAINT_NAMES[normalized] ?? CONSTRAINT_NAMES[String(value).toLowerCase()];
+  if (type == null) throw new TypeError(`unsupported constraint type: ${value}`);
+  return type;
+}
+
+function vec3(value, fallback = [0, 0, 0]) {
+  if (value?.isVector3) return [value.x, value.y, value.z];
+  if (Array.isArray(value) || ArrayBuffer.isView(value)) {
+    return [Number(value[0]), Number(value[1]), Number(value[2])];
+  }
+  return fallback.slice();
+}
+
+function arrayVec3(values) {
+  const result = new Float32Array(3);
+  for (let i = 0; i < 3; i++) result[i] = Number(values?.[i]) || 0;
+  return result;
+}
+
+function worldPose(object) {
+  object?.updateWorldMatrix?.(true, false);
+  const position = new Vector3();
+  const rotation = new Quaternion();
+  object?.getWorldPosition?.(position);
+  object?.getWorldQuaternion?.(rotation);
+  return { position, rotation };
+}
+
+function parentLocalPose(object, position, rotation) {
+  if (!object.parent) {
+    object.position?.copy?.(position);
+    object.quaternion?.copy?.(rotation);
+    return;
+  }
+  object.parent.updateWorldMatrix?.(true, false);
+  const parentPosition = new Vector3();
+  const parentRotation = new Quaternion();
+  object.parent.getWorldPosition(parentPosition);
+  object.parent.getWorldQuaternion(parentRotation);
+  const local = new Quaternion().copy(parentRotation).conjugate();
+  local.multiply(rotation);
+  const worldOffset = position.clone().sub(parentPosition);
+  worldOffset.applyQuaternion(new Quaternion().copy(parentRotation).conjugate());
+  object.position?.copy?.(worldOffset);
+  object.quaternion?.copy?.(local);
+}
+
+function finitePose(buffer, offset) {
+  for (let i = 0; i < 7; i++) {
+    if (!Number.isFinite(buffer[offset + i])) return false;
+  }
+  return true;
+}
+
+export class PhysicsWorld {
+  constructor(options = {}) {
+    this._physics = options.physics || requestPhysics();
+    this._world = options.world || this._physics.createWorld(options);
+    this._bodies = new Map();
+    this._constraints = new Map();
+    this._characters = new Map();
+    this._contactCallbacks = new Set();
+    this._disposed = false;
+    this.lastStepStats = this._world.lastStepStats;
+    this.lastContacts = [];
+  }
+
+  get world() { return this._world; }
+  get isNative() { return this._world.isNative === true; }
+  get bodies() { return Array.from(this._bodies.values()); }
+  get disposed() { return this._disposed; }
+
+  addBody(object3d, options = {}) {
+    this._assertAlive();
+    if (!object3d) throw new TypeError('PhysicsWorld.addBody requires an Object3D');
+    const motion = motionInfo(options.motionType ?? options.type ?? options.motion ?? 'dynamic');
+    const shapeDesc = extractCollisionShape(
+      options.geometry || options.shapeGeometry || object3d,
+      options,
+      motion.name,
+    );
+    const shape = this._world.createShape(shapeDesc);
+    const pose = worldPose(object3d);
+    const bodyDesc = {
+      shapeId: shape,
+      motionType: motion.name,
+      position: vec3(options.position, pose.position.toArray()),
+      rotation: options.rotation || pose.rotation.toArray(),
+      mass: Number(options.mass ?? (motion.type === MotionType.DYNAMIC ? 1 : 0)),
+      friction: Number(options.friction ?? 0.5),
+      restitution: Number(options.restitution ?? 0),
+      linearDamping: Number(options.linearDamping ?? 0),
+      angularDamping: Number(options.angularDamping ?? 0),
+      isSensor: options.isSensor === true || options.sensor === true,
+    };
+    const body = this._world.createBody(bodyDesc);
+    const entry = {
+      body, shape, object: object3d, motionType: motion.type,
+      motionName: motion.name, options: { ...options },
+      sensor: bodyDesc.isSensor,
+    };
+    if (handleId(body) > 0) this._bodies.set(handleId(body), entry);
+    return entry;
+  }
+
+  removeBody(entry) {
+    if (this._disposed) return false;
+    const id = handleId(entry?.body ?? entry);
+    const record = this._bodies.get(id);
+    if (!record) return false;
+    this._bodies.delete(id);
+    record.body?.destroy?.();
+    record.shape?.destroy?.();
+    return true;
+  }
+
+  _resolveBody(value) {
+    if (value == null) return null;
+    const direct = this._bodies.get(handleId(value?.body ?? value));
+    if (direct) return direct;
+    for (const entry of this._bodies.values()) {
+      if (entry === value || entry.object === value) return entry;
+    }
+    return null;
+  }
+
+  addConstraint(description = {}) {
+    this._assertAlive();
+    const type = constraintType(description.type ?? description.constraintType);
+    const bodyA = this._resolveBody(description.bodyA ?? description.objectA);
+    const bodyB = this._resolveBody(description.bodyB ?? description.objectB);
+    if (!bodyB) throw new TypeError('PhysicsWorld.addConstraint requires a bound bodyB');
+    const poseA = bodyA ? worldPose(bodyA.object) : null;
+    const poseB = worldPose(bodyB.object);
+    const descriptor = {
+      type,
+      bodyA: bodyA?.body ?? 0,
+      bodyB: bodyB.body,
+      pointA: vec3(description.pointA ?? description.positionA,
+        poseA ? poseA.position.toArray() : [0, 0, 0]),
+      pointB: vec3(description.pointB ?? description.positionB,
+        poseB.position.toArray()),
+      axis: vec3(description.axis, [1, 0, 0]),
+      secondaryAxis: vec3(description.secondaryAxis, [0, 1, 0]),
+      limitMin: Number(description.limitMin ?? 0),
+      limitMax: Number(description.limitMax ?? 0),
+      targetVelocity: Number(description.targetVelocity ?? 0),
+      maxForce: Number(description.maxForce ?? 0),
+      enableLimits: description.enableLimits === true,
+      enableMotor: description.enableMotor === true,
+    };
+    const handle = this._world.createConstraint(descriptor);
+    if (handleId(handle) > 0) {
+      this._constraints.set(handleId(handle), {
+        handle, descriptor, bodyA: bodyA ?? null, bodyB,
+      });
+    }
+    return handle;
+  }
+
+  removeConstraint(handle) {
+    if (this._disposed) return false;
+    const id = handleId(handle);
+    if (!this._constraints.delete(id)) return false;
+    handle?.destroy?.();
+    return true;
+  }
+
+  createCharacter(object3d, description = {}) {
+    this._assertAlive();
+    if (!object3d) throw new TypeError('PhysicsWorld.createCharacter requires an Object3D');
+    const pose = worldPose(object3d);
+    const handle = this._world.createCharacter({
+      radius: Math.max(0.001, Number(description.radius ?? 0.3)),
+      halfHeight: Math.max(0.001, Number(description.halfHeight ?? 0.5)),
+      position: vec3(description.position, pose.position.toArray()),
+      maxSlopeAngleDeg: Number(description.maxSlopeAngleDeg ?? 45),
+      mass: Number(description.mass ?? 75),
+      maxStrength: Number(description.maxStrength ?? 100),
+      stepUpHeight: Number(description.stepUpHeight ?? 0.3),
+    });
+    const id = handleId(handle);
+    if (id > 0) this._characters.set(id, { handle, object: object3d });
+    return handle;
+  }
+
+  updateCharacter(handle, deltaSeconds, velocity = [0, 0, 0]) {
+    this._assertAlive();
+    const id = handleId(handle);
+    const state = this._world.updateCharacter(
+      handle, Math.max(0, Number(deltaSeconds) || 0), vec3(velocity),
+    );
+    const record = this._characters.get(id);
+    if (state && record) {
+      const position = new Vector3().fromArray(state.position);
+      parentLocalPose(record.object, position, record.object.quaternion.clone());
+      record.object.matrixWorldNeedsUpdate = true;
+    }
+    return state;
+  }
+
+  onContact(callback) {
+    if (typeof callback !== 'function') throw new TypeError('contact callback must be a function');
+    this._contactCallbacks.add(callback);
+    return () => this._contactCallbacks.delete(callback);
+  }
+
+  _dispatchContacts() {
+    const drain = this._world.drainContactEvents();
+    const events = [];
+    for (let i = 0; i < drain.count; i++) {
+      const raw = this._world.getContactEvent(i);
+      if (!raw) continue;
+      const entryA = this._bodies.get(handleId(raw.bodyA)) || null;
+      const entryB = this._bodies.get(handleId(raw.bodyB)) || null;
+      const event = {
+        ...raw,
+        typeName: CONTACT_NAMES[raw.type] || 'unknown',
+        bodyA: entryA,
+        bodyB: entryB,
+        objectA: entryA?.object || null,
+        objectB: entryB?.object || null,
+      };
+      events.push(event);
+      for (const callback of Array.from(this._contactCallbacks)) callback(event);
+    }
+    this.lastContacts = events;
+    return { ...drain, events };
+  }
+
+  raycast(origin, direction, maxDistance = Infinity) {
+    if (this._disposed) return null;
+    const originArray = vec3(origin);
+    const directionArray = vec3(direction);
+    const distance = Number(maxDistance);
+    const maxDist = Number.isFinite(distance) ? Math.max(0, distance) : 1e30;
+    const origins = new Float32Array(originArray);
+    const directions = new Float32Array(directionArray);
+    const distances = new Float32Array([maxDist]);
+    const bodyIds = new Uint32Array(1);
+    const hits = new Float32Array(8);
+    const count = this._world.raycastBatch(
+      origins, directions, distances, bodyIds, hits,
+    );
+    if (!count || hits[0] < 0.5) return null;
+    const body = this._bodies.get(handleId(bodyIds[0])) || null;
+    return {
+      hit: true,
+      body,
+      object: body?.object || null,
+      distance: hits[1] * maxDist,
+      fraction: hits[1],
+      point: [hits[2], hits[3], hits[4]],
+      normal: [hits[5], hits[6], hits[7]],
+    };
+  }
+
+  step(deltaSeconds, collisionSteps = 1) {
+    this._assertAlive();
+    const dt = Number(deltaSeconds);
+    if (!Number.isFinite(dt) || dt < 0) throw new RangeError('deltaSeconds must be finite and nonnegative');
+    this.lastStepStats = this._world.step(dt, Math.max(1, Math.trunc(collisionSteps) || 1));
+    const entries = Array.from(this._bodies.values());
+    const ids = new Uint32Array(entries.length);
+    for (let i = 0; i < entries.length; i++) ids[i] = handleId(entries[i].body);
+    const transforms = new Float32Array(entries.length * 7);
+    const count = this._world.readActiveTransforms(ids, transforms);
+    for (let i = 0; i < count; i++) {
+      const offset = i * 7;
+      const entry = this._bodies.get(handleId(ids[i]));
+      if (!entry || !finitePose(transforms, offset)) continue;
+      const position = new Vector3(
+        transforms[offset], transforms[offset + 1], transforms[offset + 2],
+      );
+      const rotation = new Quaternion(
+        transforms[offset + 3], transforms[offset + 4],
+        transforms[offset + 5], transforms[offset + 6],
+      ).normalize();
+      parentLocalPose(entry.object, position, rotation);
+      entry.object.matrixWorldNeedsUpdate = true;
+    }
+    const contacts = this._dispatchContacts();
+    return {
+      ...this.lastStepStats,
+      syncedBodies: count,
+      contacts: contacts.events,
+      droppedContacts: contacts.droppedCount,
+    };
+  }
+
+  dispose() {
+    if (this._disposed) return;
+    for (const record of this._constraints.values()) record.handle?.destroy?.();
+    this._constraints.clear();
+    for (const entry of this._bodies.values()) {
+      entry.body?.destroy?.();
+      entry.shape?.destroy?.();
+    }
+    this._bodies.clear();
+    for (const record of this._characters.values()) record.handle?.destroy?.();
+    this._characters.clear();
+    this._contactCallbacks.clear();
+    this._world.destroy?.();
+    this._disposed = true;
+  }
+
+  _assertAlive() {
+    if (this._disposed) throw new Error('PhysicsWorld has been disposed');
+  }
+}
+
+export default PhysicsWorld;

@@ -9,3 +9,4 @@ export * from './src/loaders.mjs';
 export * from './src/renderer/index.mjs';
 export * from './src/meshlet/index.mjs';
 export * from './src/raytracing/index.mjs';
+export { HardwareVideoTexture } from './src/textures/HardwareVideoTexture.mjs';

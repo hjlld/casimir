@@ -1,0 +1,123 @@
+import { UnsupportedCapabilityError } from './errors.mjs';
+
+export const UPSCALER_MODES = Object.freeze({
+  dlaa: Object.freeze({ scale: 1, dlssMode: 4 }),
+  quality: Object.freeze({ scale: 0.67, dlssMode: 1 }),
+  balanced: Object.freeze({ scale: 0.58, dlssMode: 2 }),
+  performance: Object.freeze({ scale: 0.5, dlssMode: 3 }),
+  'native-aa': Object.freeze({ scale: 1, dlssMode: 4 }),
+});
+
+export function halton(index, base) {
+  let value = 0, fraction = 1 / base, i = Math.max(1, Math.trunc(index));
+  while (i > 0) { value += fraction * (i % base); i = Math.floor(i / base); fraction /= base; }
+  return value - 0.5;
+}
+
+export function adapterFeatures(device) {
+  const info = device?.getAdapterInfo?.() || {};
+  return { info, features: info.features || {}, vendor: info.vendor || {} };
+}
+
+export class UpscalerPass {
+  constructor(options = {}, type = 'UpscalerPass') {
+    this.type = type; this.id = options.id || type; this.name = options.name || this.id;
+    this.mode = options.mode || 'quality'; this.sharpness = Number(options.sharpness ?? 0);
+    this.renderer = null; this.needsGBuffer = false; this.dependencies = ['TransparentForwardPass'];
+    this.enabled = options.enabled !== false; this._registered = false; this._frame = 0;
+    this._resetHistory = true; this._applied = false;
+  }
+  get settings() {
+    const settings = UPSCALER_MODES[this.mode];
+    if (!settings) throw new RangeError(`Unknown ${this.type} mode: ${this.mode}`);
+    return settings;
+  }
+  attach(renderer) {
+    if (!renderer?.renderGraph || !renderer.device) throw new TypeError('attach requires a NativeRenderer');
+    if (this.renderer && this.renderer !== renderer) this._restore();
+    this.renderer = renderer;
+    if (!this._registered) {
+      try {
+        renderer.renderGraph.insertPassBefore('CompositePass', { id: this.id, name: this.name,
+          pass: this, dependencies: this.dependencies });
+      } catch (error) {
+        if (!String(error?.message).includes('Unknown RenderGraph pass')) throw error;
+        renderer.renderGraph.addPass({ id: this.id, name: this.name, pass: this,
+          dependencies: this.dependencies });
+      }
+      this._registered = true;
+    }
+    this._apply();
+    return this;
+  }
+  _apply() {
+    if (!this.renderer || !this.enabled) return;
+    if (!this.isSupported()) throw new UnsupportedCapabilityError(this.type, this.unsupportedReason());
+    this.renderer.setRenderScale(this.settings.scale);
+    this._applied = true; this._resetHistory = true; this._frame = 0;
+  }
+  _restore() {
+    if (!this.renderer || !this._applied) return;
+    this.renderer.setRenderScale(1);
+    this.renderer.clearJitter();
+    this._applied = false; this._resetHistory = true;
+  }
+  setEnabled(value) {
+    const next = value !== false;
+    if (next === this.enabled) return this;
+    this.enabled = next;
+    if (next) this._apply(); else this._restore();
+    return this;
+  }
+  beforeRender({ renderer }) {
+    if (!this.enabled || !this.isSupported()) return;
+    if (renderer !== this.renderer) this.attach(renderer);
+    const dx = halton(this._frame + 1, 2), dy = halton(this._frame + 1, 3);
+    this.lastJitter = [dx, dy];
+    renderer.setJitter(dx, dy);
+    this._frame++;
+  }
+  isSupported() { return false; }
+  unsupportedReason() { return 'adapter capability was not reported'; }
+  compile() {
+    if (!this.enabled) return;
+    if (!this.isSupported()) throw new UnsupportedCapabilityError(this.type, this.unsupportedReason());
+  }
+  record(encoder, context) {
+    if (!this.enabled) return;
+    if (!this.renderer || context.renderer !== this.renderer) this.attach(context.renderer);
+    if (!this.isSupported()) throw new UnsupportedCapabilityError(this.type, this.unsupportedReason());
+    const state = context.renderState;
+    if (!state?.colorTarget) return;
+    const guides = this.guides(context, state);
+    const camera = context.camera;
+    const previous = context.previousCamera;
+    encoder.runDenoiserPass({
+      backend: this.backend, colorIn: state.colorTarget, colorOut: state.displayTarget,
+      ...guides, jitterX: this.lastJitter?.[0] || 0, jitterY: this.lastJitter?.[1] || 0,
+      frameTimeDeltaMs: Number(context.deltaSeconds || 1 / 60) * 1000,
+      dlssMode: this.settings.dlssMode, sharpness: this.sharpness,
+      viewMatrix: camera?.matrixWorldInverse?.elements, projMatrix: camera?.projectionMatrix?.elements,
+      prevViewMatrix: previous?.view?.elements || camera?.matrixWorldInverse?.elements,
+      prevProjMatrix: previous?.projection?.elements || camera?.projectionMatrix?.elements,
+      cameraPos: camera?.position ? [camera.position.x, camera.position.y, camera.position.z, 1] :
+        [0, 0, 0, 1], resetHistory: this._resetHistory,
+    });
+    this._resetHistory = false;
+    state.colorTarget = state.displayTarget;
+  }
+  guides(context) {
+    const g = context.gBuffer || context.renderState?.gBuffer || {};
+    return { depth: g.depth, mvec: g.motionVectors, normalRoughness: g.normalRoughness,
+      albedoMetallic: g.albedoMetallic, diffAlbedo: g.albedoMetallic, specAlbedo: g.albedoMetallic,
+      normalRough: g.normalRoughness };
+  }
+  dispose() {
+    this._restore();
+    if (this._registered && this.renderer?.renderGraph) {
+      try { this.renderer.renderGraph.removePass(this.id); } catch {}
+    }
+    this._registered = false; this.renderer = null;
+  }
+  setMode(mode) { this.mode = mode; if (this._applied) { this._restore(); this._apply(); } return this; }
+}

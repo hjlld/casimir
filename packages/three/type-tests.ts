@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Camera, Color, ComputePass, DataTexture, Group, HLSLMaterial, InstancedMesh,
+  BoxGeometry, Camera, Color, ComputePass, DataTexture, Group, HardwareVideoTexture, HLSLMaterial, InstancedMesh,
   Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
   Quaternion, RenderGraph, Scene, StorageBuffer, Vector3,
 } from '@casimir-gpu/three';
@@ -13,6 +13,21 @@ import { ReSTIRDIPass } from '@casimir-gpu/three/addons/passes/ReSTIRDIPass';
 import { ReSTIRGIPass } from '@casimir-gpu/three/addons/passes/ReSTIRGIPass';
 import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass';
 import { PathTracingPass } from '@casimir-gpu/three/addons/passes/PathTracingPass';
+import PhysicsWorld from '@casimir-gpu/three/addons/physics/PhysicsWorld';
+import OrbitControls from '@casimir-gpu/three/addons/controls/OrbitControls';
+import DLSS from '@casimir-gpu/three/addons/vendor/DLSS';
+import FSR3 from '@casimir-gpu/three/addons/vendor/FSR3';
+import MetalFX from '@casimir-gpu/three/addons/vendor/MetalFX';
+import Reflex from '@casimir-gpu/three/addons/vendor/Reflex';
+import TransientTexturePool from '@casimir-gpu/three/addons/passes/TransientTexturePool';
+import TAAPass from '@casimir-gpu/three/addons/passes/TAAPass';
+import AutoExposurePass from '@casimir-gpu/three/addons/passes/AutoExposurePass';
+import BloomPass from '@casimir-gpu/three/addons/passes/BloomPass';
+import DepthOfFieldPass from '@casimir-gpu/three/addons/passes/DepthOfFieldPass';
+import MotionBlurPass from '@casimir-gpu/three/addons/passes/MotionBlurPass';
+import ToneMappingPass from '@casimir-gpu/three/addons/passes/ToneMappingPass';
+import FXAAPass from '@casimir-gpu/three/addons/passes/FXAAPass';
+import HLSLPostPass from '@casimir-gpu/three/addons/passes/HLSLPostPass';
 
 const scene = new Scene();
 const group = new Group();
@@ -53,3 +68,48 @@ const passes = [
 ];
 for (const pass of passes) graph.addPass(pass);
 void renderer.setJitter(0.25, -0.25).clearJitter();
+
+const physicsWorld = new PhysicsWorld();
+const body = physicsWorld.addBody(mesh, { motionType: 'dynamic', mass: 2 });
+physicsWorld.addConstraint({ type: 'hinge', bodyA: body, bodyB: body, axis: [0, 1, 0] });
+physicsWorld.onContact((contact) => void contact.objectA);
+physicsWorld.step(1 / 60);
+physicsWorld.raycast([0, 2, 0], [0, -1, 0], 10);
+const character = physicsWorld.createCharacter(mesh, { radius: 0.3 });
+physicsWorld.updateCharacter(character, 1 / 60, [0, 0, 1]);
+physicsWorld.dispose();
+const controls = new OrbitControls(camera);
+controls.enableDamping = true;
+controls.target.set(0, 1, 0);
+controls.rotate(10, 0).dolly(1.1);
+controls.update(1 / 60);
+controls.dispose();
+
+const dlss = new DLSS({ mode: 'quality' });
+const fsr = new FSR3({ mode: 'balanced' });
+const metal = new MetalFX();
+const reflex = new Reflex({ mode: 'boost' });
+void [DLSS.isSupported(renderer.device), FSR3.getSupportedVersions(renderer.device),
+  MetalFX.isSupported(renderer.device), Reflex.isSupported(renderer.device), metal];
+dlss.attach(renderer).setMode('dlaa').setRayReconstruction(true);
+fsr.attach(renderer).setMode('native-aa');
+reflex.attach(renderer).setMode(2);
+renderer.setRenderScale(0.67).setRenderScale(1);
+renderer.setShadingRate({ image: texture.gpuResource!, baseRate: '2x2', combiner: 'override' })
+  .clearShadingRate();
+const video = new HardwareVideoTexture(renderer.device, 'capture.mp4', { fps: 30, loop: true });
+video.play().seek(1).stepFrame(2);
+const videoUpdated: boolean = video.update(1 / 60, undefined);
+forceBool(videoUpdated); video.pause();
+const pool = new TransientTexturePool(renderer.device);
+void pool.getStats().transientSavedBytes;
+const autoExposure = new AutoExposurePass();
+const postPasses = [new TAAPass(), autoExposure, new BloomPass(), new DepthOfFieldPass(),
+  new MotionBlurPass(), new ToneMappingPass({ mode: 'aces', exposure: autoExposure }), new FXAAPass(),
+  new HLSLPostPass({ uniforms: { strength: 1 }, hlslSource: 'return inputColor * strength;' })];
+for (const pass of postPasses) pass.attach(renderer);
+graph.setShadingRate('OpaqueForwardPass', { image: texture.gpuResource!, baseRate: '2x2' })
+  .clearShadingRate('OpaqueForwardPass');
+dlss.dispose(); fsr.dispose(); reflex.dispose(); video.dispose(); pool.dispose();
+for (const pass of postPasses) pass.dispose();
+function forceBool(_value: boolean): void {}

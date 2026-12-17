@@ -53,6 +53,19 @@ export class RenderGraph {
   }
   removePass(reference) { const index = this._indexOf(reference); const [removed] = this._passes.splice(index, 1); for (const pass of this._passes) pass.dependencies = pass.dependencies.filter((d) => referenceName(d) !== removed.id); return removed; }
   setPassEnabled(reference, enabled) { this._passes[this._indexOf(reference)].enabled = enabled !== false; return this; }
+  setShadingRate(reference, options = {}) {
+    if (!options || options.image == null && options.texture == null) {
+      throw new TypeError('setShadingRate requires an image');
+    }
+    const declaration = this._passes[this._indexOf(reference)];
+    declaration.vrs = { image: options.image ?? options.texture,
+      baseRate: options.baseRate ?? '1x1', combiner: options.combiner ?? 'passthrough' };
+    return this;
+  }
+  clearShadingRate(reference) {
+    delete this._passes[this._indexOf(reference)].vrs;
+    return this;
+  }
   clearPasses() { for (const pass of this._passes) this.disposeTransients(pass); this._passes.length = 0; return this; }
   setPassDependencies(reference, dependencies) { this._passes[this._indexOf(reference)].dependencies = Array.from(dependencies || []); return this; }
   disposeTransients(pass) {
@@ -60,7 +73,7 @@ export class RenderGraph {
     pass._transients = [];
   }
   _orderedPasses() {
-    const byId = new Map(this._passes.filter((p) => p.enabled).map((p) => [p.id, p]));
+    const byId = new Map(this._passes.filter((p) => p.enabled && p.pass?.enabled !== false).map((p) => [p.id, p]));
     const aliases = new Map(byId);
     for (const p of byId.values()) { aliases.set(p.name, p); if (p.pass?.name) aliases.set(p.pass.name, p); }
     const indegree = new Map(); const edges = new Map([...byId.keys()].map((id) => [id, new Set()]));
@@ -113,7 +126,8 @@ export class RenderGraph {
       const acquired = [];
       for (const token of lifetimes.values()) if (token.first === index) { encoder.acquireTransientTexture?.(token.resource); acquired.push(token); }
       encoder.timestampMarker?.({ passId: index + 1, phase: 'begin', name: declaration.name });
-      const recordContext = { ...context, device: this.device, graph: this, passId: declaration.id, resources, inputs: declaration.inputs, outputs: declaration.outputs };
+      const recordContext = { ...context, device: this.device, graph: this, passId: declaration.id, resources,
+        inputs: declaration.inputs, outputs: declaration.outputs, vrs: declaration.vrs || null };
       if (declaration.callback) declaration.callback(encoder, recordContext);
       else if (typeof pass.record === 'function') pass.record(encoder, recordContext);
       else if (typeof pass.execute === 'function') pass.execute(encoder, recordContext);

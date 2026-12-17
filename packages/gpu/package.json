@@ -24,6 +24,7 @@
     "index.d.ts",
     "binary-command-encoder.mjs",
     "cbuffer-packer.mjs",
+    "src",
     "tsconfig.json"
   ],
   "homepage": "https://casimir.graphics",
