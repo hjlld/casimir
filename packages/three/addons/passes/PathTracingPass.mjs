@@ -1,4 +1,5 @@
 import { RTPassBase } from './RTPassBase.mjs';
+import { buildPathTracingShader } from './PathTracingShader.mjs';
 
 export class PathTracingPass extends RTPassBase {
   constructor(options = {}) {
@@ -9,6 +10,7 @@ export class PathTracingPass extends RTPassBase {
     this.takeover = options.takeover !== false;
     this.outputTarget = options.outputTarget || null;
   }
+  _shaderSource() { return buildPathTracingShader(); }
 
   record(encoder, context = {}) {
     super.record(encoder, context);

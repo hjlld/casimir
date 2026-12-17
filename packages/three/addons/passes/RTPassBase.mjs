@@ -216,7 +216,8 @@ export class RTPassBase {
     constants[14] = reservoirs
       ? (this._historyValid ? 1 : 0)
       : (this.mode === 'path'
-        ? (this.toneMap !== false ? 1 : 0)
+        ? Math.max(1, Math.min(8, this.samplesPerFrame || 1)) |
+          (this.toneMap !== false ? 8 : 0)
         : (Number.isInteger(this.lightIndex) && this.lightIndex >= 0
           ? this.lightIndex : 0xffffffff));
     constants[15] = this._frame;
@@ -241,6 +242,7 @@ export class RTPassBase {
       workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
       constants,
     });
+    this.lastConstants = constants;
     if (reservoirs) this._reservoirIndex = 1 - this._reservoirIndex;
     if (this.mode === 'denoise') return this;
     const written = this._output;

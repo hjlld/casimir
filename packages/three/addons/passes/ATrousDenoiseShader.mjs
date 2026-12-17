@@ -10,6 +10,7 @@ cbuffer Copy : register(b0) { uint4 p; };
 export const ATROUS_COMPOSE_SHADER = `
 cbuffer Compose : register(b0) {
   uint4 p; uint4 q; uint4 r; float4 camera;
+  float4x4 invViewProj;
 };
 float4 Load4(uint index, int2 pixel) {
   if (index == 0u) return float4(0,0,0,0);
@@ -48,8 +49,11 @@ float Load1(uint index, int2 pixel) {
   float3 color = direct + gi * albedo * (1.0f - metalness) *
       lerp(0.5f, 1.0f, ao);
   if (r.w != 0u) {
-    float3 view = normalize(camera.xyz - base.rgb * 0.0f);
-    float NoV = 0.5f;
+    float2 uv = (float2(id.xy) + 0.5f) / float2(r.x, r.y);
+    float4 world = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
+        1.0f - uv.y * 2.0f, depth, 1.0f));
+    float3 view = normalize(camera.xyz - world.xyz / world.w);
+    float NoV = saturate(dot(normal, view));
     float3 F0 = lerp(float3(0.04f,0.04f,0.04f), albedo, metalness);
     float3 F = F0 + (1.0f - F0) * pow(1.0f - NoV, 5.0f);
     color += reflection * F * saturate(1.0f - roughness);

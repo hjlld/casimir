@@ -79,6 +79,17 @@ export class ATrousDenoisePass extends RTPassBase {
 
   record(encoder, context = {}) {
     if (this.enabled === false) return this;
+    const renderer = this._renderer;
+    if (this._autoSize && renderer?.viewport &&
+        (this.width !== renderer.viewport.width ||
+         this.height !== renderer.viewport.height)) {
+      this.width = renderer.viewport.width;
+      this.height = renderer.viewport.height;
+      if (this._ping?.handle) this._device.destroy(this._ping);
+      if (this._pong?.handle) this._device.destroy(this._pong);
+      if (this._frameSnapshot?.handle) this._device.destroy(this._frameSnapshot);
+      this._ping = null; this._pong = null; this._frameSnapshot = null;
+    }
     const active = this._discover(context.graph || this._renderer?.renderGraph);
     this._activeInputPass = active.inputPass;
     this._activeGuidePass = active.guidePass;
@@ -86,10 +97,7 @@ export class ATrousDenoisePass extends RTPassBase {
       this._activeInputPass = null;
       return this;
     }
-    if (!this._ping) {
-      this._ping = this._createTexture();
-      this._pong = this._createTexture();
-    }
+    this._ensureOutputs();
     let source = active.inputPass;
     let destination = this._ping;
     for (let round = 0; round < this.iterations; round++) {
@@ -113,7 +121,7 @@ export class ATrousDenoisePass extends RTPassBase {
       encoder.dispatchCompute({ pipeline: this._auxiliary.copy.pipeline,
         workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
         constants: copy });
-      const constants = new Uint32Array(16);
+      const constants = new Uint32Array(64);
       const floats = new Float32Array(constants.buffer);
       const channel = (key) => active[key] ? descriptor(
         active[key] === active.inputPass ? this.outputResource :
@@ -126,7 +134,12 @@ export class ATrousDenoisePass extends RTPassBase {
         this.width, this.height, channel('restirGiPass'),
         channel('reflectionPass'),
       ]);
-      floats[12] = 0; floats[13] = 0; floats[14] = 0; floats[15] = 1;
+      if (renderer.gBufferPipeline._cameraPosition) {
+        floats.set(renderer.gBufferPipeline._cameraPosition, 12);
+      }
+      if (renderer.gBufferPipeline._viewProjectionInverse) {
+        floats.set(renderer.gBufferPipeline._viewProjectionInverse, 16);
+      }
       encoder.dispatchCompute({ pipeline: this._auxiliary.compose.pipeline,
         workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
         constants });

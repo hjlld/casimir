@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { AccelerationStructureManager } from '../packages/three/src/raytracing/AccelerationStructureManager.mjs';
 import {
   BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, Scene,
+  RenderGraph,
 } from '../packages/three/index.mjs';
 import { DXRShadowPass } from '../packages/three/addons/passes/DXRShadowPass.mjs';
 import { DXRReflectionPass } from '../packages/three/addons/passes/DXRReflectionPass.mjs';
@@ -188,4 +189,32 @@ test('path tracer accumulates static frames and resets on camera motion', () => 
   camera.matrixWorld.elements[12] = 1;
   harness.record({ camera });
   assert.equal(harness.pass.sampleCount, 1);
+});
+
+test('insertPassBefore adds the target dependency for multi-hop ordering', () => {
+  const graph = new RenderGraph({});
+  graph.addPass({ id: 'Opaque', callback() {} });
+  graph.addPass({ id: 'Composite', dependencies: ['Opaque'], callback() {} });
+  graph.insertPassBefore('Composite', { id: 'ReSTIRGI', callback() {} });
+  graph.insertPassBefore('Composite', { id: 'ATrous', callback() {} });
+  const order = graph._orderedPasses().map((entry) => entry.id);
+  assert.equal(order.indexOf('ATrous') < order.indexOf('Composite'), true);
+  assert.equal(order.indexOf('ReSTIRGI') < order.indexOf('Composite'), true);
+});
+
+test('ReSTIR first frame binds valid distinct reservoirs and Path takeover target', () => {
+  const restir = passHarness(new ReSTIRDIPass());
+  restir.pass._ensureReservoirs(32);
+  restir.record();
+  assert.equal(restir.dispatches[0].constants[8] > 0, true);
+  assert.equal(restir.dispatches[0].constants[9] > 0, true);
+  assert.notEqual(restir.dispatches[0].constants[8],
+    restir.dispatches[0].constants[9]);
+
+  const path = passHarness(new PathTracingPass({ takeover: true }));
+  path.pass.outputTarget = { handle: 203 };
+  path.record();
+  assert.equal(path.pass.lastConstants[9] > 0, true);
+  assert.equal(path.requests.some((entry) =>
+    entry.handle === 203 && entry.view === 'uav'), true);
 });

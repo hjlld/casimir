@@ -20,56 +20,46 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
   RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[gParams[0].x];
   StructuredBuffer<RTSceneRecord> table =
       ResourceDescriptorHeap[gParams[1].y];
-  float4x4 invViewProj = float4x4(
-      asfloat(gParams[2].x), asfloat(gParams[3].x),
-      asfloat(gParams[4].x), asfloat(gParams[5].x),
-      asfloat(gParams[2].y), asfloat(gParams[3].y),
-      asfloat(gParams[4].y), asfloat(gParams[5].y),
-      asfloat(gParams[2].z), asfloat(gParams[3].z),
-      asfloat(gParams[4].z), asfloat(gParams[5].z),
-      asfloat(gParams[2].w), asfloat(gParams[3].w),
-      asfloat(gParams[4].w), asfloat(gParams[5].w));
-  float4x4 viewProj = float4x4(
-      asfloat(gParams[6].x), asfloat(gParams[7].x),
-      asfloat(gParams[8].x), asfloat(gParams[9].x),
-      asfloat(gParams[6].y), asfloat(gParams[7].y),
-      asfloat(gParams[8].y), asfloat(gParams[9].y),
-      asfloat(gParams[6].z), asfloat(gParams[7].z),
-      asfloat(gParams[8].z), asfloat(gParams[9].z),
-      asfloat(gParams[6].w), asfloat(gParams[7].w),
-      asfloat(gParams[8].w), asfloat(gParams[9].w));
-  float4x4 previousViewProj = float4x4(
-      asfloat(gParams[10].x), asfloat(gParams[11].x),
-      asfloat(gParams[12].x), asfloat(gParams[13].x),
-      asfloat(gParams[10].y), asfloat(gParams[11].y),
-      asfloat(gParams[12].y), asfloat(gParams[13].y),
-      asfloat(gParams[10].z), asfloat(gParams[11].z),
-      asfloat(gParams[12].z), asfloat(gParams[13].z),
-      asfloat(gParams[10].w), asfloat(gParams[11].w),
-      asfloat(gParams[12].w), asfloat(gParams[13].w));
+  float3 cameraPosition = float3(asfloat(gParams[2].x),
+      asfloat(gParams[2].y), asfloat(gParams[2].z));
+  float tanX = asfloat(gParams[2].w);
+  float3 cameraForward = float3(asfloat(gParams[3].x),
+      asfloat(gParams[3].y), asfloat(gParams[3].z));
+  float tanY = asfloat(gParams[3].w);
+  float3 cameraRight = float3(asfloat(gParams[4].x),
+      asfloat(gParams[4].y), asfloat(gParams[4].z));
+  float3 cameraUp = float3(asfloat(gParams[5].x),
+      asfloat(gParams[5].y), asfloat(gParams[5].z));
+  float3 c0 = float3(asfloat(gParams[6].x), asfloat(gParams[6].y),
+      asfloat(gParams[6].z));
+  float3 c1 = float3(asfloat(gParams[7].x), asfloat(gParams[7].y),
+      asfloat(gParams[7].z));
+  float3 c2 = float3(asfloat(gParams[8].x), asfloat(gParams[8].y),
+      asfloat(gParams[8].z));
+  float3 c3 = float3(asfloat(gParams[9].x), asfloat(gParams[9].y),
+      asfloat(gParams[9].z));
+  float3 p0 = float3(asfloat(gParams[10].x), asfloat(gParams[10].y),
+      asfloat(gParams[10].z));
+  float3 p1 = float3(asfloat(gParams[11].x), asfloat(gParams[11].y),
+      asfloat(gParams[11].z));
+  float3 p2 = float3(asfloat(gParams[12].x), asfloat(gParams[12].y),
+      asfloat(gParams[12].z));
+  float3 p3 = float3(asfloat(gParams[13].x), asfloat(gParams[13].y),
+      asfloat(gParams[13].z));
   float2 uv = (float2(id.xy) + 0.5f) / float2(size);
   float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f) -
       float2(asfloat(gParams[15].x), asfloat(gParams[15].y));
-  float4 nearH = mul(invViewProj, float4(ndc, 1.0f, 1.0f));
-  float4 farH = mul(invViewProj, float4(ndc, 0.0f, 1.0f));
-  float3 origin = nearH.xyz / nearH.w;
-  float3 direction = normalize(farH.xyz / farH.w - origin);
+  float3 origin = cameraPosition;
+  float3 direction = normalize(cameraForward +
+      cameraRight * ndc.x * tanX + cameraUp * ndc.y * tanY);
   RayDesc ray;
   ray.Origin = origin;
   ray.Direction = direction;
   ray.TMin = 0.001f;
   ray.TMax = 10000.0f;
-  RayQuery<RAY_FLAG_NONE> query;
-  query.TraceRayInline(tlas, RAY_FLAG_NONE, 0xFFu, ray);
-  while (query.Proceed()) {
-    if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE) {
-      if (RTAcceptHit(table, query.CandidateInstanceID(),
-          query.CandidatePrimitiveIndex(),
-          query.CandidateTriangleBarycentrics())) {
-        query.CommitNonOpaqueTriangleHit();
-      }
-    }
-  }
+  RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+  query.TraceRayInline(tlas, RAY_FLAG_FORCE_OPAQUE, 0xFFu, ray);
+  query.Proceed();
   float4 albedo = float4(0.0f, 0.0f, 0.0f, 0.0f);
   float4 normal = float4(0.5f, 0.5f, 1.0f, 0.0f);
   float depth = 0.0f;
@@ -80,12 +70,41 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
         query.CommittedTriangleBarycentrics());
     float3 n = dot(surface.normal, -direction) < 0.0f ?
         -surface.normal : surface.normal;
-    float4 clip = mul(viewProj, float4(surface.position, 1.0f));
+    float4 clip = float4(
+        c0 * surface.position.x + c1 * surface.position.y +
+        c2 * surface.position.z + c3, asfloat(gParams[6].w));
+    clip = float4(clip.x, clip.y, clip.z,
+        c0.y * 0.0f + asfloat(gParams[7].w) * surface.position.y +
+        c1.y * 0.0f + c2.y * 0.0f + c3.y * 0.0f);
+    clip.w = asfloat(gParams[6].w) * surface.position.x +
+        asfloat(gParams[7].w) * surface.position.y +
+        asfloat(gParams[8].w) * surface.position.z +
+        asfloat(gParams[9].w);
+    clip.x = asfloat(gParams[6].x) * surface.position.x +
+        asfloat(gParams[7].x) * surface.position.y +
+        asfloat(gParams[8].x) * surface.position.z + asfloat(gParams[9].x);
+    clip.y = asfloat(gParams[6].y) * surface.position.x +
+        asfloat(gParams[7].y) * surface.position.y +
+        asfloat(gParams[8].y) * surface.position.z + asfloat(gParams[9].y);
+    clip.z = asfloat(gParams[6].z) * surface.position.x +
+        asfloat(gParams[7].z) * surface.position.y +
+        asfloat(gParams[8].z) * surface.position.z + asfloat(gParams[9].z);
     depth = saturate(clip.z / max(clip.w, 1.0e-6f));
     float2 currentUv = clip.xy / max(clip.w, 1.0e-6f) *
         float2(0.5f, -0.5f) + 0.5f;
-    float4 previous = mul(previousViewProj,
-        float4(surface.previousPosition, 1.0f));
+    float4 previous = float4(
+        asfloat(gParams[10].x) * surface.previousPosition.x +
+        asfloat(gParams[11].x) * surface.previousPosition.y +
+        asfloat(gParams[12].x) * surface.previousPosition.z + asfloat(gParams[13].x),
+        asfloat(gParams[10].y) * surface.previousPosition.x +
+        asfloat(gParams[11].y) * surface.previousPosition.y +
+        asfloat(gParams[12].y) * surface.previousPosition.z + asfloat(gParams[13].y),
+        asfloat(gParams[10].z) * surface.previousPosition.x +
+        asfloat(gParams[11].z) * surface.previousPosition.y +
+        asfloat(gParams[12].z) * surface.previousPosition.z + asfloat(gParams[13].z),
+        asfloat(gParams[10].w) * surface.previousPosition.x +
+        asfloat(gParams[11].w) * surface.previousPosition.y +
+        asfloat(gParams[12].w) * surface.previousPosition.z + asfloat(gParams[13].w));
     float2 previousUv = previous.xy / max(previous.w, 1.0e-6f) *
         float2(0.5f, -0.5f) + 0.5f;
     motion = currentUv - previousUv;
@@ -110,7 +129,10 @@ function multiply(a, b) {
 }
 
 function invert(matrix) {
-  const m = Array.from(matrix), inv = new Float64Array(16);
+  const source = Array.from(matrix);
+  const m = new Float64Array(16), inv = new Float64Array(16);
+  for (let row = 0; row < 4; row++) for (let column = 0; column < 4; column++)
+    m[row * 4 + column] = source[column * 4 + row];
   for (let i = 0; i < 4; i++) {
     inv[i * 4 + i] = 1;
     let pivot = i;
@@ -137,7 +159,10 @@ function invert(matrix) {
       }
     }
   }
-  return inv;
+  const out = new Float32Array(16);
+  for (let row = 0; row < 4; row++) for (let column = 0; column < 4; column++)
+    out[column * 4 + row] = inv[row * 4 + column];
+  return out;
 }
 
 export class GBufferPipeline {
@@ -214,6 +239,7 @@ export class GBufferPipeline {
     const camera = context.camera;
     camera.updateMatrixWorld();
     const viewProj = this._viewProjection(camera);
+    this._lastViewProj = Float32Array.from(viewProj);
     const previous = this._previousViewProj || viewProj;
     this._viewProjectionInverse = invert(viewProj);
     this._previousViewProj = Float32Array.from(previous);
@@ -229,7 +255,21 @@ export class GBufferPipeline {
     constants[5] = this.table.srvIndex;
     constants[6] = target.width;
     constants[7] = target.height;
-    f.set(this._viewProjectionInverse, 8);
+    const worldElements = camera.matrixWorld?.elements ||
+      [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const projectionElements = camera.projectionMatrix?.elements ||
+      [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const unit = (x, y, z) => {
+      const length = Math.hypot(x, y, z) || 1;
+      return [x / length, y / length, z / length];
+    };
+    const right = unit(worldElements[0], worldElements[1], worldElements[2]);
+    const up = unit(worldElements[4], worldElements[5], worldElements[6]);
+    const forward = unit(-worldElements[8], -worldElements[9], -worldElements[10]);
+    f.set([worldElements[12], worldElements[13], worldElements[14],
+      1 / Math.max(Math.abs(projectionElements[0]), 1e-6),
+      ...forward, 1 / Math.max(Math.abs(projectionElements[5]), 1e-6),
+      ...right, 0, ...up, 0], 8);
     f.set(viewProj, 24);
     f.set(previous, 40);
     f[60] = this._jitter[0] * 2 / target.width;
@@ -239,6 +279,7 @@ export class GBufferPipeline {
       workgroups: [Math.ceil(target.width / 8), Math.ceil(target.height / 8), 1],
       constants,
     });
+    this._lastConstants = constants;
     this._previousViewProj = Float32Array.from(viewProj);
     this.table.commitHistory();
     this.active = true;

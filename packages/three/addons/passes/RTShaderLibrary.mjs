@@ -53,10 +53,12 @@ bool RTTraceVisibility(RaytracingAccelerationStructure tlas,
   q.TraceRayInline(tlas, RAY_FLAG_NONE, mask, ray);
   while (q.Proceed()) {
     if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
-        RTAcceptHit(table, q.CandidateInstanceID(),
+        !RTAcceptHit(table, q.CandidateInstanceID(),
           q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics())) {
-      q.CommitNonOpaqueTriangleHit();
+      continue;
     }
+    q.CommitNonOpaqueTriangleHit();
+    break;
   }
   return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
@@ -69,10 +71,12 @@ RTHit RTTrace(RaytracingAccelerationStructure tlas,
   q.TraceRayInline(tlas, RAY_FLAG_NONE, mask, ray);
   while (q.Proceed()) {
     if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
-        RTAcceptHit(table, q.CandidateInstanceID(),
+        !RTAcceptHit(table, q.CandidateInstanceID(),
           q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics())) {
-      q.CommitNonOpaqueTriangleHit();
+      continue;
     }
+    q.CommitNonOpaqueTriangleHit();
+    break;
   }
   if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
     result.hit = true;
