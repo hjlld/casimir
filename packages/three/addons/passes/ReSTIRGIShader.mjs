@@ -93,10 +93,17 @@ struct GIReservoir {
         }
       }
     }
-    reservoir.radiance *= reservoir.weightSum /
+    float W = reservoir.weightSum /
         (float(max(reservoir.M, 1u)) * max(reservoir.targetPdf, 1.0e-6f));
+    float winnerCos = max(dot(surface.normal, normalize(
+        reservoir.samplePosition - surface.position)), 0.0f);
+    float3 shaded = reservoir.radiance * winnerCos * W / 3.14159265f;
+    if (any(isnan(shaded)) || any(isinf(shaded))) shaded = 0.0f;
+    current[id.y * g2.z + id.x] = reservoir;
+    RTStore(g1.z, id.xy, float4(shaded, 1.0f));
+    return;
   }
   current[id.y * g2.z + id.x] = reservoir;
-  RTStore(g1.z, id.xy, float4(reservoir.radiance, 1.0f));
+  RTStore(g1.z, id.xy, float4(0.0f, 0.0f, 0.0f, 1.0f));
 }`;
 }

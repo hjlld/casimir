@@ -201,6 +201,10 @@ export class RTPassBase {
     } else if (reservoirs) {
       constants[9] = bindless(this._device, reservoirCurrent, 'uav');
     } else {
+      if (this.mode === 'path' && this.takeover !== false) {
+        constants[9] = bindless(this._device,
+          this.outputTarget || context.frameTarget, 'uav');
+      }
       constants[5] = bindless(this._device, previous, 'srv');
     }
     constants[10] = this.width;
@@ -211,8 +215,10 @@ export class RTPassBase {
       : this.sampleCount;
     constants[14] = reservoirs
       ? (this._historyValid ? 1 : 0)
-      : (Number.isInteger(this.lightIndex) && this.lightIndex >= 0
-        ? this.lightIndex : 0xffffffff);
+      : (this.mode === 'path'
+        ? (this.toneMap !== false ? 1 : 0)
+        : (Number.isInteger(this.lightIndex) && this.lightIndex >= 0
+          ? this.lightIndex : 0xffffffff));
     constants[15] = this._frame;
     floats.set(this._configuration(), 16);
     if (this.mode === 'denoise') {

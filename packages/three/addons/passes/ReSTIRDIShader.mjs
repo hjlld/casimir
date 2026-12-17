@@ -120,9 +120,13 @@ DIReservoir SampleCandidate(RTSurface surface, float3 viewDirection,
         max(evaluated.targetPdf, 1.0e-6f) : max(reservoir.targetPdf, 1.0e-6f);
     float W = reservoir.weightSum /
         (float(max(reservoir.M, 1u)) * chosenPdf);
-    reservoir.cachedContribution *= W;
+    current[id.y * g2.z + id.x] = reservoir;
+    float3 shaded = reservoir.cachedContribution * W;
+    if (any(isnan(shaded)) || any(isinf(shaded))) shaded = 0.0f;
+    RTStore(g1.z, id.xy, float4(shaded, 1.0f));
+    return;
   }
   current[id.y * g2.z + id.x] = reservoir;
-  RTStore(g1.z, id.xy, float4(reservoir.cachedContribution, 1.0f));
+  RTStore(g1.z, id.xy, float4(0.0f, 0.0f, 0.0f, 1.0f));
 }`;
 }

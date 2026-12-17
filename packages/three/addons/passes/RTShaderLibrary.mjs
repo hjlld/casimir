@@ -325,6 +325,15 @@ float3 RTSampleBounce(RTSurface s,float3 incoming,float3 random){
   float count=max(config.w,1.0f);
   float3 accumulated=count>1.0f?(previous.rgb*(count-1.0f)+radiance)/count:radiance;
   RTStore(g1.z,id.xy,float4(accumulated,count));
+  if (g2.y != 0u) {
+    float3 mapped = g3.z != 0u
+        ? (accumulated * (2.51f * accumulated + 0.03f)) /
+          (accumulated * (2.43f * accumulated + 0.59f) + 0.14f)
+        : accumulated;
+    RWTexture2D<float4> target =
+        ResourceDescriptorHeap[NonUniformResourceIndex(g2.y)];
+    target[id.xy] = float4(saturate(mapped), 1.0f);
+  }
 }`;
 
 export function buildRTShader(mode) {

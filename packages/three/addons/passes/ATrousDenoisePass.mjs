@@ -1,4 +1,6 @@
 import { RTPassBase } from './RTPassBase.mjs';
+import { ATROUS_COMPOSE_SHADER, ATROUS_COPY_SHADER } from './ATrousDenoiseShader.mjs';
+import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformPacker.mjs';
 
 export class ATrousDenoisePass extends RTPassBase {
   constructor(options = {}) {
@@ -14,6 +16,41 @@ export class ATrousDenoisePass extends RTPassBase {
     this.inputPass = options.inputPass || null;
     this.guidePass = options.guidePass || null;
     this._ping = null; this._pong = null;
+    this._frameSnapshot = null;
+    this.compose = options.compose !== false;
+    this._auxiliary = null;
+  }
+
+  async compile(device, renderer) {
+    await super.compile(device, renderer);
+    const make = async (source, entry) => {
+      const shader = device.createShaderModule({ source, stage: 'compute',
+        entryPoint: entry, target: 'cs_6_6' });
+      await waitShaderDiagnostic(device, shader, `${this.name} ${entry}`);
+      const pipeline = device.createComputePipeline({ shader, bindless: true });
+      return { shader, pipeline };
+    };
+    this._auxiliary = {
+      copy: await make(ATROUS_COPY_SHADER, 'CopyMain'),
+      compose: await make(ATROUS_COMPOSE_SHADER, 'ComposeMain'),
+    };
+    await waitNextFrame(device);
+    return this;
+  }
+
+  _ensureOutputs() {
+    const width = this.width, height = this.height;
+    if (this._ping?.width === width && this._ping?.height === height &&
+        this._frameSnapshot) return;
+    for (const texture of [this._ping, this._pong, this._frameSnapshot]) {
+      if (texture?.handle) this._device.destroy(texture);
+    }
+    this._ping = this._createTexture();
+    this._pong = this._createTexture();
+    this._frameSnapshot = this._createTexture();
+    this._ping.width = width; this._ping.height = height;
+    this._pong.width = width; this._pong.height = height;
+    this._frameSnapshot.width = width; this._frameSnapshot.height = height;
   }
 
   _discover(graph) {
@@ -66,6 +103,34 @@ export class ATrousDenoisePass extends RTPassBase {
     this._filterInput = null;
     this._output = source.outputResource;
     this.outputResource = source.outputResource;
+    if (this.compose && context.frameTarget?.handle && this._auxiliary) {
+      const gpu = this._device, target = context.frameTarget;
+      const descriptor = (resource, view) => resource?.handle
+        ? gpu.getDescriptorIndex(resource, view) : 0;
+      const copy = new Uint32Array(16);
+      copy.set([descriptor(target, 'srv'),
+        descriptor(this._frameSnapshot, 'uav'), this.width, this.height]);
+      encoder.dispatchCompute({ pipeline: this._auxiliary.copy.pipeline,
+        workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
+        constants: copy });
+      const constants = new Uint32Array(16);
+      const floats = new Float32Array(constants.buffer);
+      const channel = (key) => active[key] ? descriptor(
+        active[key] === active.inputPass ? this.outputResource :
+          active[key].outputResource, 'srv') : 0;
+      constants.set([
+        descriptor(this._frameSnapshot, 'srv'), descriptor(renderer.gBuffer.depth, 'srv'),
+        descriptor(renderer.gBuffer.normalRoughness, 'srv'), descriptor(target, 'uav'),
+        descriptor(renderer.gBuffer.albedoMetallic, 'srv'),
+        channel('shadowPass'), channel('aoPass'), channel('restirDiPass'),
+        this.width, this.height, channel('restirGiPass'),
+        channel('reflectionPass'),
+      ]);
+      floats[12] = 0; floats[13] = 0; floats[14] = 0; floats[15] = 1;
+      encoder.dispatchCompute({ pipeline: this._auxiliary.compose.pipeline,
+        workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
+        constants });
+    }
     this._activeInputPass = null;
     return this;
   }
@@ -77,5 +142,14 @@ export class ATrousDenoisePass extends RTPassBase {
       if (texture?.handle) this._device?.destroy(texture);
     }
     this._ping = null; this._pong = null;
+    this._frameSnapshot?.handle && this._device?.destroy(this._frameSnapshot);
+    this._frameSnapshot = null;
+    if (this._auxiliary) {
+      for (const item of Object.values(this._auxiliary)) {
+        this._device.destroy(item.pipeline);
+        this._device.destroy(item.shader);
+      }
+      this._auxiliary = null;
+    }
   }
 }
