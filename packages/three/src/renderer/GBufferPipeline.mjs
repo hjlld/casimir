@@ -82,11 +82,13 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
         -surface.normal : surface.normal;
     float4 clip = mul(viewProj, float4(surface.position, 1.0f));
     depth = saturate(clip.z / max(clip.w, 1.0e-6f));
+    float2 currentUv = clip.xy / max(clip.w, 1.0e-6f) *
+        float2(0.5f, -0.5f) + 0.5f;
     float4 previous = mul(previousViewProj,
         float4(surface.previousPosition, 1.0f));
     float2 previousUv = previous.xy / max(previous.w, 1.0e-6f) *
         float2(0.5f, -0.5f) + 0.5f;
-    motion = uv - previousUv;
+    motion = currentUv - previousUv;
     normal = float4(n * 0.5f + 0.5f, surface.roughness);
     albedo = float4(surface.baseColor, surface.metalness);
   }

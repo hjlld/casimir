@@ -151,6 +151,8 @@ export class RTPassBase {
     constants[11] = this.height;
     constants[12] = context.lights?.count || 0;
     constants[13] = this.sampleCount;
+    constants[14] = Number.isInteger(this.lightIndex) && this.lightIndex >= 0
+      ? this.lightIndex : 0xffffffff;
     constants[15] = this._frame;
     floats.set(this._configuration(), 16);
     if (this.mode === 'denoise') {

@@ -135,7 +135,8 @@ const SHADOWS = `
   float visibility = depth > 0.0f && lightCount > 0u ? 0.0f : 1.0f;
   if (depth > 0.0f && lightCount > 0u) {
     uint seed = id.x + id.y * g2.z + g3.w * 1973u;
-    uint selected = min((uint)(RTUnit(seed) * lightCount), lightCount - 1u);
+    uint selected = g3.z < lightCount ? g3.z :
+        min((uint)(RTUnit(seed) * lightCount), lightCount - 1u);
     LightData light = lights[selected];
     float3 toLight = light.directionIntensity.xyz;
     float maximum = 10000.0f;
@@ -143,12 +144,21 @@ const SHADOWS = `
       toLight = light.positionRange.xyz - origin;
       maximum = max(length(toLight) - 0.01f, 0.0f);
     }
-    float3 basis = RTBasis(normalize(toLight));
-    float angle = (RTUnit(seed + 17u) - 0.5f) * config.x;
-    float3 direction = normalize(toLight + basis * sin(angle) +
-        cross(normalize(toLight), basis) * (RTUnit(seed + 31u) - 0.5f) * config.x);
-    visibility = RTTraceVisibility(tlas, table, origin + normal * config.y,
-        direction, maximum, 0x02u) ? 0.0f : 1.0f;
+    float3 axis = normalize(toLight);
+    float3 basis = RTBasis(axis);
+    float visible = 0.0f;
+    uint samples = clamp(g3.y, 1u, 8u);
+    for (uint sampleIndex = 0u; sampleIndex < samples; ++sampleIndex) {
+      float radius = config.x *
+          sqrt(RTUnit(seed + sampleIndex * 17u + 1u));
+      float angle = 6.28318530718f *
+          RTUnit(seed + sampleIndex * 31u + 2u);
+      float3 direction = normalize(axis +
+          (basis * cos(angle) + cross(axis, basis) * sin(angle)) * radius);
+      visible += RTTraceVisibility(tlas, table,
+          origin + normal * config.y, direction, maximum, 0x02u) ? 0.0f : 1.0f;
+    }
+    visibility = visible / float(samples);
   }
   RTStore(g1.z, id.xy, float4(visibility, visibility, visibility, 1.0f));
 }`;

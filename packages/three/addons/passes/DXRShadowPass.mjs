@@ -19,8 +19,8 @@ class ShadowPass extends RTPassBase {
     this.width = this.width || renderer.viewport.width;
     this.height = this.height || renderer.viewport.height;
     const modules = [
-      ['RayGen', 'RayGen'], ['Miss', 'Miss'],
-      ['ClosestHit', 'ClosestHit'], ['AnyHit', 'AnyHit'],
+      ['raygen', 'RayGen'], ['miss', 'Miss'],
+      ['closesthit', 'ClosestHit'], ['anyhit', 'AnyHit'],
     ];
     const shaders = {};
     for (const [stage, entry] of modules) {
@@ -28,7 +28,7 @@ class ShadowPass extends RTPassBase {
         source: RTShadowShader, stage, entryPoint: entry, target: 'lib_6_6',
       });
       await waitShaderDiagnostic(device, shader, `${this.name} ${entry}`);
-      shaders[stage] = shader;
+      shaders[entry] = shader;
     }
     const pipeline = device.createRayTracingPipeline({
       rayGenShader: shaders.RayGen, missShader: shaders.Miss,

@@ -124,12 +124,13 @@ RTSurface RTEvaluateSurface(
     worldNormal = float3(0.0f, 1.0f, 0.0f);
   }
   float4 baseColor = rec.baseColor;
+  float2 wrappedUv = frac(uv);
   if (rec.baseMapIndex != 0u) {
     Texture2D<float4> tex = ResourceDescriptorHeap[
         NonUniformResourceIndex(rec.baseMapIndex)];
     uint width, height;
     tex.GetDimensions(width, height);
-    baseColor *= tex.Load(int3(clamp(int2(uv * float2(width, height)),
+    baseColor *= tex.Load(int3(clamp(int2(wrappedUv * float2(width, height)),
         0, int2(width - 1u, height - 1u)), 0));
   }
   float4 emission = float4(rec.emissiveOpacity.rgb, 1.0f);
@@ -138,7 +139,7 @@ RTSurface RTEvaluateSurface(
         NonUniformResourceIndex(rec.emissiveMapIndex)];
     uint ew, eh;
     map.GetDimensions(ew, eh);
-    emission.rgb *= map.Load(int3(clamp(int2(uv * float2(ew, eh)),
+    emission.rgb *= map.Load(int3(clamp(int2(wrappedUv * float2(ew, eh)),
         0, int2(ew - 1u, eh - 1u)), 0)).rgb;
   }
   outSurface.position = RTTransformPoint(rec.world, localPosition);
