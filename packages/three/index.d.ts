@@ -584,7 +584,7 @@ export class Vector2 {
   multiplyScalar(s: number): this;
   /**
    * Returns the magnitude represented by Vector2.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   length(): number;
   /**
@@ -595,13 +595,13 @@ export class Vector2 {
   /**
    * Returns the dot product of Vector2 and the supplied operand.
    * @param {Vector2} v - Target vector whose components are read or written.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   dot(v: Vector2): number;
   /**
    * Returns the distance from Vector2 to the supplied point.
    * @param {Vector2} v - Target vector whose components are read or written.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   distanceTo(v: Vector2): number;
   /**
@@ -690,7 +690,7 @@ export class Vector3 {
   /**
    * Returns the dot product of Vector3 and the supplied operand.
    * @param {Vector3} v - Target vector whose components are read or written.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   dot(v: Vector3): number;
   /**
@@ -701,7 +701,7 @@ export class Vector3 {
   cross(v: Vector3): this;
   /**
    * Returns the magnitude represented by Vector3.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   length(): number;
   /**
@@ -712,7 +712,7 @@ export class Vector3 {
   /**
    * Returns the distance from Vector3 to the supplied point.
    * @param {Vector3} v - Target vector whose components are read or written.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   distanceTo(v: Vector3): number;
   /**
@@ -744,7 +744,7 @@ export class Vector3 {
   /**
    * Tests component-wise equality between Vector3 and the supplied value.
    * @param {Vector3} v - Target vector whose components are read or written.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   equals(v: Vector3): boolean;
 }
@@ -897,8 +897,8 @@ export class Quaternion {
   premultiply(q: Quaternion): this;
   /**
    * Sets this quaternion from a normalized rotation axis and angle in radians.
-   * @param {Vector3} axis - Axis supplied to the call.
-   * @param {number} angle - Angle supplied to the call.
+   * @param {Vector3} axis - Axis used by this call.
+   * @param {number} angle - Angle used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromAxisAngle(axis: Vector3, angle: number): this;
@@ -924,7 +924,7 @@ export class Quaternion {
   /**
    * Returns the angle in radians from this vector to the target.
    * @param {Quaternion} q - Quaternion operand used by the calculation.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   angleTo(q: Quaternion): number;
   /**
@@ -945,7 +945,7 @@ export class Euler {
    * @param {number} [x] - X component of the value represented by this operation.
    * @param {number} [y] - Y component of the value represented by this operation.
    * @param {number} [z] - Z component of the value represented by this operation.
-   * @param {string} [order] - Order supplied to the call.
+   * @param {string} [order] - Order used by this call.
    */
   constructor(x?: number, y?: number, z?: number, order?: string);
   /**
@@ -973,7 +973,7 @@ export class Euler {
    * @param {number} x - X component of the value represented by this operation.
    * @param {number} y - Y component of the value represented by this operation.
    * @param {number} z - Z component of the value represented by this operation.
-   * @param {string} [order] - Order supplied to the call.
+   * @param {string} [order] - Order used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   set(x: number, y: number, z: number, order?: string): this;
@@ -986,14 +986,14 @@ export class Euler {
   /**
    * Sets these Euler angles from the supplied quaternion.
    * @param {Quaternion} q - Quaternion operand used by the calculation.
-   * @param {string} [order] - Order supplied to the call.
+   * @param {string} [order] - Order used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromQuaternion(q: Quaternion, order?: string): this;
   /**
    * Sets this quaternion from a pure rotation matrix.
    * @param {Matrix4} m - 4x4 transformation matrix applied by this operation.
-   * @param {string} [order] - Order supplied to the call.
+   * @param {string} [order] - Order used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromRotationMatrix(m: Matrix4, order?: string): this;
@@ -1010,7 +1010,7 @@ export class Euler {
 export class Matrix3 {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {number[]} values - Values supplied to the call.
+   * @param {number[]} values - Values used by this call.
    */
   constructor(...values: number[]);
   /**
@@ -1052,7 +1052,7 @@ export class Matrix3 {
 export class Matrix4 {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {number[]} values - Values supplied to the call.
+   * @param {number[]} values - Values used by this call.
    */
   constructor(...values: number[]);
   /**
@@ -1112,7 +1112,7 @@ export class Matrix4 {
   /**
    * Creates a perspective for Matrix4.
    * @param {number} fov - Vertical field of view in radians.
-   * @param {number} aspect - Aspect supplied to the call.
+   * @param {number} aspect - Aspect used by this call.
    * @param {number} near - Near clipping-plane distance in world units.
    * @param {number} far - Far clipping-plane distance in world units.
    * @returns {this} Returns this instance for method chaining.
@@ -1133,13 +1133,13 @@ export class Matrix4 {
    * Orients the object so its forward axis points at a target.
    * @param {Vector3} eye - Camera position in world coordinates.
    * @param {Vector3} target - Operand consumed by this operation.
-   * @param {Vector3} up - Up supplied to the call.
+   * @param {Vector3} up - Up used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   lookAt(eye: Vector3, target: Vector3, up: Vector3): this;
   /**
    * Determinant using the native resources bound to the owning object.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   determinant(): number;
   /**
@@ -1210,7 +1210,7 @@ export class Color {
   set(r: number | string, g?: number, b?: number): this;
   /**
    * Sets the hex represented by this Color.
-   * @param {number} hex - Hex supplied to the call.
+   * @param {number} hex - Hex used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setHex(hex: number): this;
@@ -1277,7 +1277,7 @@ expandByPoint(p: Vector2): this;
 /**
  * Returns the boolean result of this operation.
  * @param {Vector2} p - First operand vector or matrix.
- * @returns {boolean} Reports whether the condition or operation succeeded.
+ * @returns {boolean} Returns true when the native operation accepts the request.
  */
 containsPoint(p: Vector2): boolean; }
 /**
@@ -1339,7 +1339,7 @@ export class Box3 {
   /**
    * Returns the boolean result of this operation.
    * @param {Vector3} p - First operand vector or matrix.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   containsPoint(p: Vector3): boolean;
 }
@@ -1368,7 +1368,7 @@ set(c: Vector3, r: number): this;
 /**
  * Returns the boolean result of this operation.
  * @param {Vector3} p - First operand vector or matrix.
- * @returns {boolean} Reports whether the condition or operation succeeded.
+ * @returns {boolean} Returns true when the native operation accepts the request.
  */
 containsPoint(p: Vector3): boolean;
 /**
@@ -1409,7 +1409,7 @@ setComponents(x: number, y: number, z: number, c: number): this;
 /**
  * Returns the Euclidean distance from this object to a point.
  * @param {Vector3} p - First operand vector or matrix.
- * @returns {number} Returns the numeric result in the unit documented by the member.
+ * @returns {number} Returns the scalar quantity computed by this call.
  */
 distanceToPoint(p: Vector3): number;
 /**
@@ -1464,13 +1464,13 @@ setFromProjectionMatrix(m: Matrix4): this;
 /**
  * Computes intersects sphere results for Frustum.
  * @param {Sphere} s - Scale or source value consumed by the calculation.
- * @returns {boolean} Reports whether the condition or operation succeeded.
+ * @returns {boolean} Returns true when the native operation accepts the request.
  */
 intersectsSphere(s: Sphere): boolean;
 /**
  * Computes intersects box results for Frustum.
  * @param {Box3} b - Second vector or scalar operand.
- * @returns {boolean} Reports whether the condition or operation succeeded.
+ * @returns {boolean} Returns true when the native operation accepts the request.
  */
 intersectsBox(b: Box3): boolean; }
 /**
@@ -1573,7 +1573,7 @@ export class EventDispatcher {
    * Returns the boolean result of this operation.
    * @param {string} type - Kind or type selected for this value.
    * @param {(event: EventLike) => void} listener - Callback that handles listener for this operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   hasEventListener(type: string, listener: (event: EventLike) => void): boolean;
   /**
@@ -1585,7 +1585,7 @@ export class EventDispatcher {
   removeEventListener(type: string, listener: (event: EventLike) => void): void;
   /**
    * Records the dispatch event command through EventDispatcher.
-   * @param {EventLike} event - Event supplied to the call.
+   * @param {EventLike} event - Event used by this call.
    * @returns {void} Completes without returning a value.
    */
   dispatchEvent(event: EventLike): void;
@@ -1602,32 +1602,32 @@ export class Layers {
 mask: number;
 /**
  * Sets the value represented by Layers.
- * @param {number} channel - Channel supplied to the call.
+ * @param {number} channel - Channel used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 set(channel: number): this;
 /**
  * Enables this feature for subsequent frames.
- * @param {number} channel - Channel supplied to the call.
+ * @param {number} channel - Channel used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 enable(channel: number): this;
 /**
  * Switches a boolean feature between its enabled and disabled states.
- * @param {number} channel - Channel supplied to the call.
+ * @param {number} channel - Channel used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 toggle(channel: number): this;
 /**
  * Disables this feature for subsequent frames.
- * @param {number} channel - Channel supplied to the call.
+ * @param {number} channel - Channel used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 disable(channel: number): this;
 /**
  * Tests the condition and returns its boolean result.
- * @param {Layers} layers - Layers supplied to the call.
- * @returns {boolean} Reports whether the condition or operation succeeded.
+ * @param {Layers} layers - Layers used by this call.
+ * @returns {boolean} Returns true when the native operation accepts the request.
  */
 test(layers: Layers): boolean; }
 /**
@@ -1706,7 +1706,7 @@ export class Object3D extends EventDispatcher {
 
   matrixWorld: Matrix4;
   /**
-   * Current boolean state of `matrixAutoUpdate`.
+   * Matrix auto update stored by this object.
    */
 
   matrixAutoUpdate: boolean;
@@ -1721,12 +1721,12 @@ export class Object3D extends EventDispatcher {
 
   renderOrder: number;
   /**
-   * Current boolean state of `castShadow`.
+   * Cast shadow stored by this object.
    */
 
   castShadow: boolean;
   /**
-   * Current boolean state of `receiveShadow`.
+   * Receive shadow stored by this object.
    */
 
   receiveShadow: boolean;
@@ -1896,7 +1896,7 @@ readonly isGroup: true; }
 export class BufferAttribute {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {NumberArray} array - Array supplied to the call.
+   * @param {NumberArray} array - Array used by this call.
    * @param {number} itemSize - Components copied into each vertex or buffer element.
    * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
    */
@@ -1917,7 +1917,7 @@ export class BufferAttribute {
 
   count: number;
   /**
-   * Current boolean state of `normalized`.
+   * Normalized stored by this object.
    */
 
   normalized: boolean;
@@ -1954,25 +1954,25 @@ export class BufferAttribute {
   /**
    * Returns the x represented by this BufferAttribute.
    * @param {number} i - X coordinate of the first operand.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getX(i: number): number;
   /**
    * Returns the y represented by this BufferAttribute.
    * @param {number} i - X coordinate of the first operand.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getY(i: number): number;
   /**
    * Returns the z represented by this BufferAttribute.
    * @param {number} i - X coordinate of the first operand.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getZ(i: number): number;
   /**
    * Returns the w represented by this BufferAttribute.
    * @param {number} i - X coordinate of the first operand.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getW(i: number): number;
   /**
@@ -2024,7 +2024,7 @@ export class BufferAttribute {
 export class Float32BufferAttribute extends BufferAttribute {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {NumberArray} array - Array supplied to the call.
+ * @param {NumberArray} array - Array used by this call.
  * @param {number} itemSize - Components copied into each vertex or buffer element.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
  */
@@ -2036,7 +2036,7 @@ constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
 export class Uint16BufferAttribute extends BufferAttribute {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {NumberArray} array - Array supplied to the call.
+ * @param {NumberArray} array - Array used by this call.
  * @param {number} itemSize - Components copied into each vertex or buffer element.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
  */
@@ -2048,7 +2048,7 @@ constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
 export class Uint32BufferAttribute extends BufferAttribute {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {NumberArray} array - Array supplied to the call.
+ * @param {NumberArray} array - Array used by this call.
  * @param {number} itemSize - Components copied into each vertex or buffer element.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
  */
@@ -2112,7 +2112,7 @@ count: number;
 /**
  * Returns the x represented by this InterleavedBufferAttribute.
  * @param {number} i - X coordinate of the first operand.
- * @returns {number} Returns the numeric result in the unit documented by the member.
+ * @returns {number} Returns the scalar quantity computed by this call.
  */
 getX(i: number): number; }
 /**
@@ -2122,10 +2122,10 @@ getX(i: number): number; }
 export class InstancedBufferAttribute extends BufferAttribute {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {NumberArray} array - Array supplied to the call.
+ * @param {NumberArray} array - Array used by this call.
  * @param {number} itemSize - Components copied into each vertex or buffer element.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
- * @param {number} [meshPerAttribute] - Mesh per attribute supplied to the call.
+ * @param {number} [meshPerAttribute] - Mesh per attribute used by this call.
  */
 constructor(array: NumberArray, itemSize: number, normalized?: boolean, meshPerAttribute?: number);
 /**
@@ -2140,9 +2140,9 @@ meshPerAttribute: number; }
 export class InstancedInterleavedBuffer extends InterleavedBuffer {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {NumberArray} array - Array supplied to the call.
+ * @param {NumberArray} array - Array used by this call.
  * @param {number} stride - Distance between adjacent elements in the units defined by the owning declaration.
- * @param {number} [meshPerAttribute] - Mesh per attribute supplied to the call.
+ * @param {number} [meshPerAttribute] - Mesh per attribute used by this call.
  */
 constructor(array: NumberArray, stride: number, meshPerAttribute?: number); }
 /**
@@ -2188,7 +2188,7 @@ export class BufferGeometry extends EventDispatcher {
   /**
    * Sets the attribute represented by this BufferGeometry.
    * @param {string} name - Name used to identify this object in diagnostics.
-   * @param {BufferAttribute} attribute - Attribute supplied to the call.
+   * @param {BufferAttribute} attribute - Attribute used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setAttribute(name: string, attribute: BufferAttribute): this;
@@ -2206,7 +2206,7 @@ export class BufferGeometry extends EventDispatcher {
   setIndex(index: BufferAttribute | number[] | number | null): this;
   /**
    * Sets the draw range represented by this BufferGeometry.
-   * @param {number} start - Start supplied to the call.
+   * @param {number} start - Start used by this call.
    * @param {number} count - Number of represented items.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -2307,10 +2307,10 @@ export class SphereGeometry extends BufferGeometry {
  * @param {number} [radius] - Radius in scene units.
  * @param {number} [widthSegments] - Subdivision count for width segments.
  * @param {number} [heightSegments] - Subdivision count for height segments.
- * @param {number} [phiStart] - Phi start supplied to the call.
- * @param {number} [phiLength] - Phi length supplied to the call.
- * @param {number} [thetaStart] - Theta start supplied to the call.
- * @param {number} [thetaLength] - Theta length supplied to the call.
+ * @param {number} [phiStart] - Phi start used by this call.
+ * @param {number} [phiLength] - Phi length used by this call.
+ * @param {number} [thetaStart] - Theta start used by this call.
+ * @param {number} [thetaLength] - Theta length used by this call.
  */
 constructor(radius?: number, widthSegments?: number, heightSegments?: number, phiStart?: number, phiLength?: number, thetaStart?: number, thetaLength?: number); }
 /**
@@ -2320,8 +2320,8 @@ constructor(radius?: number, widthSegments?: number, heightSegments?: number, ph
 export class CylinderGeometry extends BufferGeometry {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {number} [radiusTop] - Radius top supplied to the call.
- * @param {number} [radiusBottom] - Radius bottom supplied to the call.
+ * @param {number} [radiusTop] - Radius top used by this call.
+ * @param {number} [radiusBottom] - Radius bottom used by this call.
  * @param {number} [height] - Height in the coordinate space used by the owning declaration.
  * @param {number} [radialSegments] - Subdivision count for radial segments.
  * @param {number} [heightSegments] - Subdivision count for height segments.
@@ -2350,7 +2350,7 @@ export class TorusGeometry extends BufferGeometry {
 /**
  * Creates the native wrapper and prepares its resource bindings.
  * @param {number} [radius] - Radius in scene units.
- * @param {number} [tube] - Tube supplied to the call.
+ * @param {number} [tube] - Tube used by this call.
  * @param {number} [radialSegments] - Subdivision count for radial segments.
  * @param {number} [tubularSegments] - Subdivision count for tubular segments.
  */
@@ -2383,7 +2383,7 @@ needsUpdate: boolean }
 export class Texture extends EventDispatcher {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {TextureDataSource} [image] - Image supplied to the call.
+   * @param {TextureDataSource} [image] - Image used by this call.
    */
   constructor(image?: TextureDataSource);
   /**
@@ -2447,12 +2447,12 @@ export class Texture extends EventDispatcher {
 
   colorSpace: string;
   /**
-   * Current boolean state of `flipY`.
+   * Flip y stored by this object.
    */
 
   flipY: boolean;
   /**
-   * Current boolean state of `generateMipmaps`.
+   * Generate mipmaps stored by this object.
    */
 
   generateMipmaps: boolean;
@@ -2546,7 +2546,7 @@ export class HardwareVideoTexture extends Texture {
 
   loop: boolean;
   /**
-   * Current boolean state of `playing`.
+   * Playing stored by this object.
    */
 
   playing: boolean;
@@ -2600,7 +2600,7 @@ export class HardwareVideoTexture extends Texture {
   pause(): this;
   /**
    * Moves playback to the requested time or frame.
-   * @param {number | string} frameOrTimeSec - Frame or time sec supplied to the call.
+   * @param {number | string} frameOrTimeSec - Frame or time sec used by this call.
    * @param {{ unit?: 'frames' | 'seconds'; frame?: number; timeSec?: number }} [options] - Native tuning and limit overrides applied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -2616,7 +2616,7 @@ export class HardwareVideoTexture extends Texture {
    * Updates the  state of this HardwareVideoTexture.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
    * @param {HardwareVideoEncoderLike | null} [encoder] - Command encoder receiving the recorded commands.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   update(deltaSeconds?: number, encoder?: HardwareVideoEncoderLike | null): boolean;
   /**
@@ -2675,7 +2675,7 @@ mipmaps: CompressedMipmap[]; }
 export class CubeTexture extends Texture {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {Array<TextureDataSource | ImageBitmap>} [images] - Images supplied to the call.
+ * @param {Array<TextureDataSource | ImageBitmap>} [images] - Images used by this call.
  */
 constructor(images?: Array<TextureDataSource | ImageBitmap>);
 /**
@@ -2732,12 +2732,12 @@ height: number;
 
 texture: Texture;
 /**
- * Current boolean state of `depthBuffer`.
+ * Depth buffer stored by this object.
  */
 
 depthBuffer: boolean;
 /**
- * Current boolean state of `stencilBuffer`.
+ * Stencil buffer stored by this object.
  */
 
 stencilBuffer: boolean;
@@ -2760,7 +2760,7 @@ dispose(): void; }
 export class Material extends EventDispatcher {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {MaterialParameters} [parameters] - Parameters supplied to the call.
+   * @param {MaterialParameters} [parameters] - Parameters used by this call.
    */
   constructor(parameters?: MaterialParameters);
   /**
@@ -2784,7 +2784,7 @@ export class Material extends EventDispatcher {
 
   visible: boolean;
   /**
-   * Current boolean state of `transparent`.
+   * Transparent stored by this object.
    */
 
   transparent: boolean;
@@ -2794,12 +2794,12 @@ export class Material extends EventDispatcher {
 
   opacity: number;
   /**
-   * Current boolean state of `depthTest`.
+   * Depth test stored by this object.
    */
 
   depthTest: boolean;
   /**
-   * Current boolean state of `depthWrite`.
+   * Depth write stored by this object.
    */
 
   depthWrite: boolean;
@@ -2814,7 +2814,7 @@ export class Material extends EventDispatcher {
 
   blending: number;
   /**
-   * Current boolean state of `vertexColors`.
+   * Vertex colors stored by this object.
    */
 
   vertexColors: boolean;
@@ -2830,7 +2830,7 @@ export class Material extends EventDispatcher {
   userData: JsonObject;
   /**
    * Sets the values represented by this Material.
-   * @param {MaterialParameters} values - Values supplied to the call.
+   * @param {MaterialParameters} values - Values used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setValues(values: MaterialParameters): this;
@@ -2861,7 +2861,7 @@ color: Color;
 
 map: Texture | null;
 /**
- * Current boolean state of `wireframe`.
+ * Wireframe stored by this object.
  */
 
 wireframe: boolean; }
@@ -2982,7 +2982,7 @@ color: Color;
 
 size: number;
 /**
- * Current boolean state of `sizeAttenuation`.
+ * Size attenuation stored by this object.
  */
 
 sizeAttenuation: boolean; }
@@ -3021,7 +3021,7 @@ export class PerspectiveCamera extends Camera {
 /**
  * Creates the native wrapper and prepares its resource bindings.
  * @param {number} [fov] - Vertical field of view in radians.
- * @param {number} [aspect] - Aspect supplied to the call.
+ * @param {number} [aspect] - Aspect used by this call.
  * @param {number} [near] - Near clipping-plane distance in world units.
  * @param {number} [far] - Far clipping-plane distance in world units.
  */
@@ -3063,10 +3063,10 @@ updateProjectionMatrix(): this; }
 export class OrthographicCamera extends Camera {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {number} [left] - Left supplied to the call.
- * @param {number} [right] - Right supplied to the call.
- * @param {number} [top] - Top supplied to the call.
- * @param {number} [bottom] - Bottom supplied to the call.
+ * @param {number} [left] - Left used by this call.
+ * @param {number} [right] - Right used by this call.
+ * @param {number} [top] - Top used by this call.
+ * @param {number} [bottom] - Bottom used by this call.
  * @param {number} [near] - Near clipping-plane distance in world units.
  * @param {number} [far] - Far clipping-plane distance in world units.
  */
@@ -3218,7 +3218,7 @@ decay: number; }
 export class Mesh extends Object3D {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {BufferGeometry} [geometry] - Geometry supplied to the call.
+   * @param {BufferGeometry} [geometry] - Geometry used by this call.
    * @param {Material} [material] - Material assigned to the renderable object.
    */
   constructor(geometry?: BufferGeometry, material?: Material);
@@ -3245,7 +3245,7 @@ export class Mesh extends Object3D {
 export class InstancedMesh extends Mesh {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {BufferGeometry} geometry - Geometry supplied to the call.
+   * @param {BufferGeometry} geometry - Geometry used by this call.
    * @param {Material} material - Material assigned to the renderable object.
    * @param {number} count - Number of represented items.
    */
@@ -3261,12 +3261,12 @@ export class InstancedMesh extends Mesh {
 
   count: number;
   /**
-   * Current boolean state of `instanceMatrix`.
+   * Instance matrix stored by this object.
    */
 
   instanceMatrix: { array: Float32Array; count: number; needsUpdate: boolean };
   /**
-   * Current boolean state of `instanceColor`.
+   * Instance color stored by this object.
    */
 
   instanceColor: { array: Float32Array; needsUpdate: boolean } | null;
@@ -3359,7 +3359,7 @@ skeleton: Skeleton;
 bindMode: string;
 /**
  * Bind using the native resources bound to the owning object.
- * @param {Skeleton} skeleton - Skeleton supplied to the call.
+ * @param {Skeleton} skeleton - Skeleton used by this call.
  * @param {Matrix4} [matrix] - Matrix in column-major order.
  * @returns {void} Completes without returning a value.
  */
@@ -3371,14 +3371,14 @@ bind(skeleton: Skeleton, matrix?: Matrix4): void; }
 export class LOD extends Object3D {
 /**
  * Adds the supplied input to this LOD.
- * @param {Object3D} object - Object supplied to the call.
- * @param {number} [distance] - Distance supplied to the call.
+ * @param {Object3D} object - Object used by this call.
+ * @param {number} [distance] - Distance used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 addLevel(object: Object3D, distance?: number): this;
 /**
  * Returns the object for distance represented by this LOD.
- * @param {number} distance - Distance supplied to the call.
+ * @param {number} distance - Distance used by this call.
  * @returns {Object3D | undefined}
  */
 getObjectForDistance(distance: number): Object3D | undefined;
@@ -3444,7 +3444,7 @@ export class Clock {
 
 elapsedTime: number;
 /**
- * Current boolean state of `running`.
+ * Running stored by this object.
  */
 
 running: boolean;
@@ -3460,12 +3460,12 @@ start(): void;
 stop(): void;
 /**
  * Returns the delta represented by this Clock.
- * @returns {number} Returns the numeric result in the unit documented by the member.
+ * @returns {number} Returns the scalar quantity computed by this call.
  */
 getDelta(): number;
 /**
  * Returns the elapsed time represented by this Clock.
- * @returns {number} Returns the numeric result in the unit documented by the member.
+ * @returns {number} Returns the scalar quantity computed by this call.
  */
 getElapsedTime(): number; }
 
@@ -3477,9 +3477,9 @@ export class KeyframeTrack {
 /**
  * Creates the native wrapper and prepares its resource bindings.
  * @param {string} name - Name used to identify this object in diagnostics.
- * @param {ArrayLike<number>} times - Times supplied to the call.
- * @param {ArrayLike<number>} values - Values supplied to the call.
- * @param {number} [interpolation] - Interpolation supplied to the call.
+ * @param {ArrayLike<number>} times - Times used by this call.
+ * @param {ArrayLike<number>} values - Values used by this call.
+ * @param {number} [interpolation] - Interpolation used by this call.
  */
 constructor(name: string, times: ArrayLike<number>, values: ArrayLike<number>, interpolation?: number);
 /**
@@ -3556,7 +3556,7 @@ export class AnimationClip {
 /**
  * Creates the native wrapper and prepares its resource bindings.
  * @param {string} [name] - Name used to identify this object in diagnostics.
- * @param {number} [duration] - Duration supplied to the call.
+ * @param {number} [duration] - Duration used by this call.
  * @param {KeyframeTrack[]} [tracks] - Ordered values supplied through `this parameter`.
  */
 constructor(name?: string, duration?: number, tracks?: KeyframeTrack[]);
@@ -3596,7 +3596,7 @@ export class AnimationAction {
 
 enabled: boolean;
 /**
- * Current boolean state of `paused`.
+ * Paused stored by this object.
  */
 
 paused: boolean;
@@ -3642,7 +3642,7 @@ reset(): this;
 pause(): this;
 /**
  * Sets the effective weight represented by this AnimationAction.
- * @param {number} weight - Weight supplied to the call.
+ * @param {number} weight - Weight used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 setEffectiveWeight(weight: number): this;
@@ -3659,7 +3659,7 @@ setEffectiveTimeScale(scale: number): this; }
 export class AnimationMixer extends EventDispatcher {
 /**
  * Creates the native wrapper and prepares its resource bindings.
- * @param {Object3D} root - Root supplied to the call.
+ * @param {Object3D} root - Root used by this call.
  */
 constructor(root: Object3D);
 /**
@@ -3669,9 +3669,9 @@ constructor(root: Object3D);
 time: number;
 /**
  * Clip action using the native resources bound to the owning object.
- * @param {AnimationClip} clip - Clip supplied to the call.
- * @param {Object3D} [root] - Root supplied to the call.
- * @param {number} [blendMode] - Blend mode supplied to the call.
+ * @param {AnimationClip} clip - Clip used by this call.
+ * @param {Object3D} [root] - Root used by this call.
+ * @param {number} [blendMode] - Blend mode used by this call.
  * @returns {AnimationAction}
  */
 clipAction(clip: AnimationClip, root?: Object3D, blendMode?: number): AnimationAction;
@@ -3761,7 +3761,7 @@ path: string;
 loadAsync<T = ArrayBuffer>(url: string, onProgress?: (event: ProgressEvent) => void): Promise<T>;
 /**
  * Sets the path represented by this Loader.
- * @param {string} path - Path supplied to the call.
+ * @param {string} path - Path used by this call.
  * @returns {this} Returns this instance for method chaining.
  */
 setPath(path: string): this;
@@ -3863,7 +3863,7 @@ label?: string }
 export class StorageBuffer {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {number | ArrayBuffer | ArrayBufferView | number[]} dataOrByteLength - Data or byte length supplied to the call.
+   * @param {number | ArrayBuffer | ArrayBufferView | number[]} dataOrByteLength - Data or byte length used by this call.
    * @param {StorageBufferOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(dataOrByteLength: number | ArrayBuffer | ArrayBufferView | number[], options?: StorageBufferOptions);
@@ -3917,7 +3917,7 @@ export class StorageBuffer {
    * Writes the supplied data and reports whether the update succeeded.
    * @param {ArrayBuffer | ArrayBufferView | number[]} data - Initial contents stored in the resource or object.
    * @param {number} [offsetBytes] - Byte offset from the start of the allocation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   write(data: ArrayBuffer | ArrayBufferView | number[], offsetBytes?: number): boolean;
   /**
@@ -3937,7 +3937,7 @@ export class StorageBuffer {
   asBufferAttribute(itemSize?: number, byteOffset?: number, byteStride?: number): BufferAttribute;
   /**
    * Releases native resources held by this StorageBuffer.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   dispose(): boolean;
 }
@@ -4202,16 +4202,16 @@ export class ComputePass {
   /**
    * Encodes this pass into the command stream through ComputePass.
    * @param {T} encoder - Command encoder receiving the recorded commands.
-   * @param {ComputePassOverrides} [overrides] - Overrides supplied to the call.
+   * @param {ComputePassOverrides} [overrides] - Overrides used by this call.
    * @returns {T}
    */
   record<T extends BinaryCommandEncoder | CommandEncoderLike>(encoder: T, overrides?: ComputePassOverrides): T;
   /**
    * Records the dispatch command through ComputePass.
-   * @param {NativeRenderer | BinaryCommandEncoder | CommandEncoderLike} rendererOrEncoder - Renderer or encoder supplied to the call.
+   * @param {NativeRenderer | BinaryCommandEncoder | CommandEncoderLike} rendererOrEncoder - Renderer or encoder used by this call.
    * @param {ArrayLike<number>} [workgroups] - Compute thread-group counts along X, Y, and Z.
-   * @param {ComputePassOverrides} [overrides] - Overrides supplied to the call.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @param {ComputePassOverrides} [overrides] - Overrides used by this call.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   dispatch(rendererOrEncoder: NativeRenderer | BinaryCommandEncoder | CommandEncoderLike, workgroups?: ArrayLike<number>, overrides?: ComputePassOverrides): boolean;
   /**
@@ -4258,7 +4258,7 @@ export interface RenderGraphPass {
 
   name?: string;
   /**
-   * Current boolean state of `pass`.
+   * Pass stored by this object.
    */
 
   pass?: { record?: RenderPassCallback; execute?: RenderPassCallback; isComputePass?: boolean; asyncCompute?: boolean };
@@ -4350,7 +4350,7 @@ export interface RenderGraphPassInspection {
 
   readonly enabled: boolean;
   /**
-   * Current boolean state of `executed`.
+   * Executed stored by this object.
    */
 
   readonly executed: boolean;
@@ -4472,7 +4472,7 @@ export interface RenderGraphInspection {
 
   readonly passes: readonly RenderGraphPassInspection[];
   /**
-   * Current boolean state of `lastRecorded`.
+   * Last recorded stored by this object.
    */
 
   readonly lastRecorded: readonly { id: string; name: string; kind: string; asyncCompute: boolean }[];
@@ -4513,7 +4513,7 @@ export interface RenderGraphDiagnosticSnapshot {
 
   readonly renderScale: number;
   /**
-   * Current boolean state of `gBufferActive`.
+   * G buffer active stored by this object.
    */
 
   readonly gBufferActive: boolean;
@@ -4544,7 +4544,7 @@ export interface RenderGraphDiagnosticSnapshot {
 
   readonly memory: Readonly<Record<string, number | null>>;
   /**
-   * Current boolean state of `vendor`.
+   * Vendor and adapter metadata reported by the GPU.
    */
 
   readonly vendor: {
@@ -4592,46 +4592,46 @@ export class RenderGraph {
   frame: number;
   /**
    * Adds the supplied input to this RenderGraph.
-   * @param {RenderGraphPass | RenderPassCallback} pass - Pass supplied to the call.
+   * @param {RenderGraphPass | RenderPassCallback} pass - Pass used by this call.
    * @returns {string} Returns the textual result produced by the operation.
    */
   addPass(pass: RenderGraphPass | RenderPassCallback): string;
   /**
    * Adds the supplied input to this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Reference supplied to the call.
-   * @param {RenderGraphPass | RenderPassCallback} pass - Pass supplied to the call.
+   * @param {string | RenderGraphPass} reference - Reference used by this call.
+   * @param {RenderGraphPass | RenderPassCallback} pass - Pass used by this call.
    * @returns {string} Returns the textual result produced by the operation.
    */
   insertPassBefore(reference: string | RenderGraphPass, pass: RenderGraphPass | RenderPassCallback): string;
   /**
    * Removes the identified item from this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Reference supplied to the call.
+   * @param {string | RenderGraphPass} reference - Reference used by this call.
    * @returns {RenderGraphPass}
    */
   removePass(reference: string | RenderGraphPass): RenderGraphPass;
   /**
    * Sets the pass enabled represented by this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Reference supplied to the call.
+   * @param {string | RenderGraphPass} reference - Reference used by this call.
    * @param {boolean} enabled - Whether the feature is active.
    * @returns {this} Returns this instance for method chaining.
    */
   setPassEnabled(reference: string | RenderGraphPass, enabled: boolean): this;
   /**
    * Sets the shading rate represented by this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Reference supplied to the call.
+   * @param {string | RenderGraphPass} reference - Reference used by this call.
    * @param {{ image: TextureResource; baseRate?: string; combiner?: string | number }} options - Native tuning and limit overrides applied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   setShadingRate(reference: string | RenderGraphPass, options: { image: TextureResource; baseRate?: string; combiner?: string | number }): this;
   /**
    * Releases or resets resources owned by this type.
-   * @param {string | RenderGraphPass} reference - Reference supplied to the call.
+   * @param {string | RenderGraphPass} reference - Reference used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   clearShadingRate(reference: string | RenderGraphPass): this;
   /**
    * Sets the pass dependencies represented by this RenderGraph.
-   * @param {RenderGraphPassReference} reference - Reference supplied to the call.
+   * @param {RenderGraphPassReference} reference - Reference used by this call.
    * @param {readonly RenderGraphPassReference[]} dependencies - Operations that must complete before this one.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -4681,7 +4681,7 @@ export class GpuResourceCache {
   info: { geometries: number; textures: number; buffers: number; pipelines: number };
   /**
    * Returns the geometry represented by this GpuResourceCache.
-   * @param {BufferGeometry | Mesh} owner - Owner supplied to the call.
+   * @param {BufferGeometry | Mesh} owner - Owner used by this call.
    * @returns {GeometryCacheRecord}
    */
   getGeometry(owner: BufferGeometry | Mesh): GeometryCacheRecord;
@@ -4694,26 +4694,26 @@ export class GpuResourceCache {
   /**
    * Returns the descriptor index represented by this GpuResourceCache.
    * @param {BufferResource | TextureResource} resource - Native GPU resource.
-   * @param {'srv' | 'uav'} [view] - View supplied to the call.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @param {'srv' | 'uav'} [view] - View used by this call.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getDescriptorIndex(resource: BufferResource | TextureResource, view?: 'srv' | 'uav'): number;
   /**
    * Returns the pipeline represented by this GpuResourceCache.
-   * @param {string} key - Key supplied to the call.
+   * @param {string} key - Key used by this call.
    * @returns {PipelineResource | null} Returns the PipelineResource value, or null when unavailable.
    */
   getPipeline(key: string): PipelineResource | null;
   /**
    * Sets the pipeline represented by this GpuResourceCache.
-   * @param {string} key - Key supplied to the call.
+   * @param {string} key - Key used by this call.
    * @param {PipelineResource} pipeline - Native pipeline GPU resource used by this operation.
    * @returns {PipelineResource}
    */
   setPipeline(key: string, pipeline: PipelineResource): PipelineResource;
   /**
    * Releases native resources held by this GpuResourceCache.
-   * @param {BufferGeometry | Mesh} owner - Owner supplied to the call.
+   * @param {BufferGeometry | Mesh} owner - Owner used by this call.
    * @returns {void} Completes without returning a value.
    */
   releaseGeometry(owner: BufferGeometry | Mesh): void;
@@ -4752,8 +4752,8 @@ constructor(device: NativeGpuDevice, cache: GpuResourceCache);
   ready(): CompiledBuiltinPipelines | null;
 /**
  * Packs reflected values into a GPU constant-buffer layout.
- * @param {UniformMap} values - Values supplied to the call.
- * @param {ShaderReflection} [reflection] - Reflection supplied to the call.
+ * @param {UniformMap} values - Values used by this call.
+ * @param {ShaderReflection} [reflection] - Reflection used by this call.
  * @returns {Uint8Array}
  */
   pack(values: UniformMap, reflection?: ShaderReflection): Uint8Array;
@@ -4768,7 +4768,7 @@ dispose(): void }
 
 export interface NativeRendererOptions {
   /**
-   * Current boolean state of `canvas`.
+   * Canvas stored by this object.
    */
 
   canvas?: HTMLCanvasElement | OffscreenCanvas | null;
@@ -4859,7 +4859,7 @@ export class NativeRenderer {
 
   gBuffer: GBufferTargets | null;
   /**
-   * Current boolean state of `gBufferEnabled`.
+   * G buffer enabled stored by this object.
    */
 
   gBufferEnabled: boolean;
@@ -4946,7 +4946,7 @@ export class NativeRenderer {
   /**
    * Sets the clear color represented by this NativeRenderer.
    * @param {number | string | Color} color - Color value used for rendering.
-   * @param {number} [alpha] - Alpha supplied to the call.
+   * @param {number} [alpha] - Alpha used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setClearColor(color: number | string | Color, alpha?: number): this;
@@ -4955,7 +4955,7 @@ export class NativeRenderer {
    * @param {Scene} scene - Root scene graph to render.
    * @param {Camera} camera - Camera supplying view and projection state.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
   /**
@@ -4989,7 +4989,7 @@ export class NativeRenderer {
   updateRayTracingScene(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   /**
    * Sets the animation loop represented by this NativeRenderer.
-   * @param {((time: number, frame: null) => void) | null} callback - Callback supplied to the call.
+   * @param {((time: number, frame: null) => void) | null} callback - Callback used by this call.
    * @returns {void} Completes without returning a value.
    */
   setAnimationLoop(callback: ((time: number, frame: null) => void) | null): void;
@@ -5138,14 +5138,14 @@ export class MeshletAsset {
   srvIndices: Partial<Record<'vertexData' | 'vertexIndices' | 'triangles' | 'triangleIndices' | 'meshlets', number>>;
   /**
    * From geometry using the native resources bound to the owning object.
-   * @param {BufferGeometry} geometry - Geometry supplied to the call.
+   * @param {BufferGeometry} geometry - Geometry used by this call.
    * @param {MeshletAssetOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {MeshletAsset}
    */
   static fromGeometry(geometry: BufferGeometry, options?: MeshletAssetOptions): MeshletAsset;
   /**
    * From packed using the native resources bound to the owning object.
-   * @param {PackedMeshletBuffers} packed - Packed supplied to the call.
+   * @param {PackedMeshletBuffers} packed - Packed used by this call.
    * @returns {MeshletAsset}
    */
   static fromPacked(packed: PackedMeshletBuffers): MeshletAsset;
@@ -5198,7 +5198,7 @@ export class MeshletMesh extends Object3D {
 
   frustumCulled: boolean;
   /**
-   * Current boolean state of `coneCulling`.
+   * Cone culling stored by this object.
    */
 
   coneCulling: boolean;
@@ -5228,7 +5228,7 @@ export class MeshletMesh extends Object3D {
   resetStatistics(device?: NativeGpuDevice): this;
   /**
    * Traces a ray through the world and returns the nearest hit.
-   * @param {Vector3} origin - Origin supplied to the call.
+   * @param {Vector3} origin - Origin used by this call.
    * @param {Vector3} direction - Normalized direction in world coordinates.
    * @param {number} [near] - Near clipping-plane distance in world units.
    * @param {number} [far] - Far clipping-plane distance in world units.
@@ -5293,7 +5293,7 @@ export class AccelerationStructureManager {
   /**
    * Returns the instance for AccelerationStructureManager.
    * @param {Scene} scene - Root scene graph to render.
-   * @param {number} instanceId - Instance id supplied to the call.
+   * @param {number} instanceId - Instance id used by this call.
    * @returns {{ object: Mesh | MeshletMesh; instanceIndex: number } | null} Returns the { object: Mesh | MeshletMesh; instanceIndex: number } value, or null when unavailable.
    */
   resolveInstance(scene: Scene, instanceId: number): { object: Mesh | MeshletMesh; instanceIndex: number } | null;
@@ -5457,7 +5457,7 @@ export class RayTracingPass {
 export class RayTracingBlitPass {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {RayTracingPass} tracingPass - Tracing pass supplied to the call.
+   * @param {RayTracingPass} tracingPass - Tracing pass used by this call.
    * @param {TextureResource} frameTarget - Native frame target GPU resource used by this operation.
    * @param {{ id?: string; name?: string; targetWidth?: number; targetHeight?: number; margin?: number; }} [options] - Native tuning and limit overrides applied to the call.
    */
@@ -5608,7 +5608,7 @@ export class GpuRaycaster {
   }>;
   /**
    * Sets the value represented by GpuRaycaster.
-   * @param {Vector3} origin - Origin supplied to the call.
+   * @param {Vector3} origin - Origin used by this call.
    * @param {Vector3} direction - Normalized direction in world coordinates.
    * @returns {this} Returns this instance for method chaining.
    */

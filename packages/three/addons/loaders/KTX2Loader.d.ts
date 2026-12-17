@@ -32,7 +32,7 @@ export class KTX2Loader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the transcoder path represented by this KTX2Loader.
-   * @param {string} [path] - Path supplied to the call.
+   * @param {string} [path] - Path used by this call.
    * @returns {never}
    */
   setTranscoderPath(path?: string): never;

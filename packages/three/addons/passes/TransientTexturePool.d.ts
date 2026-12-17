@@ -98,7 +98,7 @@ export class TransientTexturePool {
   register(name: string, descriptor?: TransientTextureDescriptor): TextureResource;
   /**
    * Resolves a resource reference to the owned resource in TransientTexturePool.
-   * @param {string | TextureResource} handle - Handle supplied to the call.
+   * @param {string | TextureResource} handle - Handle used by this call.
    * @returns {TextureResource}
    */
   resolve(handle: string | TextureResource): TextureResource;
@@ -111,14 +111,14 @@ export class TransientTexturePool {
   /**
    * Acquires a resource from the owning pool.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Handle supplied to the call.
+   * @param {string | TextureResource} handle - Handle used by this call.
    * @returns {TextureResource}
    */
   acquire(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;
   /**
    * Releases native resources held by this TransientTexturePool.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Handle supplied to the call.
+   * @param {string | TextureResource} handle - Handle used by this call.
    * @returns {TextureResource}
    */
   release(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;

@@ -21,7 +21,7 @@ export interface GLTFLoaderOptions {
 
   ktx2Loader?: KTX2Loader;
   /**
-   * Current boolean state of `useMeshlets`.
+   * Use meshlets stored by this object.
    */
 
   useMeshlets?: boolean;
@@ -115,7 +115,7 @@ export class GLTFLoader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the ktx2 loader represented by this GLTFLoader.
-   * @param {KTX2Loader} loader - Loader supplied to the call.
+   * @param {KTX2Loader} loader - Loader used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setKTX2Loader(loader: KTX2Loader): this;
@@ -133,8 +133,8 @@ export class GLTFLoader {
   loadAsync(url: string): Promise<GLTFResult>;
   /**
    * Parses the supplied document and resolves the GLTFLoader result.
-   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Input supplied to the call.
-   * @param {string} [path] - Path supplied to the call.
+   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Input used by this call.
+   * @param {string} [path] - Path used by this call.
    * @returns {Promise<GLTFResult>}
    */
   parseAsync(input: ArrayBuffer | ArrayBufferView | GltfDocument, path?: string): Promise<GLTFResult>;

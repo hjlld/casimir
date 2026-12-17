@@ -36,7 +36,7 @@ export interface PathTracingPassOptions {
 
   fireflyClamp?: number;
   /**
-   * Current boolean state of `toneMap`.
+   * Tone map stored by this object.
    */
 
   toneMap?: boolean;
@@ -56,7 +56,7 @@ export interface PathTracingPassOptions {
 
   output?: TextureResource;
   /**
-   * Current boolean state of `takeover`.
+   * Takeover stored by this object.
    */
 
   takeover?: boolean;
@@ -112,7 +112,7 @@ export declare class PathTracingPass {
 
   samplesPerFrame: number;
   /**
-   * Current boolean state of `takeover`.
+   * Takeover stored by this object.
    */
 
   takeover: boolean;

@@ -42,7 +42,7 @@ export interface ATrousDenoisePassOptions {
 
   bias?: number;
   /**
-   * Current boolean state of `compose`.
+   * Compose stored by this object.
    */
 
   compose?: boolean;
@@ -128,7 +128,7 @@ export declare class ATrousDenoisePass {
 
   reflectionPass: RTPass | null;
   /**
-   * Current boolean state of `compose`.
+   * Compose stored by this object.
    */
 
   compose: boolean;

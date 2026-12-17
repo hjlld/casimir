@@ -104,7 +104,7 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 
   security?: Partial<ShaderSecurityOptions>;
   /**
-   * Current boolean state of `waitForCompile`.
+   * Wait for compile stored by this object.
    */
 
   waitForCompile?: boolean;
@@ -116,7 +116,7 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 
 export interface ShaderCompatDiagnostic {
   /**
-   * Current boolean state of `ok`.
+   * Ok stored by this object.
    */
 
   readonly ok: boolean;
@@ -146,7 +146,7 @@ export interface ShaderCompatDiagnostic {
 
   readonly backendUsed: string;
   /**
-   * Current boolean state of `cacheHit`.
+   * Cache hit stored by this object.
    */
 
   readonly cacheHit: boolean;
@@ -180,7 +180,7 @@ export interface ShaderCompatDiagnostic {
 
 export interface TranspileShaderResult {
   /**
-   * Current boolean state of `ok`.
+   * Ok stored by this object.
    */
 
   readonly ok: boolean;
@@ -261,7 +261,7 @@ export class GLSLCompat {
   clearCache(): this;
   /**
    * Transpile shader using the native resources bound to the owning object.
-   * @param {TranspileShaderRequest} request - Request supplied to the call.
+   * @param {TranspileShaderRequest} request - Request used by this call.
    * @returns {Promise<TranspileShaderResult>}
    */
   transpileShader(request: TranspileShaderRequest): Promise<TranspileShaderResult>;

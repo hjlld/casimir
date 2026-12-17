@@ -1,78 +1,332 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Async Wavefield</title>
-<style>
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090b12;color:#dce7ef;font:12px "JetBrains Mono",Consolas,monospace}
-canvas{display:block;width:100%;height:100%;background:#090b12}
-#badge{position:fixed;left:14px;top:14px;padding:8px 10px;border:1px solid #2c3545;background:#090b12cc;pointer-events:none}
-#state{color:#7de3ee}#error{display:none;position:fixed;inset:0;place-items:center;text-align:center;padding:24px;background:#090b12}
-</style></head><body>
-<canvas id="canvas" aria-label="Async Wavefield"></canvas>
-<output id="badge"><strong>Async Wavefield</strong><br><span id="state">initializing</span></output>
-<div id="error" role="alert"></div>
-<script type="importmap">{"imports":{"@casimir-gpu/gpu":"../packages/gpu/index.mjs","@casimir-gpu/gpu/binary-command-encoder":"../packages/gpu/binary-command-encoder.mjs","@casimir-gpu/gpu/cbuffer-packer":"../packages/gpu/cbuffer-packer.mjs"}}</script>
-<script type="module">
-import { requestNativeDevice, BufferUsage, TextureUsage, VertexFormat } from '@casimir-gpu/gpu';
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Async Wavefield</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #090b12;
+        color: #dce7ef;
+        font:
+          12px "JetBrains Mono",
+          Consolas,
+          monospace;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: #090b12;
+      }
+      #badge {
+        position: fixed;
+        left: 14px;
+        top: 14px;
+        padding: 8px 10px;
+        border: 1px solid #2c3545;
+        background: #090b12cc;
+        pointer-events: none;
+      }
+      #state {
+        color: #7de3ee;
+      }
+      #error {
+        display: none;
+        position: fixed;
+        inset: 0;
+        place-items: center;
+        text-align: center;
+        padding: 24px;
+        background: #090b12;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" aria-label="Async Wavefield"></canvas>
+    <output id="badge"
+      ><strong>Async Wavefield</strong><br /><span id="state"
+        >initializing</span
+      ></output
+    >
+    <div id="error" role="alert"></div>
+    <script type="importmap">
+      {
+        "imports": {
+          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+        }
+      }
+    </script>
+    <script type="module">
+      import {
+        requestNativeDevice,
+        BufferUsage,
+        TextureUsage,
+        VertexFormat,
+      } from "@casimir-gpu/gpu";
 
-const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('canvas'));
-const state = /** @type {HTMLElement} */ (document.getElementById('state'));
-const failure = /** @type {HTMLElement} */ (document.getElementById('error'));
-const example = { ready: false, frames: 0, backend: 'unavailable', errorSeq: 0, lastError: '', metrics: { phase: 0, primitives: 12, videoFrames: 0 } };
-Object.assign(window, { __casimirExample: example });
-/** @param {string} message */
-const report = (message) => { state.textContent = message; failure.style.display = 'grid'; failure.textContent = message; };
-const device = requestNativeDevice({ canvas });
-if (!device.isNative) { report('Native D3D12 device unavailable. Open this file in Casimir Browser.'); } else {
-  /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-  const resources = [];
-  let raf = 0;
-  let disposed = false;
-  /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-  const keep = (resource) => { resources.push(resource); return resource; };
-  try {
-    const vertices = keep(device.createBuffer({ sizeBytes:8*7, usage:BufferUsage.VERTEX,
-      data:new Float32Array([-0.82,-0.68, 0.82,-0.68, 0,-0.68, 0,0.82, -0.19,-0.68, 0.19,-0.68, 0,-0.22]), label:'Async Wavefield vertices' }));
-    const indices = keep(device.createBuffer({ sizeBytes:72, usage:BufferUsage.INDEX,
-      data:new Uint32Array([0,1,2, 0,2,3, 1,2,4, 2,5,4, 2,3,6, 2,6,5]), label:'Async Wavefield indices' }));
-    const vertexShader = keep(device.createShaderModule({ stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
-      source: `cbuffer Params : register(b0) { float scale; float3 tintColor; };
-        struct VIn { float2 position : POSITION; };
-        float4 VSMain(VIn input) : SV_POSITION { return float4(input.position*scale,0.5,1); }` }));
-    const pixelShader = keep(device.createShaderModule({ stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
-      source: `cbuffer Params : register(b0) { float scale; float3 tintColor; };
-        float4 PSMain(float4 p : SV_POSITION) : SV_TARGET { return float4(tintColor,1); }` }));
-    await device.waitForShader(vertexShader); await device.waitForShader(pixelShader);
-    const nativeOptions = /** @type {Record<string, number>} */ ({
-      cullMode:0, depthTest:0, depthWrite:0, blendMode:0, colorFormat:0, depthFormat:0xffffffff, topology:0
-    });
-    const pipeline = keep(device.createGraphicsPipeline(Object.assign({ vertexShader, fragmentShader: pixelShader,
-      inputStreams:[{ semanticName:'POSITION', format:VertexFormat.FLOAT2, alignedByteOffset:0, stride:8 }] }, nativeOptions)));
-    const color = keep(device.createTexture({ width:960, height:600, format:'rgba8unorm', usage:TextureUsage.RENDER_ATTACHMENT|TextureUsage.SAMPLED|TextureUsage.STORAGE, label:'Async Wavefield target' }));
-    const frameWords = new Float32Array(64); frameWords[0] = .8; frameWords[4] = 1; frameWords[5] = .35; frameWords[6] = .12;
-    const frameData = keep(device.createBuffer({ sizeBytes:256, usage:BufferUsage.STORAGE|BufferUsage.COPY_DST, data:frameWords, label:'Async Wavefield frame data' }));
-    device.writeBuffer(frameData, 0, frameWords);
-    for (let warmup = 0; warmup < 4; warmup++) await new Promise((resolve) => requestAnimationFrame(resolve));
-    /** @param {number} time */
-    const draw = (time) => {
-      const submitted = device.createCommandEncoder().beginRenderPass({
-        colors:[{ texture:color, loadOp:'clear', clear:[.008,.01,.018,1] }]
-      }).setViewportScissor({ x:0,y:0,width:960,height:600,scissorLeft:0,scissorTop:0,scissorRight:960,scissorBottom:600 })
-        .drawIndexed({ pipeline, vertexBuffers:[{buffer:vertices,stride:8}], indexBuffer:indices, indexFormat:'uint32', indexCount:18, instanceCount:1, cbvHandles:[frameData], cbvOffsets:[0] })
-        .endRenderPass().compositeToCanvas({ source:color, mode:'replace' }).submit(true);
-      if (!submitted) throw new Error('Native command submission was rejected');
-      return submitted;
-    };
-    /** @param {number} time */
-    const frame = (time) => {
-      if (disposed) return; try { if (draw(time * .001)) example.frames++;
-        const lastError = device.getLastError(); example.backend = String(device.backend); example.errorSeq = lastError.seq; example.lastError = lastError.message; example.metrics.phase = time * .001;
-        example.metrics.videoFrames = example.backend.includes('d3d12') && example.frames > 0 ? example.frames : 0;
-        example.ready = example.frames >= 1; state.textContent = example.backend + ' / frames ' + example.frames + ' / error seq ' + example.errorSeq;
-        raf = requestAnimationFrame(frame); } catch (error) { report(error instanceof Error ? error.message : String(error)); }
-    };
-    const dispose = () => { disposed = true; cancelAnimationFrame(raf); for (const resource of resources.reverse()) resource.destroy(); device.reset(); };
-    addEventListener('pagehide', dispose, { once:true }); addEventListener('beforeunload', dispose, { once:true });
-    raf = requestAnimationFrame(frame);
-  } catch (error) { report(error instanceof Error ? error.message : String(error)); for (const resource of resources.reverse()) resource.destroy(); }
-}
-</script></body></html>
+      const canvas = /** @type {HTMLCanvasElement} */ (
+        document.getElementById("canvas")
+      );
+      const state = /** @type {HTMLElement} */ (
+        document.getElementById("state")
+      );
+      const failure = /** @type {HTMLElement} */ (
+        document.getElementById("error")
+      );
+      const example = {
+        ready: false,
+        frames: 0,
+        backend: "unavailable",
+        errorSeq: 0,
+        lastError: "",
+        metrics: { phase: 0, primitives: 12, videoFrames: 0 },
+      };
+      Object.assign(window, { __casimirExample: example });
+      /** @param {string} message */
+      const report = (message) => {
+        state.textContent = message;
+        failure.style.display = "grid";
+        failure.textContent = message;
+      };
+      const device = requestNativeDevice({ canvas });
+      if (!device.isNative) {
+        report(
+          "Native D3D12 device unavailable. Open this file in Casimir Browser.",
+        );
+      } else {
+        const ratio = Math.max(1, Number(globalThis.devicePixelRatio) || 1);
+        const width = Math.max(
+          64,
+          Math.floor(
+            (canvas.clientWidth || globalThis.innerWidth || 960) * ratio,
+          ),
+        );
+        const height = Math.max(
+          64,
+          Math.floor(
+            (canvas.clientHeight || globalThis.innerHeight || 600) * ratio,
+          ),
+        );
+        canvas.width = width;
+        canvas.height = height;
+        device.setTargetCanvasSize(width, height);
+        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+        const resources = [];
+        let raf = 0;
+        let disposed = false;
+        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+        const keep = (resource) => {
+          resources.push(resource);
+          return resource;
+        };
+        try {
+          const vertices = keep(
+            device.createBuffer({
+              sizeBytes: 8 * 7,
+              usage: BufferUsage.VERTEX,
+              data: new Float32Array([
+                -0.82, -0.68, 0.82, -0.68, 0, -0.68, 0, 0.82, -0.19, -0.68,
+                0.19, -0.68, 0, -0.22,
+              ]),
+              label: "Async Wavefield vertices",
+            }),
+          );
+          const indices = keep(
+            device.createBuffer({
+              sizeBytes: 72,
+              usage: BufferUsage.INDEX,
+              data: new Uint32Array([
+                0, 1, 2, 0, 2, 3, 1, 2, 4, 2, 5, 4, 2, 3, 6, 2, 6, 5,
+              ]),
+              label: "Async Wavefield indices",
+            }),
+          );
+          const vertexShader = keep(
+            device.createShaderModule({
+              stage: "vertex",
+              entryPoint: "VSMain",
+              target: "vs_6_6",
+              source: `struct VIn { float2 position : POSITION; };
+        float4 VSMain(VIn input) : SV_POSITION { return float4(input.position,0,1); }`,
+            }),
+          );
+          const pixelShader = keep(
+            device.createShaderModule({
+              stage: "fragment",
+              entryPoint: "PSMain",
+              target: "ps_6_6",
+              source: `cbuffer Frame : register(b0) { float time; float variant; float2 padding; };
+        float2 fold(float2 p) { return abs(frac(p * .5) * 2 - 1); }
+        float4 PSMain(float4 p : SV_POSITION) : SV_TARGET {
+          float2 uv = p.xy * float2(1.0/900.0, 1.0/600.0);
+          float t = time * .35 + 6;
+          float band = abs(sin((uv.x + uv.y * .7) * (6 + 6) + t * 2));
+          float grid = abs(sin(uv.x * (34 + 6 * 3))) *
+            abs(sin(uv.y * (31 + 6 * 2)));
+          float ripple = abs(sin(length(uv - .5) * 70 - t * 4));
+          float lanes = pow(abs(sin((uv.x * variant + uv.y) * 55 + t)), 8);
+          float3 color = lerp(float3(.04,.78,.92), float3(1,.47,.12), band) +
+            float3(.22,.08,.35) * grid;
+          if (6 == 1) color = lerp(float3(.95,.25,.16), float3(.1,.7,.9), fold(uv*4).y);
+          if (6 == 2) color = lerp(float3(.2,.9,.5), float3(1,.75,.2), pow(grid,.35));
+          if (6 == 3) color = lerp(float3(.98,.28,.42), float3(.18,.78,.95), floor(uv.x*4)/3);
+          if (6 == 4) color = lerp(float3(.02,.06,.35), float3(.2,1.2,.9), ripple*ripple);
+          if (6 == 5) color = lerp(float3(.12,.05,.3), float3(.2,.9,1), ripple) + lanes*.6;
+          if (6 == 6) color = lerp(float3(.98,.75,.15), float3(.08,.32,.9), fold(uv*18).x);
+          if (6 == 7) { float shadow = smoothstep(.05,.8,abs(uv.x-.5)+band*.35); color *= shadow*.75+.2; color += float3(.4,.2,.08)*shadow; }
+          if (6 == 8) color = lerp(float3(.9,.2,.25), float3(.2,.9,.35), step(.5,grid)) * (.35+ripple*.65);
+          if (6 == 9) color = lerp(float3(.08,.3,.56), float3(.9,.55,.18), grid) * (.5+lanes*.5);
+          return float4(color,1);
+        }`,
+            }),
+          );
+          await device.waitForShader(vertexShader);
+          await device.waitForShader(pixelShader);
+          const nativeOptions = /** @type {Record<string, number>} */ ({
+            cullMode: 0,
+            depthTest: 0,
+            depthWrite: 0,
+            blendMode: 0,
+            colorFormat: 0,
+            depthFormat: 0xffffffff,
+            topology: 0,
+          });
+          const pipeline = keep(
+            device.createGraphicsPipeline(
+              Object.assign(
+                {
+                  vertexShader,
+                  fragmentShader: pixelShader,
+                  inputStreams: [
+                    {
+                      semanticName: "POSITION",
+                      format: VertexFormat.FLOAT2,
+                      alignedByteOffset: 0,
+                      stride: 8,
+                    },
+                  ],
+                },
+                nativeOptions,
+              ),
+            ),
+          );
+          const color = keep(
+            device.createTexture({
+              width: width,
+              height: height,
+              format: "rgba8unorm",
+              usage:
+                TextureUsage.RENDER_ATTACHMENT |
+                TextureUsage.SAMPLED |
+                TextureUsage.STORAGE,
+              label: "Async Wavefield target",
+            }),
+          );
+          const frameWords = new Float32Array(64);
+          frameWords[0] = 0;
+          frameWords[1] = 6;
+          const frameData = keep(
+            device.createBuffer({
+              sizeBytes: 256,
+              usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+              data: frameWords,
+              label: "Async Wavefield frame data",
+            }),
+          );
+          device.writeBuffer(frameData, 0, frameWords);
+          for (let warmup = 0; warmup < 4; warmup++)
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          /** @param {number} time */
+          const draw = (time) => {
+            frameWords[0] = time;
+            frameWords[1] = 6;
+            device.writeBuffer(frameData, 0, frameWords);
+            const submitted = device
+              .createCommandEncoder()
+              .beginRenderPass({
+                colors: [
+                  {
+                    texture: color,
+                    loadOp: "clear",
+                    clear: [0.008, 0.01, 0.018, 1],
+                  },
+                ],
+              })
+              .setViewportScissor({
+                x: 0,
+                y: 0,
+                width: width,
+                height: height,
+                scissorLeft: 0,
+                scissorTop: 0,
+                scissorRight: width,
+                scissorBottom: height,
+              })
+              .drawIndexed({
+                pipeline,
+                vertexBuffers: [{ buffer: vertices, stride: 8 }],
+                indexBuffer: indices,
+                indexFormat: "uint32",
+                indexCount: 18,
+                instanceCount: 1,
+                cbvHandles: [frameData],
+                cbvOffsets: [0],
+              })
+              .endRenderPass()
+              .compositeToCanvas({ source: color, mode: "replace" })
+              .submit(true);
+            if (!submitted)
+              throw new Error("Native command submission was rejected");
+            return submitted;
+          };
+          /** @param {number} time */
+          const frame = (time) => {
+            if (disposed) return;
+            try {
+              if (draw(time * 0.001)) example.frames++;
+              const lastError = device.getLastError();
+              example.backend = String(device.backend);
+              example.errorSeq = lastError.seq;
+              example.lastError = lastError.message;
+              example.metrics.phase = time * 0.001;
+              example.metrics.videoFrames =
+                example.backend.includes("d3d12") && example.frames > 0
+                  ? example.frames
+                  : 0;
+              example.ready = example.frames >= 1;
+              state.textContent =
+                example.backend +
+                " / frames " +
+                example.frames +
+                " / error seq " +
+                example.errorSeq;
+              raf = requestAnimationFrame(frame);
+            } catch (error) {
+              report(error instanceof Error ? error.message : String(error));
+            }
+          };
+          const dispose = () => {
+            disposed = true;
+            cancelAnimationFrame(raf);
+            for (const resource of resources.reverse()) resource.destroy();
+            device.reset();
+          };
+          addEventListener("pagehide", dispose, { once: true });
+          addEventListener("beforeunload", dispose, { once: true });
+          raf = requestAnimationFrame(frame);
+        } catch (error) {
+          report(error instanceof Error ? error.message : String(error));
+          for (const resource of resources.reverse()) resource.destroy();
+        }
+      }
+    </script>
+  </body>
+</html>

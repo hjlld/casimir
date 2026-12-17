@@ -358,7 +358,7 @@ export class PhysicsWorld {
 
   readonly bodies: readonly PhysicsBodyEntry[];
   /**
-   * Current boolean state of `disposed`.
+   * Disposed stored by this object.
    */
 
   readonly disposed: boolean;
@@ -381,8 +381,8 @@ export class PhysicsWorld {
   addBody(object3d: Object3D, options?: PhysicsBodyOptions): PhysicsBodyEntry;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {PhysicsBodyEntry | BodyHandle} entry - Entry supplied to the call.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @param {PhysicsBodyEntry | BodyHandle} entry - Entry used by this call.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   removeBody(entry: PhysicsBodyEntry | BodyHandle): boolean;
   /**
@@ -393,8 +393,8 @@ export class PhysicsWorld {
   addConstraint(description: PhysicsConstraintOptions): ConstraintHandle;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {ConstraintHandle | number} handle - Handle supplied to the call.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @param {ConstraintHandle | number} handle - Handle used by this call.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   removeConstraint(handle: ConstraintHandle | number): boolean;
   /**
@@ -406,9 +406,9 @@ export class PhysicsWorld {
   createCharacter(object3d: Object3D, description?: PhysicsCharacterOptions): CharacterHandle;
   /**
    * Updates the character state of this PhysicsWorld.
-   * @param {CharacterHandle | number} handle - Handle supplied to the call.
+   * @param {CharacterHandle | number} handle - Handle used by this call.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {Vec3} [velocity] - Velocity supplied to the call.
+   * @param {Vec3} [velocity] - Velocity used by this call.
    * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(
@@ -422,7 +422,7 @@ export class PhysicsWorld {
   onContact(callback: (event: PhysicsContactEvent) => void): () => boolean;
   /**
    * Computes raycast results for PhysicsWorld.
-   * @param {Vec3} origin - Origin supplied to the call.
+   * @param {Vec3} origin - Origin used by this call.
    * @param {Vec3} direction - Normalized direction in world coordinates.
    * @param {number} [maxDistance] - max distance bound used by this operation.
    * @returns {PhysicsRaycastHit | null} Returns the PhysicsRaycastHit value, or null when unavailable.
@@ -431,7 +431,7 @@ export class PhysicsWorld {
   /**
    * Updates  on PhysicsWorld.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {number} [collisionSteps] - Collision steps supplied to the call.
+   * @param {number} [collisionSteps] - Collision steps used by this call.
    * @returns {{ syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; }}
    */
   step(deltaSeconds: number, collisionSteps?: number): {

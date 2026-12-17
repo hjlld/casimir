@@ -20,9 +20,9 @@ export class UnsupportedBackendError extends Error {
   readonly backend: string;
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {string} feature - Feature supplied to the call.
+   * @param {string} feature - Feature used by this call.
    * @param {string} [backend] - Native backend requested for shader compilation or execution.
-   * @param {string} [expected] - Expected supplied to the call.
+   * @param {string} [expected] - Expected used by this call.
    */
   constructor(feature: string, backend?: string, expected?: string);
 }
@@ -48,8 +48,8 @@ export class UnsupportedCapabilityError extends Error {
   readonly reason: string;
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {string} feature - Feature supplied to the call.
-   * @param {string} [reason] - Reason supplied to the call.
+   * @param {string} feature - Feature used by this call.
+   * @param {string} [reason] - Reason used by this call.
    */
   constructor(feature: string, reason?: string);
 }
@@ -75,8 +75,8 @@ export class MissingGuideBufferError extends Error {
   readonly missing: string[];
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {string} feature - Feature supplied to the call.
-   * @param {string[]} [missing] - Missing supplied to the call.
+   * @param {string} feature - Feature used by this call.
+   * @param {string[]} [missing] - Missing used by this call.
    */
   constructor(feature: string, missing?: string[]);
 }

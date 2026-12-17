@@ -78,6 +78,8 @@ const parameter = (name) => {
 const property = (name) => {
   const fixed = {
     accelerationStructures: 'Top-level and bottom-level acceleration structures owned by the scene.',
+    canvasColor: 'Reserved handle for the default canvas color target.',
+    canvasDepth: 'Reserved handle for the default canvas depth target.',
     aoPass: 'Ambient-occlusion pass attached to the render stack.',
     asset: 'Loaded asset and its native resource state.',
     audioTrack: 'Audio stream mixed into the exported recording.',
@@ -218,6 +220,12 @@ for (const file of files) {
   text = text.replace(/Configuration values for this operation\./g, 'Options controlling this operation.');
   text = text.replace(/Options controlling this operation\./g, 'Native tuning and limit overrides applied to the call.');
   text = text.replace(/ accepted by this operation\./g, ' supplied to the call.');
+  text = text.replace(/Current boolean state of `([^`]+)`\./g, (_, name) => property(name));
+  text = text.replace(/ supplied to the call\./g, ' used by this call.');
+  text = text.replace(/Returns the numeric result in the unit documented by the member\./g, 'Returns the scalar quantity computed by this call.');
+  text = text.replace(/Reports whether the condition or operation succeeded\./g, 'Returns true when the native operation accepts the request.');
+  text = text.replace(/Returns the ([a-z][a-z ]+) represented by this NativeGpuDevice\./g, (_, noun) => `Returns ${noun} for this device.`);
+  text = text.replace(/ represented by this NativeGpuDevice/g, ' for this device');
   await writeFile(file, text, 'utf8');
 }
 process.stdout.write(`Updated declaration documentation in ${files.length} files.\n`);

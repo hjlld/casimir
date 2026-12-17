@@ -60,7 +60,7 @@ export class Reflex {
   /**
    * Mode value using the native resources bound to the owning object.
    * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   static modeValue(mode: ReflexMode | 0 | 1 | 2): number;
   /**

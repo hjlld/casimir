@@ -9,12 +9,12 @@ export interface OfflineExportUiOptions {
 
   title?: string;
   /**
-   * Current boolean state of `showOverlay`.
+   * Show overlay stored by this object.
    */
 
   showOverlay?: boolean;
   /**
-   * Current boolean state of `pauseAnimationFrames`.
+   * Pause animation frames stored by this object.
    */
 
   pauseAnimationFrames?: boolean;
@@ -79,13 +79,13 @@ export class OfflineExportUi {
   readonly rafCallbacksSuppressed: number;
   /**
    * Opens the stream and prepares its native resource for use.
-   * @param {string} [message] - Message supplied to the call.
+   * @param {string} [message] - Message used by this call.
    * @returns {void} Completes without returning a value.
    */
   open(message?: string): void;
   /**
    * Updates the  state of this OfflineExportUi.
-   * @param {OfflineExportProgress} [progress] - Progress supplied to the call.
+   * @param {OfflineExportProgress} [progress] - Progress used by this call.
    * @returns {void} Completes without returning a value.
    */
   update(progress?: OfflineExportProgress): void;

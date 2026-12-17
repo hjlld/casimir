@@ -97,7 +97,7 @@ export interface PhysicsCapabilities {
 
   readonly deterministic: boolean;
   /**
-   * Current boolean state of `avx2`.
+   * Avx2 stored by this object.
    */
 
   readonly avx2: boolean;
@@ -600,7 +600,7 @@ export class JoltWorld {
   createShape(descriptor: ShapeDescriptor): ShapeHandle;
   /**
    * Releases native resources held by this JoltWorld.
-   * @param {HandleId<ShapeId>} shape - Shape supplied to the call.
+   * @param {HandleId<ShapeId>} shape - Shape used by this call.
    * @returns {void} Completes without returning a value.
    */
   destroyShape(shape: HandleId<ShapeId>): void;
@@ -612,13 +612,13 @@ export class JoltWorld {
   createBody(descriptor: BodyDescriptor): BodyHandle;
   /**
    * Removes the identified item from this JoltWorld.
-   * @param {HandleId<BodyId>} body - Body supplied to the call.
+   * @param {HandleId<BodyId>} body - Body used by this call.
    * @returns {void} Completes without returning a value.
    */
   removeBody(body: HandleId<BodyId>): void;
   /**
    * Sets the body transform represented by this JoltWorld.
-   * @param {HandleId<BodyId>} body - Body supplied to the call.
+   * @param {HandleId<BodyId>} body - Body used by this call.
    * @param {Vec3} position - Position vector in the coordinate space documented by the owner.
    * @param {Quat} rotation - Rotation represented in the convention documented by the owner.
    * @param {boolean} [activate] - Whether activate is enabled for this operation.
@@ -627,36 +627,36 @@ export class JoltWorld {
   setBodyTransform(body: HandleId<BodyId>, position: Vec3, rotation: Quat, activate?: boolean): void;
   /**
    * Sets the body velocity represented by this JoltWorld.
-   * @param {HandleId<BodyId>} body - Body supplied to the call.
-   * @param {Vec3} linearVelocity - Linear velocity supplied to the call.
-   * @param {Vec3} angularVelocity - Angular velocity supplied to the call.
+   * @param {HandleId<BodyId>} body - Body used by this call.
+   * @param {Vec3} linearVelocity - Linear velocity used by this call.
+   * @param {Vec3} angularVelocity - Angular velocity used by this call.
    * @returns {void} Completes without returning a value.
    */
   setBodyVelocity(body: HandleId<BodyId>, linearVelocity: Vec3, angularVelocity: Vec3): void;
   /**
    * Applies impulse to the values held by JoltWorld.
-   * @param {HandleId<BodyId>} body - Body supplied to the call.
-   * @param {Vec3} impulse - Impulse supplied to the call.
-   * @param {Vec3 | null} [worldPoint] - World point supplied to the call.
+   * @param {HandleId<BodyId>} body - Body used by this call.
+   * @param {Vec3} impulse - Impulse used by this call.
+   * @param {Vec3 | null} [worldPoint] - World point used by this call.
    * @returns {void} Completes without returning a value.
    */
   applyImpulse(body: HandleId<BodyId>, impulse: Vec3, worldPoint?: Vec3 | null): void;
   /**
    * Applies force to the values held by JoltWorld.
-   * @param {HandleId<BodyId>} body - Body supplied to the call.
-   * @param {Vec3} force - Force supplied to the call.
-   * @param {Vec3 | null} [worldPoint] - World point supplied to the call.
+   * @param {HandleId<BodyId>} body - Body used by this call.
+   * @param {Vec3} force - Force used by this call.
+   * @param {Vec3 | null} [worldPoint] - World point used by this call.
    * @returns {void} Completes without returning a value.
    */
   applyForce(body: HandleId<BodyId>, force: Vec3, worldPoint?: Vec3 | null): void;
   /**
    * Computes raycast batch results for JoltWorld.
-   * @param {Float32Array} origins - Origins supplied to the call.
+   * @param {Float32Array} origins - Origins used by this call.
    * @param {Float32Array} directions - Ordered direction vectors in world coordinates.
    * @param {Float32Array} maxDistances - max distances bound used by this operation.
    * @param {Uint32Array | null} [outBodyIds] - Identifiers selected for out body ids.
-   * @param {Float32Array | null} [outHits] - Out hits supplied to the call.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @param {Float32Array | null} [outHits] - Out hits used by this call.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   raycastBatch(
     origins: Float32Array, directions: Float32Array, maxDistances: Float32Array,
@@ -676,7 +676,7 @@ export class JoltWorld {
   createConstraint(descriptor: ConstraintDescriptor): ConstraintHandle;
   /**
    * Removes the identified item from this JoltWorld.
-   * @param {HandleId<ConstraintId>} constraint - Constraint supplied to the call.
+   * @param {HandleId<ConstraintId>} constraint - Constraint used by this call.
    * @returns {void} Completes without returning a value.
    */
   removeConstraint(constraint: HandleId<ConstraintId>): void;
@@ -699,22 +699,22 @@ export class JoltWorld {
   createCharacter(descriptor: CharacterDescriptor): CharacterHandle;
   /**
    * Updates the character state of this JoltWorld.
-   * @param {HandleId<CharacterId>} character - Character supplied to the call.
+   * @param {HandleId<CharacterId>} character - Character used by this call.
    * @param {number} fixedDeltaSeconds - Duration or time value in seconds.
-   * @param {Vec3} desiredVelocity - Desired velocity supplied to the call.
+   * @param {Vec3} desiredVelocity - Desired velocity used by this call.
    * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(character: HandleId<CharacterId>, fixedDeltaSeconds: number, desiredVelocity: Vec3): CharacterState | null;
   /**
    * Releases native resources held by this JoltWorld.
-   * @param {HandleId<CharacterId>} character - Character supplied to the call.
+   * @param {HandleId<CharacterId>} character - Character used by this call.
    * @returns {void} Completes without returning a value.
    */
   destroyCharacter(character: HandleId<CharacterId>): void;
   /**
    * Updates  on JoltWorld.
    * @param {number} fixedDeltaSeconds - Duration or time value in seconds.
-   * @param {number} [collisionSteps] - Collision steps supplied to the call.
+   * @param {number} [collisionSteps] - Collision steps used by this call.
    * @returns {StepStats}
    */
   step(fixedDeltaSeconds: number, collisionSteps?: number): StepStats;
@@ -722,7 +722,7 @@ export class JoltWorld {
    * Returns the active transforms for JoltWorld.
    * @param {Uint32Array} bodyIds - Identifiers selected for body ids.
    * @param {Float32Array} transforms - transforms time in milliseconds.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   readActiveTransforms(bodyIds: Uint32Array, transforms: Float32Array): number;
   /**

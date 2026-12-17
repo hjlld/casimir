@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { callCasimirPipe } from '../../scripts/lib/casimir_pipe_client.mjs';
 
@@ -11,6 +11,33 @@ const EXE = path.join(CORE, 'cef_workspace/chromium_git/chromium/src/out/Release
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const only = process.env.CASIMIR_D2_ONLY ?? '';
 const files = fs.readdirSync(path.join(SDK, 'examples')).filter((name) => /^gpu_\d\d_.*\.html$/.test(name) && (!only || name.startsWith(only))).sort();
+const reportFile = path.join(CORE, 'captures', 'TASK_SDK_DOCS_D2_HARDWARE.json');
+
+if (process.env.CASIMIR_D2_CHILD !== '1' && !only) {
+  const rows = [];
+  for (const file of files) {
+    const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
+      cwd: SDK, encoding: 'utf8', windowsHide: true, timeout: 120000,
+      env: { ...process.env, CASIMIR_D2_CHILD: '1', CASIMIR_D2_ONLY: file.slice(0, 6) },
+    });
+    const childReport = fs.existsSync(reportFile)
+      ? JSON.parse(fs.readFileSync(reportFile, 'utf8')).samples?.[0] : null;
+    const row = childReport ?? { file, pass: false, error: `child exited ${run.status}: ${run.stderr}` };
+    rows.push(row);
+    console.log(JSON.stringify({ file, pass: row.pass, luminance: row.frame?.meanLuminance ?? null, error: row.error ?? null }));
+  }
+  const result = {
+    startedAt: new Date().toISOString(),
+    freshBrowserPerExample: true,
+    samples: rows,
+    pass: rows.length === 10 && rows.every((row) => row.pass),
+    remainingOwnedProcesses: rows.reduce((sum, row) => sum + (row.remainingOwnedProcesses ?? 0), 0),
+    completedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(reportFile, `${JSON.stringify(result, null, 2)}\n`);
+  console.log(JSON.stringify({ pass: result.pass, remainingOwnedProcesses: result.remainingOwnedProcesses, output: reportFile }));
+  process.exitCode = result.pass && result.remainingOwnedProcesses === 0 ? 0 : 1;
+} else {
 
 async function waitFor(check, timeout, label) {
   const deadline = Date.now() + timeout;
@@ -99,10 +126,11 @@ try {
     consoleErrors.length = 0;
     const row = { file };
     await send('Page.navigate', { url: `${origin}/open_sdk/examples/${file}` });
+    await sleep(750);
     try {
       await waitFor(() => evaluate(`(() => {
         const state = globalThis.__casimirExample;
-        return state?.ready && state.frames >= 8 && state.errorSeq === 0;
+        return location.pathname.endsWith('/${file}') && state?.ready && state.frames >= 8 && state.errorSeq === 0;
       })()`), Number(process.env.CASIMIR_D2_TIMEOUT_MS ?? 25000), file);
       row.state = await evaluate('structuredClone(globalThis.__casimirExample)');
       const dump = await callCasimirPipe({ method: 'dump_frame' }, 20000);
@@ -140,4 +168,5 @@ try {
   fs.writeFileSync(output, `${JSON.stringify(results, null, 2)}\n`);
   console.log(JSON.stringify({ pass: results.pass, remainingOwnedProcesses: results.remainingOwnedProcesses, output }));
   process.exitCode = results.pass && results.remainingOwnedProcesses === 0 ? 0 : 1;
+}
 }

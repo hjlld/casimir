@@ -99,7 +99,7 @@ export interface GpuResource<K extends ResourceKind = ResourceKind> {
   readonly kind: K;
   /**
    * Releases native resources held by this GpuResource.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   destroy(): boolean;
 }
@@ -654,7 +654,7 @@ export interface ShaderDiagnostic {
 
   shaderHandle: number;
   /**
-   * Current boolean state of `ok`.
+   * Ok stored by this object.
    */
 
   ok: boolean;
@@ -674,7 +674,7 @@ export interface ShaderDiagnostic {
 
   expectedShaderHandle?: number;
   /**
-   * Current boolean state of `staleDiagnostic`.
+   * Stale diagnostic stored by this object.
    */
 
   staleDiagnostic?: boolean;
@@ -788,7 +788,7 @@ export interface ShaderResourceReflection {
 
 export interface ShaderReflection {
   /**
-   * Current boolean state of `ok`.
+   * Ok stored by this object.
    */
 
   ok: true;
@@ -854,7 +854,7 @@ export interface CBufferPackerOptions {
 export class CBufferPacker {
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {ShaderReflection | CBufferPackerOptions} reflection - Reflection supplied to the call.
+   * @param {ShaderReflection | CBufferPackerOptions} reflection - Reflection used by this call.
    * @param {CBufferPackerOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(reflection: ShaderReflection | CBufferPackerOptions, options?: CBufferPackerOptions);
@@ -906,7 +906,7 @@ export class CBufferPacker {
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
    * @param {number} [dstOffset] - Byte offset for dst offset.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   writeToBuffer(device: NativeGpuDevice, buffer: ResourceRef<BufferResource>, dstOffset?: number): boolean;
 }
@@ -1481,24 +1481,24 @@ export interface NativeGpuDevice {
 
   readonly backend: Backend;
   /**
-   * Current boolean state of `canvasColor`.
+   * Reserved handle for the default canvas color target.
    */
 
   readonly canvasColor: Handle;
   /**
-   * Current boolean state of `canvasDepth`.
+   * Reserved handle for the default canvas depth target.
    */
 
   readonly canvasDepth: Handle;
   /**
    * Binds a canvas as the native composition target.
    * @param {CanvasTarget | null} canvas - Canvas that receives the native device output.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   bindCanvas(canvas: CanvasTarget | null): boolean;
   /**
    * Advances native canvas composition by one frame.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   pumpFrame(): boolean;
   /**
@@ -1513,69 +1513,69 @@ export interface NativeGpuDevice {
   }): Promise<{ diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null }>;
   /**
    * Releases or resets resources owned by this type.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   reset(): boolean;
   /**
-   * Returns the reset generation represented by this NativeGpuDevice.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * Returns reset generation for this device.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getResetGeneration(): number;
   /**
-   * Returns the adapter info represented by this NativeGpuDevice.
+   * Returns adapter info for this device.
    * @returns {AdapterInfo}
    */
   getAdapterInfo(): AdapterInfo;
   /**
-   * Returns the memory stats represented by this NativeGpuDevice.
+   * Returns memory stats for this device.
    * @returns {MemoryStats}
    */
   getMemoryStats(): MemoryStats;
   /**
-   * Returns the pass timings represented by this NativeGpuDevice.
+   * Returns pass timings for this device.
    * @returns {PassTimings | null} Returns the PassTimings value, or null when unavailable.
    */
   getPassTimings(): PassTimings | null;
   /**
-   * Sets the target canvas size represented by this NativeGpuDevice.
+   * Sets the target canvas size for this device.
    * @param {number} width - Width in the coordinate space used by the owning declaration.
    * @param {number} height - Height in the coordinate space used by the owning declaration.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   setTargetCanvasSize(width: number, height: number): boolean;
   /**
-   * Returns the last error represented by this NativeGpuDevice.
+   * Returns last error for this device.
    * @returns {DeviceErrorRecord}
    */
   getLastError(): DeviceErrorRecord;
   /**
-   * Returns the error history represented by this NativeGpuDevice.
-   * @param {number} [sinceSeq] - Since seq supplied to the call.
+   * Returns error history for this device.
+   * @param {number} [sinceSeq] - Since seq used by this call.
    * @returns {DeviceErrorHistory}
    */
   getErrorHistory(sinceSeq?: number): DeviceErrorHistory;
   /**
    * Releases or resets resources owned by this type.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   clearLastError(): boolean;
   /**
-   * Returns the last shader diag represented by this NativeGpuDevice.
+   * Returns last shader diag for this device.
    * @param {ResourceRef<ShaderResource> | null} [shader] - Native shader GPU resource used by this operation.
    * @returns {ShaderDiagnostic}
    */
   getLastShaderDiag(shader?: ResourceRef<ShaderResource> | null): ShaderDiagnostic;
   /**
-   * Returns the shader reflection represented by this NativeGpuDevice.
+   * Returns shader reflection for this device.
    * @param {ResourceRef<ShaderResource>} shader - Native shader GPU resource used by this operation.
    * @returns {ShaderReflection | null} Returns the ShaderReflection value, or null when unavailable.
    */
   getShaderReflection(shader: ResourceRef<ShaderResource>): ShaderReflection | null;
   /**
-   * Returns the descriptor index represented by this NativeGpuDevice.
+   * Returns descriptor index for this device.
    * @param {ResourceRef} resource - Native GPU resource.
-   * @param {'srv' | 'uav'} [viewKind] - View kind supplied to the call.
-   * @returns {number} Returns the numeric result in the unit documented by the member.
+   * @param {'srv' | 'uav'} [viewKind] - View kind used by this call.
+   * @returns {number} Returns the scalar quantity computed by this call.
    */
   getDescriptorIndex(resource: ResourceRef, viewKind?: 'srv' | 'uav'): number;
   /**
@@ -1589,7 +1589,7 @@ export interface NativeGpuDevice {
    * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
    * @param {number} offsetBytes - Byte offset from the start of the allocation.
    * @param {ArrayBufferView} data - Initial contents stored in the resource or object.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   writeBuffer(buffer: ResourceRef<BufferResource>, offsetBytes: number, data: ArrayBufferView): boolean;
   /**
@@ -1605,7 +1605,7 @@ export interface NativeGpuDevice {
     options?: { requestId?: number; maxAttempts?: number; intervalMs?: number },
   ): Promise<Uint8Array>;
   /**
-   * Returns the buffer readback represented by this NativeGpuDevice.
+   * Returns buffer readback for this device.
    * @returns {{ valid?: boolean; requestId: number; status: number; seq: number; data: Uint8Array; } | null} Returns the { valid?: boolean; requestId: number; status: number; seq: number; data: Uint8Array; } value, or null when unavailable.
    */
   getBufferReadback(): {
@@ -1629,7 +1629,7 @@ export interface NativeGpuDevice {
    * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
    * @param {TextureWriteDescriptor} descriptor - Descriptor for the object or operation.
    * @param {ArrayBufferView} data - Initial contents stored in the resource or object.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   writeTexture(texture: ResourceRef<TextureResource>, descriptor: TextureWriteDescriptor, data: ArrayBufferView): boolean;
   /**
@@ -1640,7 +1640,7 @@ export interface NativeGpuDevice {
   importWebGPUTexture(texture: WebGpuTextureLike): TextureResource;
   /**
    * Import web gpubuffers data into NativeGpuDevice.
-   * @param {WebGpuBufferLike} buffer - Buffer supplied to the call.
+   * @param {WebGpuBufferLike} buffer - Buffer used by this call.
    * @returns {BufferResource}
    */
   importWebGPUBuffer(buffer: WebGpuBufferLike): BufferResource;
@@ -1689,9 +1689,9 @@ export interface NativeGpuDevice {
   createBLAS(descriptor: BlasDescriptor): BlasResource;
   /**
    * Updates the blas state of this NativeGpuDevice.
-   * @param {ResourceRef<BlasResource>} blas - Blas supplied to the call.
+   * @param {ResourceRef<BlasResource>} blas - Blas used by this call.
    * @param {BlasDescriptor} descriptor - Descriptor for the object or operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   updateBLAS(blas: ResourceRef<BlasResource>, descriptor: BlasDescriptor): boolean;
   /**
@@ -1702,9 +1702,9 @@ export interface NativeGpuDevice {
   createTLAS(descriptor: TlasDescriptor): TlasResource;
   /**
    * Updates the tlas state of this NativeGpuDevice.
-   * @param {ResourceRef<TlasResource>} tlas - Tlas supplied to the call.
+   * @param {ResourceRef<TlasResource>} tlas - Tlas used by this call.
    * @param {TlasInstance[]} instances - Ordered values supplied through `instances`.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   updateTLAS(tlas: ResourceRef<TlasResource>, instances: TlasInstance[]): boolean;
   /**
@@ -1723,20 +1723,20 @@ export interface NativeGpuDevice {
    * Records the submit commands command through NativeGpuDevice.
    * @param {readonly EncodedCommandRecord[]} commands - Ordered values supplied through `commands`.
    * @param {boolean} [active] - Whether active is true for this operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   submitCommands(commands: readonly EncodedCommandRecord[], active?: boolean): boolean;
   /**
    * Records the submit binary commands command through NativeGpuDevice.
    * @param {ArrayBuffer | ArrayBufferView} commands - Encoded commands to submit on the selected device queue.
    * @param {boolean} [active] - Whether active is true for this operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   submitBinaryCommands(commands: ArrayBuffer | ArrayBufferView, active?: boolean): boolean;
   /**
    * Releases native resources held by this NativeGpuDevice.
    * @param {ResourceRef} resource - Native GPU resource.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   destroy(resource: ResourceRef): boolean;
   /**
@@ -1744,7 +1744,7 @@ export interface NativeGpuDevice {
    * @param {string} uri - Authorized asset URI.
    * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
    * @param {AssetBufferTransferOptions} [options] - Native tuning and limit overrides applied to the call.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   loadAssetToBuffer(uri: string, buffer: ResourceRef<BufferResource>, options?: AssetBufferTransferOptions): boolean;
   /**
@@ -1752,7 +1752,7 @@ export interface NativeGpuDevice {
    * @param {string} uri - Authorized asset URI.
    * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
    * @param {AssetTextureTransferOptions} [options] - Native tuning and limit overrides applied to the call.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   loadAssetToTexture(uri: string, texture: ResourceRef<TextureResource>, options?: AssetTextureTransferOptions): boolean;
   /**
@@ -1787,7 +1787,7 @@ export interface NativeGpuDevice {
    */
   decodeAndUploadCompressedTexture(descriptor: CompressedTextureDescriptor): TextureResource;
   /**
-   * Returns the compressed texture state represented by this NativeGpuDevice.
+   * Returns compressed texture state for this device.
    * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
    * @returns {CompressedTextureState | null} Returns the CompressedTextureState value, or null when unavailable.
    */
@@ -1800,28 +1800,28 @@ export interface NativeGpuDevice {
   createHardwareRecorder(descriptor: RecorderDescriptor): RecorderResource;
   /**
    * Adds the supplied input to this NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Recorder supplied to the call.
+   * @param {ResourceRef<RecorderResource>} recorder - Recorder used by this call.
    * @param {RecorderAudioTrack} descriptor - Descriptor for the object or operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   addRecorderAudioTrack(recorder: ResourceRef<RecorderResource>, descriptor: RecorderAudioTrack): boolean;
   /**
    * Records the record texture command through NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Recorder supplied to the call.
+   * @param {ResourceRef<RecorderResource>} recorder - Recorder used by this call.
    * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
    * @param {number} [frameIndex] - Zero-based frame index used by this operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   recordTexture(recorder: ResourceRef<RecorderResource>, texture: ResourceRef<TextureResource>, frameIndex?: number): boolean;
   /**
    * Finish hardware recorder using the native resources bound to the owning object.
-   * @param {ResourceRef<RecorderResource>} recorder - Recorder supplied to the call.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @param {ResourceRef<RecorderResource>} recorder - Recorder used by this call.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   finishHardwareRecorder(recorder: ResourceRef<RecorderResource>): boolean;
   /**
-   * Returns the recorder stats represented by this NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Recorder supplied to the call.
+   * Returns recorder stats for this device.
+   * @param {ResourceRef<RecorderResource>} recorder - Recorder used by this call.
    * @returns {RecorderStats}
    */
   getRecorderStats(recorder: ResourceRef<RecorderResource>): RecorderStats;
@@ -1863,17 +1863,17 @@ export interface VendorAdapterInfo {
 
   reflexMode: 0 | 1 | 2 | number;
   /**
-   * Current boolean state of `dlssSrEvaluated`.
+   * Dlss sr evaluated stored by this object.
    */
 
   dlssSrEvaluated: boolean;
   /**
-   * Current boolean state of `dlssRrEvaluated`.
+   * Dlss rr evaluated stored by this object.
    */
 
   dlssRrEvaluated: boolean;
   /**
-   * Current boolean state of `fsr3Evaluated`.
+   * Fsr3 evaluated stored by this object.
    */
 
   fsr3Evaluated: boolean;
@@ -1935,7 +1935,7 @@ export interface AdapterFeatures {
 /** Identity, features, diagnostics, and cache counters reported by the selected D3D12 adapter. */
 export interface AdapterInfo {
   /**
-   * Current boolean state of `valid`.
+   * Valid stored by this object.
    */
 
   valid: boolean;
@@ -2137,19 +2137,19 @@ export interface RecorderResource extends GpuResource<'recorder'> {
   /**
    * Adds the supplied input to this RecorderResource.
    * @param {RecorderAudioTrack} descriptor - Descriptor for the object or operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   addAudioTrack(descriptor: RecorderAudioTrack): boolean;
   /**
    * Records the record texture command through RecorderResource.
    * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
    * @param {number} [frameIndex] - Zero-based frame index used by this operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   recordTexture(texture: ResourceRef<TextureResource>, frameIndex?: number): boolean;
   /**
    * Closes command recording and returns the encoded byte stream.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   finish(): boolean;
   /**
@@ -2466,7 +2466,7 @@ export interface ExecuteIndirectDescriptor extends CommandConstants {
 
 export interface OverlapDescriptor {
 /**
- * Current boolean state of `overlap`.
+ * Overlap stored by this object.
  */
 
 overlap?: boolean; }
@@ -2565,7 +2565,7 @@ export class BinaryCommandEncoder {
   /**
    * Enqueues a monotonic fence signal on a device queue.
    * @param {'direct' | 'compute' | 'async' | 0 | 1} queue - Queue that performs the synchronization operation.
-   * @param {ResourceRef<FenceResource>} fence - Fence supplied to the call.
+   * @param {ResourceRef<FenceResource>} fence - Fence used by this call.
    * @param {number | bigint} [value] - Operand consumed by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -2573,7 +2573,7 @@ export class BinaryCommandEncoder {
   /**
    * Makes a queue wait until a fence reaches the requested value.
    * @param {'direct' | 'compute' | 'async' | 0 | 1} queue - Queue that performs the synchronization operation.
-   * @param {ResourceRef<FenceResource>} fence - Fence supplied to the call.
+   * @param {ResourceRef<FenceResource>} fence - Fence used by this call.
    * @param {number | bigint} [value] - Operand consumed by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -2604,14 +2604,14 @@ export class BinaryCommandEncoder {
   createBLAS(descriptor: BlasDescriptor): this;
   /**
    * Updates the blas state of this BinaryCommandEncoder.
-   * @param {ResourceRef<BlasResource>} blas - Blas supplied to the call.
+   * @param {ResourceRef<BlasResource>} blas - Blas used by this call.
    * @param {BlasDescriptor} descriptor - Descriptor for the object or operation.
    * @returns {this} Returns this instance for method chaining.
    */
   updateBLAS(blas: ResourceRef<BlasResource>, descriptor: BlasDescriptor): this;
   /**
    * Updates the tlas state of this BinaryCommandEncoder.
-   * @param {ResourceRef<TlasResource>} tlas - Tlas supplied to the call.
+   * @param {ResourceRef<TlasResource>} tlas - Tlas used by this call.
    * @param {TlasInstance[]} [instances] - Ordered values supplied through `this parameter`.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -2682,7 +2682,7 @@ export class BinaryCommandEncoder {
   /**
    * Records the submit command through BinaryCommandEncoder.
    * @param {boolean} [active] - Whether active is true for this operation.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   submit(active?: boolean): boolean;
 }

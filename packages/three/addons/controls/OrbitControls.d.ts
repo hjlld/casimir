@@ -46,7 +46,7 @@ export interface OrbitControlsPointerEvent {
 
   deltaMode?: number;
   /**
-   * Current boolean state of `shiftKey`.
+   * Shift key stored by this object.
    */
 
   shiftKey?: boolean;
@@ -117,22 +117,22 @@ export class OrbitControls {
 
   enabled: boolean;
   /**
-   * Current boolean state of `enableRotate`.
+   * Enable rotate stored by this object.
    */
 
   enableRotate: boolean;
   /**
-   * Current boolean state of `enableZoom`.
+   * Enable zoom stored by this object.
    */
 
   enableZoom: boolean;
   /**
-   * Current boolean state of `enablePan`.
+   * Enable pan stored by this object.
    */
 
   enablePan: boolean;
   /**
-   * Current boolean state of `enableDamping`.
+   * Enable damping stored by this object.
    */
 
   enableDamping: boolean;
@@ -142,7 +142,7 @@ export class OrbitControls {
 
   dampingFactor: number;
   /**
-   * Current boolean state of `autoRotate`.
+   * Auto rotate stored by this object.
    */
 
   autoRotate: boolean;
@@ -197,7 +197,7 @@ export class OrbitControls {
 
   panSpeed: number;
   /**
-   * Current boolean state of `screenSpacePanning`.
+   * Screen space panning stored by this object.
    */
 
   screenSpacePanning: boolean;
@@ -208,7 +208,7 @@ export class OrbitControls {
   readonly mouseButtons: Readonly<{ LEFT: string; MIDDLE: string; RIGHT: string }>;
   /**
    * Connects this input to a downstream render stage.
-   * @param {OrbitControlsElement | null} [element] - Element supplied to the call.
+   * @param {OrbitControlsElement | null} [element] - Element used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   connect(element?: OrbitControlsElement | null): this;
@@ -219,32 +219,32 @@ export class OrbitControls {
   disconnect(): this;
   /**
    * Pointer down using the native resources bound to the owning object.
-   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
+   * @param {OrbitControlsPointerEvent} event - Event used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerDown(event: OrbitControlsPointerEvent): this;
   /**
    * Pointer move using the native resources bound to the owning object.
-   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
+   * @param {OrbitControlsPointerEvent} event - Event used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerMove(event: OrbitControlsPointerEvent): this;
   /**
    * Pointer up using the native resources bound to the owning object.
-   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
+   * @param {OrbitControlsPointerEvent} event - Event used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerUp(event: OrbitControlsPointerEvent): this;
   /**
    * Wheel using the native resources bound to the owning object.
-   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
+   * @param {OrbitControlsPointerEvent} event - Event used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   wheel(event: OrbitControlsPointerEvent): this;
   /**
    * Rotates the object by the supplied angular amount.
-   * @param {number} deltaX - Delta x supplied to the call.
-   * @param {number} deltaY - Delta y supplied to the call.
+   * @param {number} deltaX - Delta x used by this call.
+   * @param {number} deltaY - Delta y used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   rotate(deltaX: number, deltaY: number): this;
@@ -256,15 +256,15 @@ export class OrbitControls {
   dolly(scale: number): this;
   /**
    * Translates the camera in its local image plane.
-   * @param {number} deltaX - Delta x supplied to the call.
-   * @param {number} deltaY - Delta y supplied to the call.
+   * @param {number} deltaX - Delta x used by this call.
+   * @param {number} deltaY - Delta y used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   pan(deltaX: number, deltaY: number): this;
   /**
    * Updates the  state of this OrbitControls.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   update(deltaSeconds?: number): boolean;
   /**

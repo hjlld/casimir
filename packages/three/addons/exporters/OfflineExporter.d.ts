@@ -216,7 +216,7 @@ export interface OfflineExporterOptions {
 
   physicsWorld?: OfflineExporterPhysics;
   /**
-   * Current boolean state of `onStep`.
+   * On step stored by this object.
    */
 
   onStep?: (step: {
@@ -241,12 +241,12 @@ export interface OfflineExporterOptions {
 
   overlayTitle?: string;
   /**
-   * Current boolean state of `showProgressOverlay`.
+   * Show progress overlay stored by this object.
    */
 
   showProgressOverlay?: boolean;
   /**
-   * Current boolean state of `pausePageRaf`.
+   * Pause page raf stored by this object.
    */
 
   pausePageRaf?: boolean;
@@ -315,7 +315,7 @@ export interface OfflineRecordTargetRenderer {
   readonly renderScale?: number;
   /**
    * Sets the pixel ratio represented by this OfflineRecordTargetRenderer.
-   * @param {number} ratio - Ratio supplied to the call.
+   * @param {number} ratio - Ratio used by this call.
    * @returns {this} Returns this instance for method chaining.
    */
   setPixelRatio?(ratio: number): this;
@@ -349,7 +349,7 @@ export interface OfflineRecordTargetRenderer {
    * @param {Scene} scene - Root scene graph to render.
    * @param {Camera} camera - Camera supplying view and projection state.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
-   * @returns {boolean} Reports whether the condition or operation succeeded.
+   * @returns {boolean} Returns true when the native operation accepts the request.
    */
   render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
   /**
@@ -445,7 +445,7 @@ export class OfflineExporter {
   start(): Promise<this>;
   /**
    * Updates frame on OfflineExporter.
-   * @param {number} [dt] - Dt supplied to the call.
+   * @param {number} [dt] - Dt used by this call.
    * @returns {OfflineExportStep}
    */
   stepFrame(dt?: number): OfflineExportStep;
