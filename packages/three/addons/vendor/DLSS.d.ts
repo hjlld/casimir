@@ -41,7 +41,7 @@ mode?: DLSSMode;
 
   sharpness?: number; }
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface DLSSVersions {
@@ -106,7 +106,7 @@ export class DLSS {
 
   sharpness: number;
   /**
-   * Current value of `needsGBuffer`.
+   * Whether the renderer requires the gbuffer input.
    */
 
   readonly needsGBuffer: true;
@@ -116,8 +116,8 @@ export class DLSS {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {DLSSOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {DLSSOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: DLSSOptions);
   /**
@@ -139,7 +139,7 @@ export class DLSS {
    */
   static getSupportedVersions(device: NativeGpuDevice): DLSSVersions;
   /**
-   * Performs the operation declared by this signature.
+   * Attaches this stage to the render pipeline.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -172,7 +172,7 @@ export class DLSS {
   /**
    * Encodes this pass into the command stream through DLSS.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Value supplied for `context`.
+   * @param {PassRecordContext} context - Canvas context selector used to create or replace the drawing context.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

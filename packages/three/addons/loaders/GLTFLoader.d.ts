@@ -16,7 +16,7 @@ export interface GLTFLoaderOptions {
 
   device?: NativeGpuDevice;
   /**
-   * Current value of `ktx2Loader`.
+   * Ktx2 loader stored by this object.
    */
 
   ktx2Loader?: KTX2Loader;
@@ -47,7 +47,7 @@ export interface GLTFLoaderOptions {
 
 export interface GLTFResult {
   /**
-   * Current value of `scene`.
+   * Root scene graph rendered by this renderer.
    */
 
   scene: Scene;
@@ -62,7 +62,7 @@ export interface GLTFResult {
 
   animations: AnimationClip[];
   /**
-   * Current value of `asset`.
+   * Loaded asset and its native resource state.
    */
 
   asset: Readonly<GltfAssetInfo>;
@@ -77,7 +77,7 @@ export interface GLTFResult {
 
   meshlets?: MeshletMesh[];
   /**
-   * Current value of `json`.
+   * Json stored by this object.
    */
 
   json: GltfDocument;
@@ -88,8 +88,8 @@ export interface GLTFResult {
 
 export class GLTFLoader {
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {GLTFLoaderOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {GLTFLoaderOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: GLTFLoaderOptions);
   /**
@@ -115,26 +115,26 @@ export class GLTFLoader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the ktx2 loader represented by this GLTFLoader.
-   * @param {KTX2Loader} loader - Value supplied for `loader`.
+   * @param {KTX2Loader} loader - Loader supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   setKTX2Loader(loader: KTX2Loader): this;
   /**
    * Sets the meshlet options represented by this GLTFLoader.
-   * @param {{ useMeshlets?: boolean; meshletThreshold?: number }} options - Configuration values for this operation.
+   * @param {{ useMeshlets?: boolean; meshletThreshold?: number }} options - Native tuning and limit overrides applied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   setMeshletOptions(options: { useMeshlets?: boolean; meshletThreshold?: number }): this;
   /**
    * Loads and resolves the requested resource for GLTFLoader.
-   * @param {string} url - Value supplied for `url`.
+   * @param {string} url - Address supplying the url resource.
    * @returns {Promise<GLTFResult>}
    */
   loadAsync(url: string): Promise<GLTFResult>;
   /**
    * Parses the supplied document and resolves the GLTFLoader result.
-   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Value supplied for `input`.
-   * @param {string} [path] - Value supplied for `path`.
+   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Input supplied to the call.
+   * @param {string} [path] - Path supplied to the call.
    * @returns {Promise<GLTFResult>}
    */
   parseAsync(input: ArrayBuffer | ArrayBufferView | GltfDocument, path?: string): Promise<GLTFResult>;

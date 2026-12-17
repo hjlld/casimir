@@ -36,27 +36,27 @@ export interface VisemeWeights {
 
 export interface VisemeEnvelope {
   /**
-   * Current value of `jawOpen`.
+   * Jaw open stored by this object.
    */
 
   readonly jawOpen: Float32Array;
   /**
-   * Current value of `visemeAa`.
+   * Viseme aa stored by this object.
    */
 
   readonly visemeAa: Float32Array;
   /**
-   * Current value of `visemeEe`.
+   * Viseme ee stored by this object.
    */
 
   readonly visemeEe: Float32Array;
   /**
-   * Current value of `visemeOo`.
+   * Viseme oo stored by this object.
    */
 
   readonly visemeOo: Float32Array;
   /**
-   * Current value of `energy`.
+   * Energy scale applied to the sampled light or effect.
    */
 
   readonly energy: Float32Array;

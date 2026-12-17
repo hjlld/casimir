@@ -77,9 +77,9 @@ export class TransientTexturePool {
 
   readonly textures: Map<string, TransientTextureEntry>;
   /**
-   * Creates an instance configured by the supplied values.
+   * Creates the native wrapper and prepares its resource bindings.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {Partial<TransientTextureDescriptor>} [options] - Configuration values for this operation.
+   * @param {Partial<TransientTextureDescriptor>} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(device: NativeGpuDevice, options?: Partial<TransientTextureDescriptor>);
   /**
@@ -98,7 +98,7 @@ export class TransientTexturePool {
   register(name: string, descriptor?: TransientTextureDescriptor): TextureResource;
   /**
    * Resolves a resource reference to the owned resource in TransientTexturePool.
-   * @param {string | TextureResource} handle - Value supplied for `handle`.
+   * @param {string | TextureResource} handle - Handle supplied to the call.
    * @returns {TextureResource}
    */
   resolve(handle: string | TextureResource): TextureResource;
@@ -109,16 +109,16 @@ export class TransientTexturePool {
    */
   get(name: TextureResource | string): TransientTextureEntry | null;
   /**
-   * Performs the operation declared by this signature.
+   * Acquires a resource from the owning pool.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Value supplied for `handle`.
+   * @param {string | TextureResource} handle - Handle supplied to the call.
    * @returns {TextureResource}
    */
   acquire(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;
   /**
    * Releases native resources held by this TransientTexturePool.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Value supplied for `handle`.
+   * @param {string | TextureResource} handle - Handle supplied to the call.
    * @returns {TextureResource}
    */
   release(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;

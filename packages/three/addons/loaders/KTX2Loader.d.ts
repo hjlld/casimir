@@ -7,9 +7,9 @@ import type { CompressedTexture } from '@casimir-gpu/three';
 
 export class KTX2Loader {
   /**
-   * Creates an instance configured by the supplied values.
+   * Creates the native wrapper and prepares its resource bindings.
    * @param {NativeGpuDevice | null} [device] - Native Casimir GPU device that owns and executes the resource.
-   * @param {{ maxAttempts?: number; pollIntervalMs?: number; name?: string; colorSpace?: string; }} [options] - Configuration values for this operation.
+   * @param {{ maxAttempts?: number; pollIntervalMs?: number; name?: string; colorSpace?: string; }} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(device?: NativeGpuDevice | null, options?: {
     maxAttempts?: number; pollIntervalMs?: number; name?: string; colorSpace?: string;
@@ -32,7 +32,7 @@ export class KTX2Loader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the transcoder path represented by this KTX2Loader.
-   * @param {string} [path] - Value supplied for `path`.
+   * @param {string} [path] - Path supplied to the call.
    * @returns {never}
    */
   setTranscoderPath(path?: string): never;
@@ -43,7 +43,7 @@ export class KTX2Loader {
    */
   loadAsync(urlOrBytes: string | ArrayBuffer | ArrayBufferView): Promise<CompressedTexture>;
   /**
-   * Performs the operation declared by this signature.
+   * Transcode buffer async using the native resources bound to the owning object.
    * @param {ArrayBuffer | ArrayBufferView} bytes - Size or offset in bytes.
    * @returns {Promise<CompressedTexture>}
    */

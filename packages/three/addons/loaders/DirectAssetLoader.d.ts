@@ -115,9 +115,9 @@ export interface DirectTextureOptions extends DirectTransferOptions {
 
 export class DirectAssetLoader {
   /**
-   * Creates an instance configured by the supplied values.
+   * Creates the native wrapper and prepares its resource bindings.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {DirectTransferOptions} [options] - Configuration values for this operation.
+   * @param {DirectTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(device: NativeGpuDevice, options?: DirectTransferOptions);
   /**
@@ -134,7 +134,7 @@ export class DirectAssetLoader {
    * Load asset to buffers data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
    * @param {BufferResource} destination - Native destination GPU resource used by this operation.
-   * @param {DirectTransferOptions} [options] - Configuration values for this operation.
+   * @param {DirectTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {BufferResource}
    */
   loadAssetToBuffer(uri: string, destination: BufferResource, options?: DirectTransferOptions): BufferResource;
@@ -142,7 +142,7 @@ export class DirectAssetLoader {
    * Load asset to textures data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
    * @param {TextureResource} destination - Native destination GPU resource used by this operation.
-   * @param {DirectTextureOptions} [options] - Configuration values for this operation.
+   * @param {DirectTextureOptions} [options] - Native tuning and limit overrides applied to the call.
    * @param {TextureDescriptor} [descriptor] - Descriptor for the object or operation.
    * @returns {TextureResource}
    */
@@ -151,7 +151,7 @@ export class DirectAssetLoader {
   /**
    * Load to storage buffers data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
-   * @param {DirectTransferOptions} [options] - Configuration values for this operation.
+   * @param {DirectTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {BufferResource}
    */
   loadToStorageBuffer(uri: string, options?: DirectTransferOptions): BufferResource;
@@ -159,7 +159,7 @@ export class DirectAssetLoader {
    * Load to textures data into DirectAssetLoader.
    * @param {string} uri - Authorized asset URI.
    * @param {TextureDescriptor} descriptor - Descriptor for the object or operation.
-   * @param {DirectTextureOptions} [options] - Configuration values for this operation.
+   * @param {DirectTextureOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {TextureResource}
    */
   loadToTexture(uri: string, descriptor: TextureDescriptor,

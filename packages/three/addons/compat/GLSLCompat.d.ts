@@ -10,17 +10,17 @@ import type { GLSLChunkOptions } from './ShaderChunkExpander.js';
 
 export interface ShaderSecurityOptions {
   /**
-   * Current value of `validateSyntaxAndTypes`.
+   * Whether validate syntax and types is enforced during evaluation.
    */
 
   readonly validateSyntaxAndTypes: true;
   /**
-   * Current value of `enforceRobustBoundsClamping`.
+   * Whether enforce robust bounds clamping is enforced during evaluation.
    */
 
   readonly enforceRobustBoundsClamping: true;
   /**
-   * Current value of `rejectUnsafeExtensions`.
+   * Whether reject unsafe extensions is enforced during evaluation.
    */
 
   readonly rejectUnsafeExtensions: true;
@@ -74,7 +74,7 @@ export type GLSLSourceLanguage = 'glsl' | 'glsl-es-300' | 'wgsl';
 export type GLSLShaderStage = 'vertex' | 'fragment' | 'compute';
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface TranspileShaderRequest extends GLSLChunkOptions {
@@ -84,12 +84,12 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 
   source: string;
   /**
-   * Current value of `sourceLang`.
+   * Source lang stored by this object.
    */
 
   sourceLang?: GLSLSourceLanguage;
   /**
-   * Current value of `stage`.
+   * Stage stored by this object.
    */
 
   stage: GLSLShaderStage;
@@ -99,7 +99,7 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 
   entryPoint?: string;
   /**
-   * Current value of `security`.
+   * Security stored by this object.
    */
 
   security?: Partial<ShaderSecurityOptions>;
@@ -111,7 +111,7 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 }
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface ShaderCompatDiagnostic {
@@ -195,7 +195,7 @@ export interface TranspileShaderResult {
 
   readonly reflection: ShaderReflection | null;
   /**
-   * Current value of `diagnostics`.
+   * Structured diagnostics from the most recent operation.
    */
 
   readonly diagnostics: ShaderCompatDiagnostic;
@@ -234,9 +234,9 @@ export type CreateGLSLMaterialOptions = Omit<HLSLMaterialOptions, 'defines'> &
 
 export class GLSLCompat {
   /**
-   * Creates an instance configured by the supplied values.
+   * Creates the native wrapper and prepares its resource bindings.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {GLSLCompatOptions} [options] - Configuration values for this operation.
+   * @param {GLSLCompatOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(device: NativeGpuDevice, options?: GLSLCompatOptions);
   /**
@@ -245,7 +245,7 @@ export class GLSLCompat {
 
   readonly device: NativeGpuDevice;
   /**
-   * Configuration values for this operation.
+   * Native tuning and limit overrides applied to the call.
    */
 
   readonly options: GLSLCompatOptions;
@@ -260,14 +260,14 @@ export class GLSLCompat {
    */
   clearCache(): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {TranspileShaderRequest} request - Value supplied for `request`.
+   * Transpile shader using the native resources bound to the owning object.
+   * @param {TranspileShaderRequest} request - Request supplied to the call.
    * @returns {Promise<TranspileShaderResult>}
    */
   transpileShader(request: TranspileShaderRequest): Promise<TranspileShaderResult>;
   /**
    * Creates a material for GLSLCompat.
-   * @param {CreateGLSLMaterialOptions} options - Configuration values for this operation.
+   * @param {CreateGLSLMaterialOptions} options - Native tuning and limit overrides applied to the call.
    * @returns {Promise<HLSLMaterial>}
    */
   createMaterial(options: CreateGLSLMaterialOptions): Promise<HLSLMaterial>;

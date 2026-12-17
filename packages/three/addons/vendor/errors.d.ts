@@ -4,7 +4,7 @@
 
 export class UnsupportedBackendError extends Error {
   /**
-   * Current value of `code`.
+   * Code stored by this object.
    */
 
   readonly code: 'UNSUPPORTED_BACKEND';
@@ -19,10 +19,10 @@ export class UnsupportedBackendError extends Error {
 
   readonly backend: string;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {string} feature - Value supplied for `feature`.
-   * @param {string} [backend] - Value supplied for `backend`.
-   * @param {string} [expected] - Value supplied for `expected`.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {string} feature - Feature supplied to the call.
+   * @param {string} [backend] - Native backend requested for shader compilation or execution.
+   * @param {string} [expected] - Expected supplied to the call.
    */
   constructor(feature: string, backend?: string, expected?: string);
 }
@@ -32,7 +32,7 @@ export class UnsupportedBackendError extends Error {
 
 export class UnsupportedCapabilityError extends Error {
   /**
-   * Current value of `code`.
+   * Code stored by this object.
    */
 
   readonly code: 'UNSUPPORTED_CAPABILITY';
@@ -47,9 +47,9 @@ export class UnsupportedCapabilityError extends Error {
 
   readonly reason: string;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {string} feature - Value supplied for `feature`.
-   * @param {string} [reason] - Value supplied for `reason`.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {string} feature - Feature supplied to the call.
+   * @param {string} [reason] - Reason supplied to the call.
    */
   constructor(feature: string, reason?: string);
 }
@@ -59,7 +59,7 @@ export class UnsupportedCapabilityError extends Error {
 
 export class MissingGuideBufferError extends Error {
   /**
-   * Current value of `code`.
+   * Code stored by this object.
    */
 
   readonly code: 'MISSING_GBUFFER_GUIDE';
@@ -74,9 +74,9 @@ export class MissingGuideBufferError extends Error {
 
   readonly missing: string[];
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {string} feature - Value supplied for `feature`.
-   * @param {string[]} [missing] - Value supplied for `missing`.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {string} feature - Feature supplied to the call.
+   * @param {string[]} [missing] - Missing supplied to the call.
    */
   constructor(feature: string, missing?: string[]);
 }

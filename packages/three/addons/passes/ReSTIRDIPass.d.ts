@@ -72,7 +72,7 @@ export declare class ReSTIRDIPass {
 
   enabled: boolean;
   /**
-   * Current value of `needsGBuffer`.
+   * Whether the renderer requires the gbuffer input.
    */
 
   readonly needsGBuffer: true;
@@ -82,8 +82,8 @@ export declare class ReSTIRDIPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {ReSTIRDIPassOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {ReSTIRDIPassOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: ReSTIRDIPassOptions);
   /**
@@ -96,7 +96,7 @@ export declare class ReSTIRDIPass {
   /**
    * Encodes this pass into the command stream through ReSTIRDIPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Value supplied for `context`.
+   * @param {PassRecordContext} [context] - Canvas context selector used to create or replace the drawing context.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

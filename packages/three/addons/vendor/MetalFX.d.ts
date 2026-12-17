@@ -36,8 +36,8 @@ export class MetalFX {
 
   device: NativeGpuDevice | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice });
   /**
@@ -47,7 +47,7 @@ export class MetalFX {
    */
   static isSupported(device: NativeGpuDevice): boolean;
   /**
-   * Performs the operation declared by this signature.
+   * Attaches this stage to the render pipeline.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -61,7 +61,7 @@ export class MetalFX {
   /**
    * Encodes this pass into the command stream through MetalFX.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Value supplied for `context`.
+   * @param {PassRecordContext} context - Canvas context selector used to create or replace the drawing context.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

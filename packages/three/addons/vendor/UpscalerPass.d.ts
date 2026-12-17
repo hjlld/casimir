@@ -55,8 +55,8 @@ export declare function adapterFeatures(device: NativeGpuDevice): AdapterUpscale
 
 export declare class UpscalerPass {
 /**
- * Creates an instance configured by the supplied values.
- * @param {UpscalerPassOptions} [options] - Configuration values for this operation.
+ * Creates the native wrapper and prepares its resource bindings.
+ * @param {UpscalerPassOptions} [options] - Native tuning and limit overrides applied to the call.
  */
 constructor(options?: UpscalerPassOptions, type?: string);
 }

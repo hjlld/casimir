@@ -31,7 +31,7 @@ export interface PhysicsBodyOptions {
 
   shapeType?: 'box' | 'sphere' | 'convexHull' | 'convex' | 'staticMesh' | 'mesh' | number;
   /**
-   * Current value of `collisionShape`.
+   * Collision shape stored by this object.
    */
 
   collisionShape?: PhysicsBodyOptions['shapeType'];
@@ -81,7 +81,7 @@ export interface PhysicsBodyOptions {
 
   sensor?: boolean;
   /**
-   * Current value of `geometry`.
+   * Geometry buffers and primitive layout used for rasterization.
    */
 
   geometry?: PhysicsGeometrySource;
@@ -93,17 +93,17 @@ export interface PhysicsBodyOptions {
 
 export interface PhysicsBodyEntry {
   /**
-   * Current value of `body`.
+   * Physics body represented by this wrapper.
    */
 
   readonly body: BodyHandle;
   /**
-   * Current value of `shape`.
+   * Collision shape geometry used by the body.
    */
 
   readonly shape: ShapeHandle;
   /**
-   * Current value of `object`.
+   * Scene object affected by this operation.
    */
 
   readonly object: Object3D;
@@ -145,22 +145,22 @@ export interface PhysicsConstraintOptions {
 
   bodyB?: PhysicsBodyEntry | BodyHandle | Object3D;
   /**
-   * Current value of `pointA`.
+   * First endpoint of the segment.
    */
 
   pointA?: Vec3;
   /**
-   * Current value of `pointB`.
+   * Second endpoint of the segment.
    */
 
   pointB?: Vec3;
   /**
-   * Current value of `axis`.
+   * Axis stored by this object.
    */
 
   axis?: Vec3;
   /**
-   * Current value of `secondaryAxis`.
+   * Secondary axis stored by this object.
    */
 
   secondaryAxis?: Vec3;
@@ -239,7 +239,7 @@ export interface PhysicsCharacterOptions {
 }
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface PhysicsContactEvent {
@@ -296,7 +296,7 @@ export interface PhysicsContactEvent {
 
 export interface PhysicsRaycastHit {
   /**
-   * Current value of `hit`.
+   * Hit stored by this object.
    */
 
   readonly hit: true;
@@ -338,12 +338,12 @@ export interface PhysicsRaycastHit {
 
 export class PhysicsWorld {
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {PhysicsWorldOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {PhysicsWorldOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: PhysicsWorldOptions);
   /**
-   * Current value of `world`.
+   * Physics world simulation state.
    */
 
   readonly world: JoltWorld;
@@ -363,7 +363,7 @@ export class PhysicsWorld {
 
   readonly disposed: boolean;
   /**
-   * Current value of `lastStepStats`.
+   * Last step stats stored by this object.
    */
 
   readonly lastStepStats: StepStats;
@@ -374,14 +374,14 @@ export class PhysicsWorld {
   readonly lastContacts: readonly PhysicsContactEvent[];
   /**
    * Adds the supplied input to this PhysicsWorld.
-   * @param {Object3D} object3d - Value supplied for `object3d`.
-   * @param {PhysicsBodyOptions} [options] - Configuration values for this operation.
+   * @param {Object3D} object3d - Object whose transform is read or changed.
+   * @param {PhysicsBodyOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {PhysicsBodyEntry}
    */
   addBody(object3d: Object3D, options?: PhysicsBodyOptions): PhysicsBodyEntry;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {PhysicsBodyEntry | BodyHandle} entry - Value supplied for `entry`.
+   * @param {PhysicsBodyEntry | BodyHandle} entry - Entry supplied to the call.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   removeBody(entry: PhysicsBodyEntry | BodyHandle): boolean;
@@ -393,37 +393,37 @@ export class PhysicsWorld {
   addConstraint(description: PhysicsConstraintOptions): ConstraintHandle;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {ConstraintHandle | number} handle - Value supplied for `handle`.
+   * @param {ConstraintHandle | number} handle - Handle supplied to the call.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   removeConstraint(handle: ConstraintHandle | number): boolean;
   /**
    * Creates a character for PhysicsWorld.
-   * @param {Object3D} object3d - Value supplied for `object3d`.
+   * @param {Object3D} object3d - Object whose transform is read or changed.
    * @param {PhysicsCharacterOptions} [description] - Description of the object or operation.
    * @returns {CharacterHandle}
    */
   createCharacter(object3d: Object3D, description?: PhysicsCharacterOptions): CharacterHandle;
   /**
    * Updates the character state of this PhysicsWorld.
-   * @param {CharacterHandle | number} handle - Value supplied for `handle`.
+   * @param {CharacterHandle | number} handle - Handle supplied to the call.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {Vec3} [velocity] - Value supplied for `velocity`.
+   * @param {Vec3} [velocity] - Velocity supplied to the call.
    * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(
     handle: CharacterHandle | number, deltaSeconds: number, velocity?: Vec3,
   ): CharacterState | null;
   /**
-   * Performs the operation declared by this signature.
+   * On contact using the native resources bound to the owning object.
    * @param {(event: PhysicsContactEvent) => void} callback - Callback that handles callback for this operation.
    * @returns {() => boolean}
    */
   onContact(callback: (event: PhysicsContactEvent) => void): () => boolean;
   /**
    * Computes raycast results for PhysicsWorld.
-   * @param {Vec3} origin - Value supplied for `origin`.
-   * @param {Vec3} direction - Value supplied for `direction`.
+   * @param {Vec3} origin - Origin supplied to the call.
+   * @param {Vec3} direction - Normalized direction in world coordinates.
    * @param {number} [maxDistance] - max distance bound used by this operation.
    * @returns {PhysicsRaycastHit | null} Returns the PhysicsRaycastHit value, or null when unavailable.
    */
@@ -431,7 +431,7 @@ export class PhysicsWorld {
   /**
    * Updates  on PhysicsWorld.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {number} [collisionSteps] - Value supplied for `collisionSteps`.
+   * @param {number} [collisionSteps] - Collision steps supplied to the call.
    * @returns {{ syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; }}
    */
   step(deltaSeconds: number, collisionSteps?: number): {

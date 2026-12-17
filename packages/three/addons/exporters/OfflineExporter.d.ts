@@ -10,7 +10,7 @@ export interface OfflineExporterPhysics {
 }
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface OfflineAudioTrack {
@@ -42,7 +42,7 @@ export interface OfflineAudioTrack {
 }
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface OfflineExportStep {
@@ -144,7 +144,7 @@ export interface OfflineExportResult extends RecorderStats {
 
   readonly cancelled: boolean;
   /**
-   * Current value of `recorderStats`.
+   * Counters reported by the hardware recorder.
    */
 
   readonly recorderStats: RecorderStats;
@@ -206,12 +206,12 @@ export interface OfflineExporterOptions {
 
   audioTracks?: readonly OfflineAudioTrack[];
   /**
-   * Current value of `audioTrack`.
+   * Audio stream mixed into the exported recording.
    */
 
   audioTrack?: OfflineAudioTrack;
   /**
-   * Current value of `physicsWorld`.
+   * Physics world that advances bodies and reports contacts.
    */
 
   physicsWorld?: OfflineExporterPhysics;
@@ -226,7 +226,7 @@ export interface OfflineExporterOptions {
     isWarmup: boolean;
   }) => void;
   /**
-   * Current value of `gpu`.
+   * Native GPU resource associated with this object.
    */
 
   gpu?: NativeGpuDevice;
@@ -315,7 +315,7 @@ export interface OfflineRecordTargetRenderer {
   readonly renderScale?: number;
   /**
    * Sets the pixel ratio represented by this OfflineRecordTargetRenderer.
-   * @param {number} ratio - Value supplied for `ratio`.
+   * @param {number} ratio - Ratio supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   setPixelRatio?(ratio: number): this;
@@ -345,16 +345,16 @@ export interface OfflineRecordTargetRenderer {
    */
   getRecordTarget(): { readonly handle: number } | null;
   /**
-   * Performs the operation declared by this signature.
-   * @param {Scene} scene - Value supplied for `scene`.
-   * @param {Camera} camera - Value supplied for `camera`.
+   * Records and submits one rendered frame.
+   * @param {Scene} scene - Root scene graph to render.
+   * @param {Camera} camera - Camera supplying view and projection state.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
   /**
    * Returns the y for OfflineRecordTargetRenderer.
-   * @param {Scene} [scene] - Value supplied for `scene`.
+   * @param {Scene} [scene] - Root scene graph to render.
    * @returns {Promise<boolean>}
    */
   ready?(scene?: Scene): Promise<boolean>;
@@ -366,11 +366,11 @@ export interface OfflineRecordTargetRenderer {
 
 export class OfflineExporter {
   /**
-   * Creates an instance configured by the supplied values.
+   * Creates the native wrapper and prepares its resource bindings.
    * @param {OfflineRecordTargetRenderer} renderer - Casimir renderer associated with the operation.
-   * @param {Scene} scene - Value supplied for `scene`.
-   * @param {Camera} camera - Value supplied for `camera`.
-   * @param {OfflineExporterOptions} options - Configuration values for this operation.
+   * @param {Scene} scene - Root scene graph to render.
+   * @param {Camera} camera - Camera supplying view and projection state.
+   * @param {OfflineExporterOptions} options - Native tuning and limit overrides applied to the call.
    */
   constructor(
     renderer: OfflineRecordTargetRenderer,
@@ -409,7 +409,7 @@ export class OfflineExporter {
 
   readonly isNative: boolean;
   /**
-   * Current value of `recorderStats`.
+   * Counters reported by the hardware recorder.
    */
 
   readonly recorderStats: Readonly<RecorderStats>;
@@ -439,24 +439,24 @@ export class OfflineExporter {
 
   recordedFrames: number;
   /**
-   * Performs the operation declared by this signature.
+   * Starts the activity or playback loop.
    * @returns {Promise<this>}
    */
   start(): Promise<this>;
   /**
    * Updates frame on OfflineExporter.
-   * @param {number} [dt] - Value supplied for `dt`.
+   * @param {number} [dt] - Dt supplied to the call.
    * @returns {OfflineExportStep}
    */
   stepFrame(dt?: number): OfflineExportStep;
   /**
-   * Performs the operation declared by this signature.
+   * Closes command recording and returns the encoded byte stream.
    * @returns {Promise<RecorderStats & { gpuError: { seq: number } }>}
    */
   finish(): Promise<RecorderStats & { gpuError: { seq: number } }>;
   /**
-   * Performs the operation declared by this signature.
-   * @param {OfflineRenderRangeOptions} [options] - Configuration values for this operation.
+   * Renders the selected range of objects or passes.
+   * @param {OfflineRenderRangeOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {Promise<OfflineExportResult>}
    */
   renderRange(options?: OfflineRenderRangeOptions): Promise<OfflineExportResult>;

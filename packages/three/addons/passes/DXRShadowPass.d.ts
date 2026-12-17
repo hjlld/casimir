@@ -87,7 +87,7 @@ export declare class DXRShadowPass {
 
   enabled: boolean;
   /**
-   * Current value of `needsGBuffer`.
+   * Whether the renderer requires the gbuffer input.
    */
 
   readonly needsGBuffer: true;
@@ -112,8 +112,8 @@ export declare class DXRShadowPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {DXRShadowPassOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {DXRShadowPassOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: DXRShadowPassOptions);
   /**
@@ -126,7 +126,7 @@ export declare class DXRShadowPass {
   /**
    * Encodes this pass into the command stream through DXRShadowPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Value supplied for `context`.
+   * @param {PassRecordContext} [context] - Canvas context selector used to create or replace the drawing context.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

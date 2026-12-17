@@ -47,32 +47,32 @@ export interface ATrousDenoisePassOptions {
 
   compose?: boolean;
   /**
-   * Current value of `shadowPass`.
+   * Shadow pass stored by this object.
    */
 
   shadowPass?: RTPass;
   /**
-   * Current value of `aoPass`.
+   * Ambient-occlusion pass attached to the render stack.
    */
 
   aoPass?: RTPass;
   /**
-   * Current value of `reflectionPass`.
+   * Reflection pass stored by this object.
    */
 
   reflectionPass?: RTPass;
   /**
-   * Current value of `restirDiPass`.
+   * Restir di pass stored by this object.
    */
 
   restirDiPass?: RTPass;
   /**
-   * Current value of `restirGiPass`.
+   * Restir gi pass stored by this object.
    */
 
   restirGiPass?: RTPass;
   /**
-   * Current value of `inputPass`.
+   * Pass whose output is consumed by this stage.
    */
 
   inputPass?: RTPass;
@@ -103,7 +103,7 @@ export declare class ATrousDenoisePass {
 
   enabled: boolean;
   /**
-   * Current value of `needsGBuffer`.
+   * Whether the renderer requires the gbuffer input.
    */
 
   readonly needsGBuffer: true;
@@ -148,8 +148,8 @@ export declare class ATrousDenoisePass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {ATrousDenoisePassOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {ATrousDenoisePassOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: ATrousDenoisePassOptions);
   /**
@@ -162,7 +162,7 @@ export declare class ATrousDenoisePass {
   /**
    * Encodes this pass into the command stream through ATrousDenoisePass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Value supplied for `context`.
+   * @param {PassRecordContext} [context] - Canvas context selector used to create or replace the drawing context.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

@@ -58,8 +58,8 @@ export interface OfflineExportProgress {
 
 export class OfflineExportUi {
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {OfflineExportUiOptions} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {OfflineExportUiOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: OfflineExportUiOptions);
   /**
@@ -78,19 +78,19 @@ export class OfflineExportUi {
 
   readonly rafCallbacksSuppressed: number;
   /**
-   * Performs the operation declared by this signature.
-   * @param {string} [message] - Value supplied for `message`.
+   * Opens the stream and prepares its native resource for use.
+   * @param {string} [message] - Message supplied to the call.
    * @returns {void} Completes without returning a value.
    */
   open(message?: string): void;
   /**
    * Updates the  state of this OfflineExportUi.
-   * @param {OfflineExportProgress} [progress] - Value supplied for `progress`.
+   * @param {OfflineExportProgress} [progress] - Progress supplied to the call.
    * @returns {void} Completes without returning a value.
    */
   update(progress?: OfflineExportProgress): void;
   /**
-   * Performs the operation declared by this signature.
+   * Releases resources and closes the stream or device scope.
    * @returns {void} Completes without returning a value.
    */
   close(): void;

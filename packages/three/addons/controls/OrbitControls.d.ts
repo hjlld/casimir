@@ -1,7 +1,7 @@
 import type { Camera, Vector3 } from '@casimir-gpu/three';
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface OrbitControlsPointerEvent {
@@ -58,7 +58,7 @@ export interface OrbitControlsPointerEvent {
 }
 
 /**
- * Record carrying the values associated with this declaration.
+ * Structured native record returned or accepted by this facade.
  */
 
 export interface OrbitControlsElement {
@@ -71,7 +71,7 @@ export interface OrbitControlsElement {
    * Adds the supplied input to this OrbitControlsElement.
    * @param {string} type - Kind or type selected for this value.
    * @param {(event: OrbitControlsPointerEvent) => void} listener - Callback that handles listener for this operation.
-   * @param {AddEventListenerOptions | boolean} [options] - Configuration values for this operation.
+   * @param {AddEventListenerOptions | boolean} [options] - Native tuning and limit overrides applied to the call.
    * @returns {void} Completes without returning a value.
    */
   addEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: AddEventListenerOptions | boolean): void;
@@ -79,7 +79,7 @@ export interface OrbitControlsElement {
    * Removes the identified item from this OrbitControlsElement.
    * @param {string} type - Kind or type selected for this value.
    * @param {(event: OrbitControlsPointerEvent) => void} listener - Callback that handles listener for this operation.
-   * @param {EventListenerOptions | boolean} [options] - Configuration values for this operation.
+   * @param {EventListenerOptions | boolean} [options] - Native tuning and limit overrides applied to the call.
    * @returns {void} Completes without returning a value.
    */
   removeEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: EventListenerOptions | boolean): void;
@@ -91,13 +91,13 @@ export interface OrbitControlsElement {
 
 export class OrbitControls {
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {Camera} camera - Value supplied for `camera`.
-   * @param {OrbitControlsElement | null} [domElement] - Value supplied for `domElement`.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {Camera} camera - Camera supplying view and projection state.
+   * @param {OrbitControlsElement | null} [domElement] - DOM element that receives pointer and wheel events.
    */
   constructor(camera: Camera, domElement?: OrbitControlsElement | null);
   /**
-   * Current value of `object`.
+   * Scene object affected by this operation.
    */
 
   readonly object: Camera;
@@ -207,57 +207,57 @@ export class OrbitControls {
 
   readonly mouseButtons: Readonly<{ LEFT: string; MIDDLE: string; RIGHT: string }>;
   /**
-   * Performs the operation declared by this signature.
-   * @param {OrbitControlsElement | null} [element] - Value supplied for `element`.
+   * Connects this input to a downstream render stage.
+   * @param {OrbitControlsElement | null} [element] - Element supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   connect(element?: OrbitControlsElement | null): this;
   /**
-   * Performs the operation declared by this signature.
+   * Disconnects this stage from its downstream consumers.
    * @returns {this} Returns this instance for method chaining.
    */
   disconnect(): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
+   * Pointer down using the native resources bound to the owning object.
+   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerDown(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
+   * Pointer move using the native resources bound to the owning object.
+   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerMove(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
+   * Pointer up using the native resources bound to the owning object.
+   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   pointerUp(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {OrbitControlsPointerEvent} event - Value supplied for `event`.
+   * Wheel using the native resources bound to the owning object.
+   * @param {OrbitControlsPointerEvent} event - Event supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   wheel(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {number} deltaX - Value supplied for `deltaX`.
-   * @param {number} deltaY - Value supplied for `deltaY`.
+   * Rotates the object by the supplied angular amount.
+   * @param {number} deltaX - Delta x supplied to the call.
+   * @param {number} deltaY - Delta y supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   rotate(deltaX: number, deltaY: number): this;
   /**
-   * Performs the operation declared by this signature.
+   * Moves the camera along its viewing direction.
    * @param {number} scale - Scale factors applied on each axis.
    * @returns {this} Returns this instance for method chaining.
    */
   dolly(scale: number): this;
   /**
-   * Performs the operation declared by this signature.
-   * @param {number} deltaX - Value supplied for `deltaX`.
-   * @param {number} deltaY - Value supplied for `deltaY`.
+   * Translates the camera in its local image plane.
+   * @param {number} deltaX - Delta x supplied to the call.
+   * @param {number} deltaY - Delta y supplied to the call.
    * @returns {this} Returns this instance for method chaining.
    */
   pan(deltaX: number, deltaY: number): this;

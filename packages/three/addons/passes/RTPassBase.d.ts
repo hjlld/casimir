@@ -44,8 +44,8 @@ export interface RTPassBaseOptions {
 
 export declare class RTPassBase {
 /**
- * Creates an instance configured by the supplied values.
- * @param {RTPassBaseOptions} [options] - Configuration values for this operation.
+ * Creates the native wrapper and prepares its resource bindings.
+ * @param {RTPassBaseOptions} [options] - Native tuning and limit overrides applied to the call.
  */
 constructor(options?: RTPassBaseOptions, mode?: string);
 }

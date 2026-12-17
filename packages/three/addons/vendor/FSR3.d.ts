@@ -91,7 +91,7 @@ export class FSR3 {
 
   sharpness: number;
   /**
-   * Current value of `needsGBuffer`.
+   * Whether the renderer requires the gbuffer input.
    */
 
   readonly needsGBuffer: true;
@@ -101,8 +101,8 @@ export class FSR3 {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {FSR3Options} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {FSR3Options} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: FSR3Options);
   /**
@@ -118,7 +118,7 @@ export class FSR3 {
    */
   static getSupportedVersions(device: NativeGpuDevice): FSR3Versions;
   /**
-   * Performs the operation declared by this signature.
+   * Attaches this stage to the render pipeline.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -145,7 +145,7 @@ export class FSR3 {
   /**
    * Encodes this pass into the command stream through FSR3.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Value supplied for `context`.
+   * @param {PassRecordContext} context - Canvas context selector used to create or replace the drawing context.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

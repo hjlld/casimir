@@ -47,8 +47,8 @@ export class Reflex {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates an instance configured by the supplied values.
-   * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} [options] - Configuration values for this operation.
+   * Creates the native wrapper and prepares its resource bindings.
+   * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 });
   /**
@@ -58,13 +58,13 @@ export class Reflex {
    */
   static isSupported(device: NativeGpuDevice): boolean;
   /**
-   * Performs the operation declared by this signature.
+   * Mode value using the native resources bound to the owning object.
    * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   static modeValue(mode: ReflexMode | 0 | 1 | 2): number;
   /**
-   * Performs the operation declared by this signature.
+   * Attaches this stage to the render pipeline.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
