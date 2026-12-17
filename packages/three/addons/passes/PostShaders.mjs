@@ -3,9 +3,9 @@ import { POST_PRELUDE } from './PostPassBase.mjs';
 export const FXAA_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   if (any(id.xy >= ScreenSize)) return;
   int2 p = int2(id.xy);
   float3 m = PostLoad(p).rgb;
@@ -37,9 +37,9 @@ float3 ToYCoCg(float3 c) {
 }
 float3 FromYCoCg(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   Texture2D<float2> MotionTexture = ResourceDescriptorHeap[gParams[1].z];
   Texture2D<float> DepthTexture = ResourceDescriptorHeap[gParams[1].w];
   Texture2D<float4> HistoryTexture = ResourceDescriptorHeap[gParams[2].x];
@@ -49,7 +49,7 @@ float3 FromYCoCg(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y
   float3 current = min(PostLoad(p).rgb, 16.0);
   float2 motion = MotionTexture.Load(int3(p, 0));
   float depth = DepthTexture.Load(int3(p, 0));
-  int2 hp = clamp(int2(round(float2(p) - motion * ScreenSize)), int2(0,0), int2(ScreenSize)-1);
+  int2 hp = clamp(int2(round(float2(p) + motion * float2(ScreenSize))), int2(0,0), int2(ScreenSize)-1);
   float3 history = HistoryTexture.Load(int3(hp,0)).rgb;
   float3 lo = float3(1e9,1e9,1e9), hi = float3(-1e9,-1e9,-1e9);
   float3 c0 = ToYCoCg(current);
@@ -75,8 +75,8 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
 groupshared uint sHistogram[256];
 groupshared float sLog[256];
 [numthreads(16,16,1)] void CSMain(uint3 id : SV_DispatchThreadID, uint gid : SV_GroupIndex) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
   RWStructuredBuffer<uint> Histogram = ResourceDescriptorHeap[gParams[2].x];
   sHistogram[gid] = 0;
   if (gid < 256) sLog[gid] = 0.0;
@@ -85,7 +85,7 @@ groupshared float sLog[256];
     float lum = max(Luma(max(InputTexture.Load(int3(id.xy,0)).rgb, 0.0)), 1.0e-5);
     float logLum = log2(lum);
     float minLog = asfloat(gParams[4].x), maxLog = asfloat(gParams[4].y);
-    uint bin = min(255u, (uint)saturate((logLum-minLog)/max(maxLog-minLog,1e-5))*255.0);
+    uint bin = min(255u, (uint)(saturate((logLum - minLog) / max(maxLog - minLog, 1.0e-5)) * 255.0));
     InterlockedAdd(sHistogram[bin], 1u);
     sLog[gid] = logLum;
   }
@@ -97,9 +97,6 @@ groupshared float sLog[256];
   for (uint i=0;i<256;i++) Histogram[i]=0u;
 }
 [numthreads(1,1,1)] void FinalizeExposure(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
   RWStructuredBuffer<uint> Histogram = ResourceDescriptorHeap[gParams[2].x];
   StructuredBuffer<float> PreviousExposure = ResourceDescriptorHeap[gParams[2].y];
   RWStructuredBuffer<float> CurrentExposure = ResourceDescriptorHeap[gParams[2].z];
@@ -117,15 +114,22 @@ groupshared float sLog[256];
   float rate = 1.0 - exp(-max(asfloat(gParams[5].z), 0.0));
   float exposure = lerp(previous > 0.0 ? previous : target, target, rate);
   CurrentExposure[0] = exposure;
-  OutputTexture[id.xy] = float4(InputTexture.Load(int3(id.xy,0)).rgb * exposure, 1.0);
+}
+[numthreads(8,8,1)] void ApplyExposure(uint3 id : SV_DispatchThreadID) {
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
+  StructuredBuffer<float> ExposureBuffer = ResourceDescriptorHeap[gParams[2].z];
+  if (any(id.xy >= ScreenSize)) return;
+  OutputTexture[id.xy] = float4(InputTexture.Load(int3(id.xy,0)).rgb * ExposureBuffer[0], 1.0);
 }`;
 
 export const DOWNSAMPLE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   if (any(id.xy >= ScreenSize)) return;
   int2 p = int2(id.xy) * 2;
   const int2 o[13] = { int2(0,0), int2(-2,0), int2(2,0), int2(0,-2), int2(0,2),
@@ -142,9 +146,9 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
 export const UPSAMPLE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   if (any(id.xy >= ScreenSize)) return;
   int2 p = int2(id.xy);
   float radius = max(asfloat(gParams[4].x), 1.0);
@@ -164,9 +168,9 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
 export const BLOOM_COMBINE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   Texture2D<float4> EffectTexture = ResourceDescriptorHeap[gParams[1].z];
   if (any(id.xy >= ScreenSize)) return;
   float3 source = PostLoad(int2(id.xy)).rgb;
@@ -177,22 +181,25 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
 export const DOF_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   Texture2D<float> SceneDepth = ResourceDescriptorHeap[gParams[1].z];
   if (any(id.xy >= ScreenSize)) return;
   int2 p = int2(id.xy); float d = SceneDepth.Load(int3(p,0));
   float focus=asfloat(gParams[4].x), focal=asfloat(gParams[4].y);
   float fstop=max(asfloat(gParams[4].z),0.1), maxBlur=max(asfloat(gParams[4].w),0.0);
-  float coc=saturate(abs(d-focus)*focal / max((focus*fstop),1e-4)) * maxBlur;
+  float nearP=max(asfloat(gParams[5].x),1.0e-5), farP=max(asfloat(gParams[5].y),nearP+1.0e-5);
+  float linearZ=(d <= 1.0e-6) ? farP : (nearP * farP) / max(farP - d * (farP - nearP), 1.0e-5);
+  float coc=saturate(abs(linearZ-focus)*focal / max(focus*fstop,1e-4)) * maxBlur;
   float3 sum=PostLoad(p).rgb; float weight=1.0;
   const float2 dirs[8]={float2(1,0),float2(-1,0),float2(0,1),float2(0,-1),
     float2(.707,.707),float2(-.707,.707),float2(.707,-.707),float2(-.707,-.707)};
   for(int i=0;i<8;i++) {
     int2 q=p+int2(round(dirs[i]*coc));
     float qd=SceneDepth.Load(int3(clamp(q,int2(0,0),int2(ScreenSize)-1),0));
-    float qc=saturate(abs(qd-focus)*focal/max(qd*fstop,1e-4))*maxBlur;
+    float qLinearZ=(qd <= 1.0e-6) ? farP : (nearP * farP) / max(farP - qd * (farP - nearP), 1.0e-5);
+    float qc=saturate(abs(qLinearZ-focus)*focal/max(qLinearZ*fstop,1e-4))*maxBlur;
     float w=exp(-distance(float2(q),float2(p))/max(coc,1.0))*qc;
     sum+=PostLoad(q).rgb*w; weight+=w;
   }
@@ -202,9 +209,9 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
 export const MOTION_BLUR_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   Texture2D<float2> MotionTexture = ResourceDescriptorHeap[gParams[1].z];
   Texture2D<float> SceneDepth = ResourceDescriptorHeap[gParams[1].w];
   if (any(id.xy >= ScreenSize)) return;
@@ -236,9 +243,9 @@ float3 MapNeutral(float3 x) {
 }
 float3 MapReinhard(float3 x) { return x/(1.0+x); }
 [numthreads(8,8,1)] void CSMain(uint3 id:SV_DispatchThreadID) {
-  uint2 ResolvedScreenSize = uint2(gParams[1].x, gParams[1].y);
-  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].y];
-  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].z];
+  uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
+  Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
+  RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
   StructuredBuffer<float> ExposureBuffer = ResourceDescriptorHeap[gParams[2].x];
   if(any(id.xy>=ScreenSize))return;
   float3 c=max(PostLoad(int2(id.xy)).rgb,0.0);

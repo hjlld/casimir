@@ -18,6 +18,30 @@ export class HardwareVideoTexture extends Texture {
     this.handle = this.gpuResource.handle; this.width = options.width || this.gpuResource.width || 1;
     this.height = options.height || this.gpuResource.height || 1;
     this._pendingFrame = null; this._disposed = false; this._playbackRemainder = 0;
+    this._ready = false;
+  }
+  async ready(maxFrames = 60) {
+    if (this._disposed) throw new Error('HardwareVideoTexture is disposed');
+    if (this._ready) return true;
+    const limit = Math.max(1, Math.trunc(Number(maxFrames) || 60));
+    const initialErrorSeq = Number(this.device.getErrorHistory?.().errorSeq || 0);
+    let pumped = 0;
+    for (let i = 0; i < limit; i++) {
+      this.device.pumpFrame?.();
+      await new Promise((resolve) => typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 16));
+      pumped++;
+      const errorSeq = Number(this.device.getErrorHistory?.().errorSeq || 0);
+      if (errorSeq !== initialErrorSeq) {
+        throw new Error(`HardwareVideoTexture lease failed at GPU error sequence ${errorSeq}`);
+      }
+      if (this.device.getAdapterInfo?.()?.apiSupport?.videoDecode === true ||
+          pumped >= 3) {
+        this._ready = true;
+        return true;
+      }
+    }
+    throw new Error(`HardwareVideoTexture did not become ready within ${limit} frames`);
   }
   play() {
     if (this._disposed) throw new Error('HardwareVideoTexture is disposed');
@@ -66,6 +90,7 @@ export class HardwareVideoTexture extends Texture {
       }
     }
     if (this._pendingFrame == null) return false;
+    if (!this._ready) return false;
     if (!encoder?.stepVideoTexture) return false;
     encoder.stepVideoTexture(this, { handle: this.handle, frameIndex: this._pendingFrame,
       loop: this.loop, playbackTimeSec: this._pendingFrame / this.fps,

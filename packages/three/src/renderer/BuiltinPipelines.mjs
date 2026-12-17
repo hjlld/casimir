@@ -161,13 +161,17 @@ const PBR_HELPER = `
 float3 loadRgb(uint index, float2 uv, float3 fallback) {
   if (index == 0u) return fallback;
   Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
-  uint2 coordinate = uv * float2(256.0f, 256.0f);
+  uint texW = 1u, texH = 1u; texture.GetDimensions(texW, texH);
+  uint2 coordinate = min(uint2(saturate(uv) * float2(texW, texH)),
+    uint2(max(texW, 1u) - 1u, max(texH, 1u) - 1u));
   return texture.Load(int3(coordinate, 0)).rgb;
 }
 float4 loadRgba(uint index, float2 uv, float4 fallback) {
   if (index == 0u) return fallback;
   Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
-  uint2 coordinate = uv * float2(256.0f, 256.0f);
+  uint texW = 1u, texH = 1u; texture.GetDimensions(texW, texH);
+  uint2 coordinate = min(uint2(saturate(uv) * float2(texW, texH)),
+    uint2(max(texW, 1u) - 1u, max(texH, 1u) - 1u));
   return texture.Load(int3(coordinate, 0));
 }
 float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission) {

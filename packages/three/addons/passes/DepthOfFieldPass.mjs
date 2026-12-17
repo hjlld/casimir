@@ -17,6 +17,8 @@ export class DepthOfFieldPass extends PostPassBase {
     constants[17] = constantFloat(this.focalLength);
     constants[18] = constantFloat(this.fStop);
     constants[19] = constantFloat(this.maxBlur);
+    constants[20] = constantFloat(Number(context.camera?.near ?? 0.1));
+    constants[21] = constantFloat(Number(context.camera?.far ?? 1000));
     return constants;
   }
 }

@@ -10,10 +10,10 @@ export class FXAAPass extends PostPassBase {
     this.edgeThreshold = Number(options.edgeThreshold ?? 0.25);
   }
   pack(constants) {
-    constants[4] = constantFloat(this.contrastThreshold);
-    constants[5] = constantFloat(this.relativeThreshold);
-    constants[6] = constantFloat(this.subpixelBlend);
-    constants[7] = constantFloat(this.edgeThreshold);
+    constants[16] = constantFloat(this.contrastThreshold);
+    constants[17] = constantFloat(this.relativeThreshold);
+    constants[18] = constantFloat(this.subpixelBlend);
+    constants[19] = constantFloat(this.edgeThreshold);
     return constants;
   }
 }

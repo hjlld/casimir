@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { RenderGraph } from '../packages/three/src/renderer/RenderGraph.mjs';
 import { HardwareVideoTexture } from '../packages/three/index.mjs';
 import { DLSS } from '../packages/three/addons/vendor/DLSS.mjs';
+import { UPSCALER_MODES } from '../packages/three/addons/vendor/UpscalerPass.mjs';
 import { FSR3 } from '../packages/three/addons/vendor/FSR3.mjs';
 import { MetalFX } from '../packages/three/addons/vendor/MetalFX.mjs';
 import { Reflex } from '../packages/three/addons/vendor/Reflex.mjs';
@@ -59,6 +60,14 @@ test('vendor capability probes stay honest and MetalFX rejects D3D12', () => {
   assert.throws(() => new MetalFX().compile(device), UnsupportedBackendError);
 });
 
+test('upscaler mode ids match the native Streamline and FFX contracts', () => {
+  assert.deepEqual(UPSCALER_MODES.dlaa, { scale: 1, dlssMode: 1 });
+  assert.deepEqual(UPSCALER_MODES['native-aa'], { scale: 1, dlssMode: 1 });
+  assert.deepEqual(UPSCALER_MODES.quality, { scale: 0.67, dlssMode: 2 });
+  assert.deepEqual(UPSCALER_MODES.balanced, { scale: 0.58, dlssMode: 3 });
+  assert.deepEqual(UPSCALER_MODES.performance, { scale: 0.5, dlssMode: 4 });
+});
+
 test('DLSS and FSR3 own scale/jitter lifecycle and emit native denoiser records', () => {
   const device = mockDevice(), renderer = mockRenderer(device); let calls = 0, reset = false;
   device.getDescriptorIndex = () => ++calls;
@@ -73,7 +82,7 @@ test('DLSS and FSR3 own scale/jitter lifecycle and emit native denoiser records'
   const encoder = { runDenoiserPass(desc) {
     assert.equal(desc.backend, 'dlss_sr'); assert.equal(desc.colorIn, color);
     assert.equal(desc.colorOut, display); assert.equal(desc.mvec, guides.motionVectors);
-    assert.equal(desc.dlssMode, 1); reset = desc.resetHistory;
+    assert.equal(desc.dlssMode, 2); reset = desc.resetHistory;
   } };
   dlss.record(encoder, { renderer, renderState: { colorTarget: color, displayTarget: display,
     gBuffer: guides }, gBuffer: guides, camera: { matrixWorldInverse: history, projectionMatrix: projection,
@@ -98,9 +107,13 @@ test('Reflex encodes boost and sends off during disposal', () => {
   assert.deepEqual(list, ['boost']); assert.deepEqual(device.commands.at(-1).list, [0]);
 });
 
-test('HardwareVideoTexture advances, loops and records handle-stable commands', () => {
+test('HardwareVideoTexture waits for readiness, loops and records handle-stable commands', async () => {
   const device = mockDevice(), texture = new HardwareVideoTexture(device, 'clip.mp4',
     { fps: 30, loop: true, frameCount: 12 });
+  let pumped = 0; device.pumpFrame = () => { pumped++; };
+  assert.equal(texture.update(0, { stepVideoTexture() { throw new Error('earlier than ready'); } }), false);
+  await texture.ready(3);
+  assert.equal(pumped, 3);
   const commands = [], encoder = { stepVideoTexture(target, options) {
     assert.equal(target, texture); commands.push({ ...options });
   } };

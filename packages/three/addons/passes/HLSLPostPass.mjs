@@ -32,9 +32,11 @@ float4 UserPost(uint2 pixel, float2 uv, float4 inputColor) {
 export class HLSLPostPass extends PostPassBase {
   constructor(options = {}) {
     const uniforms = { ...(options.uniforms || {}) };
-    super({ ...options, hlslSource: shaderFor(uniforms, options.hlslSource || options.fragment || '') },
-      'HLSLPostPass', shaderFor(uniforms, options.hlslSource || options.fragment || ''));
-    this.uniforms = uniforms; this.entryPoint = 'CSMain'; this._reflection = null;
+    const body = options.hlslSource || options.fragment || '';
+    super({ ...options, hlslSource: shaderFor(uniforms, body) },
+      'HLSLPostPass', shaderFor(uniforms, body));
+    this._body = body; this.uniforms = uniforms;
+    this.entryPoint = 'CSMain'; this._reflection = null;
   }
   setUniform(name, value) {
     if (!Object.hasOwn(this.uniforms, name)) {

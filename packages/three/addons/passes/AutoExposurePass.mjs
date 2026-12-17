@@ -13,9 +13,10 @@ export class AutoExposurePass extends PostPassBase {
     this.keyValue = Number(options.keyValue ?? 0.18);
     this.minLogLuminance = Number(options.minLogLuminance ?? -12);
     this.maxLogLuminance = Number(options.maxLogLuminance ?? 8);
+    this.applyToColor = options.applyToColor === true;
     this.exposure = 1; this.exposureBuffer = null;
     this._previousBuffer = null; this._histogram = null;
-    this._histogramPipeline = null; this._finalize = null; this._resetExposure = true;
+    this._histogramPipeline = null; this._finalize = null; this._apply = null; this._resetExposure = true;
   }
   get isAutoExposurePass() { return true; }
   getExposureBuffer() { return this.exposureBuffer; }
@@ -34,9 +35,12 @@ export class AutoExposurePass extends PostPassBase {
       entryPoint: 'FinalizeExposure', bindless: true });
     this._clearPipeline = new ComputePass({ hlslSource: AUTO_EXPOSURE_SOURCE,
       entryPoint: 'ClearHistogram', bindless: true });
+    this._apply = new ComputePass({ hlslSource: AUTO_EXPOSURE_SOURCE,
+      entryPoint: 'ApplyExposure', bindless: true });
     await this._histogramPipeline.compile(device);
     await this._clearPipeline.compile(device);
     await this._finalize.compile(device);
+    await this._apply.compile(device);
     await waitNextFrame(device);
     if (!this._histogram) {
       const buffer = (sizeBytes, label) => device.createBuffer({ sizeBytes,
@@ -58,7 +62,6 @@ export class AutoExposurePass extends PostPassBase {
     constants[19] = constantFloat(this.keyValue);
     constants[20] = constantFloat(this.minExposure);
     constants[21] = constantFloat(this.maxExposure);
-    constants[22] = constantFloat(this.adaptationSpeed);
     return constants;
   }
   record(encoder, context) {
@@ -68,20 +71,28 @@ export class AutoExposurePass extends PostPassBase {
     const state = context.renderState; if (!state?.colorTarget) return;
     const input = state.colorTarget, width = input.width || context.viewport?.width;
     const height = input.height || context.viewport?.height;
-    const output = this._ensureOutput(width, height);
+    const output = this.applyToColor ? this._ensureOutput(width, height) : input;
+    [this.exposureBuffer, this._previousBuffer] = [this._previousBuffer, this.exposureBuffer];
     const constants = this._baseConstants(input, output, width, height);
+    const dt = Math.max(1e-4, Number(context.deltaSeconds ?? 1 / 60));
+    const speed = this._resetExposure ? 1e6 : this.adaptationSpeed * dt;
+    constants[22] = constantFloat(speed);
     this.pack(constants);
     this._clearPipeline.record(encoder, { workgroups: [1, 1, 1], constants });
     this._histogramPipeline.record(encoder, { workgroups: [Math.ceil(width / 16), Math.ceil(height / 16), 1], constants });
     this._finalize.record(encoder, { workgroups: [1, 1, 1], constants });
-    [this.exposureBuffer, this._previousBuffer] = [this._previousBuffer, this.exposureBuffer];
-    this._resetExposure = false; state.colorTarget = output; this.frame++;
+    if (this.applyToColor) {
+      this._apply.record(encoder, { workgroups: [Math.ceil(width / 8), Math.ceil(height / 8), 1], constants });
+      state.colorTarget = output;
+    }
+    this._resetExposure = false; this.frame++;
   }
   dispose() {
     for (const buffer of [this._histogram, this.exposureBuffer, this._previousBuffer]) {
       if (buffer?.handle) this.device?.destroy(buffer);
     }
-    this._histogramPipeline?.dispose(); this._clearPipeline?.dispose(); this._finalize?.dispose();
+    this._histogramPipeline?.dispose(); this._clearPipeline?.dispose();
+    this._finalize?.dispose(); this._apply?.dispose();
     this._histogram = this.exposureBuffer = this._previousBuffer = null;
     super.dispose();
   }

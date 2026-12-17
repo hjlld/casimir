@@ -104,6 +104,12 @@ try {
     vrs: { tile, rateWidth, rateHeight, infoTile: device.getAdapterInfo().shadingRateImageTileSize },
     adapter: device.getAdapterInfo(),
     errors: device.getErrorHistory(0).recentErrors.slice(-24) };
+  const keepAlive = () => {
+    renderer.render(scene, camera, 1 / 60);
+    device.pumpFrame();
+    requestAnimationFrame(keepAlive);
+  };
+  requestAnimationFrame(keepAlive);
 } catch (error) {
   window.__s5Shader = { running: false, pass: false, error: String(error?.stack || error),
     diagnostics: renderer?.device?.getLastShaderDiag?.() || null,

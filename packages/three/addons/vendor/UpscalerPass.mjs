@@ -1,11 +1,11 @@
 import { UnsupportedCapabilityError } from './errors.mjs';
 
 export const UPSCALER_MODES = Object.freeze({
-  dlaa: Object.freeze({ scale: 1, dlssMode: 4 }),
-  quality: Object.freeze({ scale: 0.67, dlssMode: 1 }),
-  balanced: Object.freeze({ scale: 0.58, dlssMode: 2 }),
-  performance: Object.freeze({ scale: 0.5, dlssMode: 3 }),
-  'native-aa': Object.freeze({ scale: 1, dlssMode: 4 }),
+  dlaa: Object.freeze({ scale: 1, dlssMode: 1 }),
+  quality: Object.freeze({ scale: 0.67, dlssMode: 2 }),
+  balanced: Object.freeze({ scale: 0.58, dlssMode: 3 }),
+  performance: Object.freeze({ scale: 0.5, dlssMode: 4 }),
+  'native-aa': Object.freeze({ scale: 1, dlssMode: 1 }),
 });
 
 export function halton(index, base) {

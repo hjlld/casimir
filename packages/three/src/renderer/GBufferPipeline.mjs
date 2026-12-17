@@ -98,7 +98,7 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
         asfloat(gParams[8].z) * surface.position.z + asfloat(gParams[9].z);
     depth = saturate(clip.z / max(clip.w, 1.0e-6f));
     float2 currentUv = clip.xy / max(clip.w, 1.0e-6f) *
-        float2(0.5f, -0.5f) + 0.5f;
+        float2(0.5f, 0.5f) + 0.5f;
     float4 previous = float4(
         asfloat(gParams[10].x) * surface.previousPosition.x +
         asfloat(gParams[11].x) * surface.previousPosition.y +
@@ -113,8 +113,8 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
         asfloat(gParams[11].w) * surface.previousPosition.y +
         asfloat(gParams[12].w) * surface.previousPosition.z + asfloat(gParams[13].w));
     float2 previousUv = previous.xy / max(previous.w, 1.0e-6f) *
-        float2(0.5f, -0.5f) + 0.5f;
-    motion = currentUv - previousUv;
+        float2(0.5f, 0.5f) + 0.5f;
+        motion = previousUv - currentUv;
     normal = float4(n * 0.5f + 0.5f, surface.roughness);
     albedo = float4(surface.baseColor, surface.metalness);
   }

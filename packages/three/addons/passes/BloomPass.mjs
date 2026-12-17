@@ -72,9 +72,9 @@ export class BloomPass {
     constants[16] = constantFloat(a); constants[17] = constantFloat(b);
     return constants;
   }
-  _stage(encoder, pipeline, input, output, size) {
+  _stage(encoder, pipeline, input, output, size, a, b) {
     pipeline.record(encoder, { workgroups: DISPATCH(size[0], size[1]),
-      constants: this._constants(input, output, size[0], size[1], 0, 1) });
+      constants: this._constants(input, output, size[0], size[1], a, b) });
   }
   record(encoder, context) {
     if (!this.enabled) return;
@@ -89,11 +89,11 @@ export class BloomPass {
     acquire('bloom.d0');
     p.down.record(encoder, { workgroups: DISPATCH(...r.sizes.d0),
       constants: this._constants(input, r.d0, ...r.sizes.d0, this.threshold, 0.5) });
-    acquire('bloom.d1'); this._stage(encoder, p.down, r.d0, r.d1, r.sizes.d1);
+    acquire('bloom.d1'); this._stage(encoder, p.down, r.d0, r.d1, r.sizes.d1, 0, 1e-5);
     release('bloom.d0'); acquire('bloom.d2');
-    this._stage(encoder, p.down, r.d1, r.d2, r.sizes.d2); release('bloom.d1');
-    acquire('bloom.u1'); this._stage(encoder, p.up, r.d2, r.u1, r.sizes.d1); release('bloom.d2');
-    acquire('bloom.u0'); this._stage(encoder, p.up, r.u1, r.u0, r.sizes.d0); release('bloom.u1');
+    this._stage(encoder, p.down, r.d1, r.d2, r.sizes.d2, 0, 1e-5); release('bloom.d1');
+    acquire('bloom.u1'); this._stage(encoder, p.up, r.d2, r.u1, r.sizes.d1, this.radius, 0); release('bloom.d2');
+    acquire('bloom.u0'); this._stage(encoder, p.up, r.u1, r.u0, r.sizes.d0, this.radius, 0); release('bloom.u1');
     const constants = this._baseCombine(input, r.u0, width, height);
     p.combine.record(encoder, { workgroups: DISPATCH(width, height), constants });
     release('bloom.u0'); state.colorTarget = this._output; this.frame++;
