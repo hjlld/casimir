@@ -3,13 +3,13 @@ import { Texture } from '../materials.mjs';
 /** Video texture backed by hardware decoding and native frame playback. */
 export class HardwareVideoTexture extends Texture {
     /**
-   * Creates a video texture.
-   * @param {Record<string, number | string | boolean | null>|string} device - Native graphics device, or asset URI for the overloaded form.
-   * @param {string|Record<string, number | string | boolean | null>} assetUri - Authorized asset URI, or options in the overloaded form.
-   * @param {Record<string, number | string | boolean | null>} [options] - Frame rate, looping, playback, dimensions, and decoding settings.
-   * @throws {TypeError} When the device lacks video-texture support.
-   * @throws {Error} When resource creation fails.
-   */
+     * Creates a video texture.
+     * @param {Record<string, number | string | boolean | null>|string} device - Native graphics device, or asset URI for the overloaded form.
+     * @param {string|Record<string, number | string | boolean | null>} assetUri - Authorized asset URI, or options in the overloaded form.
+     * @param {Record<string, number | string | boolean | null>} [options] - Frame rate, looping, playback, dimensions, and decoding settings.
+     * @throws {TypeError} When the device lacks video-texture support.
+     * @throws {Error} When resource creation fails.
+     */
   constructor(device, assetUri, options = {}) {
     if (typeof device === 'string') {
       options = assetUri || {}; assetUri = device; device = options.device;
@@ -30,11 +30,11 @@ export class HardwareVideoTexture extends Texture {
     this._ready = false;
   }
     /**
-   * Waits for the hardware decoder lease to become ready.
-   * @param {number} [maxFrames=60] - Maximum pumped frames.
-   * @returns {Promise<boolean>} True when ready.
-   * @throws {Error} When disposed, the lease fails, or readiness times out.
-   */
+     * Waits for the hardware decoder lease to become ready.
+     * @param {number} [maxFrames=60] - Maximum pumped frames.
+     * @returns {Promise<boolean>} True when ready.
+     * @throws {Error} When disposed, the lease fails, or readiness times out.
+     */
   async ready(maxFrames = 60) {
     if (this._disposed) throw new Error('HardwareVideoTexture is disposed');
     if (this._ready) return true;
@@ -59,27 +59,27 @@ export class HardwareVideoTexture extends Texture {
     throw new Error(`HardwareVideoTexture did not become ready within ${limit} frames`);
   }
     /**
-   * Starts playback.
-   * @returns {this} This texture.
-   * @throws {Error} When disposed.
-   */
+     * Starts playback.
+     * @returns {this} This texture.
+     * @throws {Error} When disposed.
+     */
   play() {
     if (this._disposed) throw new Error('HardwareVideoTexture is disposed');
     this.playing = true; return this;
   }
     /**
-   * Pauses playback.
-   * @returns {this} This texture.
-   */
+     * Pauses playback.
+     * @returns {this} This texture.
+     */
   pause() { this.playing = false; return this; }
     /**
-   * Selects a frame or time position.
-   * @param {number|string|Record<string, number | string | boolean | null>} frameOrTimeSec - Position, position string, or options object.
-   * @param {Record<string, number | string | boolean | null>} [options] - Unit selection.
-   * @returns {this} This texture.
-   * @throws {Error} When disposed.
-   * @throws {RangeError} When the position is invalid.
-   */
+     * Selects a frame or time position.
+     * @param {number|string|Record<string, number | string | boolean | null>} frameOrTimeSec - Position, position string, or options object.
+     * @param {Record<string, number | string | boolean | null>} [options] - Unit selection.
+     * @returns {this} This texture.
+     * @throws {Error} When disposed.
+     * @throws {RangeError} When the position is invalid.
+     */
   seek(frameOrTimeSec, options = {}) {
     if (this._disposed) throw new Error('HardwareVideoTexture is disposed');
     if (frameOrTimeSec && typeof frameOrTimeSec === 'object') {
@@ -96,11 +96,11 @@ export class HardwareVideoTexture extends Texture {
     return this.stepFrame(unit === 'seconds' ? Math.round(value * this.fps) : Math.trunc(value));
   }
     /**
-   * Selects a frame and applies loop or end clamping.
-   * @param {number} frameIndex - Target frame.
-   * @returns {this} This texture.
-   * @throws {Error} When disposed.
-   */
+     * Selects a frame and applies loop or end clamping.
+     * @param {number} frameIndex - Target frame.
+     * @returns {this} This texture.
+     * @throws {Error} When disposed.
+     */
   stepFrame(frameIndex) {
     if (this._disposed) throw new Error('HardwareVideoTexture is disposed');
     let frame = Math.max(0, Math.trunc(Number(frameIndex) || 0));
@@ -113,11 +113,11 @@ export class HardwareVideoTexture extends Texture {
     return this;
   }
     /**
-   * Advances playback and records a pending video frame.
-   * @param {number} [deltaSeconds=0] - Elapsed time.
-   * @param {Record<string, number | string | boolean | null>|null} [encoder] - Command encoder.
-   * @returns {boolean} Whether a frame command was recorded.
-   */
+     * Advances playback and records a pending video frame.
+     * @param {number} [deltaSeconds=0] - Elapsed time.
+     * @param {Record<string, number | string | boolean | null>|null} [encoder] - Command encoder.
+     * @returns {boolean} Whether a frame command was recorded.
+     */
   update(deltaSeconds = 0, encoder = null) {
     if (this._disposed) return false;
     if (this.playing && Number.isFinite(deltaSeconds) && deltaSeconds > 0) {

@@ -77,7 +77,7 @@ function docOf(node, sourceFile) {
   const ranges = ts.getLeadingCommentRanges(sourceFile.text, node.getFullStart()) ?? [];
   const comment = ranges.map((range) => sourceFile.text.slice(range.pos, range.end))
     .find((value) => value.startsWith('/**')) ?? '';
-  return comment.split(/\r?\n/).map((line) => line.replace(/^\s*\/?\*+ ?/, '').replace(/\*\/$/, '').trim())
+  return comment.replace(/^\/\*\*|\*\/$/g, '').split(/\r?\n/).map((line) => line.replace(/^\s*\* ?/, '').trim())
     .filter((line) => line && !line.startsWith('@')).join(' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -91,7 +91,7 @@ function typeText(node, sourceFile) {
 }
 
 function parameterText(parameter) {
-  return `${parameter.questionToken ? '?' : ''}${parameter.name.getText()}${parameter.type ? `: ${parameter.type.getText().replace(/\s+/g, ' ')}` : ''}`;
+  return `${parameter.name.getText()}${parameter.questionToken ? '?' : ''}${parameter.type ? `: ${parameter.type.getText().replace(/\s+/g, ' ')}` : ''}`;
 }
 
 function signature(name, node) {
@@ -104,11 +104,32 @@ function properties(members, sourceFile) {
   return rows.length ? ['| Property | Type | Description |', '| --- | --- | --- |', ...rows] : [];
 }
 
+function nativeDeviceCategory(name) {
+  if (/Shader|Pipeline|compileShader/i.test(name)) return 'Shaders and pipelines';
+  if (/BLAS|TLAS|Ray|Restir|Denoiser|Reflection/i.test(name)) return 'Ray tracing';
+  if (/Asset|Compressed|Transcode|Video|Recorder/i.test(name)) return 'DirectStorage and video';
+  if (/Adapter|Error|Timing|Memory|ResetGeneration|Diagnostic/i.test(name)) return 'Diagnostics';
+  if (/Canvas|CommandEncoder|Submit|Pump|SubmitCommands|TargetCanvasSize|destroy|createFence|BindCanvas/i.test(name)) return 'Command submission and fences';
+  return 'Resources';
+}
+
 function operations(name, members, sourceFile) {
   const lines = [];
-  for (const member of members.filter((item) => ts.isConstructorDeclaration(item) || ts.isMethodSignature(item) || ts.isMethodDeclaration(item))) {
+  let category = null;
+  const categoryOrder = ['Resources', 'Shaders and pipelines', 'Command submission and fences', 'Ray tracing', 'DirectStorage and video', 'Diagnostics'];
+  const nativeMembers = name === 'NativeGpuDevice'
+    ? [...members].sort((left, right) => categoryOrder.indexOf(nativeDeviceCategory(left.name.getText(sourceFile))) - categoryOrder.indexOf(nativeDeviceCategory(right.name.getText(sourceFile))))
+    : members;
+  for (const member of nativeMembers.filter((item) => ts.isConstructorDeclaration(item) || ts.isMethodSignature(item) || ts.isMethodDeclaration(item))) {
     const operation = ts.isConstructorDeclaration(member) ? `new ${name}(${(member.parameters ?? []).map(parameterText).join(', ')})` : signature(member.name.getText(sourceFile), member);
     const isConstructor = ts.isConstructorDeclaration(member);
+    if (name === 'NativeGpuDevice' && !isConstructor) {
+      const nextCategory = nativeDeviceCategory(member.name.getText(sourceFile));
+      if (nextCategory !== category) {
+        category = nextCategory;
+        lines.push(`##### ${category}`, '');
+      }
+    }
     const returns = isConstructor ? '' : ` Returns \`${cell(typeText(member, sourceFile))}\`.`;
     lines.push(`#### \`${operation}\``, '', docOf(member, sourceFile) || (isConstructor ? `Creates a ${name}.` : `Performs this operation on ${name}.`), returns, '');
     const parameters = (member.parameters ?? []).map((parameter) => `| \`${cell(parameter.name.getText())}\` | \`${cell(parameter.type?.getText(sourceFile) ?? 'number')}\` | ${parameter.questionToken || parameter.initializer ? 'No' : 'Yes'} |`);
@@ -126,6 +147,7 @@ function renderSymbol({ node, sourceFile, name, kind }) {
     lines.push(...operations(name, node.members ?? [], sourceFile));
   } else if (kind === 'interface') {
     lines.push('```ts', `interface ${name}`, '```', '', ...properties(node.members ?? [], sourceFile), '');
+    lines.push(...operations(name, node.members ?? [], sourceFile));
   } else if (kind === 'type') {
     lines.push('```ts', `type ${name} = ${typeText(node, sourceFile)}`, '```', '');
   } else if (kind === 'function') {

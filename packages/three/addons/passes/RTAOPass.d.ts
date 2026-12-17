@@ -1,17 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource  } from '@casimir-gpu/gpu';
 /**
- * Defines the fields required to configure or inspect rtaopass options.
+ * Configuration values accepted by rtaopass.
  */
 
 export interface RTAOPassOptions {
   /**
-   * The id setting or value used by RTAOPassOptions.
+   * Stable identifier.
    */
 
   id?: string;
@@ -26,27 +21,27 @@ export interface RTAOPassOptions {
 
   enabled?: boolean;
   /**
-   * The radius setting or value used by RTAOPassOptions.
+   * Radius in scene units.
    */
 
   radius?: number;
   /**
-   * The bias setting or value used by RTAOPassOptions.
+   * Bias applied in scene units or the owner-defined range.
    */
 
   bias?: number;
   /**
-   * The samples per pixel setting or value used by RTAOPassOptions.
+   * Numeric samples per pixel parameter retained by RTAOPassOptions.
    */
 
   samplesPerPixel?: number;
   /**
-   * The intensity setting or value used by RTAOPassOptions.
+   * Intensity multiplier.
    */
 
   intensity?: number;
   /**
-   * The temporal blend setting or value used by RTAOPassOptions.
+   * Numeric temporal blend parameter retained by RTAOPassOptions.
    */
 
   temporalBlend?: number;
@@ -61,7 +56,7 @@ export interface RTAOPassOptions {
 
   height?: number;
   /**
-   * The output setting or value used by RTAOPassOptions.
+   * Output resource or value.
    */
 
   output?: TextureResource;
@@ -77,7 +72,7 @@ export declare class RTAOPass {
 
   readonly type: 'RTAOPass';
   /**
-   * The id setting or value used by RTAOPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -92,54 +87,54 @@ export declare class RTAOPass {
 
   enabled: boolean;
   /**
-   * The needs gbuffer setting or value used by RTAOPass.
+   * Structured needs gbuffer value retained by RTAOPass.
    */
 
   readonly needsGBuffer: true;
   /**
-   * The radius setting or value used by RTAOPass.
+   * Radius in scene units.
    */
 
   radius: number;
   /**
-   * The bias setting or value used by RTAOPass.
+   * Bias applied in scene units or the owner-defined range.
    */
 
   bias: number;
   /**
-   * The samples per pixel setting or value used by RTAOPass.
+   * Numeric samples per pixel parameter retained by RTAOPass.
    */
 
   samplesPerPixel: number;
   /**
-   * The intensity setting or value used by RTAOPass.
+   * Intensity multiplier.
    */
 
   intensity: number;
   /**
-   * The output resource setting or value used by RTAOPass.
+   * Native output resource GPU resource used by RTAOPass.
    */
 
   outputResource: TextureResource | null;
   /**
-   * Creates a RTAOPass using the supplied configuration.
-   * @param {RTAOPassOptions} options - Configuration consumed by this operation.
+   * Creates a RTAOPass; supplied values configure options.
+   * @param {RTAOPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: RTAOPassOptions);
   /**
-   * Performs compile for this RTAOPass.
+   * Compiles the shader and pipeline resources required by RTAOPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {JsonValue} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Returns the result produced by the operation.
+   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
+   * @returns {Promise<this>} Resolves with the this result.
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Performs record for this RTAOPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
-   * @returns {this} Returns this RTAOPass for method chaining.
+   * Records the record command through RTAOPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  record(encoder: BinaryCommandEncoder, context?: Record<string, JsonValue>): this;
+  record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;
   /**
    * Releases native resources held by this RTAOPass.
    * @returns {void} Completes without returning a value.

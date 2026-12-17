@@ -95,12 +95,12 @@ export class MeshletAsset {
   }
 
     /**
-   * Partitions indexed triangle geometry into bounded meshlet clusters.
-   * @param {Record<string, number | string | boolean | null>} geometry - BufferGeometry with positions.
-   * @param {Record<string, number | string | boolean | null>} [options] - Vertex, triangle, and update limits.
-   * @returns {MeshletAsset} Packed meshlet asset.
-   * @throws {Error} When geometry data is unsuitable.
-   */
+     * Partitions indexed triangle geometry into bounded meshlet clusters.
+     * @param {Record<string, number | string | boolean | null>} geometry - BufferGeometry with positions.
+     * @param {Record<string, number | string | boolean | null>} [options] - Vertex, triangle, and update limits.
+     * @returns {MeshletAsset} Packed meshlet asset.
+     * @throws {Error} When geometry data is unsuitable.
+     */
   static fromGeometry(geometry, options = {}) {
     if (geometry?.isBufferGeometry !== true) throw new TypeError('MeshletAsset.fromGeometry requires a BufferGeometry');
     const maxVertices = Math.max(3, Math.min(64, Math.trunc(Number(options.maxVertices) || 64)));
@@ -261,10 +261,10 @@ export class MeshletAsset {
   }
 
     /**
-   * Creates an asset from CPU or GPU packed buffers.
-   * @param {Record<string, number | string | boolean | null>} [packed] - Packed arrays, counts, options, and resources.
-   * @returns {MeshletAsset} Restored asset.
-   */
+     * Creates an asset from CPU or GPU packed buffers.
+     * @param {Record<string, number | string | boolean | null>} [packed] - Packed arrays, counts, options, and resources.
+     * @returns {MeshletAsset} Restored asset.
+     */
   static fromPacked(packed = {}) {
     const asset = new MeshletAsset();
     const cpu = packed.cpuBuffers ?? packed;
@@ -305,12 +305,12 @@ export class MeshletAsset {
   }
 
     /**
-   * Uploads packed arrays to native storage and index buffers.
-   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-   * @returns {this} This asset.
-   * @throws {TypeError} When no device is supplied.
-   * @throws {Error} When required data is missing or upload fails.
-   */
+     * Uploads packed arrays to native storage and index buffers.
+     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @returns {this} This asset.
+     * @throws {TypeError} When no device is supplied.
+     * @throws {Error} When required data is missing or upload fails.
+     */
   upload(device) {
     if (!device) throw new TypeError('MeshletAsset.upload requires a native GPU device');
     this._device = device;

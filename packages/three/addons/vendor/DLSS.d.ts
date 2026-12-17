@@ -1,22 +1,17 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice  } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
- * Names the dlssmode values used by the Casimir SDK.
+ * Type used for dlssmode values in the Casimir SDK.
  */
 
 export type DLSSMode = 'dlaa' | 'quality' | 'balanced' | 'performance';
 /**
- * Defines the fields required to configure or inspect dlssoptions.
+ * Configuration values accepted by dlss.
  */
 
 export interface DLSSOptions {
 /**
- * The id setting or value used by DLSSOptions.
+ * Stable identifier.
  */
 
 id?: string;
@@ -31,42 +26,42 @@ name?: string;
 
 enabled?: boolean;
 /**
- * The mode setting or value used by DLSSOptions.
+ * Mode selected for this operation.
  */
 
 mode?: DLSSMode;
   /**
-   * The ray reconstruction setting or value used by DLSSOptions.
+   * Whether ray reconstruction is enabled for DLSSOptions.
    */
 
   rayReconstruction?: boolean;
   /**
-   * The sharpness setting or value used by DLSSOptions.
+   * Sharpening strength in the reconstruction filter range.
    */
 
   sharpness?: number; }
 /**
- * Defines the fields required to configure or inspect dlssversions.
+ * Describes dlssversions data exchanged with the Casimir SDK.
  */
 
 export interface DLSSVersions {
 /**
- * The sl version setting or value used by DLSSVersions.
+ * Text identifying sl version for DLSSVersions.
  */
 
 slVersion: string;
 /**
- * The dlss version setting or value used by DLSSVersions.
+ * Text identifying dlss version for DLSSVersions.
  */
 
 dlssVersion: string;
 /**
- * The dlss rr version setting or value used by DLSSVersions.
+ * Text identifying dlss rr version for DLSSVersions.
  */
 
 dlssRrVersion: string;
   /**
-   * The frame gen supported setting or value used by DLSSVersions.
+   * Whether frame gen supported is enabled for DLSSVersions.
    */
 
   frameGenSupported: boolean; }
@@ -81,7 +76,7 @@ export class DLSS {
 
   readonly type: 'DLSS';
   /**
-   * The id setting or value used by DLSS.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -96,22 +91,22 @@ export class DLSS {
 
   enabled: boolean;
   /**
-   * The mode setting or value used by DLSS.
+   * Mode selected for this operation.
    */
 
   mode: DLSSMode;
   /**
-   * The ray reconstruction setting or value used by DLSS.
+   * Whether ray reconstruction is enabled for DLSS.
    */
 
   rayReconstruction: boolean;
   /**
-   * The sharpness setting or value used by DLSS.
+   * Sharpening strength in the reconstruction filter range.
    */
 
   sharpness: number;
   /**
-   * The needs gbuffer setting or value used by DLSS.
+   * Structured needs gbuffer value retained by DLSS.
    */
 
   readonly needsGBuffer: true;
@@ -121,8 +116,8 @@ export class DLSS {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates a DLSS using the supplied configuration.
-   * @param {DLSSOptions} options - Configuration consumed by this operation.
+   * Creates a DLSS; supplied values configure options.
+   * @param {DLSSOptions} [options] - Options controlling this operation.
    */
   constructor(options?: DLSSOptions);
   /**
@@ -140,13 +135,13 @@ export class DLSS {
   /**
    * Returns the supported versions represented by this DLSS.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @returns {DLSSVersions} Returns the result produced by the operation.
+   * @returns {DLSSVersions} Returns the DLSSVersions value produced by the member.
    */
   static getSupportedVersions(device: NativeGpuDevice): DLSSVersions;
   /**
-   * Performs attach for this DLSS.
+   * Invokes the attach operation on DLSS.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this DLSS for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
@@ -157,8 +152,8 @@ export class DLSS {
   setEnabled(enabled: boolean): this;
   /**
    * Sets the mode represented by this DLSS.
-   * @param {DLSSMode} mode - Input value consumed by this operation.
-   * @returns {this} Returns this DLSS for method chaining.
+   * @param {DLSSMode} mode - Mode selected for this operation. supplied to this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: DLSSMode): this;
   /**
@@ -168,19 +163,19 @@ export class DLSS {
    */
   setRayReconstruction(enabled: boolean): this;
   /**
-   * Performs compile for this DLSS.
+   * Compiles the shader and pipeline resources required by DLSS.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
    * @returns {void} Completes without returning a value.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): void;
   /**
-   * Performs record for this DLSS.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through DLSS.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Releases native resources held by this DLSS.
    * @returns {void} Completes without returning a value.

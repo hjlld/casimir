@@ -1,116 +1,116 @@
 /**
- * Defines the fields required to configure or inspect viseme weights.
+ * Describes viseme weights data exchanged with the Casimir SDK.
  */
 
 export interface VisemeWeights {
   /**
-   * The jaw open setting or value used by VisemeWeights.
+   * Numeric jaw open parameter retained by VisemeWeights.
    */
 
   readonly jawOpen: number;
   /**
-   * The viseme aa setting or value used by VisemeWeights.
+   * Numeric viseme aa parameter retained by VisemeWeights.
    */
 
   readonly visemeAa: number;
   /**
-   * The viseme ee setting or value used by VisemeWeights.
+   * Numeric viseme ee parameter retained by VisemeWeights.
    */
 
   readonly visemeEe: number;
   /**
-   * The viseme oo setting or value used by VisemeWeights.
+   * Numeric viseme oo parameter retained by VisemeWeights.
    */
 
   readonly visemeOo: number;
   /**
-   * The energy setting or value used by VisemeWeights.
+   * Numeric energy parameter retained by VisemeWeights.
    */
 
   readonly energy: number;
 }
 
 /**
- * Defines the fields required to configure or inspect viseme envelope.
+ * Describes viseme envelope data exchanged with the Casimir SDK.
  */
 
 export interface VisemeEnvelope {
   /**
-   * The jaw open setting or value used by VisemeEnvelope.
+   * Structured jaw open value retained by VisemeEnvelope.
    */
 
   readonly jawOpen: Float32Array;
   /**
-   * The viseme aa setting or value used by VisemeEnvelope.
+   * Structured viseme aa value retained by VisemeEnvelope.
    */
 
   readonly visemeAa: Float32Array;
   /**
-   * The viseme ee setting or value used by VisemeEnvelope.
+   * Structured viseme ee value retained by VisemeEnvelope.
    */
 
   readonly visemeEe: Float32Array;
   /**
-   * The viseme oo setting or value used by VisemeEnvelope.
+   * Structured viseme oo value retained by VisemeEnvelope.
    */
 
   readonly visemeOo: Float32Array;
   /**
-   * The energy setting or value used by VisemeEnvelope.
+   * Structured energy value retained by VisemeEnvelope.
    */
 
   readonly energy: Float32Array;
   /**
-   * The channel names setting or value used by VisemeEnvelope.
+   * Text identifying channel names for VisemeEnvelope.
    */
 
   readonly channelNames: readonly string[];
   /**
-   * The sample rate setting or value used by VisemeEnvelope.
+   * Numeric sample rate parameter retained by VisemeEnvelope.
    */
 
   readonly sampleRate: number;
   /**
-   * The channels setting or value used by VisemeEnvelope.
+   * Selection for channels accepted by VisemeEnvelope.
    */
 
   readonly channels: 1 | 2;
   /**
-   * The duration sec setting or value used by VisemeEnvelope.
+   * Duration in seconds.
    */
 
   readonly durationSec: number;
   /**
-   * The fps setting or value used by VisemeEnvelope.
+   * Frame rate in frames per second.
    */
 
   readonly fps: number;
   /**
-   * The frame count setting or value used by VisemeEnvelope.
+   * Number of frame values represented by VisemeEnvelope.
    */
 
   readonly frameCount: number;
   /**
-   * The normalized gain setting or value used by VisemeEnvelope.
+   * Numeric normalized gain parameter retained by VisemeEnvelope.
    */
 
   readonly normalizedGain: number;
 }
 
 /**
- * Defines the fields required to configure or inspect viseme envelope options.
+ * Configuration values accepted by viseme envelope.
  */
 
 export interface VisemeEnvelopeOptions {
   /**
-   * The fps setting or value used by VisemeEnvelopeOptions.
+   * Frame rate in frames per second.
    */
 
   fps?: number;
 }
 
 /**
- * Constants or factory values exported as VISEME_CHANNELS.
+ * Constant value exported as VISEME_CHANNELS.
  */
 
 export const VISEME_CHANNELS: readonly string[];

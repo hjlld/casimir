@@ -1,22 +1,17 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice, BufferResource  } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
- * Names the tone mapping mode values used by the Casimir SDK.
+ * Type used for tone mapping mode values in the Casimir SDK.
  */
 
 export type ToneMappingMode = 'aces' | 'agx' | 'neutral' | 'reinhard' | 'linear';
 /**
- * Defines the fields required to configure or inspect tone mapping pass options.
+ * Configuration values accepted by tone mapping pass.
  */
 
 export interface ToneMappingPassOptions {
 /**
- * The id setting or value used by ToneMappingPassOptions.
+ * Stable identifier.
  */
 
 id?: string;
@@ -31,22 +26,22 @@ name?: string;
 
 enabled?: boolean;
 /**
- * The mode setting or value used by ToneMappingPassOptions.
+ * Mode selected for this operation.
  */
 
 mode?: ToneMappingMode;
   /**
-   * The exposure setting or value used by ToneMappingPassOptions.
+   * Numeric exposure parameter retained by ToneMappingPassOptions.
    */
 
   exposure?: number | { readonly isAutoExposurePass: true };
   /**
-   * The saturation setting or value used by ToneMappingPassOptions.
+   * Numeric saturation parameter retained by ToneMappingPassOptions.
    */
 
   saturation?: number;
   /**
-   * The gamma setting or value used by ToneMappingPassOptions.
+   * Numeric gamma parameter retained by ToneMappingPassOptions.
    */
 
   gamma?: number; }
@@ -61,7 +56,7 @@ export class ToneMappingPass {
 
   readonly type: 'ToneMappingPass';
   /**
-   * The id setting or value used by ToneMappingPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -76,24 +71,24 @@ export class ToneMappingPass {
 
   enabled: boolean;
   /**
-   * The mode setting or value used by ToneMappingPass.
+   * Mode selected for this operation.
    */
 
   mode: ToneMappingMode;
   /**
-   * The exposure setting or value used by ToneMappingPass.
+   * Numeric exposure parameter retained by ToneMappingPass.
    */
 
   exposure: number | BufferResource | { readonly isAutoExposurePass: true };
   /**
-   * Creates a ToneMappingPass using the supplied configuration.
-   * @param {ToneMappingPassOptions} options - Configuration consumed by this operation.
+   * Creates a ToneMappingPass; supplied values configure options.
+   * @param {ToneMappingPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: ToneMappingPassOptions);
   /**
    * Sets the mode represented by this ToneMappingPass.
-   * @param {ToneMappingMode} mode - Input value consumed by this operation.
-   * @returns {this} Returns this ToneMappingPass for method chaining.
+   * @param {ToneMappingMode} mode - Mode selected for this operation. supplied to this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: ToneMappingMode): this;
   /**
@@ -103,25 +98,25 @@ export class ToneMappingPass {
    */
   setExposure(value: number | BufferResource | { readonly isAutoExposurePass: true }): this;
   /**
-   * Performs attach for this ToneMappingPass.
+   * Invokes the attach operation on ToneMappingPass.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this ToneMappingPass for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this ToneMappingPass.
+   * Compiles the shader and pipeline resources required by ToneMappingPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Performs record for this ToneMappingPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through ToneMappingPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Releases native resources held by this ToneMappingPass.
    * @returns {void} Completes without returning a value.

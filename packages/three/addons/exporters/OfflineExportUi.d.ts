@@ -1,52 +1,52 @@
 /**
- * Defines the fields required to configure or inspect offline export ui options.
+ * Configuration values accepted by offline export ui.
  */
 
 export interface OfflineExportUiOptions {
   /**
-   * The title setting or value used by OfflineExportUiOptions.
+   * Text identifying title for OfflineExportUiOptions.
    */
 
   title?: string;
   /**
-   * The show overlay setting or value used by OfflineExportUiOptions.
+   * Whether show overlay is enabled for OfflineExportUiOptions.
    */
 
   showOverlay?: boolean;
   /**
-   * The pause animation frames setting or value used by OfflineExportUiOptions.
+   * Whether pause animation frames is enabled for OfflineExportUiOptions.
    */
 
   pauseAnimationFrames?: boolean;
 }
 
 /**
- * Defines the fields required to configure or inspect offline export progress.
+ * Describes offline export progress data exchanged with the Casimir SDK.
  */
 
 export interface OfflineExportProgress {
   /**
-   * The message setting or value used by OfflineExportProgress.
+   * Text identifying message for OfflineExportProgress.
    */
 
   message?: string;
   /**
-   * The current setting or value used by OfflineExportProgress.
+   * Numeric current parameter retained by OfflineExportProgress.
    */
 
   current?: number;
   /**
-   * The total setting or value used by OfflineExportProgress.
+   * Numeric total parameter retained by OfflineExportProgress.
    */
 
   total?: number;
   /**
-   * The indeterminate setting or value used by OfflineExportProgress.
+   * indeterminate bound used by OfflineExportProgress.
    */
 
   indeterminate?: boolean;
   /**
-   * The elapsed ms setting or value used by OfflineExportProgress.
+   * elapsed time in milliseconds.
    */
 
   elapsedMs?: number;
@@ -58,39 +58,39 @@ export interface OfflineExportProgress {
 
 export class OfflineExportUi {
   /**
-   * Creates a OfflineExportUi using the supplied configuration.
-   * @param {OfflineExportUiOptions} options - Configuration consumed by this operation.
+   * Creates an OfflineExportUi; supplied values configure options.
+   * @param {OfflineExportUiOptions} [options] - Options controlling this operation.
    */
   constructor(options?: OfflineExportUiOptions);
   /**
-   * The title setting or value used by OfflineExportUi.
+   * Text identifying title for OfflineExportUi.
    */
 
   readonly title: string;
   /**
-   * The overlay shown setting or value used by OfflineExportUi.
+   * Whether overlay shown is enabled for OfflineExportUi.
    */
 
   readonly overlayShown: boolean;
   /**
-   * The raf callbacks suppressed setting or value used by OfflineExportUi.
+   * Numeric raf callbacks suppressed parameter retained by OfflineExportUi.
    */
 
   readonly rafCallbacksSuppressed: number;
   /**
-   * Performs open for this OfflineExportUi.
-   * @param {string} message - Input value consumed by this operation.
+   * Invokes the open operation on OfflineExportUi.
+   * @param {string} [message] - Text identifying message for this operation.
    * @returns {void} Completes without returning a value.
    */
   open(message?: string): void;
   /**
    * Updates the  state of this OfflineExportUi.
-   * @param {OfflineExportProgress} progress - Input value consumed by this operation.
+   * @param {OfflineExportProgress} [progress] - Structured progress value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
   update(progress?: OfflineExportProgress): void;
   /**
-   * Performs close for this OfflineExportUi.
+   * Invokes the close operation on OfflineExportUi.
    * @returns {void} Completes without returning a value.
    */
   close(): void;

@@ -12,9 +12,9 @@ const DISPATCH = (width, height) => [Math.ceil(width / 8), Math.ceil(height / 8)
 /** HDR bloom pass built from threshold, downsample, upsample, and combine stages. */
 export class BloomPass {
     /**
-   * Creates a bloom pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Identifier, threshold, strength, radius, and enabled state.
-   */
+     * Creates a bloom pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, threshold, strength, radius, and enabled state.
+     */
   constructor(options = {}) {
     this.type = 'BloomPass'; this.id = options.id || this.type; this.name = options.name || this.id;
     this.threshold = Number(options.threshold ?? 1); this.strength = Number(options.strength ?? 0.35);
@@ -25,11 +25,11 @@ export class BloomPass {
     this.frame = 0;
   }
     /**
-   * Registers the bloom chain with a render graph.
-   * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
-   * @returns {this} This pass.
-   * @throws {TypeError} When the renderer has no graph.
-   */
+     * Registers the bloom chain with a render graph.
+     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
+     * @returns {this} This pass.
+     * @throws {TypeError} When the renderer has no graph.
+     */
   attach(renderer) {
     if (!renderer?.renderGraph) throw new TypeError('attach requires a NativeRenderer');
     this.renderer = renderer; this.device = renderer.device;
@@ -45,11 +45,11 @@ export class BloomPass {
     return this;
   }
     /**
-   * Compiles all bloom compute stages.
-   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-   * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
-   * @returns {Promise<void>} Promise resolved when all stages compile.
-   */
+     * Compiles all bloom compute stages.
+     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Record<string, number | string | boolean | null>|null} [renderer=null] - Active renderer.
+     * @returns {Promise<void>} Promise resolved when all stages compile.
+     */
   async compile(device, renderer = null) {
     if (this._pipelines && this.device === device) return;
     this.device = device; this.renderer = renderer || this.renderer;
@@ -94,11 +94,11 @@ export class BloomPass {
       constants: this._constants(input, output, size[0], size[1], a, b) });
   }
     /**
-   * Records downsample, upsample, and combine dispatches.
-   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-   * @param {Record<string, number | string | boolean | null>} context - Frame color target and viewport.
-   * @throws {Error} When the pass has not been compiled.
-   */
+     * Records downsample, upsample, and combine dispatches.
+     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+     * @param {Record<string, number | string | boolean | null>} context - Frame color target and viewport.
+     * @throws {Error} When the pass has not been compiled.
+     */
   record(encoder, context) {
     if (!this.enabled) return;
     if (!this._pipelines) throw new Error('BloomPass must be compiled before recording');
@@ -127,15 +127,15 @@ export class BloomPass {
     return constants;
   }
     /**
-   * Enables or disables bloom.
-   * @param {boolean} enabled - Desired state.
-   * @returns {this} This pass.
-   */
+     * Enables or disables bloom.
+     * @param {boolean} enabled - Desired state.
+     * @returns {this} This pass.
+     */
   setEnabled(enabled) { this.enabled = enabled !== false; return this; }
     /**
-   * Returns transient-texture allocation and reuse statistics.
-   * @returns {Record<string, number | string | boolean | null>} Pool statistics.
-   */
+     * Returns transient-texture allocation and reuse statistics.
+     * @returns {Record<string, number | string | boolean | null>} Pool statistics.
+     */
   getStats() { return this.pool?.getStats?.() || { transientHeapBytes: 0, transientSavedBytes: 0,
     textureCount: 0, reuseCount: 0 }; }
   /** Destroys pipelines, pool, output texture, and graph registration. */

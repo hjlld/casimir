@@ -1,8 +1,3 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type {
   NativeGpuDevice, ShaderDiagnostic, ShaderReflection, ShaderResource,
 } from '@casimir-gpu/gpu';
@@ -10,22 +5,22 @@ import type { GpuResourceCache, HLSLMaterial, HLSLMaterialOptions } from '../../
 import type { GLSLChunkOptions } from './ShaderChunkExpander.js';
 
 /**
- * Defines the fields required to configure or inspect shader security options.
+ * Configuration values accepted by shader security.
  */
 
 export interface ShaderSecurityOptions {
   /**
-   * The validate syntax and types setting or value used by ShaderSecurityOptions.
+   * Structured validate syntax and types value retained by ShaderSecurityOptions.
    */
 
   readonly validateSyntaxAndTypes: true;
   /**
-   * The enforce robust bounds clamping setting or value used by ShaderSecurityOptions.
+   * Structured enforce robust bounds clamping value retained by ShaderSecurityOptions.
    */
 
   readonly enforceRobustBoundsClamping: true;
   /**
-   * The reject unsafe extensions setting or value used by ShaderSecurityOptions.
+   * Structured reject unsafe extensions value retained by ShaderSecurityOptions.
    */
 
   readonly rejectUnsafeExtensions: true;
@@ -35,26 +30,26 @@ export interface ShaderSecurityOptions {
 
   readonly maxSourceBytes: number;
   /**
-   * The max loop depth setting or value used by ShaderSecurityOptions.
+   * max loop depth bound used by ShaderSecurityOptions.
    */
 
   readonly maxLoopDepth: number;
 }
 
 /**
- * Defines the fields required to configure or inspect normalized shader security options.
+ * Configuration values accepted by normalized shader security.
  */
 
 export interface NormalizedShaderSecurityOptions extends ShaderSecurityOptions {
   /**
-   * The errors setting or value used by NormalizedShaderSecurityOptions.
+   * Text identifying errors for NormalizedShaderSecurityOptions.
    */
 
   readonly errors: readonly string[];
 }
 
 /**
- * Constants or factory values exported as SHADER_TRANSPILER_SECURITY.
+ * Constant value exported as SHADER_TRANSPILER_SECURITY.
  */
 
 export const SHADER_TRANSPILER_SECURITY: ShaderSecurityOptions;
@@ -68,85 +63,95 @@ export function normalizeShaderSecurityOptions(
 ): NormalizedShaderSecurityOptions;
 
 /**
- * Names the glslsource language values used by the Casimir SDK.
+ * Type used for glslsource language values in the Casimir SDK.
  */
 
 export type GLSLSourceLanguage = 'glsl' | 'glsl-es-300' | 'wgsl';
 /**
- * Names the glslshader stage values used by the Casimir SDK.
+ * Type used for glslshader stage values in the Casimir SDK.
  */
 
 export type GLSLShaderStage = 'vertex' | 'fragment' | 'compute';
 
 /**
- * Defines the fields required to configure or inspect transpile shader request.
+ * Describes transpile shader request data exchanged with the Casimir SDK.
  */
 
 export interface TranspileShaderRequest extends GLSLChunkOptions {
   /**
-   * The source setting or value used by TranspileShaderRequest.
+   * Source value consumed by this operation.
    */
 
   source: string;
   /**
-   * The source lang setting or value used by TranspileShaderRequest.
+   * Structured source lang value retained by TranspileShaderRequest.
    */
 
   sourceLang?: GLSLSourceLanguage;
   /**
-   * The stage setting or value used by TranspileShaderRequest.
+   * Structured stage value retained by TranspileShaderRequest.
    */
 
   stage: GLSLShaderStage;
   /**
-   * The entry point setting or value used by TranspileShaderRequest.
+   * Text identifying entry point for TranspileShaderRequest.
    */
 
   entryPoint?: string;
   /**
-   * The security setting or value used by TranspileShaderRequest.
+   * Structured security value retained by TranspileShaderRequest.
    */
 
   security?: Partial<ShaderSecurityOptions>;
   /**
-   * The wait for compile setting or value used by TranspileShaderRequest.
+   * Whether wait for compile is enabled for TranspileShaderRequest.
    */
 
   waitForCompile?: boolean;
 }
 
 /**
- * Defines the fields required to configure or inspect shader compat diagnostic.
+ * Describes shader compat diagnostic data exchanged with the Casimir SDK.
  */
 
-export interface ShaderCompatDiagnostic extends Readonly<Record<string, JsonValue>> {
+export interface ShaderCompatDiagnostic {
   /**
-   * The ok setting or value used by ShaderCompatDiagnostic.
+   * Whether ok is true for ShaderCompatDiagnostic.
    */
 
   readonly ok: boolean;
   /**
-   * The status setting or value used by ShaderCompatDiagnostic.
+   * Selection for status accepted by ShaderCompatDiagnostic.
    */
 
-  readonly status: string;
+  readonly status:
+    | 'queued'
+    | 'compiled'
+    | 'invalid-argument'
+    | 'security-rejected'
+    | 'source-too-large'
+    | 'unsafe-extension-rejected'
+    | 'loop-depth-exceeded'
+    | 'native-submit-error'
+    | 'native-submit-rejected'
+    | 'compile-failed';
   /**
-   * The message setting or value used by ShaderCompatDiagnostic.
+   * Text identifying message for ShaderCompatDiagnostic.
    */
 
   readonly message?: string;
   /**
-   * The backend used setting or value used by ShaderCompatDiagnostic.
+   * Text identifying backend used for ShaderCompatDiagnostic.
    */
 
   readonly backendUsed: string;
   /**
-   * The cache hit setting or value used by ShaderCompatDiagnostic.
+   * Whether cache hit is enabled for ShaderCompatDiagnostic.
    */
 
   readonly cacheHit: boolean;
   /**
-   * The source sha256 setting or value used by ShaderCompatDiagnostic.
+   * Text identifying source sha256 for ShaderCompatDiagnostic.
    */
 
   readonly sourceSha256?: string;
@@ -156,58 +161,60 @@ export interface ShaderCompatDiagnostic extends Readonly<Record<string, JsonValu
 
   readonly sourceBytes?: number;
   /**
-   * The loop depth setting or value used by ShaderCompatDiagnostic.
+   * Numeric loop depth parameter retained by ShaderCompatDiagnostic.
    */
 
   readonly loopDepth?: number;
   /**
-   * The diagnostic setting or value used by ShaderCompatDiagnostic.
+   * Selection for diagnostic accepted by ShaderCompatDiagnostic.
    */
 
   readonly diagnostic?: ShaderDiagnostic | null;
+  /** Security policy errors that rejected the source. */
+  readonly securityErrors?: readonly string[];
 }
 
 /**
- * Defines the fields required to configure or inspect transpile shader result.
+ * Reports transpile shader result values returned by the operation.
  */
 
 export interface TranspileShaderResult {
   /**
-   * The ok setting or value used by TranspileShaderResult.
+   * Whether ok is true for TranspileShaderResult.
    */
 
   readonly ok: boolean;
   /**
-   * The shader setting or value used by TranspileShaderResult.
+   * Native shader GPU resource used by TranspileShaderResult.
    */
 
   readonly shader: ShaderResource | null;
   /**
-   * The reflection setting or value used by TranspileShaderResult.
+   * Selection for reflection accepted by TranspileShaderResult.
    */
 
   readonly reflection: ShaderReflection | null;
   /**
-   * The diagnostics setting or value used by TranspileShaderResult.
+   * Structured diagnostics value retained by TranspileShaderResult.
    */
 
   readonly diagnostics: ShaderCompatDiagnostic;
 }
 
 /**
- * Defines the fields required to configure or inspect glslcompat options.
+ * Configuration values accepted by glslcompat.
  */
 
 export interface GLSLCompatOptions {
   /**
-   * The defines setting or value used by GLSLCompatOptions.
+   * Preprocessor definitions applied when compiling shaders.
    */
 
   defines?: Readonly<Record<string, string | number | boolean>>;
 }
 
 /**
- * Names the create glslmaterial options values used by the Casimir SDK.
+ * Type used for create glslmaterial options values in the Casimir SDK.
  */
 
 export type CreateGLSLMaterialOptions = Omit<HLSLMaterialOptions, 'defines'> &
@@ -227,9 +234,9 @@ export type CreateGLSLMaterialOptions = Omit<HLSLMaterialOptions, 'defines'> &
 
 export class GLSLCompat {
   /**
-   * Creates a GLSLCompat using the supplied configuration.
+   * Creates a GLSLCompat; supplied values configure device, options.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {GLSLCompatOptions} options - Configuration consumed by this operation.
+   * @param {GLSLCompatOptions} [options] - Options controlling this operation.
    */
   constructor(device: NativeGpuDevice, options?: GLSLCompatOptions);
   /**
@@ -238,30 +245,30 @@ export class GLSLCompat {
 
   readonly device: NativeGpuDevice;
   /**
-   * The options setting or value used by GLSLCompat.
+   * Options controlling this operation.
    */
 
   readonly options: GLSLCompatOptions;
   /**
-   * The cache size setting or value used by GLSLCompat.
+   * Numeric cache size parameter retained by GLSLCompat.
    */
 
   readonly cacheSize: number;
   /**
-   * Performs clear cache for this GLSLCompat.
-   * @returns {this} Returns this GLSLCompat for method chaining.
+   * Releases or resets resources controlled by GLSLCompat.
+   * @returns {this} Returns this instance for method chaining.
    */
   clearCache(): this;
   /**
-   * Performs transpile shader for this GLSLCompat.
-   * @param {TranspileShaderRequest} request - Input value consumed by this operation.
-   * @returns {Promise<TranspileShaderResult>} Returns the result produced by the operation.
+   * Invokes the transpile shader operation on GLSLCompat.
+   * @param {TranspileShaderRequest} request - Structured request value retained by this operation.
+   * @returns {Promise<TranspileShaderResult>} Resolves with the TranspileShaderResult result.
    */
   transpileShader(request: TranspileShaderRequest): Promise<TranspileShaderResult>;
   /**
-   * Performs create material for this GLSLCompat.
-   * @param {CreateGLSLMaterialOptions} options - Configuration consumed by this operation.
-   * @returns {Promise<HLSLMaterial>} Returns the result produced by the operation.
+   * Creates a material for GLSLCompat.
+   * @param {CreateGLSLMaterialOptions} options - Options controlling this operation.
+   * @returns {Promise<HLSLMaterial>} Resolves with the HLSLMaterial result.
    */
   createMaterial(options: CreateGLSLMaterialOptions): Promise<HLSLMaterial>;
 }

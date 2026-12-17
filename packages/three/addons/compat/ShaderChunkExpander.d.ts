@@ -1,22 +1,22 @@
 /**
- * Defines the fields required to configure or inspect glslchunk options.
+ * Configuration values accepted by glslchunk.
  */
 
 export interface GLSLChunkOptions {
   /**
-   * The chunks setting or value used by GLSLChunkOptions.
+   * Text identifying chunks for GLSLChunkOptions.
    */
 
   chunks?: Readonly<Record<string, string>>;
   /**
-   * The defines setting or value used by GLSLChunkOptions.
+   * Preprocessor definitions applied when compiling shaders.
    */
 
   defines?: Readonly<Record<string, string | number | boolean>>;
 }
 
 /**
- * Constants or factory values exported as GLSL_BUILTIN_CHUNKS.
+ * Constant value exported as GLSL_BUILTIN_CHUNKS.
  */
 
 export const GLSL_BUILTIN_CHUNKS: Readonly<Record<

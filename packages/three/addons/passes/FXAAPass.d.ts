@@ -1,17 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice  } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
- * Defines the fields required to configure or inspect fxaapass options.
+ * Configuration values accepted by fxaapass.
  */
 
 export interface FXAAPassOptions {
 /**
- * The id setting or value used by FXAAPassOptions.
+ * Stable identifier.
  */
 
 id?: string;
@@ -26,22 +21,22 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * The contrast threshold setting or value used by FXAAPassOptions.
+   * Numeric contrast threshold parameter retained by FXAAPassOptions.
    */
 
   contrastThreshold?: number;
   /**
-   * The relative threshold setting or value used by FXAAPassOptions.
+   * Numeric relative threshold parameter retained by FXAAPassOptions.
    */
 
   relativeThreshold?: number;
   /**
-   * The subpixel blend setting or value used by FXAAPassOptions.
+   * Numeric subpixel blend parameter retained by FXAAPassOptions.
    */
 
   subpixelBlend?: number;
   /**
-   * The edge threshold setting or value used by FXAAPassOptions.
+   * Numeric edge threshold parameter retained by FXAAPassOptions.
    */
 
   edgeThreshold?: number; }
@@ -56,7 +51,7 @@ export class FXAAPass {
 
   readonly type: 'FXAAPass';
   /**
-   * The id setting or value used by FXAAPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -71,30 +66,30 @@ export class FXAAPass {
 
   enabled: boolean;
   /**
-   * Creates a FXAAPass using the supplied configuration.
-   * @param {FXAAPassOptions} options - Configuration consumed by this operation.
+   * Creates a FXAAPass; supplied values configure options.
+   * @param {FXAAPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: FXAAPassOptions);
   /**
-   * Performs attach for this FXAAPass.
+   * Invokes the attach operation on FXAAPass.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this FXAAPass for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this FXAAPass.
+   * Compiles the shader and pipeline resources required by FXAAPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Performs record for this FXAAPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through FXAAPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Sets the enabled represented by this FXAAPass.
    * @param {boolean} enabled - Whether the feature is active.

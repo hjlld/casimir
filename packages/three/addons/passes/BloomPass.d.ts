@@ -1,10 +1,5 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 import type { TransientTexturePoolStats } from '@casimir-gpu/three/addons/passes/TransientTexturePool';
 /**
  * HDR bloom pass built from threshold, downsample, upsample, and combine stages.
@@ -17,7 +12,7 @@ export class BloomPass {
 
   readonly type: 'BloomPass';
   /**
-   * The id setting or value used by BloomPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -32,46 +27,46 @@ export class BloomPass {
 
   enabled: boolean;
   /**
-   * The threshold setting or value used by BloomPass.
+   * Numeric threshold parameter retained by BloomPass.
    */
 
   threshold: number;
   /**
-   * The strength setting or value used by BloomPass.
+   * Numeric strength parameter retained by BloomPass.
    */
 
   strength: number;
   /**
-   * The radius setting or value used by BloomPass.
+   * Radius in scene units.
    */
 
   radius: number;
   /**
-   * Creates a BloomPass using the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; threshold?: number; strength?: number; radius?: number }} options - Configuration consumed by this operation.
+   * Creates a BloomPass; supplied values configure options.
+   * @param {{ id?: string; name?: string; enabled?: boolean; threshold?: number; strength?: number; radius?: number }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean;
     threshold?: number; strength?: number; radius?: number });
   /**
-   * Performs attach for this BloomPass.
+   * Invokes the attach operation on BloomPass.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this BloomPass for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this BloomPass.
+   * Compiles the shader and pipeline resources required by BloomPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Performs record for this BloomPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through BloomPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Sets the enabled represented by this BloomPass.
    * @param {boolean} enabled - Whether the feature is active.
@@ -80,7 +75,7 @@ export class BloomPass {
   setEnabled(enabled: boolean): this;
   /**
    * Returns the stats represented by this BloomPass.
-   * @returns {TransientTexturePoolStats} Returns the result produced by the operation.
+   * @returns {TransientTexturePoolStats} Returns the TransientTexturePoolStats value produced by the member.
    */
   getStats(): TransientTexturePoolStats;
   /**

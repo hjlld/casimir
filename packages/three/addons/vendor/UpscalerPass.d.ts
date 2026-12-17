@@ -1,14 +1,44 @@
+import type { AdapterInfo, NativeGpuDevice, VendorAdapterInfo } from '@casimir-gpu/gpu';
+
+/** Supported temporal reconstruction mode names. */
+export type UpscalerMode = 'dlaa' | 'quality' | 'balanced' | 'performance' | 'native-aa';
+
+/** Scale and vendor-mode mapping for one reconstruction preset. */
+export interface UpscalerModeSettings {
+  /** Internal resolution divided by output resolution. */
+  readonly scale: number;
+  /** Vendor Streamline mode identifier. */
+  readonly dlssMode: number;
+}
+
+/** Adapter identity, features, and vendor versions used by upscaler selection. */
+export interface AdapterUpscalerFeatures {
+  /** Complete adapter information. */
+  readonly info: AdapterInfo;
+  /** Boolean graphics feature flags. */
+  readonly features: AdapterInfo['features'];
+  /** Vendor middleware versions. */
+  readonly vendor: VendorAdapterInfo;
+}
+
+/** Initial state for an upscaler pass. */
+export interface UpscalerPassOptions {
+  /** Stable graph identifier. */
+  id?: string;
+  /** Diagnostic display name. */
+  name?: string;
+  /** Reconstruction quality preset. */
+  mode?: UpscalerMode;
+  /** Sharpening strength in the vendor-defined range. */
+  sharpness?: number;
+  /** Whether the pass is enabled. */
+  enabled?: boolean;
+}
 /**
- * Names the json value values used by the Casimir SDK.
+ * Constant value exported as UPSCALER_MODES.
  */
 
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { NativeGpuDevice } from '@casimir-gpu/gpu';
-/**
- * Constants or factory values exported as UPSCALER_MODES.
- */
-
-export declare const UPSCALER_MODES: Readonly<Record<string, JsonValue>>;
+export declare const UPSCALER_MODES: Readonly<Record<UpscalerMode, UpscalerModeSettings>>;
 /**
  * Returns a centered Halton sequence sample in the range -0.5 to 0.5.
  */
@@ -18,19 +48,15 @@ export declare function halton(index: number, base: number): number;
  * Reads adapter identity, features, and vendor from a graphics device.
  */
 
-export declare function adapterFeatures(device: NativeGpuDevice): Record<string, JsonValue>;
+export declare function adapterFeatures(device: NativeGpuDevice): AdapterUpscalerFeatures;
 /**
  * Base render-graph pass for temporal or vendor image upscalers.
  */
 
 export declare class UpscalerPass {
 /**
- * Creates a UpscalerPass using the supplied configuration.
- * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
+ * Creates an UpscalerPass; supplied values configure options, type.
+ * @param {UpscalerPassOptions} [options] - Options controlling this operation.
  */
-constructor(options?: Record<string, JsonValue>);
-/**
- * The call setting or value used by UpscalerPass.
- */
-
-[key: string]: JsonValue; }
+constructor(options?: UpscalerPassOptions, type?: string);
+}

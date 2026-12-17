@@ -9,10 +9,10 @@ function bindless(device, resource, view) {
 /** Shared base for DXR 1.1 ray-generation passes with history, reservoirs, and configurable filters. */
 export class RTPassBase {
     /**
-   * Creates a ray-tracing pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Dimensions, output, bias, radii, sampling, history, and tone-mapping settings.
-   * @param {string} [mode='shadow'] - Pass behavior such as shadow, reflection, AO, ReSTIR, GI, or denoise.
-   */
+     * Creates a ray-tracing pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Dimensions, output, bias, radii, sampling, history, and tone-mapping settings.
+     * @param {string} [mode='shadow'] - Pass behavior such as shadow, reflection, AO, ReSTIR, GI, or denoise.
+     */
   constructor(options = {}, mode = 'shadow') {
     this.id = options.id || options.name || this.type;
     this.name = options.name || this.id;
@@ -52,12 +52,12 @@ export class RTPassBase {
   }
 
     /**
-   * Compiles the ray-tracing compute shader and allocates output textures.
-   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-   * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
-   * @returns {Promise<this>} Compiled pass.
-   * @throws {Error} When pipeline creation fails.
-   */
+     * Compiles the ray-tracing compute shader and allocates output textures.
+     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+     * @returns {Promise<this>} Compiled pass.
+     * @throws {Error} When pipeline creation fails.
+     */
   async compile(device, renderer) {
     if (this._compiled?.device === device) return this;
     this._device = device;
@@ -158,12 +158,12 @@ export class RTPassBase {
   }
 
     /**
-   * Records a ray-tracing or denoising dispatch.
-   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-   * @param {Record<string, number | string | boolean | null>} [context] - Frame scene, lights, camera, and guide resources.
-   * @returns {this|undefined} This pass when enabled.
-   * @throws {Error} When compilation or the G-buffer is unavailable.
-   */
+     * Records a ray-tracing or denoising dispatch.
+     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+     * @param {Record<string, number | string | boolean | null>} [context] - Frame scene, lights, camera, and guide resources.
+     * @returns {this|undefined} This pass when enabled.
+     * @throws {Error} When compilation or the G-buffer is unavailable.
+     */
   record(encoder, context = {}) {
     if (this.enabled === false) return this;
     if (!this._compiled) throw new Error(`${this.name} must be compiled first`);

@@ -134,9 +134,9 @@ function isBufferOutput(value) {
 /** DXR 1.1 ray-tracing pass using ray-tracing pipeline state objects or inline RayQuery. */
 export class RayTracingPass {
     /**
-   * Creates a ray-tracing pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Mode, dimensions, shader entries, output, constants, and acceleration-structure manager.
-   */
+     * Creates a ray-tracing pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Mode, dimensions, shader entries, output, constants, and acceleration-structure manager.
+     */
   constructor(options = {}) {
     this.isRayTracingPass = true;
     this.isRenderPass = true;
@@ -162,12 +162,12 @@ export class RayTracingPass {
   }
 
     /**
-   * Compiles ray-tracing or RayQuery pipelines and optional output storage.
-   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-   * @param {Record<string, number | string | boolean | null>|null} [rendererOrCache=null] - Renderer or resource cache.
-   * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled pipeline state.
-   * @throws {Error} When pipeline creation fails.
-   */
+     * Compiles ray-tracing or RayQuery pipelines and optional output storage.
+     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Record<string, number | string | boolean | null>|null} [rendererOrCache=null] - Renderer or resource cache.
+     * @returns {Promise<Record<string, number | string | boolean | null>>} Compiled pipeline state.
+     * @throws {Error} When pipeline creation fails.
+     */
   async compile(device, rendererOrCache = null) {
     if (this._compiled?.device === device) return this._compiled;
     if (!device?.isNative) throw new Error('RayTracingPass.compile requires a native GPU device');
@@ -233,20 +233,20 @@ export class RayTracingPass {
   }
 
     /**
-   * Native output texture or buffer.
-   * @type {Record<string, number | string | boolean | null>|null}
-   */
+     * Native output texture or buffer.
+     * @type {Record<string, number | string | boolean | null>|null}
+     */
   get outputResource() {
     return this._outputResource();
   }
 
     /**
-   * Records ray dispatch against the scene acceleration structure.
-   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-   * @param {Record<string, number | string | boolean | null>} [context] - Scene and acceleration resources.
-   * @returns {this} This pass.
-   * @throws {Error} When compilation, TLAS, or output is unavailable.
-   */
+     * Records ray dispatch against the scene acceleration structure.
+     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+     * @param {Record<string, number | string | boolean | null>} [context] - Scene and acceleration resources.
+     * @returns {this} This pass.
+     * @throws {Error} When compilation, TLAS, or output is unavailable.
+     */
   record(encoder, context = {}) {
     if (!this._compiled) throw new Error('RayTracingPass must be compiled before recording');
     const acceleration = this.accelerationStructures?.ensure(context.scene, { encoder });

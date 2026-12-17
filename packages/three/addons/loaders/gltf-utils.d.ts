@@ -1,40 +1,47 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
+import type {
+  GltfAccessorData, GltfContainer, GltfDocument, GltfReadAttribute,
+} from './gltf-types.js';
 
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-/**
- * Views binary input as bytes without copying.
- */
+/** Returns a byte view without copying an ArrayBuffer or view. */
+export declare function bytesOf(input: ArrayBuffer | ArrayBufferView): Uint8Array;
 
-export declare function bytesOf(input: JsonValue): Uint8Array;
-/**
- * Decodes a data URI payload.
- */
-
+/** Decodes a base64 or percent-encoded data URI into bytes. */
 export declare function decodeDataUri(uri: string): Uint8Array;
-/**
- * Parses a binary glTF 2.0 container.
- */
 
-export declare function parseGlb(input: JsonValue): Record<string, JsonValue>;
-/**
- * Parses binary GLB or UTF-8 glTF JSON.
- */
+/** Parses and validates a binary glTF 2.0 container. */
+export declare function parseGlb(input: ArrayBuffer | ArrayBufferView): GltfContainer;
 
-export declare function parseGltf(input: JsonValue): Record<string, JsonValue>;
-/**
- * Reads an accessor, including sparse overrides.
- */
+/** Detects GLB or UTF-8 glTF JSON and returns the document plus optional binary chunk. */
+export declare function parseGltf(input: ArrayBuffer | ArrayBufferView): GltfContainer;
 
-export declare function readAccessor(json: JsonValue, buffers: JsonValue[], index: number): JsonValue;
-/**
- * Reads an accessor as a typed buffer attribute.
- */
+/** Resolves one buffer from a GLB chunk, data URI, or relative URL. */
+export declare function resolveBuffer(
+  json: GltfDocument,
+  index: number,
+  baseUrl: string | null,
+  binary: Uint8Array | null,
+): Promise<Uint8Array>;
 
-export declare function readAttribute(json: JsonValue, buffers: JsonValue[], index: number): JsonValue;
-/**
- * Reads an optional index accessor.
- */
+/** Loads bytes from a data URI or relative URL. */
+export declare function resolveResourceUri(uri: string, baseUrl: string | null): Promise<Uint8Array>;
 
-export declare function readIndices(json: JsonValue, buffers: JsonValue[], index: number): JsonValue;
+/** Decodes an accessor into typed values, including sparse overrides and normalization metadata. */
+export declare function readAccessor(
+  json: GltfDocument,
+  buffers: readonly Uint8Array[],
+  index: number,
+): GltfAccessorData;
+
+/** Converts an accessor into a typed buffer attribute. */
+export declare function readAttribute(
+  json: GltfDocument,
+  buffers: readonly Uint8Array[],
+  index: number,
+): GltfReadAttribute;
+
+/** Converts an optional index accessor into a typed attribute, or null when absent. */
+export declare function readIndices(
+  json: GltfDocument,
+  buffers: readonly Uint8Array[],
+  index?: number | null,
+): GltfReadAttribute | null;

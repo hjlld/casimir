@@ -1,17 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource  } from '@casimir-gpu/gpu';
 /**
- * Defines the fields required to configure or inspect dxrshadow pass options.
+ * Configuration values accepted by dxrshadow pass.
  */
 
 export interface DXRShadowPassOptions {
   /**
-   * The id setting or value used by DXRShadowPassOptions.
+   * Stable identifier.
    */
 
   id?: string;
@@ -26,27 +21,27 @@ export interface DXRShadowPassOptions {
 
   enabled?: boolean;
   /**
-   * The mode setting or value used by DXRShadowPassOptions.
+   * Mode selected for this operation.
    */
 
   mode?: 'rayquery' | 'rtpso';
   /**
-   * The light radius setting or value used by DXRShadowPassOptions.
+   * light radius in scene units.
    */
 
   lightRadius?: number;
   /**
-   * The samples per pixel setting or value used by DXRShadowPassOptions.
+   * Numeric samples per pixel parameter retained by DXRShadowPassOptions.
    */
 
   samplesPerPixel?: number;
   /**
-   * The bias setting or value used by DXRShadowPassOptions.
+   * Bias applied in scene units or the owner-defined range.
    */
 
   bias?: number;
   /**
-   * The light index setting or value used by DXRShadowPassOptions.
+   * Zero-based light index used by DXRShadowPassOptions.
    */
 
   lightIndex?: number;
@@ -61,7 +56,7 @@ export interface DXRShadowPassOptions {
 
   height?: number;
   /**
-   * The output setting or value used by DXRShadowPassOptions.
+   * Output resource or value.
    */
 
   output?: TextureResource;
@@ -77,7 +72,7 @@ export declare class DXRShadowPass {
 
   readonly type: 'DXRShadowPass';
   /**
-   * The id setting or value used by DXRShadowPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -92,49 +87,49 @@ export declare class DXRShadowPass {
 
   enabled: boolean;
   /**
-   * The needs gbuffer setting or value used by DXRShadowPass.
+   * Structured needs gbuffer value retained by DXRShadowPass.
    */
 
   readonly needsGBuffer: true;
   /**
-   * The mode setting or value used by DXRShadowPass.
+   * Mode selected for this operation.
    */
 
   mode: 'rayquery' | 'rtpso';
   /**
-   * The samples per pixel setting or value used by DXRShadowPass.
+   * Numeric samples per pixel parameter retained by DXRShadowPass.
    */
 
   samplesPerPixel: number;
   /**
-   * The light radius setting or value used by DXRShadowPass.
+   * light radius in scene units.
    */
 
   lightRadius: number;
   /**
-   * The output resource setting or value used by DXRShadowPass.
+   * Native output resource GPU resource used by DXRShadowPass.
    */
 
   outputResource: TextureResource | null;
   /**
-   * Creates a DXRShadowPass using the supplied configuration.
-   * @param {DXRShadowPassOptions} options - Configuration consumed by this operation.
+   * Creates a DXRShadowPass; supplied values configure options.
+   * @param {DXRShadowPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: DXRShadowPassOptions);
   /**
-   * Performs compile for this DXRShadowPass.
+   * Compiles the shader and pipeline resources required by DXRShadowPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {JsonValue} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Returns the result produced by the operation.
+   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
+   * @returns {Promise<this>} Resolves with the this result.
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Performs record for this DXRShadowPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
-   * @returns {this} Returns this DXRShadowPass for method chaining.
+   * Records the record command through DXRShadowPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  record(encoder: BinaryCommandEncoder, context?: Record<string, JsonValue>): this;
+  record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;
   /**
    * Releases native resources held by this DXRShadowPass.
    * @returns {void} Completes without returning a value.

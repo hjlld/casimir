@@ -100,7 +100,7 @@ export async function renderVideo(args = {}, client = getCdpClient()) {
     if (globalThis.__casimirDirectorStage?.renderOffscreen) {
       return globalThis.__casimirDirectorStage.renderOffscreen(options);
     }
-    throw new Error('No v2 OfflineExporter is exposed by the page');
+    throw new Error('No Casimir SDK OfflineExporter is exposed by the page');
   }`, [args]);
   return result(exported, exported?.ok === false);
 }

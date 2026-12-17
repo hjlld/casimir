@@ -1,15 +1,16 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { NativeGpuDevice } from '@casimir-gpu/gpu';
 import type { NativeRenderer } from '@casimir-gpu/three';
 /**
- * Names the reflex mode values used by the Casimir SDK.
+ * Type used for reflex mode values in the Casimir SDK.
  */
 
 export type ReflexMode = 'off' | 'on' | 'boost';
+
+/** Command encoder operation required by the Reflex pass. */
+export interface ReflexEncoder {
+  /** Selects the host latency-reduction mode. */
+  setReflexMode(mode: ReflexMode | number): this;
+}
 /**
  * Reflex latency-control pass for supported NVIDIA graphics adapters.
  */
@@ -21,7 +22,7 @@ export class Reflex {
 
   readonly type: 'Reflex';
   /**
-   * The id setting or value used by Reflex.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -36,7 +37,7 @@ export class Reflex {
 
   enabled: boolean;
   /**
-   * The mode setting or value used by Reflex.
+   * Mode selected for this operation.
    */
 
   mode: ReflexMode | 0 | 1 | 2;
@@ -46,8 +47,8 @@ export class Reflex {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates a Reflex using the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} options - Configuration consumed by this operation.
+   * Creates a Reflex; supplied values configure options.
+   * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 });
   /**
@@ -57,21 +58,21 @@ export class Reflex {
    */
   static isSupported(device: NativeGpuDevice): boolean;
   /**
-   * Performs mode value for this Reflex.
-   * @param {ReflexMode | 0 | 1 | 2} mode - Input value consumed by this operation.
-   * @returns {number} Returns the result produced by the operation.
+   * Invokes the mode value operation on Reflex.
+   * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation. supplied to this operation.
+   * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   static modeValue(mode: ReflexMode | 0 | 1 | 2): number;
   /**
-   * Performs attach for this Reflex.
+   * Invokes the attach operation on Reflex.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this Reflex for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
    * Sets the mode represented by this Reflex.
-   * @param {ReflexMode | 0 | 1 | 2} mode - Input value consumed by this operation.
-   * @returns {this} Returns this Reflex for method chaining.
+   * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation. supplied to this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: ReflexMode | 0 | 1 | 2): this;
   /**
@@ -81,11 +82,11 @@ export class Reflex {
    */
   setEnabled(enabled: boolean): this;
   /**
-   * Performs record for this Reflex.
-   * @param {{ setReflexMode(mode: ReflexMode | number): JsonValue }} encoder - Input value consumed by this operation.
+   * Records the record command through Reflex.
+   * @param {ReflexEncoder} encoder - Command encoder receiving the recorded commands.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: { setReflexMode(mode: ReflexMode | number): JsonValue }): void;
+  record(encoder: ReflexEncoder): void;
   /**
    * Releases native resources held by this Reflex.
    * @returns {void} Completes without returning a value.

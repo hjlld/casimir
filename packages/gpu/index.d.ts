@@ -1,25 +1,20 @@
 /**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-/**
- * Names the handle values used by the Casimir SDK.
+ * Type used for handle values in the Casimir SDK.
  */
 
 export type Handle = number;
 /**
- * Names the numeric array values used by the Casimir SDK.
+ * Type used for numeric array values in the Casimir SDK.
  */
 
 export type NumericArray = number[] | Float32Array | Int32Array | Uint32Array;
 /**
- * Names the backend values used by the Casimir SDK.
+ * Type used for backend values in the Casimir SDK.
  */
 
 export type Backend = 'd3d12' | 'vulkan' | 'metal' | 'unsupported';
 /**
- * Defines the fields required to configure or inspect canvas target.
+ * Describes canvas target data exchanged with the Casimir SDK.
  */
 
 export interface CanvasTarget {
@@ -34,17 +29,23 @@ export interface CanvasTarget {
 
   height: number;
   /**
-   * The style setting or value used by CanvasTarget.
+   * Text identifying style for CanvasTarget.
    */
 
   style?: { cssText?: string };
   /**
    * Returns the context represented by this CanvasTarget.
-   * @param {string} contextId - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
-   * @returns {JsonValue} Returns the result produced by the operation.
+   * @param {CanvasContextId} contextId - Structured context ID value retained by this operation.
+   * @param {CanvasContextOptions} [options] - Options controlling this operation.
+   * @returns {CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | ImageBitmapRenderingContext | WebGLRenderingContext | WebGL2RenderingContext | null} Returns the CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | ImageBitmapRenderingContext | WebGLRenderingContext | WebGL2RenderingContext value, or null when unavailable.
    */
-  getContext(contextId: string, options?: Record<string, JsonValue>): JsonValue;
+  getContext(contextId: CanvasContextId, options?: CanvasContextOptions):
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | ImageBitmapRenderingContext
+    | WebGLRenderingContext
+    | WebGL2RenderingContext
+    | null;
   /**
    * Removes the identified item from this CanvasTarget.
    * @returns {void} Completes without returning a value.
@@ -52,7 +53,7 @@ export interface CanvasTarget {
   remove?(): void;
 }
 /**
- * Names the texture format values used by the Casimir SDK.
+ * Type used for texture format values in the Casimir SDK.
  */
 
 export type TextureFormat =
@@ -64,17 +65,17 @@ export type TextureFormat =
   | 'bc3-unorm' | 'bc3-unorm-srgb' | 'bc4-unorm' | 'bc5-unorm'
   | 'bc6h-uf16' | 'bc6h-sf16' | 'bc7-unorm' | 'bc7-unorm-srgb';
 /**
- * Names the composite mode name values used by the Casimir SDK.
+ * Type used for composite mode name values in the Casimir SDK.
  */
 
 export type CompositeModeName = 'replace' | 'alpha' | 'additive' | 'multiply';
 /**
- * Names the denoiser backend name values used by the Casimir SDK.
+ * Type used for denoiser backend name values in the Casimir SDK.
  */
 
 export type DenoiserBackendName = 'temporal' | 'fsr3' | 'dlss_rr' | 'dlss_sr';
 /**
- * Names the resource kind values used by the Casimir SDK.
+ * Type used for resource kind values in the Casimir SDK.
  */
 
 export type ResourceKind =
@@ -82,33 +83,33 @@ export type ResourceKind =
   | 'pipeline' | 'fence' | 'recorder' | 'video-texture';
 
 /**
- * Defines the fields required to configure or inspect gpu resource.
+ * Describes GPU resource data exchanged with the Casimir SDK.
  */
 
 export interface GpuResource<K extends ResourceKind = ResourceKind> {
   /**
-   * The handle setting or value used by GpuResource.
+   * Structured handle value retained by GpuResource.
    */
 
   readonly handle: Handle;
   /**
-   * The kind setting or value used by GpuResource.
+   * Category selected for this item.
    */
 
   readonly kind: K;
   /**
    * Releases native resources held by this GpuResource.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   destroy(): boolean;
 }
 /**
- * Names the buffer resource values used by the Casimir SDK.
+ * Type used for buffer resource values in the Casimir SDK.
  */
 
 export type BufferResource = GpuResource<'buffer'>;
 /**
- * Names the texture resource values used by the Casimir SDK.
+ * Type used for texture resource values in the Casimir SDK.
  */
 
 export type TextureResource = GpuResource<'texture'> & {
@@ -119,44 +120,44 @@ export type TextureResource = GpuResource<'texture'> & {
   readonly format: TextureFormat | string;
 };
 /**
- * Names the shader resource values used by the Casimir SDK.
+ * Type used for shader resource values in the Casimir SDK.
  */
 
 export type ShaderResource = GpuResource<'shader'>;
 /**
- * Names the pipeline resource values used by the Casimir SDK.
+ * Type used for pipeline resource values in the Casimir SDK.
  */
 
 export type PipelineResource = GpuResource<'pipeline'>;
 /**
- * Names the blas resource values used by the Casimir SDK.
+ * Type used for BLAS resource values in the Casimir SDK.
  */
 
 export type BlasResource = GpuResource<'blas'>;
 /**
- * Names the tlas resource values used by the Casimir SDK.
+ * Type used for TLAS resource values in the Casimir SDK.
  */
 
 export type TlasResource = GpuResource<'tlas'>;
 /**
- * Names the fence resource values used by the Casimir SDK.
+ * Type used for fence resource values in the Casimir SDK.
  */
 
 export type FenceResource = GpuResource<'fence'>;
 /**
- * Names the resource values used by the Casimir SDK.
+ * Type used for resource values in the Casimir SDK.
  */
 
 export type Resource = GpuResource | BufferResource | TextureResource | ShaderResource
   | PipelineResource | BlasResource | TlasResource | FenceResource | RecorderResource;
 /**
- * Names the resource ref values used by the Casimir SDK.
+ * Type used for resource ref values in the Casimir SDK.
  */
 
 export type ResourceRef<T extends GpuResource = GpuResource> = T | Handle;
 
 /**
- * Constants or factory values exported as BufferUsage.
+ * Named numeric values exposed as BufferUsage.
  */
 
 export const BufferUsage: Readonly<{
@@ -164,7 +165,7 @@ export const BufferUsage: Readonly<{
   COPY_DST: number; COPY_SRC: number; INDIRECT_ARGUMENT: number;
 }>;
 /**
- * Constants or factory values exported as TextureUsage.
+ * Named numeric values exposed as TextureUsage.
  */
 
 export const TextureUsage: Readonly<{
@@ -172,22 +173,49 @@ export const TextureUsage: Readonly<{
   DEPTH_STENCIL: number; SHADING_RATE: number; COPY_DST: number;
 }>;
 /**
- * Constants or factory values exported as RasterFlags.
+ * Named numeric values exposed as RasterFlags.
  */
 
 export const RasterFlags: Readonly<{ CONSERVATIVE: number; ROV: number; WIREFRAME: number }>;
 /**
- * Constants or factory values exported as BlasFlags.
+ * Named numeric values exposed as BlasFlags.
  */
 
 export const BlasFlags: Readonly<{ PREFER_FAST_BUILD: number; ALLOW_UPDATE: number }>;
 /**
- * Constants or factory values exported as FrameOpcode.
+ * Named numeric values exposed as FrameOpcode.
  */
 
-export const FrameOpcode: Readonly<Record<string, number>>;
+/** Numeric command opcodes embedded in the native binary stream. */
+export const FrameOpcode: Readonly<{
+  CREATE_BLAS: 7;
+  BEGIN_RENDER_PASS: 20;
+  END_RENDER_PASS: 21;
+  DISPATCH_MESH: 22;
+  EXECUTE_INDIRECT: 23;
+  QUEUE_SIGNAL: 25;
+  QUEUE_WAIT: 26;
+  DISPATCH_ASYNC_COMPUTE: 27;
+  DISPATCH_RAYS: 30;
+  ACQUIRE_TRANSIENT_TEXTURE: 37;
+  RELEASE_TRANSIENT_TEXTURE: 38;
+  DISPATCH_COMPUTE: 11;
+  RUN_DENOISER: 12;
+  COMPOSITE_CANVAS: 13;
+  UPDATE_TLAS: 9;
+  TIMESTAMP_MARKER: 39;
+  UPDATE_BLAS: 40;
+  READBACK_BUFFER: 41;
+  SET_VIEWPORT_SCISSOR: 43;
+  CREATE_GRAPHICS_PIPELINE: 44;
+  DRAW_INDEXED: 45;
+  RUN_RESTIR_DI: 15;
+  RUN_RESTIR_GI: 16;
+  SET_REFLEX_MODE: 46;
+  STEP_VIDEO_TEXTURE: 47;
+}>;
 /**
- * Constants or factory values exported as CompositeMode.
+ * Named numeric values exposed as CompositeMode.
  */
 
 export const CompositeMode: Readonly<{
@@ -195,14 +223,14 @@ export const CompositeMode: Readonly<{
   PRESERVE_SOURCE_ALPHA: number;
 }>;
 /**
- * Constants or factory values exported as DenoiserBackend.
+ * Named numeric values exposed as DenoiserBackend.
  */
 
 export const DenoiserBackend: Readonly<{
   TEMPORAL: number; FSR3: number; DLSS_RR: number; DLSS_SR: number;
 }>;
 /**
- * Constants or factory values exported as ShadingRate.
+ * Named numeric values exposed as ShadingRate.
  */
 
 export const ShadingRate: Readonly<{
@@ -210,14 +238,14 @@ export const ShadingRate: Readonly<{
   RATE_2X4: number; RATE_4X2: number; RATE_4X4: number;
 }>;
 /**
- * Constants or factory values exported as ShadingRateCombiner.
+ * Named numeric values exposed as ShadingRateCombiner.
  */
 
 export const ShadingRateCombiner: Readonly<{
   PASSTHROUGH: number; OVERRIDE: number; MIN: number; MAX: number; SUM: number;
 }>;
 /**
- * Constants or factory values exported as VertexFormat.
+ * Named numeric values exposed as VertexFormat.
  */
 
 export const VertexFormat: Readonly<{
@@ -225,7 +253,7 @@ export const VertexFormat: Readonly<{
   UINT: number; UINT2: number; UINT3: number; UINT4: number; UCHAR4_NORMALIZED: number;
 }>;
 /**
- * Constants or factory values exported as DepthFunc.
+ * Named numeric values exposed as DepthFunc.
  */
 
 export const DepthFunc: Readonly<{
@@ -233,17 +261,17 @@ export const DepthFunc: Readonly<{
   GREATER: number; NOT_EQUAL: number; GREATER_EQUAL: number; ALWAYS: number;
 }>;
 /**
- * Constants or factory values exported as CullMode.
+ * Named numeric values exposed as CullMode.
  */
 
 export const CullMode: Readonly<{ NONE: number; FRONT: number; BACK: number }>;
 /**
- * Constants or factory values exported as BlendMode.
+ * Named numeric values exposed as BlendMode.
  */
 
 export const BlendMode: Readonly<{ OPAQUE: number; ALPHA: number; ADDITIVE: number }>;
 /**
- * Constants or factory values exported as GpuTextureFormat.
+ * Named numeric values exposed as GpuTextureFormat.
  */
 
 export const GpuTextureFormat: Readonly<{
@@ -254,7 +282,7 @@ export const GpuTextureFormat: Readonly<{
 }>;
 
 /**
- * Defines the fields required to configure or inspect buffer descriptor.
+ * Describes the buffer values consumed by the native API.
  */
 
 export interface BufferDescriptor {
@@ -279,7 +307,7 @@ export interface BufferDescriptor {
 
   structureStride?: number;
   /**
-   * The bindless setting or value used by BufferDescriptor.
+   * Whether bindless is true for BufferDescriptor.
    */
 
   bindless?: boolean;
@@ -290,7 +318,7 @@ export interface BufferDescriptor {
   label?: string;
 }
 /**
- * Defines the fields required to configure or inspect texture descriptor.
+ * Describes the texture values consumed by the native API.
  */
 
 export interface TextureDescriptor {
@@ -315,12 +343,12 @@ export interface TextureDescriptor {
 
   usage?: number;
   /**
-   * The mip levels setting or value used by TextureDescriptor.
+   * Numeric mip levels parameter retained by TextureDescriptor.
    */
 
   mipLevels?: number;
   /**
-   * The array layers setting or value used by TextureDescriptor.
+   * Numeric array layers parameter retained by TextureDescriptor.
    */
 
   arrayLayers?: number;
@@ -330,7 +358,7 @@ export interface TextureDescriptor {
 
   isCube?: boolean;
   /**
-   * The bindless setting or value used by TextureDescriptor.
+   * Whether bindless is true for TextureDescriptor.
    */
 
   bindless?: boolean;
@@ -341,48 +369,48 @@ export interface TextureDescriptor {
   label?: string;
 }
 /**
- * Defines the fields required to configure or inspect transient texture descriptor.
+ * Describes the transient texture values consumed by the native API.
  */
 
 export interface TransientTextureDescriptor extends TextureDescriptor {
   /**
-   * The alias group setting or value used by TransientTextureDescriptor.
+   * Numeric alias group parameter retained by TransientTextureDescriptor.
    */
 
   aliasGroup?: number;
   /**
-   * The lifetime start pass setting or value used by TransientTextureDescriptor.
+   * Numeric lifetime start pass parameter retained by TransientTextureDescriptor.
    */
 
   lifetimeStartPass?: number;
   /**
-   * The lifetime end pass setting or value used by TransientTextureDescriptor.
+   * Numeric lifetime end pass parameter retained by TransientTextureDescriptor.
    */
 
   lifetimeEndPass?: number;
 }
 /**
- * Defines the fields required to configure or inspect texture write descriptor.
+ * Describes the texture write values consumed by the native API.
  */
 
 export interface TextureWriteDescriptor {
   /**
-   * The mip level setting or value used by TextureWriteDescriptor.
+   * Numeric mip level parameter retained by TextureWriteDescriptor.
    */
 
   mipLevel?: number;
   /**
-   * The array layer setting or value used by TextureWriteDescriptor.
+   * Numeric array layer parameter retained by TextureWriteDescriptor.
    */
 
   arrayLayer?: number;
   /**
-   * The origin x setting or value used by TextureWriteDescriptor.
+   * Numeric origin x parameter retained by TextureWriteDescriptor.
    */
 
   originX?: number;
   /**
-   * The origin y setting or value used by TextureWriteDescriptor.
+   * Numeric origin y parameter retained by TextureWriteDescriptor.
    */
 
   originY?: number;
@@ -403,22 +431,22 @@ export interface TextureWriteDescriptor {
   bytesPerRow: number;
 }
 /**
- * Defines the fields required to configure or inspect shader module descriptor.
+ * Describes the shader module values consumed by the native API.
  */
 
 export interface ShaderModuleDescriptor {
   /**
-   * The source setting or value used by ShaderModuleDescriptor.
+   * Source value consumed by this operation.
    */
 
   source?: string | ArrayBuffer | ArrayBufferView;
   /**
-   * The code setting or value used by ShaderModuleDescriptor.
+   * Text identifying code for ShaderModuleDescriptor.
    */
 
   code?: string | ArrayBuffer | ArrayBufferView;
   /**
-   * The dxil setting or value used by ShaderModuleDescriptor.
+   * Selection for dxil accepted by ShaderModuleDescriptor.
    */
 
   dxil?: ArrayBuffer | ArrayBufferView;
@@ -428,47 +456,47 @@ export interface ShaderModuleDescriptor {
 
   isDxil?: boolean;
   /**
-   * The entry point setting or value used by ShaderModuleDescriptor.
+   * Text identifying entry point for ShaderModuleDescriptor.
    */
 
   entryPoint: string;
   /**
-   * The target setting or value used by ShaderModuleDescriptor.
+   * Destination or target selected for this operation.
    */
 
   target: string;
   /**
-   * The stage setting or value used by ShaderModuleDescriptor.
+   * Numeric stage parameter retained by ShaderModuleDescriptor.
    */
 
   stage?: 'vertex' | 'fragment' | 'compute' | 'anyhit' | number;
   /**
-   * The compile flags setting or value used by ShaderModuleDescriptor.
+   * Numeric compile flags parameter retained by ShaderModuleDescriptor.
    */
 
   compileFlags?: number;
   /**
-   * The hlsl version setting or value used by ShaderModuleDescriptor.
+   * Selection for HLSL version accepted by ShaderModuleDescriptor.
    */
 
   hlslVersion?: 2018 | 2021;
   /**
-   * The optimization level setting or value used by ShaderModuleDescriptor.
+   * Selection for optimization level accepted by ShaderModuleDescriptor.
    */
 
   optimizationLevel?: 0 | 1 | 2 | 3;
   /**
-   * The source language setting or value used by ShaderModuleDescriptor.
+   * Numeric source language parameter retained by ShaderModuleDescriptor.
    */
 
   sourceLanguage?: number;
   /**
-   * The target language setting or value used by ShaderModuleDescriptor.
+   * Numeric target language parameter retained by ShaderModuleDescriptor.
    */
 
   targetLanguage?: number;
   /**
-   * The security flags setting or value used by ShaderModuleDescriptor.
+   * Numeric security flags parameter retained by ShaderModuleDescriptor.
    */
 
   securityFlags?: number;
@@ -478,58 +506,58 @@ export interface ShaderModuleDescriptor {
 
   maxSourceBytes?: number;
   /**
-   * The max loop depth setting or value used by ShaderModuleDescriptor.
+   * max loop depth bound used by ShaderModuleDescriptor.
    */
 
   maxLoopDepth?: number;
 }
 /**
- * Defines the fields required to configure or inspect ray tracing pipeline descriptor.
+ * Describes the ray tracing pipeline values consumed by the native API.
  */
 
 export interface RayTracingPipelineDescriptor {
   /**
-   * The ray gen shader setting or value used by RayTracingPipelineDescriptor.
+   * Native ray gen shader GPU resource used by RayTracingPipelineDescriptor.
    */
 
   rayGenShader: ResourceRef<ShaderResource>;
   /**
-   * The miss shader setting or value used by RayTracingPipelineDescriptor.
+   * Native miss shader GPU resource used by RayTracingPipelineDescriptor.
    */
 
   missShader: ResourceRef<ShaderResource>;
   /**
-   * The closest hit shader setting or value used by RayTracingPipelineDescriptor.
+   * Native closest hit shader GPU resource used by RayTracingPipelineDescriptor.
    */
 
   closestHitShader: ResourceRef<ShaderResource>;
   /**
-   * The any hit shader setting or value used by RayTracingPipelineDescriptor.
+   * Native any hit shader GPU resource used by RayTracingPipelineDescriptor.
    */
 
   anyHitShader?: ResourceRef<ShaderResource>;
   /**
-   * The ray gen export setting or value used by RayTracingPipelineDescriptor.
+   * Text identifying ray gen export for RayTracingPipelineDescriptor.
    */
 
   rayGenExport?: string;
   /**
-   * The miss export setting or value used by RayTracingPipelineDescriptor.
+   * Text identifying miss export for RayTracingPipelineDescriptor.
    */
 
   missExport?: string;
   /**
-   * The closest hit export setting or value used by RayTracingPipelineDescriptor.
+   * Text identifying closest hit export for RayTracingPipelineDescriptor.
    */
 
   closestHitExport?: string;
   /**
-   * The any hit export setting or value used by RayTracingPipelineDescriptor.
+   * Text identifying any hit export for RayTracingPipelineDescriptor.
    */
 
   anyHitExport?: string;
   /**
-   * The hit group name setting or value used by RayTracingPipelineDescriptor.
+   * Text identifying hit group name for RayTracingPipelineDescriptor.
    */
 
   hitGroupName?: string;
@@ -544,28 +572,28 @@ export interface RayTracingPipelineDescriptor {
 
   maxAttributeBytes?: number;
   /**
-   * The max trace recursion depth setting or value used by RayTracingPipelineDescriptor.
+   * max trace recursion depth bound used by RayTracingPipelineDescriptor.
    */
 
   maxTraceRecursionDepth?: number;
 }
 /**
- * Defines the fields required to configure or inspect blas descriptor.
+ * Describes the BLAS values consumed by the native API.
  */
 
 export interface BlasDescriptor {
   /**
-   * The vertex buffer setting or value used by BlasDescriptor.
+   * Native vertex buffer GPU resource used by BlasDescriptor.
    */
 
   vertexBuffer: ResourceRef<BufferResource>;
   /**
-   * The vertex count setting or value used by BlasDescriptor.
+   * Number of vertex values represented by BlasDescriptor.
    */
 
   vertexCount: number;
   /**
-   * The vertex stride setting or value used by BlasDescriptor.
+   * Numeric vertex stride parameter retained by BlasDescriptor.
    */
 
   vertexStride?: number;
@@ -575,7 +603,7 @@ export interface BlasDescriptor {
 
   vertexByteOffset?: number;
   /**
-   * The index buffer setting or value used by BlasDescriptor.
+   * Native index buffer GPU resource used by BlasDescriptor.
    */
 
   indexBuffer?: ResourceRef<BufferResource>;
@@ -585,74 +613,74 @@ export interface BlasDescriptor {
 
   indexByteOffset?: number;
   /**
-   * The index count setting or value used by BlasDescriptor.
+   * Number of index values represented by BlasDescriptor.
    */
 
   indexCount?: number;
   /**
-   * The flags setting or value used by BlasDescriptor.
+   * Bit mask of operation flags.
    */
 
   flags?: number;
   /**
-   * The allow update setting or value used by BlasDescriptor.
+   * Whether allow update is enabled for BlasDescriptor.
    */
 
   allowUpdate?: boolean;
   /**
-   * The opaque setting or value used by BlasDescriptor.
+   * Whether opaque is enabled for BlasDescriptor.
    */
 
   opaque?: boolean;
   /**
-   * The geometry flags setting or value used by BlasDescriptor.
+   * Numeric geometry flags parameter retained by BlasDescriptor.
    */
 
   geometryFlags?: number;
 }
 /**
- * Defines the fields required to configure or inspect shader diagnostic.
+ * Describes shader diagnostic data exchanged with the Casimir SDK.
  */
 
 export interface ShaderDiagnostic {
   /**
-   * The seq setting or value used by ShaderDiagnostic.
+   * Numeric seq parameter retained by ShaderDiagnostic.
    */
 
   seq: number;
   /**
-   * The shader handle setting or value used by ShaderDiagnostic.
+   * Numeric shader handle parameter retained by ShaderDiagnostic.
    */
 
   shaderHandle: number;
   /**
-   * The ok setting or value used by ShaderDiagnostic.
+   * Whether ok is true for ShaderDiagnostic.
    */
 
   ok: boolean;
   /**
-   * The warning count setting or value used by ShaderDiagnostic.
+   * Number of warning values represented by ShaderDiagnostic.
    */
 
   warningCount: number;
   /**
-   * The message setting or value used by ShaderDiagnostic.
+   * Text identifying message for ShaderDiagnostic.
    */
 
   message: string;
   /**
-   * The expected shader handle setting or value used by ShaderDiagnostic.
+   * Numeric expected shader handle parameter retained by ShaderDiagnostic.
    */
 
   expectedShaderHandle?: number;
   /**
-   * The stale diagnostic setting or value used by ShaderDiagnostic.
+   * Whether stale diagnostic is enabled for ShaderDiagnostic.
    */
 
   staleDiagnostic?: boolean;
 }
 /**
- * Defines the fields required to configure or inspect shader reflection variable.
+ * Describes shader reflection variable data exchanged with the Casimir SDK.
  */
 
 export interface ShaderReflectionVariable {
@@ -662,7 +690,7 @@ export interface ShaderReflectionVariable {
 
   name: string;
   /**
-   * The start offset setting or value used by ShaderReflectionVariable.
+   * Numeric start offset parameter retained by ShaderReflectionVariable.
    */
 
   startOffset: number;
@@ -672,28 +700,28 @@ export interface ShaderReflectionVariable {
 
   sizeBytes: number;
   /**
-   * The var type setting or value used by ShaderReflectionVariable.
+   * Selection for var type accepted by ShaderReflectionVariable.
    */
 
   varType: 'float' | 'int' | 'uint' | 'bool' | 'struct';
   /**
-   * The rows setting or value used by ShaderReflectionVariable.
+   * Numeric rows parameter retained by ShaderReflectionVariable.
    */
 
   rows: number;
   /**
-   * The columns setting or value used by ShaderReflectionVariable.
+   * Numeric columns parameter retained by ShaderReflectionVariable.
    */
 
   columns: number;
   /**
-   * The elements setting or value used by ShaderReflectionVariable.
+   * Numeric elements parameter retained by ShaderReflectionVariable.
    */
 
   elements: number;
 }
 /**
- * Defines the fields required to configure or inspect shader cbuffer reflection.
+ * Describes shader cbuffer reflection data exchanged with the Casimir SDK.
  */
 
 export interface ShaderCBufferReflection {
@@ -703,12 +731,12 @@ export interface ShaderCBufferReflection {
 
   name: string;
   /**
-   * The bind point setting or value used by ShaderCBufferReflection.
+   * Numeric bind point parameter retained by ShaderCBufferReflection.
    */
 
   bindPoint: number;
   /**
-   * The space setting or value used by ShaderCBufferReflection.
+   * Numeric space parameter retained by ShaderCBufferReflection.
    */
 
   space: number;
@@ -718,13 +746,13 @@ export interface ShaderCBufferReflection {
 
   sizeBytes: number;
   /**
-   * The vars setting or value used by ShaderCBufferReflection.
+   * Ordered vars values consumed by ShaderCBufferReflection.
    */
 
   vars: ShaderReflectionVariable[];
 }
 /**
- * Defines the fields required to configure or inspect shader resource reflection.
+ * Describes shader resource reflection data exchanged with the Casimir SDK.
  */
 
 export interface ShaderResourceReflection {
@@ -739,38 +767,38 @@ export interface ShaderResourceReflection {
 
   type: number;
   /**
-   * The bind point setting or value used by ShaderResourceReflection.
+   * Numeric bind point parameter retained by ShaderResourceReflection.
    */
 
   bindPoint: number;
   /**
-   * The space setting or value used by ShaderResourceReflection.
+   * Numeric space parameter retained by ShaderResourceReflection.
    */
 
   space: number;
   /**
-   * The bind count setting or value used by ShaderResourceReflection.
+   * Number of bind values represented by ShaderResourceReflection.
    */
 
   bindCount: number;
 }
 /**
- * Defines the fields required to configure or inspect shader reflection.
+ * Describes shader reflection data exchanged with the Casimir SDK.
  */
 
 export interface ShaderReflection {
   /**
-   * The ok setting or value used by ShaderReflection.
+   * Whether ok is true for ShaderReflection.
    */
 
   ok: true;
   /**
-   * The shader handle setting or value used by ShaderReflection.
+   * Numeric shader handle parameter retained by ShaderReflection.
    */
 
   shaderHandle: number;
   /**
-   * The inputs setting or value used by ShaderReflection.
+   * Resources consumed by this operation.
    */
 
   inputs: Array<{
@@ -778,28 +806,28 @@ export interface ShaderReflection {
     componentType: number; dxgiFormat: number;
   }>;
   /**
-   * The cbuffers setting or value used by ShaderReflection.
+   * Ordered cbuffers values consumed by ShaderReflection.
    */
 
   cbuffers: ShaderCBufferReflection[];
   /**
-   * The resources setting or value used by ShaderReflection.
+   * Ordered resources values consumed by ShaderReflection.
    */
 
   resources: ShaderResourceReflection[];
 }
 /**
- * Defines the fields required to configure or inspect cbuffer packer options.
+ * Configuration values accepted by cbuffer packer.
  */
 
 export interface CBufferPackerOptions {
   /**
-   * The reflection setting or value used by CBufferPackerOptions.
+   * Structured reflection value retained by CBufferPackerOptions.
    */
 
   reflection?: ShaderReflection;
   /**
-   * The cbuffer setting or value used by CBufferPackerOptions.
+   * Text identifying cbuffer for CBufferPackerOptions.
    */
 
   cbuffer?: string;
@@ -809,12 +837,12 @@ export interface CBufferPackerOptions {
 
   name?: string;
   /**
-   * The bind point setting or value used by CBufferPackerOptions.
+   * Numeric bind point parameter retained by CBufferPackerOptions.
    */
 
   bindPoint?: number;
   /**
-   * The alignment setting or value used by CBufferPackerOptions.
+   * Numeric alignment parameter retained by CBufferPackerOptions.
    */
 
   alignment?: number;
@@ -825,9 +853,9 @@ export interface CBufferPackerOptions {
 
 export class CBufferPacker {
   /**
-   * Creates a CBufferPacker using the supplied configuration.
-   * @param {ShaderReflection | CBufferPackerOptions} reflection - Input value consumed by this operation.
-   * @param {CBufferPackerOptions} options - Configuration consumed by this operation.
+   * Creates a CBufferPacker; supplied values configure reflection, options.
+   * @param {ShaderReflection | CBufferPackerOptions} reflection - Selection for reflection accepted by this operation.
+   * @param {CBufferPackerOptions} [options] - Options controlling this operation.
    */
   constructor(reflection: ShaderReflection | CBufferPackerOptions, options?: CBufferPackerOptions);
   /**
@@ -836,7 +864,7 @@ export class CBufferPacker {
 
   readonly name: string;
   /**
-   * The bind point setting or value used by CBufferPacker.
+   * Numeric bind point parameter retained by CBufferPacker.
    */
 
   readonly bindPoint: number;
@@ -846,7 +874,7 @@ export class CBufferPacker {
 
   readonly logicalSizeBytes: number;
   /**
-   * The alignment setting or value used by CBufferPacker.
+   * Numeric alignment parameter retained by CBufferPacker.
    */
 
   readonly alignment: number;
@@ -856,35 +884,35 @@ export class CBufferPacker {
 
   readonly byteLength: number;
   /**
-   * The variables setting or value used by CBufferPacker.
+   * Ordered variables values consumed by CBufferPacker.
    */
 
   readonly variables: readonly Readonly<ShaderReflectionVariable>[];
   /**
-   * Performs set for this CBufferPacker.
+   * Sets the value represented by CBufferPacker.
    * @param {string} name - Name used to identify this object in diagnostics.
    * @param {number | boolean | ArrayLike<number | boolean> | Float32Array | Int32Array | Uint32Array | DataView} value - Operand consumed by this operation.
-   * @returns {this} Returns this CBufferPacker for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   set(name: string, value: number | boolean | ArrayLike<number | boolean> |
     Float32Array | Int32Array | Uint32Array | DataView): this;
   /**
-   * Performs to uint8 array for this CBufferPacker.
-   * @returns {Uint8Array} Returns the result produced by the operation.
+   * Invokes the to uint8 array operation on CBufferPacker.
+   * @returns {Uint8Array} Returns the Uint8Array value produced by the member.
    */
   toUint8Array(): Uint8Array;
   /**
-   * Performs write to buffer for this CBufferPacker.
+   * Sets the to buffer for CBufferPacker.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {ResourceRef<BufferResource>} buffer - Input value consumed by this operation.
-   * @param {number} dstOffset - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
+   * @param {number} [dstOffset] - Numeric dst offset parameter retained by this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   writeToBuffer(device: NativeGpuDevice, buffer: ResourceRef<BufferResource>, dstOffset?: number): boolean;
 }
 
 /**
- * Defines the fields required to configure or inspect native gpu device.
+ * Describes device limits data exchanged with the Casimir SDK.
  */
 
 /** Limits reported by the active D3D12 adapter. Capacity values use the unit named by each field. */
@@ -1149,6 +1177,294 @@ export interface CommandEncoderOptions {
   binary?: boolean;
 }
 
+/** Context identifiers accepted by a canvas target. */
+export type CanvasContextId = '2d' | 'bitmaprenderer' | 'webgl' | 'webgl2';
+
+/** Options accepted when requesting a canvas drawing context. */
+export type CanvasContextOptions = CanvasRenderingContext2DSettings | WebGLContextAttributes;
+
+/** Structural handle to a WebGPU texture that the native bridge can import. */
+export interface WebGpuTextureLike {
+  /** Optional diagnostic label. */
+  readonly label?: string;
+  /** Texture width in texels when exposed. */
+  readonly width?: number;
+  /** Texture height in texels when exposed. */
+  readonly height?: number;
+  /** External native handle when exposed by the embedding browser. */
+  readonly handle?: number;
+}
+
+/** Structural handle to a WebGPU buffer that the native bridge can import. */
+export interface WebGpuBufferLike {
+  /** Optional diagnostic label. */
+  readonly label?: string;
+  /** Buffer size in bytes when exposed. */
+  readonly size?: number;
+  /** External native handle when exposed by the embedding browser. */
+  readonly handle?: number;
+}
+
+/** Options for transferring an authorized asset into a buffer. */
+export interface AssetBufferTransferOptions {
+  /** Destination byte offset. */
+  bufferOffset?: number;
+  /** Source file offset in bytes. */
+  fileOffset?: number;
+  /** Number of bytes to transfer. */
+  byteSize?: number;
+  /** Compression applied to the source asset. */
+  compression?: 'none' | 'gdeflate';
+  /** Expected uncompressed byte count. */
+  uncompressedSize?: number;
+}
+
+/** Options for transferring an authorized asset into a texture. */
+export interface AssetTextureTransferOptions extends AssetBufferTransferOptions {
+  /** Destination mip level. */
+  mipLevel?: number;
+  /** Destination array layer. */
+  arrayLayer?: number;
+  /** Destination x coordinate in texels. */
+  originX?: number;
+  /** Destination y coordinate in texels. */
+  originY?: number;
+  /** Transfer width in texels. */
+  width?: number;
+  /** Transfer height in texels. */
+  height?: number;
+  /** Byte stride between uploaded rows. */
+  bytesPerRow?: number;
+}
+
+/** Completed result of a native DirectStorage transfer. */
+export interface DirectStorageTransferResult {
+  /** Whether the transfer completed without a native error. */
+  readonly ok: boolean;
+  /** Bytes written to the destination. */
+  readonly bytesTransferred: number;
+  /** Bytes read from the compressed source. */
+  readonly sourceBytesRead: number;
+  /** Whether source bytes were decompressed. */
+  readonly compressed: boolean;
+  /** Backend that serviced the transfer. */
+  readonly backend: string;
+  /** Transfer duration in milliseconds. */
+  readonly durationMs: number;
+  /** Native error text when `ok` is false. */
+  readonly error?: string;
+}
+
+/** Input color metadata attached to a decoded video texture. */
+export interface VideoColorMetadata {
+  /** Transfer function such as `srgb` or `pq`. */
+  readonly transfer?: string;
+  /** Primaries such as `bt709` or `bt2020`. */
+  readonly primaries?: string;
+  /** Matrix coefficients used to decode the video. */
+  readonly matrix?: string;
+  /** Signal range. */
+  readonly range?: 'limited' | 'full';
+  /** Maximum content light level in nits. */
+  readonly maxCll?: number;
+  /** Average content light level in nits. */
+  readonly maxFall?: number;
+}
+
+/** Initial state for a hardware-decoded video texture. */
+export interface VideoDecoderDescriptor {
+  /** Decode width in pixels. */
+  width?: number;
+  /** Decode height in pixels. */
+  height?: number;
+  /** Initial frame index. */
+  frameIndex?: number;
+  /** Whether playback repeats. */
+  loop?: boolean;
+  /** Whether decoding starts immediately. */
+  autoplay?: boolean;
+  /** Whether decoded audio is muted. */
+  muted?: boolean;
+  /** Optional color metadata for conversion and presentation. */
+  colorMetadata?: VideoColorMetadata;
+}
+
+/** Input used to decode a compressed image texture. */
+export interface CompressedTextureDescriptor {
+  /** Encoded image bytes. */
+  data?: ArrayBuffer | ArrayBufferView;
+  /** Authorized encoded-image URI when bytes are not supplied. */
+  uri?: string;
+  /** Expected width in texels. */
+  width?: number;
+  /** Expected height in texels. */
+  height?: number;
+  /** Destination format when decoding does not choose one. */
+  format?: TextureFormat;
+  /** Resource usage mask. */
+  usage?: number;
+  /** Whether the texture receives a bindless descriptor. */
+  bindless?: boolean;
+  /** Diagnostic label. */
+  label?: string;
+}
+
+/** Asynchronous state of an upload or hardware decode. */
+export interface CompressedTextureState {
+  /** Whether the native service accepted the request. */
+  valid: boolean;
+  /** Whether decoded pixels are ready for sampling. */
+  ready: boolean;
+  /** Whether decoding or upload failed. */
+  failed: boolean;
+  /** Native error text when a request failed. */
+  error?: string;
+  /** Decoded width in texels. */
+  width?: number;
+  /** Decoded height in texels. */
+  height?: number;
+  /** Destination texture format. */
+  format?: string;
+}
+
+/** Inputs for a temporal or vendor denoiser command. */
+export interface DenoiserPassDescriptor {
+  /** Denoiser backend. */
+  backend?: DenoiserBackendName | number;
+  /** Noise-free color input. */
+  colorIn: ResourceRef<TextureResource>;
+  /** Depth buffer aligned with color. */
+  depth: ResourceRef<TextureResource>;
+  /** Screen-space motion vectors. */
+  mvec: ResourceRef<TextureResource>;
+  /** Diffuse albedo guide. */
+  diffAlbedo: ResourceRef<TextureResource>;
+  /** Specular albedo guide. */
+  specAlbedo: ResourceRef<TextureResource>;
+  /** Encoded normal and roughness guide. */
+  normalRough: ResourceRef<TextureResource>;
+  /** Denoised color output. */
+  colorOut: ResourceRef<TextureResource>;
+  /** Reset temporal history. */
+  resetHistory?: boolean;
+  /** Horizontal jitter in pixels. */
+  jitterX?: number;
+  /** Vertical jitter in pixels. */
+  jitterY?: number;
+  /** Elapsed frame time in milliseconds. */
+  frameTimeDeltaMs?: number;
+  /** Specular hit-distance guide. */
+  specHitDist?: ResourceRef<TextureResource>;
+  /** Whether depth uses an inverted convention. */
+  depthInverted?: boolean;
+  /** Vendor reconstruction mode identifier. */
+  dlssMode?: number;
+  /** Current view matrix in column-major order. */
+  viewMatrix?: ArrayLike<number>;
+  /** Current projection matrix in column-major order. */
+  projMatrix?: ArrayLike<number>;
+  /** Previous view matrix in column-major order. */
+  prevViewMatrix?: ArrayLike<number>;
+  /** Previous projection matrix in column-major order. */
+  prevProjMatrix?: ArrayLike<number>;
+  /** Camera position in world coordinates. */
+  cameraPos?: ArrayLike<number>;
+  /** Reconstruction sharpening strength. */
+  sharpness?: number;
+}
+
+/** Inputs for one direct-illumination ReSTIR command. */
+export interface RestirDiPassDescriptor {
+  /** Top-level acceleration structure. */
+  tlas: ResourceRef<TlasResource>;
+  /** Packed native light storage buffer. */
+  lightsBuffer: ResourceRef<BufferResource>;
+  /** Color output texture. */
+  colorOut: ResourceRef<TextureResource>;
+  /** Active light count. */
+  lightCount?: number;
+  /** Use the canvas depth target. */
+  useCanvasDepth?: boolean;
+  /** Reset temporal reservoirs. */
+  resetHistory?: boolean;
+  /** Use the split-comparison resampling path. */
+  splitCompare?: boolean;
+  /** Inverse view-projection matrix in column-major order. */
+  invViewProj?: ArrayLike<number>;
+  /** Camera position in world coordinates. */
+  cameraPos?: ArrayLike<number>;
+  /** Ambient radiance floor. */
+  ambient?: number;
+  /** Exposure multiplier. */
+  exposure?: number;
+  /** Surface bias in scene units. */
+  bias?: number;
+  /** Confidence weight for split samples. */
+  splitRatio?: number;
+}
+
+/** Inputs for one indirect-illumination ReSTIR command. */
+export interface RestirGiPassDescriptor {
+  /** Top-level acceleration structure. */
+  tlas: ResourceRef<TlasResource>;
+  /** Color output texture. */
+  colorOut: ResourceRef<TextureResource>;
+  /** Use the canvas depth target. */
+  useCanvasDepth?: boolean;
+  /** Reset temporal reservoirs. */
+  resetHistory?: boolean;
+  /** Use the split-comparison resampling path. */
+  splitCompare?: boolean;
+  /** Inverse view-projection matrix in column-major order. */
+  invViewProj?: ArrayLike<number>;
+  /** Camera position in world coordinates. */
+  cameraPos?: ArrayLike<number>;
+  /** Sky radiance multiplier. */
+  skyIntensity?: number;
+  /** Direction to the directional light. */
+  sunDir?: ArrayLike<number>;
+  /** Global-illumination intensity multiplier. */
+  giStrength?: number;
+  /** Exposure multiplier. */
+  exposure?: number;
+  /** Surface bias in scene units. */
+  bias?: number;
+  /** Confidence weight for split samples. */
+  splitRatio?: number;
+}
+
+/** Object-form command accepted by the compatibility submission path. */
+export interface EncodedCommandRecord {
+  /** Command operation name. */
+  readonly op: string;
+  /** Native resource handle targeted by the command. */
+  readonly handle?: number;
+  /** Native pipeline handle. */
+  readonly pipeline?: number;
+  /** Ordered shader-resource handles. */
+  readonly srvs?: readonly number[];
+  /** Ordered unordered-access handles. */
+  readonly uavs?: readonly number[];
+  /** Thread-group counts or encoded dispatch dimensions. */
+  readonly workgroups?: readonly [number, number, number];
+  /** Raw push-constant dwords. */
+  readonly constants?: readonly number[] | null;
+  /** Render-target descriptions. */
+  readonly colors?: readonly { texture: number; loadOp?: string; clear?: readonly number[] }[];
+  /** Depth attachment description. */
+  readonly depth?: { texture: number; loadOp?: string; clear?: number } | null;
+  /** Native timeline value. */
+  readonly value?: number | bigint;
+  /** Submission queue identifier. */
+  readonly queue?: number | string;
+  /** Backup byte offset in bytes. */
+  readonly offsetBytes?: number;
+  /** Backup byte count. */
+  readonly dataBytes?: number;
+  /** Application request identifier. */
+  readonly requestId?: number;
+}
+
 /**
  * Native device interface covering resource creation, shader compilation,
  * command submission, synchronization, ray tracing, video, and diagnostics.
@@ -1160,7 +1476,7 @@ export interface NativeGpuDevice {
 
   readonly isNative: boolean;
   /**
-   * The backend setting or value used by NativeGpuDevice.
+   * Structured backend value retained by NativeGpuDevice.
    */
 
   readonly backend: Backend;
@@ -1175,114 +1491,114 @@ export interface NativeGpuDevice {
 
   readonly canvasDepth: Handle;
   /**
-   * Performs bind canvas for this NativeGpuDevice.
-   * @param {CanvasTarget | null} canvas - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Invokes the bind canvas operation on NativeGpuDevice.
+   * @param {CanvasTarget | null} canvas - Selection for canvas accepted by this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   bindCanvas(canvas: CanvasTarget | null): boolean;
   /**
-   * Performs pump frame for this NativeGpuDevice.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Invokes the pump frame operation on NativeGpuDevice.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   pumpFrame(): boolean;
   /**
-   * Performs wait for shader for this NativeGpuDevice.
-   * @param {ResourceRef<ShaderResource>} shader - Input value consumed by this operation.
-   * @param {{ maxFrames?: number; label?: string; }} options - Configuration consumed by this operation.
-   * @returns {Promise<{ diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null }>} Returns the result produced by the operation.
+   * Invokes the wait for shader operation on NativeGpuDevice.
+   * @param {ResourceRef<ShaderResource>} shader - Native shader GPU resource used by this operation.
+   * @param {{ maxFrames?: number; label?: string; }} [options] - Options controlling this operation.
+   * @returns {Promise<{ diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null }>} Resolves with the { diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null } result.
    */
   waitForShader(shader: ResourceRef<ShaderResource>, options?: {
     maxFrames?: number;
     label?: string;
   }): Promise<{ diagnostic: ShaderDiagnostic; reflection: ShaderReflection | null }>;
   /**
-   * Performs reset for this NativeGpuDevice.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Releases or resets resources controlled by NativeGpuDevice.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   reset(): boolean;
   /**
    * Returns the reset generation represented by this NativeGpuDevice.
-   * @returns {number} Returns the result produced by the operation.
+   * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getResetGeneration(): number;
   /**
    * Returns the adapter info represented by this NativeGpuDevice.
-   * @returns {AdapterInfo} Returns the result produced by the operation.
+   * @returns {AdapterInfo} Returns the AdapterInfo value produced by the member.
    */
   getAdapterInfo(): AdapterInfo;
   /**
    * Returns the memory stats represented by this NativeGpuDevice.
-   * @returns {{ transientHeapBytes: number; transientSavedBytes: number; textureCommittedBytes: number; videoMemoryBudgetBytes: number; videoMemoryUsageBytes: number; }} Returns the result produced by the operation.
+   * @returns {MemoryStats} Returns the MemoryStats value produced by the member.
    */
   getMemoryStats(): MemoryStats;
   /**
    * Returns the pass timings represented by this NativeGpuDevice.
-   * @returns {Record<string, JsonValue> | null} Returns the result produced by the operation.
+   * @returns {PassTimings | null} Returns the PassTimings value, or null when unavailable.
    */
   getPassTimings(): PassTimings | null;
   /**
    * Sets the target canvas size represented by this NativeGpuDevice.
    * @param {number} width - Width in the coordinate space used by the owning declaration.
    * @param {number} height - Height in the coordinate space used by the owning declaration.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   setTargetCanvasSize(width: number, height: number): boolean;
   /**
    * Returns the last error represented by this NativeGpuDevice.
-   * @returns {{ seq: number; code: string; category: string; phase: string; context: string; message: string; timestampMs?: number; }} Returns the result produced by the operation.
+   * @returns {DeviceErrorRecord} Returns the DeviceErrorRecord value produced by the member.
    */
   getLastError(): DeviceErrorRecord;
   /**
    * Returns the error history represented by this NativeGpuDevice.
-   * @param {number} sinceSeq - Input value consumed by this operation.
-   * @returns {{ errorSeq: number; recentErrors: JsonValue[] }} Returns the result produced by the operation.
+   * @param {number} [sinceSeq] - Numeric since seq parameter retained by this operation.
+   * @returns {DeviceErrorHistory} Returns the DeviceErrorHistory value produced by the member.
    */
   getErrorHistory(sinceSeq?: number): DeviceErrorHistory;
   /**
-   * Performs clear last error for this NativeGpuDevice.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Releases or resets resources controlled by NativeGpuDevice.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   clearLastError(): boolean;
   /**
    * Returns the last shader diag represented by this NativeGpuDevice.
-   * @param {ResourceRef<ShaderResource> | null} shader - Input value consumed by this operation.
-   * @returns {ShaderDiagnostic} Returns the result produced by the operation.
+   * @param {ResourceRef<ShaderResource> | null} [shader] - Native shader GPU resource used by this operation.
+   * @returns {ShaderDiagnostic} Returns the ShaderDiagnostic value produced by the member.
    */
   getLastShaderDiag(shader?: ResourceRef<ShaderResource> | null): ShaderDiagnostic;
   /**
    * Returns the shader reflection represented by this NativeGpuDevice.
-   * @param {ResourceRef<ShaderResource>} shader - Input value consumed by this operation.
-   * @returns {ShaderReflection | null} Returns the result produced by the operation.
+   * @param {ResourceRef<ShaderResource>} shader - Native shader GPU resource used by this operation.
+   * @returns {ShaderReflection | null} Returns the ShaderReflection value, or null when unavailable.
    */
   getShaderReflection(shader: ResourceRef<ShaderResource>): ShaderReflection | null;
   /**
    * Returns the descriptor index represented by this NativeGpuDevice.
-   * @param {ResourceRef} resource - Input value consumed by this operation.
-   * @param {'srv' | 'uav'} viewKind - Input value consumed by this operation.
-   * @returns {number} Returns the result produced by the operation.
+   * @param {ResourceRef} resource - Native GPU resource.
+   * @param {'srv' | 'uav'} [viewKind] - Selection for view kind accepted by this operation.
+   * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getDescriptorIndex(resource: ResourceRef, viewKind?: 'srv' | 'uav'): number;
   /**
-   * Performs create buffer for this NativeGpuDevice.
-   * @param {BufferDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {BufferResource} Returns the result produced by the operation.
+   * Creates a buffer for NativeGpuDevice.
+   * @param {BufferDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {BufferResource} Returns the BufferResource value produced by the member.
    */
   createBuffer(descriptor: BufferDescriptor): BufferResource;
   /**
-   * Performs write buffer for this NativeGpuDevice.
-   * @param {ResourceRef<BufferResource>} buffer - Input value consumed by this operation.
+   * Sets the buffer for NativeGpuDevice.
+   * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
    * @param {number} offsetBytes - Byte offset from the start of the allocation.
    * @param {ArrayBufferView} data - Initial contents stored in the resource or object.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   writeBuffer(buffer: ResourceRef<BufferResource>, offsetBytes: number, data: ArrayBufferView): boolean;
   /**
-   * Performs readback buffer async for this NativeGpuDevice.
-   * @param {ResourceRef<BufferResource>} buffer - Input value consumed by this operation.
-   * @param {number} offsetBytes - Byte offset from the start of the allocation.
-   * @param {number} sizeBytes - Allocation size in bytes.
-   * @param {{ requestId?: number; maxAttempts?: number; intervalMs?: number }} options - Configuration consumed by this operation.
-   * @returns {Promise<Uint8Array>} Returns the result produced by the operation.
+   * Returns the back buffer async for NativeGpuDevice.
+   * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
+   * @param {number} [offsetBytes] - Byte offset from the start of the allocation.
+   * @param {number} [sizeBytes] - Allocation size in bytes.
+   * @param {{ requestId?: number; maxAttempts?: number; intervalMs?: number }} [options] - Options controlling this operation.
+   * @returns {Promise<Uint8Array>} Resolves with the Uint8Array result.
    */
   readbackBufferAsync(
     buffer: ResourceRef<BufferResource>, offsetBytes?: number, sizeBytes?: number,
@@ -1290,354 +1606,438 @@ export interface NativeGpuDevice {
   ): Promise<Uint8Array>;
   /**
    * Returns the buffer readback represented by this NativeGpuDevice.
-   * @returns {{ valid?: boolean; requestId: number; status: number; seq: number; data: Uint8Array; } | null} Returns the result produced by the operation.
+   * @returns {{ valid?: boolean; requestId: number; status: number; seq: number; data: Uint8Array; } | null} Returns the { valid?: boolean; requestId: number; status: number; seq: number; data: Uint8Array; } value, or null when unavailable.
    */
   getBufferReadback(): {
     valid?: boolean; requestId: number; status: number;
     seq: number; data: Uint8Array;
   } | null;
   /**
-   * Performs create texture for this NativeGpuDevice.
-   * @param {TextureDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * Creates a texture for NativeGpuDevice.
+   * @param {TextureDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   createTexture(descriptor: TextureDescriptor): TextureResource;
   /**
-   * Performs create transient texture for this NativeGpuDevice.
-   * @param {TransientTextureDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * Creates a transient texture for NativeGpuDevice.
+   * @param {TransientTextureDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   createTransientTexture(descriptor: TransientTextureDescriptor): TextureResource;
   /**
-   * Performs write texture for this NativeGpuDevice.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @param {TextureWriteDescriptor} descriptor - Configuration consumed by this operation.
+   * Sets the texture for NativeGpuDevice.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @param {TextureWriteDescriptor} descriptor - Descriptor for the object or operation.
    * @param {ArrayBufferView} data - Initial contents stored in the resource or object.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   writeTexture(texture: ResourceRef<TextureResource>, descriptor: TextureWriteDescriptor, data: ArrayBufferView): boolean;
   /**
-   * Performs import web gputexture for this NativeGpuDevice.
-   * @param {JsonValue} texture - Input value consumed by this operation.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * Import web gputextures data into NativeGpuDevice.
+   * @param {WebGpuTextureLike} texture - Structured texture value retained by this operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
-  importWebGPUTexture(texture: JsonValue): TextureResource;
+  importWebGPUTexture(texture: WebGpuTextureLike): TextureResource;
   /**
-   * Performs import web gpubuffer for this NativeGpuDevice.
-   * @param {JsonValue} buffer - Input value consumed by this operation.
-   * @returns {BufferResource} Returns the result produced by the operation.
+   * Import web gpubuffers data into NativeGpuDevice.
+   * @param {WebGpuBufferLike} buffer - Structured buffer value retained by this operation.
+   * @returns {BufferResource} Returns the BufferResource value produced by the member.
    */
-  importWebGPUBuffer(buffer: JsonValue): BufferResource;
+  importWebGPUBuffer(buffer: WebGpuBufferLike): BufferResource;
   /**
-   * Performs import web gpu resource for this NativeGpuDevice.
+   * Import web GPU resources data into NativeGpuDevice.
    * @param {string} label - Human-readable label retained for diagnostics.
-   * @param {boolean} isBuffer - Input value consumed by this operation.
-   * @returns {BufferResource | TextureResource} Returns the result produced by the operation.
+   * @param {boolean} [isBuffer] - Whether buffer is true for this operation. supplied to this operation.
+   * @returns {BufferResource | TextureResource} Returns the BufferResource | TextureResource value produced by the member.
    */
   importWebGpuResource(label: string, isBuffer?: boolean): BufferResource | TextureResource;
   /**
-   * Performs create shader module for this NativeGpuDevice.
-   * @param {ShaderModuleDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {ShaderResource} Returns the result produced by the operation.
+   * Creates a shader module for NativeGpuDevice.
+   * @param {ShaderModuleDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {ShaderResource} Returns the ShaderResource value produced by the member.
    */
   createShaderModule(descriptor: ShaderModuleDescriptor): ShaderResource;
   /**
-   * Performs create graphics pipeline for this NativeGpuDevice.
-   * @param {Record<string, JsonValue>} descriptor - Configuration consumed by this operation.
-   * @returns {PipelineResource} Returns the result produced by the operation.
+   * Creates a graphics pipeline for NativeGpuDevice.
+   * @param {GraphicsPipelineDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {PipelineResource} Returns the PipelineResource value produced by the member.
    */
   createGraphicsPipeline(descriptor: GraphicsPipelineDescriptor): PipelineResource;
   /**
-   * Performs create compute pipeline for this NativeGpuDevice.
-   * @param {{ shader: ResourceRef<ShaderResource>; bindless?: boolean }} descriptor - Configuration consumed by this operation.
-   * @returns {PipelineResource} Returns the result produced by the operation.
+   * Creates a compute pipeline for NativeGpuDevice.
+   * @param {ComputePipelineDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {PipelineResource} Returns the PipelineResource value produced by the member.
    */
   createComputePipeline(descriptor: ComputePipelineDescriptor): PipelineResource;
   /**
-   * Performs create mesh pipeline for this NativeGpuDevice.
-   * @param {Record<string, JsonValue>} descriptor - Configuration consumed by this operation.
-   * @returns {PipelineResource} Returns the result produced by the operation.
+   * Creates a mesh pipeline for NativeGpuDevice.
+   * @param {MeshPipelineDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {PipelineResource} Returns the PipelineResource value produced by the member.
    */
   createMeshPipeline(descriptor: MeshPipelineDescriptor): PipelineResource;
   /**
-   * Performs create ray tracing pipeline for this NativeGpuDevice.
-   * @param {RayTracingPipelineDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {PipelineResource} Returns the result produced by the operation.
+   * Creates a ray tracing pipeline for NativeGpuDevice.
+   * @param {RayTracingPipelineDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {PipelineResource} Returns the PipelineResource value produced by the member.
    */
   createRayTracingPipeline(descriptor: RayTracingPipelineDescriptor): PipelineResource;
   /**
-   * Performs create blas for this NativeGpuDevice.
-   * @param {BlasDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {BlasResource} Returns the result produced by the operation.
+   * Creates a BLAS for NativeGpuDevice.
+   * @param {BlasDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {BlasResource} Returns the BlasResource value produced by the member.
    */
   createBLAS(descriptor: BlasDescriptor): BlasResource;
   /**
    * Updates the blas state of this NativeGpuDevice.
-   * @param {ResourceRef<BlasResource>} blas - Input value consumed by this operation.
-   * @param {BlasDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {ResourceRef<BlasResource>} blas - Structured BLAS value retained by this operation.
+   * @param {BlasDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   updateBLAS(blas: ResourceRef<BlasResource>, descriptor: BlasDescriptor): boolean;
   /**
-   * Performs create tlas for this NativeGpuDevice.
-   * @param {{ instances: TlasInstance[] }} descriptor - Configuration consumed by this operation.
-   * @returns {TlasResource} Returns the result produced by the operation.
+   * Creates a TLAS for NativeGpuDevice.
+   * @param {TlasDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {TlasResource} Returns the TlasResource value produced by the member.
    */
   createTLAS(descriptor: TlasDescriptor): TlasResource;
   /**
    * Updates the tlas state of this NativeGpuDevice.
-   * @param {ResourceRef<TlasResource>} tlas - Input value consumed by this operation.
-   * @param {TlasInstance[]} instances - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {ResourceRef<TlasResource>} tlas - Structured TLAS value retained by this operation.
+   * @param {TlasInstance[]} instances - Ordered instances values consumed by this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   updateTLAS(tlas: ResourceRef<TlasResource>, instances: TlasInstance[]): boolean;
   /**
-   * Performs create fence for this NativeGpuDevice.
-   * @param {number} initialValue - Input value consumed by this operation.
-   * @returns {FenceResource} Returns the result produced by the operation.
+   * Creates a fence for NativeGpuDevice.
+   * @param {number} [initialValue] - Numeric initial value parameter retained by this operation.
+   * @returns {FenceResource} Returns the FenceResource value produced by the member.
    */
   createFence(initialValue?: number): FenceResource;
   /**
-   * Performs create command encoder for this NativeGpuDevice.
-   * @param {{ binary?: boolean }} options - Configuration consumed by this operation.
-   * @returns {BinaryCommandEncoder} Returns the result produced by the operation.
+   * Creates a command encoder for NativeGpuDevice.
+   * @param {CommandEncoderOptions} [options] - Options controlling this operation.
+   * @returns {BinaryCommandEncoder} Returns the BinaryCommandEncoder value produced by the member.
    */
   createCommandEncoder(options?: CommandEncoderOptions): BinaryCommandEncoder;
   /**
-   * Performs submit commands for this NativeGpuDevice.
-   * @param {readonly Record<string, JsonValue>[]} commands - Input value consumed by this operation.
-   * @param {boolean} active - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Records the submit commands command through NativeGpuDevice.
+   * @param {readonly EncodedCommandRecord[]} commands - Ordered commands values consumed by this operation.
+   * @param {boolean} [active] - Whether active is true for this operation. supplied to this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
-  submitCommands(commands: readonly Record<string, JsonValue>[], active?: boolean): boolean;
+  submitCommands(commands: readonly EncodedCommandRecord[], active?: boolean): boolean;
   /**
-   * Performs submit binary commands for this NativeGpuDevice.
-   * @param {ArrayBuffer | ArrayBufferView} commands - Input value consumed by this operation.
-   * @param {boolean} active - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Records the submit binary commands command through NativeGpuDevice.
+   * @param {ArrayBuffer | ArrayBufferView} commands - Selection for commands accepted by this operation.
+   * @param {boolean} [active] - Whether active is true for this operation. supplied to this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   submitBinaryCommands(commands: ArrayBuffer | ArrayBufferView, active?: boolean): boolean;
   /**
    * Releases native resources held by this NativeGpuDevice.
-   * @param {ResourceRef} resource - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {ResourceRef} resource - Native GPU resource.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   destroy(resource: ResourceRef): boolean;
   /**
-   * Performs load asset to buffer for this NativeGpuDevice.
-   * @param {string} uri - Input value consumed by this operation.
-   * @param {ResourceRef<BufferResource>} buffer - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Load asset to buffers data into NativeGpuDevice.
+   * @param {string} uri - Authorized asset URI.
+   * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
+   * @param {AssetBufferTransferOptions} [options] - Options controlling this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
-  loadAssetToBuffer(uri: string, buffer: ResourceRef<BufferResource>, options?: Record<string, JsonValue>): boolean;
+  loadAssetToBuffer(uri: string, buffer: ResourceRef<BufferResource>, options?: AssetBufferTransferOptions): boolean;
   /**
-   * Performs load asset to texture for this NativeGpuDevice.
-   * @param {string} uri - Input value consumed by this operation.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Load asset to textures data into NativeGpuDevice.
+   * @param {string} uri - Authorized asset URI.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @param {AssetTextureTransferOptions} [options] - Options controlling this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
-  loadAssetToTexture(uri: string, texture: ResourceRef<TextureResource>, options?: Record<string, JsonValue>): boolean;
+  loadAssetToTexture(uri: string, texture: ResourceRef<TextureResource>, options?: AssetTextureTransferOptions): boolean;
   /**
-   * Performs create video texture for this NativeGpuDevice.
-   * @param {string} uri - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} descriptor - Configuration consumed by this operation.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * Creates a video texture for NativeGpuDevice.
+   * @param {string} uri - Authorized asset URI.
+   * @param {VideoDecoderDescriptor} [descriptor] - Descriptor for the object or operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
-  createVideoTexture(uri: string, descriptor?: Record<string, JsonValue>): TextureResource;
+  createVideoTexture(uri: string, descriptor?: VideoDecoderDescriptor): TextureResource;
   /**
-   * Performs transcode compressed texture for this NativeGpuDevice.
+   * Invokes the transcode compressed texture operation on NativeGpuDevice.
    * @param {ArrayBufferView | ArrayBuffer} data - Initial contents stored in the resource or object.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   transcodeCompressedTexture(data: ArrayBufferView | ArrayBuffer): TextureResource;
   /**
-   * Performs transcode and upload compressed texture for this NativeGpuDevice.
+   * Invokes the transcode and upload compressed texture operation on NativeGpuDevice.
    * @param {ArrayBufferView | ArrayBuffer} data - Initial contents stored in the resource or object.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   transcodeAndUploadCompressedTexture(data: ArrayBufferView | ArrayBuffer): TextureResource;
   /**
-   * Performs decode compressed texture for this NativeGpuDevice.
-   * @param {Record<string, JsonValue>} descriptor - Configuration consumed by this operation.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * Decode compressed textures data into NativeGpuDevice.
+   * @param {CompressedTextureDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
-  decodeCompressedTexture(descriptor: Record<string, JsonValue>): TextureResource;
+  decodeCompressedTexture(descriptor: CompressedTextureDescriptor): TextureResource;
   /**
-   * Performs decode and upload compressed texture for this NativeGpuDevice.
-   * @param {Record<string, JsonValue>} descriptor - Configuration consumed by this operation.
-   * @returns {TextureResource} Returns the result produced by the operation.
+   * Decode and upload compressed textures data into NativeGpuDevice.
+   * @param {CompressedTextureDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
-  decodeAndUploadCompressedTexture(descriptor: Record<string, JsonValue>): TextureResource;
+  decodeAndUploadCompressedTexture(descriptor: CompressedTextureDescriptor): TextureResource;
   /**
    * Returns the compressed texture state represented by this NativeGpuDevice.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @returns {Record<string, JsonValue> | null} Returns the result produced by the operation.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @returns {CompressedTextureState | null} Returns the CompressedTextureState value, or null when unavailable.
    */
-  getCompressedTextureState(texture: ResourceRef<TextureResource>): Record<string, JsonValue> | null;
+  getCompressedTextureState(texture: ResourceRef<TextureResource>): CompressedTextureState | null;
   /**
-   * Performs create hardware recorder for this NativeGpuDevice.
-   * @param {Record<string, JsonValue>} descriptor - Configuration consumed by this operation.
-   * @returns {RecorderResource} Returns the result produced by the operation.
+   * Creates a hardware recorder for NativeGpuDevice.
+   * @param {RecorderDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {RecorderResource} Returns the RecorderResource value produced by the member.
    */
   createHardwareRecorder(descriptor: RecorderDescriptor): RecorderResource;
   /**
    * Adds the supplied input to this NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Input value consumed by this operation.
-   * @param {RecorderAudioTrack} descriptor - Configuration consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {ResourceRef<RecorderResource>} recorder - Structured recorder value retained by this operation.
+   * @param {RecorderAudioTrack} descriptor - Descriptor for the object or operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   addRecorderAudioTrack(recorder: ResourceRef<RecorderResource>, descriptor: RecorderAudioTrack): boolean;
   /**
-   * Performs record texture for this NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Input value consumed by this operation.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @param {number} frameIndex - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Records the record texture command through NativeGpuDevice.
+   * @param {ResourceRef<RecorderResource>} recorder - Structured recorder value retained by this operation.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @param {number} [frameIndex] - Zero-based frame index used by this operation. supplied to this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   recordTexture(recorder: ResourceRef<RecorderResource>, texture: ResourceRef<TextureResource>, frameIndex?: number): boolean;
   /**
-   * Performs finish hardware recorder for this NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Invokes the finish hardware recorder operation on NativeGpuDevice.
+   * @param {ResourceRef<RecorderResource>} recorder - Structured recorder value retained by this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   finishHardwareRecorder(recorder: ResourceRef<RecorderResource>): boolean;
   /**
    * Returns the recorder stats represented by this NativeGpuDevice.
-   * @param {ResourceRef<RecorderResource>} recorder - Input value consumed by this operation.
-   * @returns {RecorderStats} Returns the result produced by the operation.
+   * @param {ResourceRef<RecorderResource>} recorder - Structured recorder value retained by this operation.
+   * @returns {RecorderStats} Returns the RecorderStats value produced by the member.
    */
   getRecorderStats(recorder: ResourceRef<RecorderResource>): RecorderStats;
 }
 
 /**
- * Defines the fields required to configure or inspect vendor adapter info.
+ * Describes vendor adapter info data exchanged with the Casimir SDK.
  */
 
 export interface VendorAdapterInfo {
   /**
-   * The sl version setting or value used by VendorAdapterInfo.
+   * Text identifying sl version for VendorAdapterInfo.
    */
 
   slVersion: string;
   /**
-   * The dlss version setting or value used by VendorAdapterInfo.
+   * Text identifying dlss version for VendorAdapterInfo.
    */
 
   dlssVersion: string;
   /**
-   * The dlss rr version setting or value used by VendorAdapterInfo.
+   * Text identifying dlss rr version for VendorAdapterInfo.
    */
 
   dlssRrVersion: string;
   /**
-   * The fsr upscale version setting or value used by VendorAdapterInfo.
+   * Text identifying fsr upscale version for VendorAdapterInfo.
    */
 
   fsrUpscaleVersion: string;
   /**
-   * The fsr frame gen version setting or value used by VendorAdapterInfo.
+   * Text identifying fsr frame gen version for VendorAdapterInfo.
    */
 
   fsrFrameGenVersion: string;
   /**
-   * The reflex mode setting or value used by VendorAdapterInfo.
+   * Numeric reflex mode parameter retained by VendorAdapterInfo.
    */
 
   reflexMode: 0 | 1 | 2 | number;
   /**
-   * The dlss sr evaluated setting or value used by VendorAdapterInfo.
+   * Whether dlss sr evaluated is enabled for VendorAdapterInfo.
    */
 
   dlssSrEvaluated: boolean;
   /**
-   * The dlss rr evaluated setting or value used by VendorAdapterInfo.
+   * Whether dlss rr evaluated is enabled for VendorAdapterInfo.
    */
 
   dlssRrEvaluated: boolean;
   /**
-   * The fsr3 evaluated setting or value used by VendorAdapterInfo.
+   * Whether fsr3 evaluated is enabled for VendorAdapterInfo.
    */
 
   fsr3Evaluated: boolean;
 }
 /**
- * Defines the fields required to configure or inspect adapter info.
+ * Describes adapter features data exchanged with the Casimir SDK.
  */
 
-export interface AdapterInfo extends Record<string, JsonValue> {
+/** Graphics features reported for the active adapter. */
+export interface AdapterFeatures {
+  /** DirectX Raytracing availability. */
+  dxr: boolean;
+  /** DLSS super-resolution availability. */
+  dlss: boolean;
+  /** DLSS ray-reconstruction availability. */
+  dlssRayReconstruction: boolean;
+  /** DLSS frame-generation availability. */
+  dlssFrameGen: boolean;
+  /** FSR 3 availability. */
+  fsr3: boolean;
+  /** FSR frame-generation availability. */
+  fsr3FrameGen: boolean;
+  /** Reflex availability. */
+  reflex: boolean;
+  /** DXC just-in-time shader compilation availability. */
+  dxcJit: boolean;
+  /** Mesh-shader support. */
+  meshShader: boolean;
+  /** Shader Model 6.6 bindless-resource support. */
+  bindlessSm66: boolean;
+  /** Typed 64-bit atomic operations. */
+  int64TypedAtomics: boolean;
+  /** Group-shared 64-bit atomic operations. */
+  int64GroupSharedAtomics: boolean;
+  /** Wave intrinsic support. */
+  waveOps: boolean;
+  /** Native half-precision support. */
+  nativeFp16: boolean;
+  /** Variable-rate shading Tier 2 support. */
+  vrsTier2: boolean;
+  /** Asynchronous compute queue support. */
+  asyncCompute: boolean;
+  /** Execute-indirect count support. */
+  executeIndirectCount: boolean;
+  /** Hardware-assisted asset streaming. */
+  directStorage: boolean;
+  /** Rasterizer-ordered views. */
+  rov: boolean;
+  /** Conservative rasterization. */
+  conservativeRaster: boolean;
+  /** Hardware video encoding. */
+  videoEncode: boolean;
+  /** Hardware video decoding. */
+  videoDecode: boolean;
+  /** GDeflate decompression. */
+  gdeflateSupported: boolean;
+}
+
+/** Identity, features, diagnostics, and cache counters reported by the selected D3D12 adapter. */
+export interface AdapterInfo {
   /**
-   * The valid setting or value used by AdapterInfo.
+   * Whether valid is true for AdapterInfo.
    */
 
   valid: boolean;
   /**
-   * The vendor id setting or value used by AdapterInfo.
+   * Numeric vendor ID parameter retained by AdapterInfo.
    */
 
   vendorId: number;
   /**
-   * The api setting or value used by AdapterInfo.
+   * Text identifying api for AdapterInfo.
    */
 
   api: string;
   /**
-   * The dxr tier setting or value used by AdapterInfo.
+   * Numeric DXR tier parameter retained by AdapterInfo.
    */
 
   dxrTier: number;
   /**
-   * The shader model setting or value used by AdapterInfo.
+   * Numeric shader model parameter retained by AdapterInfo.
    */
 
   shaderModel: number;
   /**
-   * The device name setting or value used by AdapterInfo.
+   * Text identifying device name for AdapterInfo.
    */
 
   deviceName: string;
+  /** Largest individual buffer allocation in megabytes. */
+  maxBufferBytesMB: number;
+  /** Number of resources that have not been destroyed. */
+  activeResourceCount: number;
+  /** Frames submitted by the native device. */
+  framesExecuted: number;
+  /** Most recently created top-level acceleration-structure handle. */
+  lastTlasHandle: number;
+  /** Instance count in the most recent top-level structure. */
+  lastTlasInstanceCount: number;
+  /** Recent top-level instances with mask 0x02. */
+  lastTlasMask02Count: number;
+  /** Recent top-level instances with mask 0xff. */
+  lastTlasMaskFFCount: number;
+  /** Recent top-level instances using another mask. */
+  lastTlasMaskOtherCount: number;
+  /** DXIL cache hits. */
+  dxilCacheHits: number;
+  /** DXIL cache misses. */
+  dxilCacheMisses: number;
+  /** Pipeline-state cache hits. */
+  psoCacheHits: number;
+  /** Pipeline-state cache misses. */
+  psoCacheMisses: number;
+  /** Directory containing cached shader artifacts. */
+  shaderCacheDir: string;
+  /** Ahead-of-time shader cache hits. */
+  aotShaderHits: number;
+  /** Ahead-of-time shader cache misses. */
+  aotShaderMisses: number;
+  /** Shader compilations performed at runtime. */
+  runtimeDxcCompiles: number;
+  /** Number of entries in the ahead-of-time shader pack. */
+  aotPackEntries: number;
+  /** Whether the ahead-of-time shader pack loaded. */
+  aotPackLoaded: boolean;
+  /** Active DirectStorage backend name. */
+  directStorageBackend: string;
+  /** Whether GDeflate acceleration is available. */
+  gdeflateSupported: boolean;
   /**
-   * The features setting or value used by AdapterInfo.
+   * Structured features value retained by AdapterInfo.
    */
 
-  features: Record<string, boolean> & {
-    dlss: boolean;
-    dlssRayReconstruction: boolean;
-    dlssFrameGen: boolean;
-    reflex: boolean;
-    fsr3: boolean;
-    fsr3FrameGen: boolean;
-  };
+  features: AdapterFeatures;
   /**
-   * The vendor setting or value used by AdapterInfo.
+   * Structured vendor value retained by AdapterInfo.
    */
 
   vendor: VendorAdapterInfo;
 }
 
 /**
- * Defines the fields required to configure or inspect tlas instance.
+ * Describes TLAS instance data exchanged with the Casimir SDK.
  */
 
 export interface TlasInstance {
   /**
-   * The blas setting or value used by TlasInstance.
+   * Structured BLAS value retained by TlasInstance.
    */
 
   blas: ResourceRef<BlasResource>;
   /**
-   * The instance id setting or value used by TlasInstance.
+   * Numeric instance ID parameter retained by TlasInstance.
    */
 
   instanceId?: number;
   /**
-   * The mask setting or value used by TlasInstance.
+   * Bit mask controlling which instances participate.
    */
 
   mask?: number;
   /**
-   * The flags setting or value used by TlasInstance.
+   * Bit mask of operation flags.
    */
 
   flags?: number;
@@ -1648,149 +2048,149 @@ export interface TlasInstance {
   transform?: ArrayLike<number>;
 }
 /**
- * Defines the fields required to configure or inspect recorder audio track.
+ * Describes recorder audio track data exchanged with the Casimir SDK.
  */
 
 export interface RecorderAudioTrack {
   /**
-   * The asset uri setting or value used by RecorderAudioTrack.
+   * Text identifying asset URI for RecorderAudioTrack.
    */
 
   assetUri: string;
   /**
-   * The start sec setting or value used by RecorderAudioTrack.
+   * Start offset in seconds.
    */
 
   startSec?: number;
   /**
-   * The volume setting or value used by RecorderAudioTrack.
+   * Numeric volume parameter retained by RecorderAudioTrack.
    */
 
   volume?: number;
   /**
-   * The loop setting or value used by RecorderAudioTrack.
+   * Whether loop is true for RecorderAudioTrack.
    */
 
   loop?: boolean;
 }
 /**
- * Defines the fields required to configure or inspect recorder stats.
+ * Reports recorder stats values returned by the operation.
  */
 
 export interface RecorderStats {
   /**
-   * The backend setting or value used by RecorderStats.
+   * Text identifying backend for RecorderStats.
    */
 
-  backend: string;
+  backend: 'unavailable' | 'nvenc' | 'amf' | 'mediafoundation';
   /**
-   * The zero copy input setting or value used by RecorderStats.
+   * Whether zero copy input is enabled for RecorderStats.
    */
 
   zeroCopyInput: boolean;
   /**
-   * The cpu pixel readback setting or value used by RecorderStats.
+   * Whether CPU pixel readback is enabled for RecorderStats.
    */
 
   cpuPixelReadback: boolean;
   /**
-   * The encoded frames setting or value used by RecorderStats.
+   * Numeric encoded frames parameter retained by RecorderStats.
    */
 
   encodedFrames: number;
   /**
-   * The dropped frames setting or value used by RecorderStats.
+   * Numeric dropped frames parameter retained by RecorderStats.
    */
 
   droppedFrames: number;
   /**
-   * The avg encode ms setting or value used by RecorderStats.
+   * avg encode time in milliseconds.
    */
 
   avgEncodeMs: number;
   /**
-   * The codec setting or value used by RecorderStats.
+   * Text identifying codec for RecorderStats.
    */
 
-  codec: string;
+  codec: '' | 'h264' | 'hevc' | 'hevc-10bit' | 'hevc10';
   /**
-   * The hdr10 bit setting or value used by RecorderStats.
+   * Whether hdr10 bit is enabled for RecorderStats.
    */
 
   hdr10Bit: boolean;
   /**
-   * The audio track count setting or value used by RecorderStats.
+   * Number of audio track values represented by RecorderStats.
    */
 
   audioTrackCount?: number;
 }
 /**
- * Defines the fields required to configure or inspect recorder resource.
+ * Describes recorder resource data exchanged with the Casimir SDK.
  */
 
 export interface RecorderResource extends GpuResource<'recorder'> {
   /**
-   * The audio track count setting or value used by RecorderResource.
+   * Number of audio track values represented by RecorderResource.
    */
 
   readonly audioTrackCount: number;
   /**
    * Adds the supplied input to this RecorderResource.
-   * @param {RecorderAudioTrack} descriptor - Configuration consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {RecorderAudioTrack} descriptor - Descriptor for the object or operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   addAudioTrack(descriptor: RecorderAudioTrack): boolean;
   /**
-   * Performs record texture for this RecorderResource.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @param {number} frameIndex - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Records the record texture command through RecorderResource.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @param {number} [frameIndex] - Zero-based frame index used by this operation. supplied to this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   recordTexture(texture: ResourceRef<TextureResource>, frameIndex?: number): boolean;
   /**
-   * Performs finish for this RecorderResource.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Invokes the finish operation on RecorderResource.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   finish(): boolean;
   /**
    * Returns the stats represented by this RecorderResource.
-   * @returns {RecorderStats} Returns the result produced by the operation.
+   * @returns {RecorderStats} Returns the RecorderStats value produced by the member.
    */
   getStats(): RecorderStats;
 }
 
 /**
- * Defines the fields required to configure or inspect command constants.
+ * Describes command constants data exchanged with the Casimir SDK.
  */
 
 export interface CommandConstants {
 /**
- * The constants setting or value used by CommandConstants.
+ * Numeric constants parameter retained by CommandConstants.
  */
 
 constants?: ArrayLike<number>; }
 /**
- * Defines the fields required to configure or inspect dispatch descriptor.
+ * Describes the dispatch values consumed by the native API.
  */
 
 export interface DispatchDescriptor extends CommandConstants {
   /**
-   * The pipeline setting or value used by DispatchDescriptor.
+   * Native pipeline GPU resource used by DispatchDescriptor.
    */
 
   pipeline: ResourceRef<PipelineResource>;
   /**
-   * The srvs setting or value used by DispatchDescriptor.
+   * Ordered srvs values consumed by DispatchDescriptor.
    */
 
   srvs?: ResourceRef[];
   /**
-   * The uavs setting or value used by DispatchDescriptor.
+   * Ordered uavs values consumed by DispatchDescriptor.
    */
 
   uavs?: ResourceRef[];
   /**
-   * The workgroups setting or value used by DispatchDescriptor.
+   * Numeric workgroups parameter retained by DispatchDescriptor.
    */
 
   workgroups?: [number, number, number] | ArrayLike<number>;
@@ -1811,17 +2211,17 @@ export interface DispatchDescriptor extends CommandConstants {
   z?: number;
 }
 /**
- * Defines the fields required to configure or inspect simple dispatch descriptor.
+ * Describes the simple dispatch values consumed by the native API.
  */
 
 export interface SimpleDispatchDescriptor extends CommandConstants {
   /**
-   * The pipeline setting or value used by SimpleDispatchDescriptor.
+   * Native pipeline GPU resource used by SimpleDispatchDescriptor.
    */
 
   pipeline: ResourceRef<PipelineResource>;
   /**
-   * The workgroups setting or value used by SimpleDispatchDescriptor.
+   * Numeric workgroups parameter retained by SimpleDispatchDescriptor.
    */
 
   workgroups?: [number, number, number] | ArrayLike<number>;
@@ -1842,49 +2242,49 @@ export interface SimpleDispatchDescriptor extends CommandConstants {
   z?: number;
 }
 /**
- * Defines the fields required to configure or inspect render pass descriptor.
+ * Describes the render pass values consumed by the native API.
  */
 
 export interface RenderPassDescriptor {
   /**
-   * The colors setting or value used by RenderPassDescriptor.
+   * Numeric colors parameter retained by RenderPassDescriptor.
    */
 
   colors?: Array<{
     texture: ResourceRef<TextureResource>; loadOp?: 'load' | 'clear'; clear?: ArrayLike<number>;
   }>;
   /**
-   * The depth setting or value used by RenderPassDescriptor.
+   * Numeric depth parameter retained by RenderPassDescriptor.
    */
 
   depth?: { texture: ResourceRef<TextureResource>; loadOp?: 'load' | 'clear'; clear?: number } | ResourceRef<TextureResource>;
   /**
-   * The depth load op setting or value used by RenderPassDescriptor.
+   * Selection for depth load op accepted by RenderPassDescriptor.
    */
 
   depthLoadOp?: 'load' | 'clear';
   /**
-   * The depth clear setting or value used by RenderPassDescriptor.
+   * Numeric depth clear parameter retained by RenderPassDescriptor.
    */
 
   depthClear?: number;
   /**
-   * The stencil setting or value used by RenderPassDescriptor.
+   * Numeric stencil parameter retained by RenderPassDescriptor.
    */
 
   stencil?: { loadOp?: 'load' | 'clear'; clear?: number };
   /**
-   * The stencil load op setting or value used by RenderPassDescriptor.
+   * Selection for stencil load op accepted by RenderPassDescriptor.
    */
 
   stencilLoadOp?: 'load' | 'clear';
   /**
-   * The stencil clear setting or value used by RenderPassDescriptor.
+   * Numeric stencil clear parameter retained by RenderPassDescriptor.
    */
 
   stencilClear?: number;
   /**
-   * The vrs setting or value used by RenderPassDescriptor.
+   * Numeric VRS parameter retained by RenderPassDescriptor.
    */
 
   vrs?: {
@@ -1893,58 +2293,58 @@ export interface RenderPassDescriptor {
     combiner?: number | string; shadingRateCombiner?: number | string;
   };
   /**
-   * The shading rate image setting or value used by RenderPassDescriptor.
+   * Native shading rate image GPU resource used by RenderPassDescriptor.
    */
 
   shadingRateImage?: ResourceRef<TextureResource>;
   /**
-   * The base shading rate setting or value used by RenderPassDescriptor.
+   * Numeric base shading rate parameter retained by RenderPassDescriptor.
    */
 
   baseShadingRate?: number | string;
   /**
-   * The shading rate combiner setting or value used by RenderPassDescriptor.
+   * Numeric shading rate combiner parameter retained by RenderPassDescriptor.
    */
 
   shadingRateCombiner?: number | string;
 }
 /**
- * Defines the fields required to configure or inspect draw indexed descriptor.
+ * Describes the draw indexed values consumed by the native API.
  */
 
 export interface DrawIndexedDescriptor {
   /**
-   * The pipeline setting or value used by DrawIndexedDescriptor.
+   * Native pipeline GPU resource used by DrawIndexedDescriptor.
    */
 
   pipeline: ResourceRef<PipelineResource>;
   /**
-   * The vertex buffers setting or value used by DrawIndexedDescriptor.
+   * Numeric vertex buffers parameter retained by DrawIndexedDescriptor.
    */
 
   vertexBuffers?: Array<ResourceRef<BufferResource> | { buffer: ResourceRef<BufferResource>; offset?: number; stride?: number }>;
   /**
-   * The vertex buffer handles setting or value used by DrawIndexedDescriptor.
+   * Ordered vertex buffer handles values consumed by DrawIndexedDescriptor.
    */
 
   vertexBufferHandles?: ResourceRef<BufferResource>[];
   /**
-   * The vertex buffer offsets setting or value used by DrawIndexedDescriptor.
+   * Numeric vertex buffer offsets parameter retained by DrawIndexedDescriptor.
    */
 
   vertexBufferOffsets?: ArrayLike<number>;
   /**
-   * The vertex buffer strides setting or value used by DrawIndexedDescriptor.
+   * Numeric vertex buffer strides parameter retained by DrawIndexedDescriptor.
    */
 
   vertexBufferStrides?: ArrayLike<number>;
   /**
-   * The index buffer setting or value used by DrawIndexedDescriptor.
+   * Native index buffer GPU resource used by DrawIndexedDescriptor.
    */
 
   indexBuffer?: ResourceRef<BufferResource>;
   /**
-   * The index format setting or value used by DrawIndexedDescriptor.
+   * Selection for index format accepted by DrawIndexedDescriptor.
    */
 
   indexFormat?: 'uint16' | 'uint32' | 0 | 1;
@@ -1954,88 +2354,88 @@ export interface DrawIndexedDescriptor {
 
   indexOffsetBytes?: number;
   /**
-   * The index count setting or value used by DrawIndexedDescriptor.
+   * Number of index values represented by DrawIndexedDescriptor.
    */
 
   indexCount?: number;
   /**
-   * The index or vertex count setting or value used by DrawIndexedDescriptor.
+   * Number of index or vertex values represented by DrawIndexedDescriptor.
    */
 
   indexOrVertexCount?: number;
   /**
-   * The instance count setting or value used by DrawIndexedDescriptor.
+   * Number of instance values represented by DrawIndexedDescriptor.
    */
 
   instanceCount?: number;
   /**
-   * The first index setting or value used by DrawIndexedDescriptor.
+   * Zero-based first index used by DrawIndexedDescriptor.
    */
 
   firstIndex?: number;
   /**
-   * The first index or vertex setting or value used by DrawIndexedDescriptor.
+   * Numeric first index or vertex parameter retained by DrawIndexedDescriptor.
    */
 
   firstIndexOrVertex?: number;
   /**
-   * The base vertex setting or value used by DrawIndexedDescriptor.
+   * Numeric base vertex parameter retained by DrawIndexedDescriptor.
    */
 
   baseVertex?: number;
   /**
-   * The cbv handles setting or value used by DrawIndexedDescriptor.
+   * Ordered cbv handles values consumed by DrawIndexedDescriptor.
    */
 
   cbvHandles?: ResourceRef<BufferResource>[];
   /**
-   * The cbv offsets setting or value used by DrawIndexedDescriptor.
+   * Numeric cbv offsets parameter retained by DrawIndexedDescriptor.
    */
 
   cbvOffsets?: ArrayLike<number>;
   /**
-   * The instance buffer setting or value used by DrawIndexedDescriptor.
+   * Native instance buffer GPU resource used by DrawIndexedDescriptor.
    */
 
   instanceBuffer?: ResourceRef<BufferResource>;
   /**
-   * The instance buffer offset setting or value used by DrawIndexedDescriptor.
+   * Numeric instance buffer offset parameter retained by DrawIndexedDescriptor.
    */
 
   instanceBufferOffset?: number;
   /**
-   * The srvs setting or value used by DrawIndexedDescriptor.
+   * Ordered srvs values consumed by DrawIndexedDescriptor.
    */
 
   srvs?: ResourceRef[];
   /**
-   * The srv textures setting or value used by DrawIndexedDescriptor.
+   * Ordered srv textures values consumed by DrawIndexedDescriptor.
    */
 
   srvTextures?: ResourceRef[];
   /**
-   * The sampler modes setting or value used by DrawIndexedDescriptor.
+   * Numeric sampler modes parameter retained by DrawIndexedDescriptor.
    */
 
   samplerModes?: ArrayLike<number>;
 }
 /**
- * Defines the fields required to configure or inspect execute indirect descriptor.
+ * Describes the execute indirect values consumed by the native API.
  */
 
 export interface ExecuteIndirectDescriptor extends CommandConstants {
   /**
-   * The kind setting or value used by ExecuteIndirectDescriptor.
+   * Category selected for this item.
    */
 
   kind?: 'compute' | 'mesh' | 0 | 1;
   /**
-   * The pipeline setting or value used by ExecuteIndirectDescriptor.
+   * Native pipeline GPU resource used by ExecuteIndirectDescriptor.
    */
 
   pipeline: ResourceRef<PipelineResource>;
   /**
-   * The args buffer setting or value used by ExecuteIndirectDescriptor.
+   * Native args buffer GPU resource used by ExecuteIndirectDescriptor.
    */
 
   argsBuffer: ResourceRef<BufferResource>;
@@ -2045,12 +2445,12 @@ export interface ExecuteIndirectDescriptor extends CommandConstants {
 
   argsOffsetBytes?: number;
   /**
-   * The max command count setting or value used by ExecuteIndirectDescriptor.
+   * Number of max command values represented by ExecuteIndirectDescriptor.
    */
 
   maxCommandCount?: number;
   /**
-   * The count buffer setting or value used by ExecuteIndirectDescriptor.
+   * Native count buffer GPU resource used by ExecuteIndirectDescriptor.
    */
 
   countBuffer?: ResourceRef<BufferResource>;
@@ -2061,37 +2461,37 @@ export interface ExecuteIndirectDescriptor extends CommandConstants {
   countOffsetBytes?: number;
 }
 /**
- * Defines the fields required to configure or inspect overlap descriptor.
+ * Describes the overlap values consumed by the native API.
  */
 
 export interface OverlapDescriptor {
 /**
- * The overlap setting or value used by OverlapDescriptor.
+ * Whether overlap is enabled for OverlapDescriptor.
  */
 
 overlap?: boolean; }
 /**
- * Names the reflex mode name values used by the Casimir SDK.
+ * Type used for reflex mode name values in the Casimir SDK.
  */
 
 export type ReflexModeName = 'off' | 'on' | 'boost';
 /**
- * Defines the fields required to configure or inspect step video texture options.
+ * Configuration values accepted by step video texture.
  */
 
 export interface StepVideoTextureOptions {
   /**
-   * The frame index setting or value used by StepVideoTextureOptions.
+   * Zero-based frame index used by StepVideoTextureOptions.
    */
 
   frameIndex?: number;
   /**
-   * The loop setting or value used by StepVideoTextureOptions.
+   * Whether loop is true for StepVideoTextureOptions.
    */
 
   loop?: boolean;
   /**
-   * The playback time sec setting or value used by StepVideoTextureOptions.
+   * Numeric playback time sec parameter retained by StepVideoTextureOptions.
    */
 
   playbackTimeSec?: number;
@@ -2102,26 +2502,26 @@ export interface StepVideoTextureOptions {
 
 export class BinaryCommandEncoder {
   /**
-   * Performs dispatch compute for this BinaryCommandEncoder.
-   * @param {DispatchDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Records the dispatch compute command through BinaryCommandEncoder.
+   * @param {DispatchDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   dispatchCompute(descriptor: DispatchDescriptor): this;
   /**
-   * Performs begin render pass for this BinaryCommandEncoder.
-   * @param {RenderPassDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the begin render pass operation on BinaryCommandEncoder.
+   * @param {RenderPassDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   beginRenderPass(descriptor: RenderPassDescriptor): this;
   /**
-   * Performs end render pass for this BinaryCommandEncoder.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the end render pass operation on BinaryCommandEncoder.
+   * @returns {this} Returns this instance for method chaining.
    */
   endRenderPass(): this;
   /**
    * Sets the viewport scissor represented by this BinaryCommandEncoder.
-   * @param {{ x?: number; y?: number; width?: number; height?: number; minDepth?: number; maxDepth?: number; scissorLeft?: number; scissorTop?: number; scissorRight?: number; scissorBottom?: number; }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * @param {{ x?: number; y?: number; width?: number; height?: number; minDepth?: number; maxDepth?: number; scissorLeft?: number; scissorTop?: number; scissorRight?: number; scissorBottom?: number; }} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setViewportScissor(descriptor: {
     x?: number; y?: number; width?: number; height?: number;
@@ -2129,27 +2529,27 @@ export class BinaryCommandEncoder {
     scissorRight?: number; scissorBottom?: number;
   }): this;
   /**
-   * Performs draw indexed for this BinaryCommandEncoder.
-   * @param {DrawIndexedDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Records the draw indexed command through BinaryCommandEncoder.
+   * @param {DrawIndexedDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   drawIndexed(descriptor: DrawIndexedDescriptor): this;
   /**
-   * Performs dispatch mesh for this BinaryCommandEncoder.
-   * @param {SimpleDispatchDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Records the dispatch mesh command through BinaryCommandEncoder.
+   * @param {SimpleDispatchDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   dispatchMesh(descriptor: SimpleDispatchDescriptor): this;
   /**
-   * Performs dispatch async compute for this BinaryCommandEncoder.
-   * @param {SimpleDispatchDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Records the dispatch async compute command through BinaryCommandEncoder.
+   * @param {SimpleDispatchDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   dispatchAsyncCompute(descriptor: SimpleDispatchDescriptor): this;
   /**
-   * Performs dispatch rays for this BinaryCommandEncoder.
-   * @param {SimpleDispatchDescriptor & { output?: ResourceRef<TextureResource | BufferResource>; outputTexture?: ResourceRef<TextureResource>; width: number; height: number; depth?: number; }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Records the dispatch rays command through BinaryCommandEncoder.
+   * @param {SimpleDispatchDescriptor & { output?: ResourceRef<TextureResource | BufferResource>; outputTexture?: ResourceRef<TextureResource>; width: number; height: number; depth?: number; }} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   dispatchRays(descriptor: SimpleDispatchDescriptor & {
     output?: ResourceRef<TextureResource | BufferResource>;
@@ -2157,137 +2557,132 @@ export class BinaryCommandEncoder {
     width: number; height: number; depth?: number;
   }): this;
   /**
-   * Performs execute indirect for this BinaryCommandEncoder.
-   * @param {ExecuteIndirectDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the execute indirect operation on BinaryCommandEncoder.
+   * @param {ExecuteIndirectDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   executeIndirect(descriptor: ExecuteIndirectDescriptor): this;
   /**
-   * Performs queue signal for this BinaryCommandEncoder.
-   * @param {'direct' | 'compute' | 'async' | 0 | 1} queue - Input value consumed by this operation.
-   * @param {ResourceRef<FenceResource>} fence - Input value consumed by this operation.
-   * @param {number | bigint} value - Operand consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the queue signal operation on BinaryCommandEncoder.
+   * @param {'direct' | 'compute' | 'async' | 0 | 1} queue - Selection for queue accepted by this operation.
+   * @param {ResourceRef<FenceResource>} fence - Structured fence value retained by this operation.
+   * @param {number | bigint} [value] - Operand consumed by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   queueSignal(queue: 'direct' | 'compute' | 'async' | 0 | 1, fence: ResourceRef<FenceResource>, value?: number | bigint): this;
   /**
-   * Performs queue wait for this BinaryCommandEncoder.
-   * @param {'direct' | 'compute' | 'async' | 0 | 1} queue - Input value consumed by this operation.
-   * @param {ResourceRef<FenceResource>} fence - Input value consumed by this operation.
-   * @param {number | bigint} value - Operand consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the queue wait operation on BinaryCommandEncoder.
+   * @param {'direct' | 'compute' | 'async' | 0 | 1} queue - Selection for queue accepted by this operation.
+   * @param {ResourceRef<FenceResource>} fence - Structured fence value retained by this operation.
+   * @param {number | bigint} [value] - Operand consumed by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   queueWait(queue: 'direct' | 'compute' | 'async' | 0 | 1, fence: ResourceRef<FenceResource>, value?: number | bigint): this;
   /**
-   * Performs acquire transient texture for this BinaryCommandEncoder.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the acquire transient texture operation on BinaryCommandEncoder.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   acquireTransientTexture(texture: ResourceRef<TextureResource>): this;
   /**
    * Releases native resources held by this BinaryCommandEncoder.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   releaseTransientTexture(texture: ResourceRef<TextureResource>): this;
   /**
-   * Performs timestamp marker for this BinaryCommandEncoder.
-   * @param {{ passId: number; phase?: 'begin' | 'end'; name: string }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the timestamp marker operation on BinaryCommandEncoder.
+   * @param {{ passId: number; phase?: 'begin' | 'end'; name: string }} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   timestampMarker(descriptor: { passId: number; phase?: 'begin' | 'end'; name: string }): this;
   /**
-   * Performs create blas for this BinaryCommandEncoder.
-   * @param {BlasDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Creates a BLAS for BinaryCommandEncoder.
+   * @param {BlasDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   createBLAS(descriptor: BlasDescriptor): this;
   /**
    * Updates the blas state of this BinaryCommandEncoder.
-   * @param {ResourceRef<BlasResource>} blas - Input value consumed by this operation.
-   * @param {BlasDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * @param {ResourceRef<BlasResource>} blas - Structured BLAS value retained by this operation.
+   * @param {BlasDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   updateBLAS(blas: ResourceRef<BlasResource>, descriptor: BlasDescriptor): this;
   /**
    * Updates the tlas state of this BinaryCommandEncoder.
-   * @param {ResourceRef<TlasResource>} tlas - Input value consumed by this operation.
-   * @param {TlasInstance[]} instances - Input value consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * @param {ResourceRef<TlasResource>} tlas - Structured TLAS value retained by this operation.
+   * @param {TlasInstance[]} [instances] - Ordered instances values consumed by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   updateTLAS(tlas: ResourceRef<TlasResource>, instances?: TlasInstance[]): this;
   /**
-   * Performs readback buffer for this BinaryCommandEncoder.
-   * @param {ResourceRef<BufferResource>} buffer - Input value consumed by this operation.
-   * @param {{ offsetBytes?: number; dataBytes: number; requestId: number; }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Returns the back buffer for BinaryCommandEncoder.
+   * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
+   * @param {{ offsetBytes?: number; dataBytes: number; requestId: number; }} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   readbackBuffer(buffer: ResourceRef<BufferResource>, descriptor: {
     offsetBytes?: number; dataBytes: number; requestId: number;
   }): this;
   /**
-   * Performs run denoiser pass for this BinaryCommandEncoder.
-   * @param {Record<string, JsonValue> & { backend?: DenoiserBackendName | number }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the run denoiser pass operation on BinaryCommandEncoder.
+   * @param {DenoiserPassDescriptor} descriptor - Scene color, guides, matrices, and denoiser settings.
+   * @returns {this} Returns this instance for method chaining.
    */
-  runDenoiserPass(descriptor: Record<string, JsonValue> & { backend?: DenoiserBackendName | number }): this;
+  runDenoiserPass(descriptor: DenoiserPassDescriptor): this;
   /**
-   * Performs run restir di pass for this BinaryCommandEncoder.
-   * @param {Record<string, JsonValue> & { tlas: ResourceRef<TlasResource>; lightsBuffer: ResourceRef<BufferResource>; colorOut: ResourceRef<TextureResource>; }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the run restir di pass operation on BinaryCommandEncoder.
+   * @param {RestirDiPassDescriptor} descriptor - Scene, lights, output, camera, and sampling settings.
+   * @returns {this} Returns this instance for method chaining.
    */
-  runRestirDiPass(descriptor: Record<string, JsonValue> & {
-    tlas: ResourceRef<TlasResource>; lightsBuffer: ResourceRef<BufferResource>;
-    colorOut: ResourceRef<TextureResource>;
-  }): this;
+  runRestirDiPass(descriptor: RestirDiPassDescriptor): this;
   /**
-   * Performs run restir gi pass for this BinaryCommandEncoder.
-   * @param {Record<string, JsonValue> & { tlas: ResourceRef<TlasResource>; colorOut: ResourceRef<TextureResource>; }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the run restir gi pass operation on BinaryCommandEncoder.
+   * @param {RestirGiPassDescriptor} descriptor - Scene, output, camera, and sampling settings.
+   * @returns {this} Returns this instance for method chaining.
    */
-  runRestirGiPass(descriptor: Record<string, JsonValue> & {
-    tlas: ResourceRef<TlasResource>; colorOut: ResourceRef<TextureResource>;
-  }): this;
+  runRestirGiPass(descriptor: RestirGiPassDescriptor): this;
   /**
-   * Performs composite to canvas for this BinaryCommandEncoder.
-   * @param {{ source: ResourceRef<TextureResource>; mode?: CompositeModeName; opacity?: number; preserveSourceAlpha?: boolean; }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Invokes the composite to canvas operation on BinaryCommandEncoder.
+   * @param {{ source: ResourceRef<TextureResource>; mode?: CompositeModeName; opacity?: number; preserveSourceAlpha?: boolean; }} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   compositeToCanvas(descriptor: {
     source: ResourceRef<TextureResource>; mode?: CompositeModeName;
     opacity?: number; preserveSourceAlpha?: boolean;
   }): this;
   /**
-   * Performs create transient texture for this BinaryCommandEncoder.
-   * @param {TransientTextureDescriptor & { handle: ResourceRef<TextureResource> }} descriptor - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Creates a transient texture for BinaryCommandEncoder.
+   * @param {TransientTextureDescriptor & { handle: ResourceRef<TextureResource> }} descriptor - Descriptor for the object or operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   createTransientTexture(descriptor: TransientTextureDescriptor & { handle: ResourceRef<TextureResource> }): this;
   /**
    * Sets the reflex mode represented by this BinaryCommandEncoder.
-   * @param {ReflexModeName | 0 | 1 | 2} mode - Input value consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * @param {ReflexModeName | 0 | 1 | 2} mode - Mode selected for this operation. supplied to this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setReflexMode(mode: ReflexModeName | 0 | 1 | 2): this;
   /**
-   * Performs step video texture for this BinaryCommandEncoder.
-   * @param {ResourceRef<TextureResource>} texture - Input value consumed by this operation.
-   * @param {StepVideoTextureOptions} options - Configuration consumed by this operation.
-   * @returns {this} Returns this BinaryCommandEncoder for method chaining.
+   * Updates video texture on BinaryCommandEncoder.
+   * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
+   * @param {StepVideoTextureOptions} [options] - Options controlling this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   stepVideoTexture(
     texture: ResourceRef<TextureResource>,
     options?: StepVideoTextureOptions,
   ): this;
   /**
-   * Performs finish for this BinaryCommandEncoder.
-   * @returns {Uint8Array} Returns the result produced by the operation.
+   * Invokes the finish operation on BinaryCommandEncoder.
+   * @returns {Uint8Array} Returns the Uint8Array value produced by the member.
    */
   finish(): Uint8Array;
   /**
-   * Performs submit for this BinaryCommandEncoder.
-   * @param {boolean} active - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
+   * Records the submit command through BinaryCommandEncoder.
+   * @param {boolean} [active] - Whether active is true for this operation. supplied to this operation.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   submit(active?: boolean): boolean;
 }
@@ -2298,7 +2693,7 @@ export class BinaryCommandEncoder {
 
 export function isNativeGpuSupported(): boolean;
 /**
- * Constants or factory values exported as NativeGpuDevice.
+ * Constant value exported as NativeGpuDevice.
  */
 
 export const NativeGpuDevice: { readonly prototype: NativeGpuDevice };

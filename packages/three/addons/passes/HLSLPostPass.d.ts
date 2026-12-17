@@ -1,17 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice  } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
- * Defines the fields required to configure or inspect hlslpost pass options.
+ * Configuration values accepted by hlslpost pass.
  */
 
 export interface HLSLPostPassOptions {
 /**
- * The id setting or value used by HLSLPostPassOptions.
+ * Stable identifier.
  */
 
 id?: string;
@@ -26,17 +21,17 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * The hlsl source setting or value used by HLSLPostPassOptions.
+   * Text identifying HLSL source for HLSLPostPassOptions.
    */
 
   hlslSource?: string;
   /**
-   * The fragment setting or value used by HLSLPostPassOptions.
+   * Text identifying fragment for HLSLPostPassOptions.
    */
 
   fragment?: string;
   /**
-   * The uniforms setting or value used by HLSLPostPassOptions.
+   * Named uniform values keyed by reflected shader name.
    */
 
   uniforms?: Record<string, number | boolean | number[] | Float32Array>; }
@@ -51,7 +46,7 @@ export class HLSLPostPass {
 
   readonly type: 'HLSLPostPass';
   /**
-   * The id setting or value used by HLSLPostPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -66,13 +61,13 @@ export class HLSLPostPass {
 
   enabled: boolean;
   /**
-   * The uniforms setting or value used by HLSLPostPass.
+   * Named uniform values keyed by reflected shader name.
    */
 
   readonly uniforms: Record<string, number | boolean | number[] | Float32Array>;
   /**
-   * Creates a HLSLPostPass using the supplied configuration.
-   * @param {HLSLPostPassOptions} options - Configuration consumed by this operation.
+   * Creates a HLSLPostPass; supplied values configure options.
+   * @param {HLSLPostPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: HLSLPostPassOptions);
   /**
@@ -83,25 +78,25 @@ export class HLSLPostPass {
    */
   setUniform(name: string, value: number | boolean | number[] | Float32Array): this;
   /**
-   * Performs attach for this HLSLPostPass.
+   * Invokes the attach operation on HLSLPostPass.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this HLSLPostPass for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this HLSLPostPass.
+   * Compiles the shader and pipeline resources required by HLSLPostPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Performs record for this HLSLPostPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through HLSLPostPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Sets the enabled represented by this HLSLPostPass.
    * @param {boolean} enabled - Whether the feature is active.

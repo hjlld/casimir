@@ -29,9 +29,9 @@ function isForwardObject(object) {
 /** Three-compatible renderer that records scenes into an explicit native render graph. */
 export class NativeRenderer {
     /**
-   * Creates a renderer.
-   * @param {Record<string, number | string | boolean | null>} [options] - Canvas, device, size, pixel ratio, clear color, and composite mode.
-   */
+     * Creates a renderer.
+     * @param {Record<string, number | string | boolean | null>} [options] - Canvas, device, size, pixel ratio, clear color, and composite mode.
+     */
   constructor(options = {}) {
     this.domElement = options.canvas ?? null;
     this.device = options.device ?? requestNativeDevice({ canvas: this.domElement });
@@ -70,23 +70,23 @@ export class NativeRenderer {
     this.setSize(this.width, this.height, false);
   }
     /**
-   * Sets the display pixel ratio.
-   * @param {number} pixelRatio - Positive device-pixel ratio.
-   * @param {boolean} [resize=true] - Whether to rebuild targets immediately.
-   * @returns {this} This renderer.
-   */
+     * Sets the display pixel ratio.
+     * @param {number} pixelRatio - Positive device-pixel ratio.
+     * @param {boolean} [resize=true] - Whether to rebuild targets immediately.
+     * @returns {this} This renderer.
+     */
   setPixelRatio(pixelRatio, resize = true) {
     this.pixelRatio = Math.max(Number(pixelRatio) || 1, 0.01);
     if (resize) this.setSize(this.width, this.height, false);
     return this;
   }
     /**
-   * Sets logical canvas dimensions and rebuilds native targets.
-   * @param {number} width - Logical width.
-   * @param {number} height - Logical height.
-   * @param {boolean} [updateStyle=true] - Whether to update canvas CSS size.
-   * @returns {this} This renderer.
-   */
+     * Sets logical canvas dimensions and rebuilds native targets.
+     * @param {number} width - Logical width.
+     * @param {number} height - Logical height.
+     * @param {boolean} [updateStyle=true] - Whether to update canvas CSS size.
+     * @returns {this} This renderer.
+     */
   setSize(width, height, updateStyle = true) {
     this.width = Math.max(1, Math.floor(Number(width) || 1)); this.height = Math.max(1, Math.floor(Number(height) || 1));
     const physicalWidth = Math.max(1, Math.floor(this.width * this.pixelRatio)), physicalHeight = Math.max(1, Math.floor(this.height * this.pixelRatio));
@@ -122,11 +122,11 @@ export class NativeRenderer {
     }
   }
     /**
-   * Sets the internal render resolution relative to display resolution.
-   * @param {number} [scale=1] - Scale from 0.25 to 1.
-   * @returns {this} This renderer.
-   * @throws {RangeError} When the scale is outside the supported range.
-   */
+     * Sets the internal render resolution relative to display resolution.
+     * @param {number} [scale=1] - Scale from 0.25 to 1.
+     * @returns {this} This renderer.
+     * @throws {RangeError} When the scale is outside the supported range.
+     */
   setRenderScale(scale = 1) {
     const value = Number(scale);
     if (!Number.isFinite(value) || value < 0.25 || value > 1) {
@@ -138,11 +138,11 @@ export class NativeRenderer {
     return this;
   }
     /**
-   * Sets variable-rate shading state.
-   * @param {Record<string, number | string | boolean | null>|null} [options=null] - Shading-rate image, base rate, and combiner.
-   * @returns {this} This renderer.
-   * @throws {TypeError} When no shading-rate image is supplied.
-   */
+     * Sets variable-rate shading state.
+     * @param {Record<string, number | string | boolean | null>|null} [options=null] - Shading-rate image, base rate, and combiner.
+     * @returns {this} This renderer.
+     * @throws {TypeError} When no shading-rate image is supplied.
+     */
   setShadingRate(options = null) {
     if (!options || options.image == null && !options.texture) {
       throw new TypeError('setShadingRate requires a shading-rate image');
@@ -155,80 +155,80 @@ export class NativeRenderer {
     return this;
   }
     /**
-   * Restores uniform pixel shading.
-   * @returns {this} This renderer.
-   */
+     * Restores uniform pixel shading.
+     * @returns {this} This renderer.
+     */
   clearShadingRate() { this._shadingRate = null; return this; }
     /**
-   * Returns the current color target for recording or presentation.
-   * @returns {Record<string, number | string | boolean | null>|null} Display or internal color texture.
-   */
+     * Returns the current color target for recording or presentation.
+     * @returns {Record<string, number | string | boolean | null>|null} Display or internal color texture.
+     */
   getRecordTarget() {
     return this._lastPresentedTarget ??
       (this.renderScale < 1 ? this._displayTarget : this._frameTarget);
   }
     /**
-   * Returns the current render-graph execution and timing report.
-   * @returns {Record<string, number | string | boolean | null>} Structured graph inspection.
-   */
+     * Returns the current render-graph execution and timing report.
+     * @returns {Record<string, number | string | boolean | null>} Structured graph inspection.
+     */
   inspectRenderGraph() { return buildRenderGraphInspection(this); }
   _needsGBuffer() {
     return this.gBufferEnabled || this.renderGraph.passes.some((entry) =>
       entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true);
   }
     /**
-   * Sets the viewport rectangle.
-   * @param {number} x - Left coordinate.
-   * @param {number} y - Top coordinate.
-   * @param {number} w - Width.
-   * @param {number} h - Height.
-   * @returns {this} This renderer.
-   */
+     * Sets the viewport rectangle.
+     * @param {number} x - Left coordinate.
+     * @param {number} y - Top coordinate.
+     * @param {number} w - Width.
+     * @param {number} h - Height.
+     * @returns {this} This renderer.
+     */
   setViewport(x, y, w, h) { Object.assign(this.viewport, { x, y, width: w, height: h }); return this; }
     /**
-   * Sets the scissor rectangle.
-   * @param {number} x - Left coordinate.
-   * @param {number} y - Top coordinate.
-   * @param {number} w - Width.
-   * @param {number} h - Height.
-   * @returns {this} This renderer.
-   */
+     * Sets the scissor rectangle.
+     * @param {number} x - Left coordinate.
+     * @param {number} y - Top coordinate.
+     * @param {number} w - Width.
+     * @param {number} h - Height.
+     * @returns {this} This renderer.
+     */
   setScissor(x, y, w, h) { Object.assign(this.scissor, { x, y, width: w, height: h }); return this; }
     /**
-   * Sets the clear color.
-   * @param {number|string} color - Packed or CSS color.
-   * @param {number} [alpha] - Clear alpha.
-   * @returns {this} This renderer.
-   */
+     * Sets the clear color.
+     * @param {number|string} color - Packed or CSS color.
+     * @param {number} [alpha] - Clear alpha.
+     * @returns {this} This renderer.
+     */
   setClearColor(color, alpha = this.clearAlpha) { this.clearColor = color; this.clearAlpha = alpha; return this; }
     /**
-   * Updates ray-tracing acceleration structures for a scene.
-   * @param {Record<string, number | string | boolean | null>} scene - Scene to synchronize.
-   * @param {Record<string, number | string | boolean | null>} [options] - Update controls.
-   * @returns {Record<string, number | string | boolean | null>} Acceleration-structure update result.
-   */
+     * Updates ray-tracing acceleration structures for a scene.
+     * @param {Record<string, number | string | boolean | null>} scene - Scene to synchronize.
+     * @param {Record<string, number | string | boolean | null>} [options] - Update controls.
+     * @returns {Record<string, number | string | boolean | null>} Acceleration-structure update result.
+     */
   updateRayTracingScene(scene, options = {}) {
     return this.accelerationStructures.ensure(scene, options);
   }
     /**
-   * Sets projection jitter for temporal sampling.
-   * @param {number} [x=0] - Horizontal offset.
-   * @param {number} [y=0] - Vertical offset.
-   * @returns {this} This renderer.
-   */
+     * Sets projection jitter for temporal sampling.
+     * @param {number} [x=0] - Horizontal offset.
+     * @param {number} [y=0] - Vertical offset.
+     * @returns {this} This renderer.
+     */
   setJitter(x = 0, y = 0) {
     this.gBufferPipeline.setJitter(x, y); return this;
   }
     /**
-   * Clears projection jitter.
-   * @returns {this} This renderer.
-   */
+     * Clears projection jitter.
+     * @returns {this} This renderer.
+     */
   clearJitter() { return this.setJitter(0, 0); }
     /**
-   * Compiles built-in pipelines and prepares materials, meshlets, and passes.
-   * @param {Record<string, number | string | boolean | null>|null} [scene=null] - Scene to prepare.
-   * @returns {Promise<boolean>} Whether a native renderer is ready.
-   */
+     * Compiles built-in pipelines and prepares materials, meshlets, and passes.
+     * @param {Record<string, number | string | boolean | null>|null} [scene=null] - Scene to prepare.
+     * @returns {Promise<boolean>} Whether a native renderer is ready.
+     */
   async ready(scene = null) {
     if (!this.isNative) return false;
     this._readyPromise ??= this.builtins.compile();
@@ -267,14 +267,14 @@ export class NativeRenderer {
     }); return [...new Set(materials)];
   }
     /**
-   * Records and submits one frame.
-   * @param {Record<string, number | string | boolean | null>} scene - Scene to render.
-   * @param {Record<string, number | string | boolean | null>} camera - Active camera.
-   * @param {number} [deltaSeconds] - Elapsed simulation time.
-   * @param {Record<string, number | string | boolean | null>} [options] - Submission controls.
-   * @returns {boolean} Whether a frame was submitted.
-   * @throws {Error} When the renderer is disposed, not ready, or submission fails.
-   */
+     * Records and submits one frame.
+     * @param {Record<string, number | string | boolean | null>} scene - Scene to render.
+     * @param {Record<string, number | string | boolean | null>} camera - Active camera.
+     * @param {number} [deltaSeconds] - Elapsed simulation time.
+     * @param {Record<string, number | string | boolean | null>} [options] - Submission controls.
+     * @returns {boolean} Whether a frame was submitted.
+     * @throws {Error} When the renderer is disposed, not ready, or submission fails.
+     */
   render(scene, camera, deltaSeconds = 1 / 60, options = {}) {
     if (this._disposed) throw new Error('NativeRenderer is disposed');
     if (!this.isNative) return false;
@@ -501,9 +501,9 @@ export class NativeRenderer {
     this.info.render.calls++; this.info.render.triangles += Math.floor(index.count / 3) * instanceCount;
   }
     /**
-   * Installs or removes the animation-frame callback.
-   * @param {Function|null} callback - Receives time in milliseconds.
-   */
+     * Installs or removes the animation-frame callback.
+     * @param {Function|null} callback - Receives time in milliseconds.
+     */
   setAnimationLoop(callback) {
     if (this._loop) cancelAnimationFrame(this._loop);
     this._loop = 0;

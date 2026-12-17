@@ -1,17 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice  } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
- * Defines the fields required to configure or inspect taapass options.
+ * Configuration values accepted by taapass.
  */
 
 export interface TAAPassOptions {
 /**
- * The id setting or value used by TAAPassOptions.
+ * Stable identifier.
  */
 
 id?: string;
@@ -26,17 +21,17 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * The history blend setting or value used by TAAPassOptions.
+   * Numeric history blend parameter retained by TAAPassOptions.
    */
 
   historyBlend?: number;
   /**
-   * The velocity weight setting or value used by TAAPassOptions.
+   * Numeric velocity weight parameter retained by TAAPassOptions.
    */
 
   velocityWeight?: number;
   /**
-   * The camera jump threshold setting or value used by TAAPassOptions.
+   * Numeric camera jump threshold parameter retained by TAAPassOptions.
    */
 
   cameraJumpThreshold?: number; }
@@ -51,7 +46,7 @@ export class TAAPass {
 
   readonly type: 'TAAPass';
   /**
-   * The id setting or value used by TAAPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -66,40 +61,40 @@ export class TAAPass {
 
   enabled: boolean;
   /**
-   * The needs gbuffer setting or value used by TAAPass.
+   * Structured needs gbuffer value retained by TAAPass.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Creates a TAAPass using the supplied configuration.
-   * @param {TAAPassOptions} options - Configuration consumed by this operation.
+   * Creates a TAAPass; supplied values configure options.
+   * @param {TAAPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: TAAPassOptions);
   /**
-   * Performs reset for this TAAPass.
-   * @returns {this} Returns this TAAPass for method chaining.
+   * Releases or resets resources controlled by TAAPass.
+   * @returns {this} Returns this instance for method chaining.
    */
   reset(): this;
   /**
-   * Performs attach for this TAAPass.
+   * Invokes the attach operation on TAAPass.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this TAAPass for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this TAAPass.
+   * Compiles the shader and pipeline resources required by TAAPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Performs record for this TAAPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through TAAPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Sets the enabled represented by this TAAPass.
    * @param {boolean} enabled - Whether the feature is active.

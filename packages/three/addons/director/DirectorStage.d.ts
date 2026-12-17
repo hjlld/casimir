@@ -1,297 +1,283 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
+import type {
+  CameraPreset, CameraShotSpec,
+} from './DirectorCamera.js';
+import type {
+  CharacterLookOptions, CharacterLookTarget, CharacterPoseSpec, CharacterRigState,
+} from './DirectorCharacter.js';
+import type {
+  DirectorAnchor as NormalizedDirectorAnchor, DirectorAnchorFilter, DirectorAnchorInput,
+  DirectorAssetDescriptor,
+} from './DirectorAssets.js';
+import type { DirectorAudioTrackRecord, DirectorTelemetryStage } from './DirectorTelemetry.js';
+import type { VisemeEnvelope, VisemeWeights } from '../exporters/AudioLipsync.js';
+import type {
+  OfflineExportResult, OfflineExporterOptions, OfflineRenderRangeOptions,
+} from '../exporters/OfflineExporter.js';
+import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/PhysicsWorld.js';
+import type { PhysicsBodyEntry, PhysicsBodyOptions } from '../physics/PhysicsWorld.js';
+import type {
+  JsonObject, NativeRenderer, Object3D, PerspectiveCamera, RenderGraphDiagnosticSnapshot, Scene,
+} from '@casimir-gpu/three';
 
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { Object3D, PerspectiveCamera, Scene } from '@casimir-gpu/three';
-import type { NativeRenderer } from '@casimir-gpu/three/renderer';
+/** Registered Director asset. */
+export interface DirectorAsset extends DirectorAssetDescriptor {}
 
-/**
- * Defines the fields required to configure or inspect director asset.
- */
-
-export interface DirectorAsset {
-  /**
-   * The id setting or value used by DirectorAsset.
-   */
-
+/** Anchor input accepted by the stage registry. */
+export interface DirectorAnchor extends DirectorAnchorInput {
+  /** Required normalized identifier. */
   id: string;
-  /**
-   * The kind setting or value used by DirectorAsset.
-   */
-
-  kind?: 'prop' | 'character' | string;
-  /**
-   * The geometry setting or value used by DirectorAsset.
-   */
-
-  geometry?: 'box' | 'sphere' | 'cylinder' | 'character' | string;
-  /**
-   * The bounds setting or value used by DirectorAsset.
-   */
-
-  bounds?: [number, number, number];
-  /**
-   * The color setting or value used by DirectorAsset.
-   */
-
-  color?: number;
-  /**
-   * The roughness setting or value used by DirectorAsset.
-   */
-
-  roughness?: number;
-  /**
-   * The metalness setting or value used by DirectorAsset.
-   */
-
-  metalness?: number;
-  /**
-   * The uri setting or value used by DirectorAsset.
-   */
-
-  uri?: string | null;
 }
-/**
- * Defines the fields required to configure or inspect director anchor.
- */
 
-export interface DirectorAnchor {
-  /**
-   * The id setting or value used by DirectorAnchor.
-   */
-
-  id: string;
-  /**
-   * Position vector in the coordinate space documented by the owner.
-   */
-
-  position?: [number, number, number];
-  /**
-   * Rotation represented in the convention documented by the owner.
-   */
-
-  rotation?: [number, number, number];
-  /**
-   * The tags setting or value used by DirectorAnchor.
-   */
-
-  tags?: string[];
-  /**
-   * The group setting or value used by DirectorAnchor.
-   */
-
-  group?: string | null;
-}
-/**
- * Defines the fields required to configure or inspect director stage options.
- */
-
+/** Construction parameters for a Director scene and its simulation owners. */
 export interface DirectorStageOptions {
-  /**
-   * The scene setting or value used by DirectorStageOptions.
-   */
-
+  /** Existing scene, or a new scene when omitted. */
   scene?: Scene;
-  /**
-   * The camera setting or value used by DirectorStageOptions.
-   */
-
+  /** Existing perspective camera, or a new camera when omitted. */
   camera?: PerspectiveCamera;
-  /**
-   * Casimir renderer associated with the operation.
-   */
-
-  renderer?: NativeRenderer;
-  /**
-   * The physics world setting or value used by DirectorStageOptions.
-   */
-
-  physicsWorld?: JsonValue;
-  /**
-   * The physics setting or value used by DirectorStageOptions.
-   */
-
-  physics?: JsonValue;
-  /**
-   * The expose global setting or value used by DirectorStageOptions.
-   */
-
+  /** Native renderer used by graph inspection and offline export. */
+  renderer?: NativeRenderer | null;
+  /** Existing physics adapter. The stage does not dispose a supplied world. */
+  physicsWorld?: PhysicsWorld | null;
+  /** Alternate existing physics adapter field. */
+  physics?: PhysicsWorld | null;
+  /** Options used when the stage creates and owns its physics adapter. */
+  physicsOptions?: PhysicsWorldOptions;
+  /** Publish the stage as `globalThis.__casimirDirectorStage` for browser automation. */
   exposeGlobal?: boolean;
-  /**
-   * The call setting or value used by DirectorStageOptions.
-   */
-
-  [key: string]: JsonValue;
 }
-/**
- * Defines the fields required to configure or inspect director entity.
- */
 
-export interface DirectorEntity {
-/**
- * The id setting or value used by DirectorEntity.
- */
+/** Transform and appearance values used to spawn a stage entity. */
+export interface DirectorSpawnSpec {
+  /** Unique entity identifier. */
+  id?: string;
+  /** Asset identifier. */
+  asset?: string;
+  /** Alternate asset identifier. */
+  assetId?: string;
+  /** Entity category. */
+  kind?: string;
+  /** Material color override. */
+  color?: number | string;
+  /** World position in scene units. */
+  position?: ArrayLike<number>;
+  /** Euler rotation in radians. */
+  rotation?: ArrayLike<number>;
+  /** Uniform scale or per-axis scale values. */
+  scale?: number | ArrayLike<number>;
+  /** Metadata copied to the scene object. */
+  userData?: JsonObject;
+}
 
-id: string;
-/**
- * The entity id setting or value used by DirectorEntity.
- */
+/** Identity returned after spawning an entity. */
+export interface DirectorEntityIdentity {
+  /** Entity identifier. */
+  readonly id: string;
+  /** Identifier alias retained for automation compatibility. */
+  readonly entityId: string;
+  /** Resolved asset identifier. */
+  readonly asset: string;
+  /** Resolved entity category. */
+  readonly kind: string;
+}
 
-entityId: string;
-/**
- * The asset setting or value used by DirectorEntity.
- */
+/** Public snapshot of one live stage entity. */
+export interface DirectorEntity extends DirectorEntityIdentity {
+  /** Local position in scene units. */
+  readonly position: readonly number[];
+  /** Local Euler rotation in radians. */
+  readonly rotation: readonly number[];
+  /** Current character pose state, or null. */
+  readonly pose: CharacterRigState | null;
+  /** Current gaze target, or null. */
+  readonly lookTarget: readonly [number, number, number] | null;
+  /** Current named speech weights. */
+  readonly visemeWeights: Readonly<Record<string, number>>;
+  /** Whether the entity currently has a native physics body. */
+  readonly hasPhysics: boolean;
+}
 
-asset: string;
-/**
- * The kind setting or value used by DirectorEntity.
- */
+/** Internal entity record exposed to telemetry and serialization. */
+export interface DirectorEntityRecord {
+  /** Entity identifier. */
+  readonly id: string;
+  /** Resolved asset identifier. */
+  readonly asset: string;
+  /** Entity category. */
+  readonly kind: string;
+  /** Scene object controlled by the entity. */
+  readonly object: Object3D;
+  /** Attached native body, or null. */
+  readonly body: PhysicsBodyEntry | null;
+  /** Current character pose, or null. */
+  readonly pose: CharacterRigState | null;
+  /** Current gaze target, or null. */
+  readonly lookTarget: readonly [number, number, number] | null;
+  /** Current speech weights. */
+  readonly visemeWeights: Readonly<Record<string, number>>;
+}
 
-kind: string;
-/**
- * The call setting or value used by DirectorEntity.
- */
+/** Result of attaching or reusing a Jolt body. */
+export interface DirectorBodyAttachment {
+  /** Whether the request succeeded. */
+  readonly ok: true;
+  /** Whether an existing body was reused. */
+  readonly reused: boolean;
+  /** Native motion category. */
+  readonly bodyType: 'static' | 'kinematic' | 'dynamic';
+}
 
-[key: string]: JsonValue; }
+/** Inputs for adding a speech-driven audio track. */
+export interface DirectorAudioLipsyncSpec extends DirectorAudioTrackRecord {
+  /** Identifier of the entity driven by the track. */
+  entityId?: string;
+  /** Alternate target identifier. */
+  targetEntityId?: string;
+  /** Stable audio-track identifier. */
+  id?: string;
+  /** Authorized URI used to fetch WAV bytes. */
+  uri?: string;
+  /** Inline WAV bytes. */
+  wav?: ArrayBuffer | ArrayBufferView;
+  /** Precomputed viseme envelope. */
+  envelope?: VisemeEnvelope;
+  /** Function used to sample weights from a supplied envelope. */
+  sampleVisemeWeights?: (envelope: VisemeEnvelope, timeSec: number) => VisemeWeights;
+}
 
-/**
- * Staged scene controller for camera shots, entities, physics, and lipsync.
- */
+/** Result of registering an audio-lipsync track. */
+export interface DirectorAudioLipsyncResult {
+  /** Audio-track identifier. */
+  readonly id: string;
+  /** Entity driven by the track. */
+  readonly entityId: string;
+  /** Whether a viseme envelope was accepted. */
+  readonly hasVisemeEnvelope: true;
+}
 
-export declare class DirectorStage {
-  /**
-   * Creates a DirectorStage using the supplied configuration.
-   * @param {DirectorStageOptions} options - Configuration consumed by this operation.
-   */
-  constructor(options?: DirectorStageOptions);
-  /**
-   * The disposed setting or value used by DirectorStage.
-   */
+/** Stored audio track including its decoded lipsync data. */
+export interface DirectorAudioTrack {
+  /** Audio-track identifier. */
+  readonly id: string;
+  /** Entity driven by the track. */
+  readonly entityId: string;
+  /** Authorized source URI, or null. */
+  readonly uri: string | null;
+  /** Start offset in seconds. */
+  readonly startSec: number;
+  /** Playback volume multiplier. */
+  readonly volume: number;
+  /** Whether playback repeats. */
+  readonly loop: boolean;
+  /** Viseme envelope sampled for each frame. */
+  readonly envelope: VisemeEnvelope;
+  /** Optional weight sampler. */
+  readonly sampleVisemeWeights?: (envelope: VisemeEnvelope, timeSec: number) => VisemeWeights;
+}
 
-  readonly disposed: boolean;
-  /**
-   * The time sec setting or value used by DirectorStage.
-   */
+/** Resolved active camera shot with obstruction state. */
+export interface DirectorActiveShot extends CameraPreset {
+  /** Whether physics geometry intersects the camera-to-target segment. */
+  readonly obstructed: boolean;
+}
 
-  readonly timeSec: number;
-  /**
-   * The frame setting or value used by DirectorStage.
-   */
+/** Controls for advancing the Director timeline. */
+export interface DirectorStepOptions {
+  /** Evaluate existing state without advancing time or stepping physics. */
+  isWarmup?: boolean;
+  /** Disable physics steps for this update. */
+  stepPhysics?: boolean;
+}
 
+/** Timeline state after one step. */
+export interface DirectorStepResult {
+  /** Advanced frame count. */
   readonly frame: number;
-  /**
-   * The entity count setting or value used by DirectorStage.
-   */
+  /** Current timeline time in seconds. */
+  readonly timeSec: number;
+  /** Present when this was a warmup evaluation. */
+  readonly warmup?: true;
+}
 
+/** Structured stage, physics, render-graph, and export telemetry. */
+export interface DirectorTelemetry {
+  /** Snapshot schema version. */
+  readonly schemaVersion: '2.0.0';
+  /** Whether the stage has been disposed. */
+  readonly disposed: boolean;
+  /** Rendered timeline frame. */
+  readonly frame: number;
+  /** Timeline position in seconds. */
+  readonly timeSec: number;
+  /** Number of live entities. */
   readonly entityCount: number;
-  /**
-   * The audio tracks setting or value used by DirectorStage.
-   */
+  /** Current public entity snapshots. */
+  readonly entities: readonly (DirectorEntity | null)[];
+  /** Active camera shot or null. */
+  readonly activeShot: DirectorActiveShot | null;
+  /** Audio-track metadata. */
+  readonly audioTracks: readonly DirectorAudioTrackRecord[];
+  /** Native physics counts. */
+  readonly physics: Readonly<{ native: boolean; bodies: number }>;
+  /** Renderer diagnostic snapshot, or null without an attached renderer. */
+  readonly renderGraph: RenderGraphDiagnosticSnapshot | null;
+  /** Last completed export, or null. */
+  readonly lastExport: OfflineExportResult | null;
+  /** Count of recorded stage errors. */
+  readonly errorSeq: number;
+}
 
-  readonly audioTracks: Array<Record<string, JsonValue>>;
-  /**
-   * Performs register asset for this DirectorStage.
-   * @param {DirectorAsset} asset - Input value consumed by this operation.
-   * @returns {Readonly<DirectorAsset>} Returns the result produced by the operation.
-   */
+/** Staged scene controller for camera shots, entities, physics, audio, and export. */
+export declare class DirectorStage implements DirectorTelemetryStage {
+  /** Creates a scene and may create and own a native physics adapter. */
+  constructor(options?: DirectorStageOptions);
+  /** Whether the stage has released its resources. */
+  readonly disposed: boolean;
+  /** Current timeline position in seconds. */
+  readonly timeSec: number;
+  /** Number of advanced timeline frames. */
+  readonly frame: number;
+  /** Number of live entities. */
+  readonly entityCount: number;
+  /** Stored audio and lipsync tracks. */
+  readonly audioTracks: readonly DirectorAudioTrack[];
+  /** Active camera shot, or null. */
+  readonly activeShot: DirectorActiveShot | null;
+  /** Registers one unique asset and returns its frozen descriptor. */
   registerAsset(asset: DirectorAsset): Readonly<DirectorAsset>;
-  /**
-   * Performs list assets for this DirectorStage.
-   * @returns {DirectorAsset[]} Returns the result produced by the operation.
-   */
+  /** Returns descriptors of all registered assets. */
   listAssets(): DirectorAsset[];
-  /**
-   * Performs register anchor for this DirectorStage.
-   * @param {DirectorAnchor} anchor - Input value consumed by this operation.
-   * @returns {Readonly<DirectorAnchor>} Returns the result produced by the operation.
-   */
-  registerAnchor(anchor: DirectorAnchor): Readonly<DirectorAnchor>;
-  /**
-   * Performs query anchors for this DirectorStage.
-   * @param {Record<string, JsonValue>} filter - Input value consumed by this operation.
-   * @returns {DirectorAnchor[]} Returns the result produced by the operation.
-   */
-  queryAnchors(filter?: Record<string, JsonValue>): DirectorAnchor[];
-  /**
-   * Performs spawn entity for this DirectorStage.
-   * @param {Record<string, JsonValue>} spec - Input value consumed by this operation.
-   * @returns {DirectorEntity} Returns the result produced by the operation.
-   */
-  spawnEntity(spec?: Record<string, JsonValue>): DirectorEntity;
-  /**
-   * Removes the identified item from this DirectorStage.
-   * @param {string} entityId - Input value consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
-   */
+  /** Normalizes and registers one unique anchor. */
+  registerAnchor(anchor: DirectorAnchor): Readonly<NormalizedDirectorAnchor>;
+  /** Returns anchors satisfying all supplied filters. */
+  queryAnchors(filter?: DirectorAnchorFilter): NormalizedDirectorAnchor[];
+  /** Creates a renderable entity from an asset or the procedural character rig. */
+  spawnEntity(spec?: DirectorSpawnSpec): DirectorEntityIdentity;
+  /** Removes an entity, its attached body, and its scene object. */
   removeEntity(entityId: string): boolean;
-  /**
-   * Returns the entity represented by this DirectorStage.
-   * @param {string} entityId - Input value consumed by this operation.
-   * @returns {DirectorEntity | null} Returns the result produced by the operation.
-   */
+  /** Returns a public entity snapshot, or null when absent. */
   getEntity(entityId: string): DirectorEntity | null;
-  /**
-   * Performs attach jolt body for this DirectorStage.
-   * @param {string} entityId - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} description - Input value consumed by this operation.
-   * @returns {Record<string, JsonValue>} Returns the result produced by the operation.
-   */
-  attachJoltBody(entityId: string, description?: Record<string, JsonValue>): Record<string, JsonValue>;
-  /**
-   * Sets the anim pose represented by this DirectorStage.
-   * @param {string} entityId - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} spec - Input value consumed by this operation.
-   * @returns {Record<string, JsonValue>} Returns the result produced by the operation.
-   */
-  setAnimPose(entityId: string, spec?: Record<string, JsonValue>): Record<string, JsonValue>;
-  /**
-   * Sets the look at represented by this DirectorStage.
-   * @param {string} entityId - Input value consumed by this operation.
-   * @param {[number, number, number] | null} target - Operand consumed by this operation.
-   * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
-   * @returns {Record<string, JsonValue>} Returns the result produced by the operation.
-   */
-  setLookAt(entityId: string, target: [number, number, number] | null, options?: Record<string, JsonValue>): Record<string, JsonValue>;
-  /**
-   * Adds the supplied input to this DirectorStage.
-   * @param {Record<string, JsonValue>} spec - Input value consumed by this operation.
-   * @returns {Promise<Record<string, JsonValue>>} Returns the result produced by the operation.
-   */
-  addAudioLipsync(spec?: Record<string, JsonValue>): Promise<Record<string, JsonValue>>;
-  /**
-   * Sets the camera shot represented by this DirectorStage.
-   * @param {Record<string, JsonValue>} spec - Input value consumed by this operation.
-   * @returns {Record<string, JsonValue>} Returns the result produced by the operation.
-   */
-  setCameraShot(spec?: Record<string, JsonValue>): Record<string, JsonValue>;
-  /**
-   * Performs render offscreen for this DirectorStage.
-   * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
-   * @returns {Promise<Record<string, JsonValue>>} Returns the result produced by the operation.
-   */
-  renderOffscreen(options?: Record<string, JsonValue>): Promise<Record<string, JsonValue>>;
-  /**
-   * Performs step for this DirectorStage.
-   * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {number} timeSec - Input value consumed by this operation.
-   * @returns {{ frame: number; timeSec: number }} Returns the result produced by the operation.
-   */
-  step(deltaSeconds?: number, timeSec?: number): { frame: number; timeSec: number };
-  /**
-   * Returns the telemetry represented by this DirectorStage.
-   * @returns {Record<string, JsonValue>} Returns the result produced by the operation.
-   */
-  getTelemetry(): Record<string, JsonValue>;
-  /**
-   * Performs compute state hash for this DirectorStage.
-   * @returns {string} Returns the result produced by the operation.
-   */
+  /** Attaches or reuses one native Jolt body for an entity. */
+  attachJoltBody(entityId: string, description?: PhysicsBodyOptions): DirectorBodyAttachment;
+  /** Applies and records a procedural character pose. */
+  setAnimPose(entityId: string, spec?: CharacterPoseSpec): CharacterRigState;
+  /** Aims a character at a world point and records the gaze state. */
+  setLookAt(entityId: string, target: CharacterLookTarget, options?: CharacterLookOptions): CharacterRigState;
+  /** Adds WAV, URI, or precomputed envelope data that drives character visemes. */
+  addAudioLipsync(spec?: DirectorAudioLipsyncSpec): Promise<DirectorAudioLipsyncResult>;
+  /** Applies a named camera composition and returns its resolved state. */
+  setCameraShot(spec?: CameraShotSpec): DirectorActiveShot;
+  /** Records a stage range through the native offline exporter. */
+  renderOffscreen(options?: OfflineExporterOptions & OfflineRenderRangeOptions): Promise<OfflineExportResult>;
+  /** Advances time, physics, speech weights, and animated camera shots. */
+  step(deltaSeconds?: number, timeSec?: number, options?: DirectorStepOptions): DirectorStepResult;
+  /** Returns live entity records used by telemetry and serialization. */
+  listEntityRecords(): readonly DirectorEntityRecord[];
+  /** Returns structured stage, physics, graph, and export telemetry. */
+  getTelemetry(): DirectorTelemetry;
+  /** Computes the deterministic FNV-1a hash of serialized public stage state. */
   computeStateHash(): string;
-  /**
-   * Releases native resources held by this DirectorStage.
-   * @returns {void} Completes without returning a value.
-   */
+  /** Releases entities, audio, and owned physics resources. */
   dispose(): void;
 }
+
 export default DirectorStage;

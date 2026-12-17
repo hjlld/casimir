@@ -1,10 +1,5 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
  * MetalFX upscaler for Apple graphics backends that expose the MetalFX capability.
  */
@@ -16,7 +11,7 @@ export class MetalFX {
 
   readonly type: 'MetalFX';
   /**
-   * The id setting or value used by MetalFX.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -41,8 +36,8 @@ export class MetalFX {
 
   device: NativeGpuDevice | null;
   /**
-   * Creates a MetalFX using the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} options - Configuration consumed by this operation.
+   * Creates a MetalFX; supplied values configure options.
+   * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice });
   /**
@@ -52,24 +47,24 @@ export class MetalFX {
    */
   static isSupported(device: NativeGpuDevice): boolean;
   /**
-   * Performs attach for this MetalFX.
+   * Invokes the attach operation on MetalFX.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this MetalFX for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this MetalFX.
-   * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
+   * Compiles the shader and pipeline resources required by MetalFX.
+   * @param {NativeGpuDevice} [device] - Native Casimir GPU device that owns and executes the resource.
    * @returns {void} Completes without returning a value.
    */
   compile(device?: NativeGpuDevice): void;
   /**
-   * Performs record for this MetalFX.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through MetalFX.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Releases native resources held by this MetalFX.
    * @returns {void} Completes without returning a value.

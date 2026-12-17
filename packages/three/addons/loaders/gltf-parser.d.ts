@@ -1,26 +1,21 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
+import type { Object3D } from '@casimir-gpu/three';
+import type {
+  GltfDocument, GltfParserOptions, GltfParserResult,
+} from './gltf-types.js';
 
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-/**
- * Builds Three-compatible scenes, materials, skins, and animations from glTF JSON.
- */
-
+/** Builds Casimir scene objects, materials, skins, and clips from glTF data. */
 export declare class GltfParser {
-/**
- * Creates a GltfParser using the supplied configuration.
- * @param {Record<string, JsonValue>} options - Configuration consumed by this operation.
- */
-constructor(options?: Record<string, JsonValue>);
-/**
- * Performs parse async for this GltfParser.
- * @param {JsonValue} input - Input value consumed by this operation.
- * @returns {Promise<Record<string, JsonValue>>} Returns the result produced by the operation.
- */
-parseAsync(input: JsonValue): Promise<Record<string, JsonValue>>; }
-/**
- * Provides clone transform through the Casimir SDK.
- */
+  /** Creates a parser for one document and its resolved buffer bytes. */
+  constructor(json: GltfDocument, buffers: readonly Uint8Array[], options?: GltfParserOptions);
+  /** Source glTF document. */
+  readonly json: GltfDocument;
+  /** Resolved bytes indexed by `GltfDocument.buffers` order. */
+  readonly buffers: readonly Uint8Array[];
+  /** Loader and scene-selection options. */
+  readonly options: GltfParserOptions;
+  /** Creates scene graphs, materials, skins, animations, and parser metadata. */
+  parse(): Promise<GltfParserResult>;
+}
 
-export declare function cloneTransform(source: JsonValue, target: JsonValue): JsonValue;
+/** Copies transform, name, metadata, and visibility from source into target. */
+export declare function cloneTransform<T extends Object3D>(target: T, source: Object3D): T;

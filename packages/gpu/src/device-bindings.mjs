@@ -11,13 +11,13 @@ import { BlasFlags } from './constants.mjs';
 export function installDeviceBindings(device, context) {
   Object.assign(device, {
         /**
-     * Returns native GPU memory statistics.
-     * @function
-     * @name getMemoryStats
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {Record<string, number | string | boolean | null>} Computed value.
-     */
+         * Returns native GPU memory statistics.
+         * @function
+         * @name getMemoryStats
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
+         */
     getMemoryStats() {
       if (context.raw && typeof context.raw.getMemoryStats === 'function') return context.raw.getMemoryStats();
       return {
@@ -31,27 +31,27 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Returns native GPU pass timing data.
-     * @function
-     * @name getPassTimings
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {Record<string, number | string | boolean | null>|Array} Computed value.
-     */
+         * Returns native GPU pass timing data.
+         * @function
+         * @name getPassTimings
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {Record<string, number | string | boolean | null>|Array} Returns the native state record described by this binding.
+         */
     getPassTimings() {
       if (!context.raw || typeof context.raw.getPassTimings !== 'function') return null;
       return context.raw.getPassTimings();
     },
 
         /**
-     * Sets the physical size of the target canvas.
-     * @param {number} width - Width in pixels.
-     * @param {number} height - Height in pixels.
-     * @function
-     * @name setTargetCanvasSize
-     * @memberof NativeGpuDevice#
-     * @instance
-     */
+         * Sets the physical size of the target canvas.
+         * @param {number} width - Width in pixels.
+         * @param {number} height - Height in pixels.
+         * @function
+         * @name setTargetCanvasSize
+         * @memberof NativeGpuDevice#
+         * @instance
+         */
     setTargetCanvasSize(width, height) {
       if (!context.raw || typeof context.raw.setTargetCanvasSize !== 'function') return false;
       return !!context.raw.setTargetCanvasSize(
@@ -61,16 +61,16 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Uploads pixel data to a texture subresource.
-     * @param {TextureResource|Handle} texture - GPU texture.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
-     * @function
-     * @name writeTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Uploads pixel data to a texture subresource.
+         * @param {TextureResource|Handle} texture - GPU texture.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
+         * @function
+         * @name writeTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     writeTexture(texture, desc = {}, data) {
       if (!context.raw) return false;
       const rawWrite = context.raw.writeTexture;
@@ -91,14 +91,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Wraps an external WebGPU texture for native use.
-     * @param {Record<string, number | string | boolean | null>} gpuTexture - Imported GPU texture.
-     * @function
-     * @name importWebGPUTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Wraps an external WebGPU texture for native use.
+         * @param {Record<string, number | string | boolean | null>} gpuTexture - Imported GPU texture.
+         * @function
+         * @name importWebGPUTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     importWebGPUTexture(gpuTexture) {
       if (!context.raw || !gpuTexture) return makeResource(context.raw, 'texture', 0);
       const h = typeof context.raw.importWebGPUTexture === 'function'
@@ -108,14 +108,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Wraps an external WebGPU buffer for native use.
-     * @param {Record<string, number | string | boolean | null>} gpuBuffer - Imported GPU buffer.
-     * @function
-     * @name importWebGPUBuffer
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {BufferResource} Created or resolved instance.
-     */
+         * Wraps an external WebGPU buffer for native use.
+         * @param {Record<string, number | string | boolean | null>} gpuBuffer - Imported GPU buffer.
+         * @function
+         * @name importWebGPUBuffer
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {BufferResource} Created or resolved instance.
+         */
     importWebGPUBuffer(gpuBuffer) {
       if (!context.raw || !gpuBuffer) return makeResource(context.raw, 'buffer', 0);
       const h = typeof context.raw.importWebGPUBuffer === 'function'
@@ -125,15 +125,15 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Wraps an external GPU resource by label or type.
-     * @param {string} label - Human-readable diagnostic label.
-     * @param {boolean} isBuffer - Whether the imported resource is a buffer.
-     * @function
-     * @name importWebGpuResource
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {Resource} Created or resolved instance.
-     */
+         * Wraps an external GPU resource by label or type.
+         * @param {string} label - Human-readable diagnostic label.
+         * @param {boolean} isBuffer - Whether the imported resource is a buffer.
+         * @function
+         * @name importWebGpuResource
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {Resource} Created or resolved instance.
+         */
     importWebGpuResource(label, isBuffer = false) {
       if (!context.raw || typeof context.raw.importWebGpuResource !== 'function') {
         return makeResource(context.raw, isBuffer ? 'buffer' : 'texture', 0);
@@ -143,14 +143,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Compiles a shader module from the supplied descriptor.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createShaderModule
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {ShaderResource} Created or resolved instance.
-     */
+         * Compiles a shader module from the supplied descriptor.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createShaderModule
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {ShaderResource} Created or resolved instance.
+         */
     createShaderModule(desc = {}) {
       const h = context.raw ? context.raw.createShaderModule(desc) : 0;
       context.state.lastCreatedShader = Number(h) >>> 0;
@@ -158,13 +158,13 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Imports a shared Direct3D 11 texture.
-     * @function
-     * @name importD3D11SharedTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Imports a shared Direct3D 11 texture.
+         * @function
+         * @name importD3D11SharedTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     importD3D11SharedTexture() {
       if (!context.raw || typeof context.raw.importD3D11SharedTexture !== 'function') {
         return makeResource(context.raw, 'texture', 0);
@@ -173,14 +173,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Creates a graphics pipeline state object.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createGraphicsPipeline
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {PipelineResource} Created or resolved instance.
-     */
+         * Creates a graphics pipeline state object.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createGraphicsPipeline
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {PipelineResource} Created or resolved instance.
+         */
     createGraphicsPipeline(desc = {}) {
       if (!context.raw || typeof context.raw.createGraphicsPipeline !== 'function') {
         return makeResource(context.raw, 'pipeline', 0);
@@ -205,14 +205,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Creates a bottom-level acceleration structure.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createBLAS
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {BlasResource} Created or resolved instance.
-     */
+         * Creates a bottom-level acceleration structure.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createBLAS
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {BlasResource} Created or resolved instance.
+         */
     createBLAS(desc = {}) {
       const flags = (desc.flags || 0) |
         (desc.allowUpdate ? BlasFlags.ALLOW_UPDATE : 0);
@@ -234,14 +234,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Creates a top-level acceleration structure.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createTLAS
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TlasResource} Created or resolved instance.
-     */
+         * Creates a top-level acceleration structure.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createTLAS
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TlasResource} Created or resolved instance.
+         */
     createTLAS(desc = {}) {
       const instances = (desc.instances || []).map((inst) => ({
         blas: unwrap(inst.blas),
@@ -255,15 +255,15 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Updates top-level acceleration-structure instances.
-     * @param {TlasResource} tlas - Top-level acceleration structure.
-     * @param {Record<string, number | string | boolean | null>[]} instances - Top-level instance records.
-     * @function
-     * @name updateTLAS
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Updates top-level acceleration-structure instances.
+         * @param {TlasResource} tlas - Top-level acceleration structure.
+         * @param {Record<string, number | string | boolean | null>[]} instances - Top-level instance records.
+         * @function
+         * @name updateTLAS
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     updateTLAS(tlas, instances = []) {
       if (!context.raw) return false;
       const mapped = instances.map((inst) => ({
@@ -277,13 +277,13 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Collects a completed buffer readback.
-     * @function
-     * @name getBufferReadback
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {ArrayBuffer|Record<string, number | string | boolean | null>} Computed value.
-     */
+         * Collects a completed buffer readback.
+         * @function
+         * @name getBufferReadback
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {ArrayBuffer|Record<string, number | string | boolean | null>} Returns the ArrayBuffer|Record<string, number | string | boolean | null> result.
+         */
     getBufferReadback() {
       if (!context.raw || typeof context.raw.getBufferReadback !== 'function') {
         return null;
@@ -297,14 +297,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Reads a buffer range asynchronously.
-     * @param {BufferResource} buffer - GPU buffer.
-     * @param {number} offsetBytes - Byte offset.
-     * @param {number} sizeBytes - Size in bytes.
-     * @param {Record<string, number | string | boolean | null>} options - Optional settings.
-     * @memberof NativeGpuDevice @method
-     * @returns {Promise<ArrayBufferView>} Promise for the asynchronous result.
-     */
+         * Reads a buffer range asynchronously.
+         * @param {BufferResource} buffer - GPU buffer.
+         * @param {number} offsetBytes - Byte offset.
+         * @param {number} sizeBytes - Size in bytes.
+         * @param {Record<string, number | string | boolean | null>} options - Optional settings.
+         * @memberof NativeGpuDevice @method
+         * @returns {Promise<ArrayBufferView>} Promise for the asynchronous result.
+         */
     async readbackBufferAsync(buffer, offsetBytes = 0, sizeBytes = 0, options = {}) {
       const nativeBuffer = unwrap(buffer);
       const nativeOffset = Math.max(0, Math.trunc(Number(offsetBytes) || 0));
@@ -340,14 +340,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Creates a compute pipeline state object.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createComputePipeline
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {PipelineResource} Created or resolved instance.
-     */
+         * Creates a compute pipeline state object.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createComputePipeline
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {PipelineResource} Created or resolved instance.
+         */
     createComputePipeline(desc = {}) {
       const h = context.raw ? context.raw.createComputePipeline({
         shader: unwrap(desc.shader),
@@ -357,14 +357,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Creates a mesh-shader pipeline state object.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createMeshPipeline
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {PipelineResource} Created or resolved instance.
-     */
+         * Creates a mesh-shader pipeline state object.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createMeshPipeline
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {PipelineResource} Created or resolved instance.
+         */
     createMeshPipeline(desc = {}) {
       const h = context.raw ? context.raw.createMeshPipeline({
         asShader: unwrap(desc.asShader),
@@ -400,14 +400,14 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Destroys a native resource.
-     * @param {number} resource - GPU resource.
-     * @function
-     * @name destroy
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Destroys a native resource.
+         * @param {number} resource - GPU resource.
+         * @function
+         * @name destroy
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     destroy(resource) {
       if (!resource) return false;
       if (typeof resource === 'object' && typeof resource.destroy === 'function') {
@@ -418,14 +418,14 @@ export function installDeviceBindings(device, context) {
 
 
         /**
-     * Creates an encoder for native GPU commands.
-     * @param {Record<string, number | string | boolean | null>} options - Optional settings.
-     * @function
-     * @name createCommandEncoder
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {BinaryCommandEncoder} Created or resolved instance.
-     */
+         * Creates an encoder for native GPU commands.
+         * @param {Record<string, number | string | boolean | null>} options - Optional settings.
+         * @function
+         * @name createCommandEncoder
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {BinaryCommandEncoder} Created or resolved instance.
+         */
     createCommandEncoder(options = {}) {
       if (options.binary !== false) {
         return new BinaryCommandEncoder((bytes, active) =>
@@ -435,15 +435,15 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Submits object-form command records.
-     * @param {Array|ArrayBufferView} commands - Recorded commands.
-     * @param {boolean} active - Active submission flag.
-     * @function
-     * @name submitCommands
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Submits object-form command records.
+         * @param {Array|ArrayBufferView} commands - Recorded commands.
+         * @param {boolean} active - Active submission flag.
+         * @function
+         * @name submitCommands
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     submitCommands(commands, active = true) {
       if (!context.raw || typeof context.raw.submitCommands !== 'function') return false;
       const normalized = (commands || []).map((command) => {
@@ -474,15 +474,15 @@ export function installDeviceBindings(device, context) {
     },
 
         /**
-     * Submits a binary command stream.
-     * @param {Array|ArrayBufferView} commands - Recorded commands.
-     * @param {boolean} active - Active submission flag.
-     * @function
-     * @name submitBinaryCommands
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Submits a binary command stream.
+         * @param {Array|ArrayBufferView} commands - Recorded commands.
+         * @param {boolean} active - Active submission flag.
+         * @function
+         * @name submitBinaryCommands
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     submitBinaryCommands(commands, active = true) {
       if (!context.raw || typeof context.raw.submitBinaryCommands !== 'function') return false;
       const isArrayBuffer =

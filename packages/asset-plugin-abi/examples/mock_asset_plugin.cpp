@@ -1,4 +1,4 @@
-// Casimir reference asset-plugin RPC v2 subprocess (MIT OR Apache-2.0).
+// Casimir reference asset-plugin protocol subprocess (MIT OR Apache-2.0).
 // This executable intentionally has no third-party dependencies and never emits
 // diagnostics on stdout. It is used by the host security and lifecycle tests.
 

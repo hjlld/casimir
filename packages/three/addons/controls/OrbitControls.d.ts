@@ -1,93 +1,88 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { Camera, Vector3 } from '@casimir-gpu/three';
 
 /**
- * Defines the fields required to configure or inspect orbit controls pointer event.
+ * Describes orbit controls pointer event data exchanged with the Casimir SDK.
  */
 
 export interface OrbitControlsPointerEvent {
   /**
-   * The pointer id setting or value used by OrbitControlsPointerEvent.
+   * Numeric pointer ID parameter retained by OrbitControlsPointerEvent.
    */
 
   pointerId?: number;
   /**
-   * The pointer type setting or value used by OrbitControlsPointerEvent.
+   * Text identifying pointer type for OrbitControlsPointerEvent.
    */
 
-  pointerType?: string;
+  pointerType?: 'mouse' | 'pen' | 'touch';
   /**
-   * The button setting or value used by OrbitControlsPointerEvent.
+   * Numeric button parameter retained by OrbitControlsPointerEvent.
    */
 
   button?: number;
   /**
-   * The buttons setting or value used by OrbitControlsPointerEvent.
+   * Numeric buttons parameter retained by OrbitControlsPointerEvent.
    */
 
   buttons?: number;
   /**
-   * The client x setting or value used by OrbitControlsPointerEvent.
+   * Numeric client x parameter retained by OrbitControlsPointerEvent.
    */
 
   clientX?: number;
   /**
-   * The client y setting or value used by OrbitControlsPointerEvent.
+   * Numeric client y parameter retained by OrbitControlsPointerEvent.
    */
 
   clientY?: number;
   /**
-   * The delta y setting or value used by OrbitControlsPointerEvent.
+   * Numeric delta y parameter retained by OrbitControlsPointerEvent.
    */
 
   deltaY?: number;
   /**
-   * The delta mode setting or value used by OrbitControlsPointerEvent.
+   * Numeric delta mode parameter retained by OrbitControlsPointerEvent.
    */
 
   deltaMode?: number;
   /**
-   * The shift key setting or value used by OrbitControlsPointerEvent.
+   * Whether shift key is enabled for OrbitControlsPointerEvent.
    */
 
   shiftKey?: boolean;
   /**
-   * The prevent default setting or value used by OrbitControlsPointerEvent.
+   * Callback that handles prevent default for OrbitControlsPointerEvent.
    */
 
   preventDefault?: () => void;
 }
 
 /**
- * Defines the fields required to configure or inspect orbit controls element.
+ * Describes orbit controls element data exchanged with the Casimir SDK.
  */
 
 export interface OrbitControlsElement {
   /**
-   * The client height setting or value used by OrbitControlsElement.
+   * Numeric client height parameter retained by OrbitControlsElement.
    */
 
   clientHeight?: number;
   /**
    * Adds the supplied input to this OrbitControlsElement.
    * @param {string} type - Kind or type selected for this value.
-   * @param {(event: OrbitControlsPointerEvent) => void} listener - Input value consumed by this operation.
-   * @param {JsonValue} options - Configuration consumed by this operation.
+   * @param {(event: OrbitControlsPointerEvent) => void} listener - Callback that handles listener for this operation.
+   * @param {AddEventListenerOptions | boolean} [options] - Options controlling this operation.
    * @returns {void} Completes without returning a value.
    */
-  addEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: JsonValue): void;
+  addEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: AddEventListenerOptions | boolean): void;
   /**
    * Removes the identified item from this OrbitControlsElement.
    * @param {string} type - Kind or type selected for this value.
-   * @param {(event: OrbitControlsPointerEvent) => void} listener - Input value consumed by this operation.
-   * @param {JsonValue} options - Configuration consumed by this operation.
+   * @param {(event: OrbitControlsPointerEvent) => void} listener - Callback that handles listener for this operation.
+   * @param {EventListenerOptions | boolean} [options] - Options controlling this operation.
    * @returns {void} Completes without returning a value.
    */
-  removeEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: JsonValue): void;
+  removeEventListener(type: string, listener: (event: OrbitControlsPointerEvent) => void, options?: EventListenerOptions | boolean): void;
 }
 
 /**
@@ -96,23 +91,23 @@ export interface OrbitControlsElement {
 
 export class OrbitControls {
   /**
-   * Creates a OrbitControls using the supplied configuration.
-   * @param {Camera} camera - Input value consumed by this operation.
-   * @param {OrbitControlsElement | null} domElement - Input value consumed by this operation.
+   * Creates an OrbitControls; supplied values configure camera, domElement.
+   * @param {Camera} camera - Structured camera value retained by this operation.
+   * @param {OrbitControlsElement | null} [domElement] - Selection for dom element accepted by this operation.
    */
   constructor(camera: Camera, domElement?: OrbitControlsElement | null);
   /**
-   * The object setting or value used by OrbitControls.
+   * Structured object value retained by OrbitControls.
    */
 
   readonly object: Camera;
   /**
-   * The dom element setting or value used by OrbitControls.
+   * Selection for dom element accepted by OrbitControls.
    */
 
   domElement: OrbitControlsElement | null;
   /**
-   * The target setting or value used by OrbitControls.
+   * Destination or target selected for this operation.
    */
 
   readonly target: Vector3;
@@ -122,154 +117,154 @@ export class OrbitControls {
 
   enabled: boolean;
   /**
-   * The enable rotate setting or value used by OrbitControls.
+   * Whether enable rotate is enabled for OrbitControls.
    */
 
   enableRotate: boolean;
   /**
-   * The enable zoom setting or value used by OrbitControls.
+   * Whether enable zoom is enabled for OrbitControls.
    */
 
   enableZoom: boolean;
   /**
-   * The enable pan setting or value used by OrbitControls.
+   * Whether enable pan is enabled for OrbitControls.
    */
 
   enablePan: boolean;
   /**
-   * The enable damping setting or value used by OrbitControls.
+   * Whether enable damping is enabled for OrbitControls.
    */
 
   enableDamping: boolean;
   /**
-   * The damping factor setting or value used by OrbitControls.
+   * Numeric damping factor parameter retained by OrbitControls.
    */
 
   dampingFactor: number;
   /**
-   * The auto rotate setting or value used by OrbitControls.
+   * Whether auto rotate is enabled for OrbitControls.
    */
 
   autoRotate: boolean;
   /**
-   * The auto rotate speed setting or value used by OrbitControls.
+   * Numeric auto rotate speed parameter retained by OrbitControls.
    */
 
   autoRotateSpeed: number;
   /**
-   * The min distance setting or value used by OrbitControls.
+   * min distance bound used by OrbitControls.
    */
 
   minDistance: number;
   /**
-   * The max distance setting or value used by OrbitControls.
+   * max distance bound used by OrbitControls.
    */
 
   maxDistance: number;
   /**
-   * The min polar angle setting or value used by OrbitControls.
+   * min polar angle bound used by OrbitControls.
    */
 
   minPolarAngle: number;
   /**
-   * The max polar angle setting or value used by OrbitControls.
+   * max polar angle bound used by OrbitControls.
    */
 
   maxPolarAngle: number;
   /**
-   * The min azimuth angle setting or value used by OrbitControls.
+   * min azimuth angle bound used by OrbitControls.
    */
 
   minAzimuthAngle: number;
   /**
-   * The max azimuth angle setting or value used by OrbitControls.
+   * max azimuth angle bound used by OrbitControls.
    */
 
   maxAzimuthAngle: number;
   /**
-   * The rotate speed setting or value used by OrbitControls.
+   * Numeric rotate speed parameter retained by OrbitControls.
    */
 
   rotateSpeed: number;
   /**
-   * The zoom speed setting or value used by OrbitControls.
+   * Numeric zoom speed parameter retained by OrbitControls.
    */
 
   zoomSpeed: number;
   /**
-   * The pan speed setting or value used by OrbitControls.
+   * Numeric pan speed parameter retained by OrbitControls.
    */
 
   panSpeed: number;
   /**
-   * The screen space panning setting or value used by OrbitControls.
+   * Whether screen space panning is enabled for OrbitControls.
    */
 
   screenSpacePanning: boolean;
   /**
-   * The mouse buttons setting or value used by OrbitControls.
+   * Text identifying mouse buttons for OrbitControls.
    */
 
   readonly mouseButtons: Readonly<{ LEFT: string; MIDDLE: string; RIGHT: string }>;
   /**
-   * Performs connect for this OrbitControls.
-   * @param {OrbitControlsElement | null} element - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the connect operation on OrbitControls.
+   * @param {OrbitControlsElement | null} [element] - Selection for element accepted by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   connect(element?: OrbitControlsElement | null): this;
   /**
-   * Performs disconnect for this OrbitControls.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the disconnect operation on OrbitControls.
+   * @returns {this} Returns this instance for method chaining.
    */
   disconnect(): this;
   /**
-   * Performs pointer down for this OrbitControls.
-   * @param {OrbitControlsPointerEvent} event - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the pointer down operation on OrbitControls.
+   * @param {OrbitControlsPointerEvent} event - Structured event value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   pointerDown(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs pointer move for this OrbitControls.
-   * @param {OrbitControlsPointerEvent} event - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the pointer move operation on OrbitControls.
+   * @param {OrbitControlsPointerEvent} event - Structured event value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   pointerMove(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs pointer up for this OrbitControls.
-   * @param {OrbitControlsPointerEvent} event - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the pointer up operation on OrbitControls.
+   * @param {OrbitControlsPointerEvent} event - Structured event value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   pointerUp(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs wheel for this OrbitControls.
-   * @param {OrbitControlsPointerEvent} event - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the wheel operation on OrbitControls.
+   * @param {OrbitControlsPointerEvent} event - Structured event value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   wheel(event: OrbitControlsPointerEvent): this;
   /**
-   * Performs rotate for this OrbitControls.
-   * @param {number} deltaX - Input value consumed by this operation.
-   * @param {number} deltaY - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the rotate operation on OrbitControls.
+   * @param {number} deltaX - Numeric delta x parameter retained by this operation.
+   * @param {number} deltaY - Numeric delta y parameter retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   rotate(deltaX: number, deltaY: number): this;
   /**
-   * Performs dolly for this OrbitControls.
+   * Invokes the dolly operation on OrbitControls.
    * @param {number} scale - Scale factors applied on each axis.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   dolly(scale: number): this;
   /**
-   * Performs pan for this OrbitControls.
-   * @param {number} deltaX - Input value consumed by this operation.
-   * @param {number} deltaY - Input value consumed by this operation.
-   * @returns {this} Returns this OrbitControls for method chaining.
+   * Invokes the pan operation on OrbitControls.
+   * @param {number} deltaX - Numeric delta x parameter retained by this operation.
+   * @param {number} deltaY - Numeric delta y parameter retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   pan(deltaX: number, deltaY: number): this;
   /**
    * Updates the  state of this OrbitControls.
-   * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @returns {boolean} Returns the result produced by the operation.
+   * @param {number} [deltaSeconds] - Elapsed time in seconds.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   update(deltaSeconds?: number): boolean;
   /**

@@ -1,22 +1,17 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice  } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
- * Names the fsr3 mode values used by the Casimir SDK.
+ * Type used for fsr3 mode values in the Casimir SDK.
  */
 
 export type FSR3Mode = 'native-aa' | 'quality' | 'balanced' | 'performance';
 /**
- * Defines the fields required to configure or inspect fsr3 options.
+ * Configuration values accepted by fsr3.
  */
 
 export interface FSR3Options {
 /**
- * The id setting or value used by FSR3Options.
+ * Stable identifier.
  */
 
 id?: string;
@@ -31,32 +26,32 @@ name?: string;
 
 enabled?: boolean;
 /**
- * The mode setting or value used by FSR3Options.
+ * Mode selected for this operation.
  */
 
 mode?: FSR3Mode;
 /**
- * The sharpness setting or value used by FSR3Options.
+ * Sharpening strength in the reconstruction filter range.
  */
 
 sharpness?: number; }
 /**
- * Defines the fields required to configure or inspect fsr3 versions.
+ * Describes fsr3 versions data exchanged with the Casimir SDK.
  */
 
 export interface FSR3Versions {
 /**
- * The upscale version setting or value used by FSR3Versions.
+ * Text identifying upscale version for FSR3Versions.
  */
 
 upscaleVersion: string;
 /**
- * The frame gen version setting or value used by FSR3Versions.
+ * Text identifying frame gen version for FSR3Versions.
  */
 
 frameGenVersion: string;
 /**
- * The frame gen supported setting or value used by FSR3Versions.
+ * Whether frame gen supported is enabled for FSR3Versions.
  */
 
 frameGenSupported: boolean; }
@@ -71,7 +66,7 @@ export class FSR3 {
 
   readonly type: 'FSR3';
   /**
-   * The id setting or value used by FSR3.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -86,17 +81,17 @@ export class FSR3 {
 
   enabled: boolean;
   /**
-   * The mode setting or value used by FSR3.
+   * Mode selected for this operation.
    */
 
   mode: FSR3Mode;
   /**
-   * The sharpness setting or value used by FSR3.
+   * Sharpening strength in the reconstruction filter range.
    */
 
   sharpness: number;
   /**
-   * The needs gbuffer setting or value used by FSR3.
+   * Structured needs gbuffer value retained by FSR3.
    */
 
   readonly needsGBuffer: true;
@@ -106,8 +101,8 @@ export class FSR3 {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates a FSR3 using the supplied configuration.
-   * @param {FSR3Options} options - Configuration consumed by this operation.
+   * Creates a FSR3; supplied values configure options.
+   * @param {FSR3Options} [options] - Options controlling this operation.
    */
   constructor(options?: FSR3Options);
   /**
@@ -119,13 +114,13 @@ export class FSR3 {
   /**
    * Returns the supported versions represented by this FSR3.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @returns {FSR3Versions} Returns the result produced by the operation.
+   * @returns {FSR3Versions} Returns the FSR3Versions value produced by the member.
    */
   static getSupportedVersions(device: NativeGpuDevice): FSR3Versions;
   /**
-   * Performs attach for this FSR3.
+   * Invokes the attach operation on FSR3.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this FSR3 for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
@@ -136,24 +131,24 @@ export class FSR3 {
   setEnabled(enabled: boolean): this;
   /**
    * Sets the mode represented by this FSR3.
-   * @param {FSR3Mode} mode - Input value consumed by this operation.
-   * @returns {this} Returns this FSR3 for method chaining.
+   * @param {FSR3Mode} mode - Mode selected for this operation. supplied to this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setMode(mode: FSR3Mode): this;
   /**
-   * Performs compile for this FSR3.
+   * Compiles the shader and pipeline resources required by FSR3.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
    * @returns {void} Completes without returning a value.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): void;
   /**
-   * Performs record for this FSR3.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through FSR3.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Releases native resources held by this FSR3.
    * @returns {void} Completes without returning a value.

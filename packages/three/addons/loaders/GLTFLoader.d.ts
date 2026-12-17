@@ -1,16 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type {
   AnimationClip, BufferGeometry, Group, Material, Mesh, MeshletMesh, Object3D, Scene,
 } from '@casimir-gpu/three';
 import type { NativeGpuDevice } from '@casimir-gpu/gpu';
 import type { KTX2Loader } from './KTX2Loader.js';
+import type { GltfAssetInfo, GltfDocument } from './gltf-types.js';
 
 /**
- * Defines the fields required to configure or inspect gltfloader options.
+ * Configuration values accepted by gltfloader.
  */
 
 export interface GLTFLoaderOptions {
@@ -20,7 +16,7 @@ export interface GLTFLoaderOptions {
 
   device?: NativeGpuDevice;
   /**
-   * The ktx2 loader setting or value used by GLTFLoaderOptions.
+   * Structured ktx2 loader value retained by GLTFLoaderOptions.
    */
 
   ktx2Loader?: KTX2Loader;
@@ -30,61 +26,61 @@ export interface GLTFLoaderOptions {
 
   useMeshlets?: boolean;
   /**
-   * The meshlet threshold setting or value used by GLTFLoaderOptions.
+   * Numeric meshlet threshold parameter retained by GLTFLoaderOptions.
    */
 
   meshletThreshold?: number;
   /**
-   * The scene setting or value used by GLTFLoaderOptions.
+   * Numeric scene parameter retained by GLTFLoaderOptions.
    */
 
   scene?: number;
   /**
-   * The base url setting or value used by GLTFLoaderOptions.
+   * Text identifying base url for GLTFLoaderOptions.
    */
 
   baseUrl?: string;
 }
 /**
- * Defines the fields required to configure or inspect gltfresult.
+ * Reports gltfresult values returned by the operation.
  */
 
 export interface GLTFResult {
   /**
-   * The scene setting or value used by GLTFResult.
+   * Structured scene value retained by GLTFResult.
    */
 
   scene: Scene;
   /**
-   * The scenes setting or value used by GLTFResult.
+   * Ordered scenes values consumed by GLTFResult.
    */
 
   scenes: Scene[];
   /**
-   * The animations setting or value used by GLTFResult.
+   * Ordered animations values consumed by GLTFResult.
    */
 
   animations: AnimationClip[];
   /**
-   * The asset setting or value used by GLTFResult.
+   * Structured asset value retained by GLTFResult.
    */
 
-  asset: { version?: string; generator?: string; [key: string]: JsonValue };
+  asset: Readonly<GltfAssetInfo>;
   /**
-   * The nodes setting or value used by GLTFResult.
+   * Ordered nodes values consumed by GLTFResult.
    */
 
   nodes: Object3D[];
   /**
-   * The meshlets setting or value used by GLTFResult.
+   * Ordered meshlets values consumed by GLTFResult.
    */
 
   meshlets?: MeshletMesh[];
   /**
-   * The json setting or value used by GLTFResult.
+   * Structured json value retained by GLTFResult.
    */
 
-  json: Record<string, JsonValue>;
+  json: GltfDocument;
 }
 /**
  * Asynchronous loader for binary glTF, JSON glTF, external buffers, and optional meshlet conversion.
@@ -92,8 +88,8 @@ export interface GLTFResult {
 
 export class GLTFLoader {
   /**
-   * Creates a GLTFLoader using the supplied configuration.
-   * @param {GLTFLoaderOptions} options - Configuration consumed by this operation.
+   * Creates a GLTFLoader; supplied values configure options.
+   * @param {GLTFLoaderOptions} [options] - Options controlling this operation.
    */
   constructor(options?: GLTFLoaderOptions);
   /**
@@ -107,7 +103,7 @@ export class GLTFLoader {
 
   device: NativeGpuDevice | null;
   /**
-   * The ktx2 loader setting or value used by GLTFLoader.
+   * Selection for ktx2 loader accepted by GLTFLoader.
    */
 
   ktx2Loader: KTX2Loader | null;
@@ -119,28 +115,28 @@ export class GLTFLoader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the ktx2 loader represented by this GLTFLoader.
-   * @param {KTX2Loader} loader - Input value consumed by this operation.
-   * @returns {this} Returns this GLTFLoader for method chaining.
+   * @param {KTX2Loader} loader - Structured loader value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setKTX2Loader(loader: KTX2Loader): this;
   /**
    * Sets the meshlet options represented by this GLTFLoader.
-   * @param {{ useMeshlets?: boolean; meshletThreshold?: number }} options - Configuration consumed by this operation.
-   * @returns {this} Returns this GLTFLoader for method chaining.
+   * @param {{ useMeshlets?: boolean; meshletThreshold?: number }} options - Options controlling this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
   setMeshletOptions(options: { useMeshlets?: boolean; meshletThreshold?: number }): this;
   /**
-   * Performs load async for this GLTFLoader.
-   * @param {string} url - Input value consumed by this operation.
-   * @returns {Promise<GLTFResult>} Returns the result produced by the operation.
+   * Loads and resolves the requested resource for GLTFLoader.
+   * @param {string} url - Text identifying url for this operation.
+   * @returns {Promise<GLTFResult>} Resolves with the GLTFResult result.
    */
   loadAsync(url: string): Promise<GLTFResult>;
   /**
-   * Performs parse async for this GLTFLoader.
-   * @param {ArrayBuffer | ArrayBufferView | Record<string, JsonValue>} input - Input value consumed by this operation.
-   * @param {string} path - Input value consumed by this operation.
-   * @returns {Promise<GLTFResult>} Returns the result produced by the operation.
+   * Parses the supplied document and resolves the GLTFLoader result.
+   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Selection for input accepted by this operation.
+   * @param {string} [path] - Text identifying path for this operation.
+   * @returns {Promise<GLTFResult>} Resolves with the GLTFResult result.
    */
-  parseAsync(input: ArrayBuffer | ArrayBufferView | Record<string, JsonValue>, path?: string): Promise<GLTFResult>;
+  parseAsync(input: ArrayBuffer | ArrayBufferView | GltfDocument, path?: string): Promise<GLTFResult>;
 }
 export default GLTFLoader;

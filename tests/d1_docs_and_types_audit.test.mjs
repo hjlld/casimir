@@ -74,6 +74,24 @@ test('D1 declaration exports and members carry hover documentation', async () =>
     const sf = sourceFile(file, text);
     const withoutComments = text.replace(/\/\*\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(withoutComments, /\b(any|unknown)\b/, `${path.relative(root, file)} contains an untyped declaration`);
+    const relative = path.relative(root, file).replaceAll('\\', '/');
+    const allowedProtocolJson = relative === 'packages/mcp-server/index.d.ts';
+    function inspectTypes(node) {
+      if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.UnknownKeyword || node.kind === ts.SyntaxKind.ObjectKeyword) {
+        assert.fail(`${relative} contains a broad ${ts.SyntaxKind[node.kind]} type`);
+      }
+      if (ts.isTypeReferenceNode(node) && node.typeName.getText(sf) === 'JsonValue') {
+        let parent = node.parent;
+        let insideJsonAlias = false;
+        while (parent) {
+          if (ts.isTypeAliasDeclaration(parent) && ['JsonValue', 'JsonObject'].includes(parent.name.text)) insideJsonAlias = true;
+          parent = parent.parent;
+        }
+        assert.ok(allowedProtocolJson || (relative === 'packages/three/index.d.ts' && insideJsonAlias), `${relative} uses JsonValue outside the exact recursive JSON boundary`);
+      }
+      ts.forEachChild(node, inspectTypes);
+    }
+    inspectTypes(sf);
     for (const { node, name, members } of exportedNodes(sf)) {
       const documentation = leadingDoc(sf, node).replace(/(\n\s*\*?\s*)/g, ' ').trim();
       assert.ok(documentation.length >= 15, `${path.relative(root, file)}: ${name || 'export'} lacks a hover description`);
@@ -82,6 +100,15 @@ test('D1 declaration exports and members carry hover documentation', async () =>
         assert.ok(leadingDoc(sf, member).length >= 15, `${path.relative(root, file)}: ${name}.${memberName} lacks a hover description`);
       }
     }
+  }
+});
+
+test('D1 source documentation excludes generated low-signal phrases', async () => {
+  const files = await walk(path.join(root, 'packages'), (file) => /\.(d\.ts|mjs)$/.test(file));
+  const banned = /setting or value used by|Defines the fields required|Names the .* values used|using the supplied configuration|Performs .* for this|Provides .* through the Casimir SDK|Public Casimir SDK declaration|Fields exposed by|Returns the result produced by the operation|Input value consumed by this operation|Configuration consumed by this operation|Computed value\.|Constants or factory values exported as|the value selected by| value used by /;
+  for (const file of files) {
+    const text = await readFile(file, 'utf8');
+    assert.doesNotMatch(text, banned, `${path.relative(root, file)} contains template-generated documentation`);
   }
 });
 
@@ -100,6 +127,17 @@ test('D1 public copy and Starlight Markdown exclude migration artifacts', async 
       assert.doesNotMatch(visible.join('\n'), /<\/?(?:dl|dt|dd|a name=)\b|^\s*@(param|returns|type|throws|memberof)\b|new exports\./m, `${file} leaks generated Markdown debris`);
       assert.doesNotMatch(visible.join('\n').replace(/`[^`]*`/g, ''), /<\/?(?:object|void|string|boolean)>/i, `${file} leaks an HTML generic`);
     }
+  }
+});
+
+test('D1 source comments and generators use the 0.2.0 product name', async () => {
+  const sources = [
+    ...await walk(path.join(root, 'packages'), (file) => /\.(mjs|d\.ts|md|json|cpp)$/.test(file)),
+    ...await walk(path.join(root, 'scripts'), (file) => file.endsWith('.mjs')),
+  ];
+  for (const file of sources) {
+    const text = await readFile(file, 'utf8');
+    assert.doesNotMatch(text, /\b(OpenSDK\s*v2|v2|casimir-opensdk-v2)\b/i, `${path.relative(root, file)} retains the retired release name`);
   }
 });
 

@@ -1,486 +1,315 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
+/** Flat scalar metadata accepted by the Casimir Browser host bridge. */
+export type RuntimeMetadataValue = string | number | boolean | null;
 
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-
-/**
- * Names the graphics quality values used by the Casimir SDK.
- */
-
+/** Quality tiers accepted by the native graphics settings validator. */
 export type GraphicsQuality = 'low' | 'medium' | 'med' | 'high';
 
-/**
- * Names the graphics preset values used by the Casimir SDK.
- */
-
+/** Graphics presets accepted by Casimir Browser. */
 export type GraphicsPreset = 'native' | 'low' | 'medium' | 'high' | 'custom';
 
-/**
- * Names the graphics upscaler values used by the Casimir SDK.
- */
-
+/** Spatial reconstruction modes accepted by Casimir Browser. */
 export type GraphicsUpscaler = 'fsr' | 'dlss' | 'off';
 
-/**
- * Names the graphics denoiser values used by the Casimir SDK.
- */
-
+/** Denoiser modes accepted by Casimir Browser. */
 export type GraphicsDenoiser = 'auto' | 'atrous' | 'dlss_rr' | 'off';
 
-/**
- * Names the graphics reflex values used by the Casimir SDK.
- */
-
+/** NVIDIA Reflex modes accepted by Casimir Browser. */
 export type GraphicsReflex = 'on' | 'boost' | 'off';
 
-/**
- * Names the graphics frame generation values used by the Casimir SDK.
- */
-
+/** Frame-generation modes accepted by Casimir Browser. */
 export type GraphicsFrameGeneration = 'fsr31' | 'fsr' | 'dlssg' | 'off';
 
-/**
- * Names the graphics ambient occlusion values used by the Casimir SDK.
- */
-
+/** Ambient-occlusion modes accepted by Casimir Browser. */
 export type GraphicsAmbientOcclusion = 'off' | 'gtao' | 'dxr';
 
-/**
- * Names the graphics global illumination values used by the Casimir SDK.
- */
-
+/** Global-illumination modes accepted by Casimir Browser. */
 export type GraphicsGlobalIllumination = 'off' | 'ssgi' | 'dxr';
 
-/**
- * Names the graphics reflections values used by the Casimir SDK.
- */
-
+/** Reflection modes accepted by Casimir Browser. */
 export type GraphicsReflections = 'off' | 'ssr' | 'dxr';
 
-/**
- * Names the graphics temporal values used by the Casimir SDK.
- */
-
+/** Temporal filtering modes accepted by Casimir Browser. */
 export type GraphicsTemporal = 'auto' | 'off' | 'on';
 
-/**
- * Names the graphics ray reconstruction values used by the Casimir SDK.
- */
-
+/** DLSS ray-reconstruction modes accepted by Casimir Browser. */
 export type GraphicsRayReconstruction = 'dlaa' | 'quality' | 'balanced' | 'off';
 
-/**
- * Defines the fields required to configure or inspect graphics settings.
- */
-
+/** Complete graphics settings returned by the native host. */
 export interface GraphicsSettings {
-  /**
-   * The preset setting or value used by GraphicsSettings.
-   */
-
+  /** Quality preset. */
   preset: GraphicsPreset;
-  /**
-   * The upscaler setting or value used by GraphicsSettings.
-   */
-
+  /** Spatial upscaler. */
   upscaler: GraphicsUpscaler;
-  /**
-   * The render scale setting or value used by GraphicsSettings.
-   */
-
+  /** Internal resolution divided by display resolution. */
   renderScale: number;
-  /**
-   * The sharpness setting or value used by GraphicsSettings.
-   */
-
+  /** Reconstruction sharpening strength. */
   sharpness: number;
-  /**
-   * The denoiser setting or value used by GraphicsSettings.
-   */
-
+  /** Denoiser selection. */
   denoiser: GraphicsDenoiser;
-  /**
-   * The reflex setting or value used by GraphicsSettings.
-   */
-
+  /** Reflex latency mode. */
   reflex: GraphicsReflex;
-  /**
-   * The frame gen setting or value used by GraphicsSettings.
-   */
-
+  /** Frame-generation mode. */
   frameGen: GraphicsFrameGeneration;
-  /**
-   * The ao setting or value used by GraphicsSettings.
-   */
-
+  /** Ambient-occlusion mode. */
   ao: GraphicsAmbientOcclusion;
-  /**
-   * The ao quality setting or value used by GraphicsSettings.
-   */
-
+  /** Ambient-occlusion quality tier. */
   aoQuality: GraphicsQuality;
-  /**
-   * The ao intensity setting or value used by GraphicsSettings.
-   */
-
+  /** Ambient-occlusion intensity multiplier. */
   aoIntensity: number;
-  /**
-   * The gi setting or value used by GraphicsSettings.
-   */
-
+  /** Global-illumination mode. */
   gi: GraphicsGlobalIllumination;
-  /**
-   * The gi quality setting or value used by GraphicsSettings.
-   */
-
+  /** Global-illumination quality tier. */
   giQuality: GraphicsQuality;
-  /**
-   * The gi intensity setting or value used by GraphicsSettings.
-   */
-
+  /** Global-illumination intensity multiplier. */
   giIntensity: number;
-  /**
-   * The reflections setting or value used by GraphicsSettings.
-   */
-
+  /** Reflection mode. */
   reflections: GraphicsReflections;
-  /**
-   * The refl quality setting or value used by GraphicsSettings.
-   */
-
+  /** Reflection quality tier. */
   reflQuality: GraphicsQuality;
-  /**
-   * The refl intensity setting or value used by GraphicsSettings.
-   */
-
+  /** Reflection intensity multiplier. */
   reflIntensity: number;
-  /**
-   * The temporal setting or value used by GraphicsSettings.
-   */
-
+  /** Temporal filtering mode. */
   temporal: GraphicsTemporal;
-  /**
-   * The tonemap setting or value used by GraphicsSettings.
-   */
-
+  /** Whether tone mapping is enabled. */
   tonemap: boolean;
-  /**
-   * The exposure setting or value used by GraphicsSettings.
-   */
-
+  /** Exposure multiplier. */
   exposure: number;
-  /**
-   * The contrast setting or value used by GraphicsSettings.
-   */
-
+  /** Contrast multiplier. */
   contrast: number;
-  /**
-   * The saturation setting or value used by GraphicsSettings.
-   */
-
+  /** Saturation multiplier. */
   saturation: number;
-  /**
-   * The highlight guard low setting or value used by GraphicsSettings.
-   */
-
+  /** Lower automatic-exposure guard. */
   highlightGuardLow: number;
-  /**
-   * The highlight guard high setting or value used by GraphicsSettings.
-   */
-
+  /** Upper automatic-exposure guard. */
   highlightGuardHigh: number;
-  /**
-   * The auto tune setting or value used by GraphicsSettings.
-   */
-
+  /** Whether automatic quality tuning is enabled. */
   autoTune: boolean;
-  /**
-   * The path tracing setting or value used by GraphicsSettings.
-   */
-
+  /** Whether progressive path tracing is enabled. */
   pathTracing: boolean;
-  /**
-   * The dlss rr setting or value used by GraphicsSettings.
-   */
-
+  /** Ray-reconstruction mode. */
   dlssRr: GraphicsRayReconstruction;
-  /**
-   * The dxr reflections setting or value used by GraphicsSettings.
-   */
-
+  /** Whether DXR reflections are enabled. */
   dxrReflections: boolean;
-  /**
-   * The dxr shadows setting or value used by GraphicsSettings.
-   */
-
+  /** Whether DXR shadows are enabled. */
   dxrShadows: boolean;
-  /**
-   * The restir gi setting or value used by GraphicsSettings.
-   */
-
+  /** Whether ReSTIR global illumination is enabled. */
   restirGi: boolean;
-  /**
-   * The rtao setting or value used by GraphicsSettings.
-   */
-
+  /** Whether ray-traced ambient occlusion is enabled. */
   rtao: boolean;
-  /**
-   * The volumetric setting or value used by GraphicsSettings.
-   */
-
+  /** Whether volumetric effects are enabled. */
   volumetric: boolean;
-  /**
-   * The extra bloom setting or value used by GraphicsSettings.
-   */
-
+  /** Whether additional bloom is enabled. */
   extraBloom: boolean;
-  /**
-   * The super resolution setting or value used by GraphicsSettings.
-   */
-
+  /** Whether super resolution is enabled. */
   superResolution: boolean;
-  /**
-   * The dlss rr enabled setting or value used by GraphicsSettings.
-   */
-
+  /** Whether DLSS ray reconstruction is enabled. */
   dlssRrEnabled: boolean;
 }
-/**
- * Names the graphics settings patch values used by the Casimir SDK.
- */
 
+/** Partial settings patch accepted by the host validator. */
 export type GraphicsSettingsPatch = Partial<GraphicsSettings>;
-/**
- * Defines the fields required to configure or inspect runtime capabilities.
- */
 
+/** Capabilities reported by Casimir Browser for the active adapter. */
 export interface RuntimeCapabilities {
-  /**
-   * Controls whether RuntimeCapabilities uses native.
-   */
-
-  readonly isNative: boolean;
-  /**
-   * The call setting or value used by RuntimeCapabilities.
-   */
-
-  readonly [key: string]: JsonValue;
+  /** Rendering backend. */
+  readonly backend: 'd3d12';
+  /** Capability probe completion state. */
+  readonly probeState: number;
+  /** PCI vendor identifier. */
+  readonly vendorId: number;
+  /** DXR 1.1 availability. */
+  readonly dxr11: boolean;
+  /** Native progressive path-tracing availability. */
+  readonly pathTracing: boolean;
+  /** DLSS super-resolution availability. */
+  readonly dlssSr: boolean;
+  /** DLSS ray-reconstruction availability. */
+  readonly dlssRR: boolean;
+  /** Loaded DLSS ray-reconstruction version. */
+  readonly dlssRrVersion: string;
+  /** Whether ray reconstruction was evaluated. */
+  readonly dlssRrEvaluated: boolean;
+  /** Last native ray-reconstruction diagnostic. */
+  readonly dlssRrLastError: string;
+  /** FSR 3.1 availability. */
+  readonly fsr31: boolean;
+  /** FSR frame-generation availability. */
+  readonly fsr31FrameGen: boolean;
+  /** DLSS frame-generation availability. */
+  readonly dlssFrameGeneration: boolean;
+  /** Reflex availability. */
+  readonly reflex: boolean;
+  /** Automatic quality tuning availability. */
+  readonly aiAutoTune: boolean;
+  /** Native GPU tier-one availability. */
+  readonly nativeGpuTier1: boolean;
+  /** Hardware encoding availability. */
+  readonly nvenc: boolean;
+  /** DirectStorage availability. */
+  readonly directStorage: boolean;
+  /** Authorized virtual-mount support. */
+  readonly virtualMounts: boolean;
 }
-/**
- * Defines the fields required to configure or inspect mount result.
- */
 
+/** Result of requesting access to an asset mount. */
 export interface MountResult {
-  /**
-   * The ok setting or value used by MountResult.
-   */
-
+  /** Whether the host accepted the request. */
   readonly ok: boolean;
-  /**
-   * The authorized setting or value used by MountResult.
-   */
-
+  /** Whether the origin is authorized. */
   readonly authorized: boolean;
-  /**
-   * The call setting or value used by MountResult.
-   */
-
-  readonly [key: string]: JsonValue;
+  /** Mount identifier when available. */
+  readonly mountId?: string;
+  /** Native diagnostic text when available. */
+  readonly message?: string;
 }
-/**
- * Defines the fields required to configure or inspect graphics client.
- */
 
+/** One asset origin exposed by the host. */
+export interface MountedAsset {
+  /** Stable mount identifier. */
+  readonly id: string;
+  /** Display label. */
+  readonly label?: string;
+  /** Authorized origin or virtual path prefix. */
+  readonly origin?: string;
+}
+
+/** Graphics settings operations. */
 export interface GraphicsClient {
-  /**
-   * Performs get for this GraphicsClient.
-   * @returns {GraphicsSettings | null} Returns the result produced by the operation.
-   */
+  /** Returns the latest host settings, or null outside a native host. */
   get(): GraphicsSettings | null;
-  /**
-   * Performs set for this GraphicsClient.
-   * @param {GraphicsSettingsPatch} settings - Configuration consumed by this operation.
-   * @returns {boolean} Returns the result produced by the operation.
-   */
+  /** Validates and applies a partial settings patch. */
   set(settings: GraphicsSettingsPatch): boolean;
 }
-/**
- * Defines the fields required to configure or inspect mounts client.
- */
 
+/** Authorized mount operations. */
 export interface MountsClient {
-  /**
-   * Performs list for this MountsClient.
-   * @returns {Promise<readonly JsonValue[]>} Returns the result produced by the operation.
-   */
-  list(): Promise<readonly JsonValue[]>;
-  /**
-   * Performs request mount for this MountsClient.
-   * @param {string} mountId - Input value consumed by this operation.
-   * @returns {Promise<MountResult>} Returns the result produced by the operation.
-   */
+  /** Lists mounts visible to the current origin. */
+  list(): Promise<readonly MountedAsset[]>;
+  /** Requests access to one mount. */
   requestMount(mountId: string): Promise<MountResult>;
 }
-/**
- * Defines the fields required to configure or inspect telemetry client.
- */
 
+/** Host telemetry operations. */
 export interface TelemetryClient {
-  /**
-   * Returns the stats represented by this TelemetryClient.
-   * @returns {Readonly<Record<string, JsonValue>> | null} Returns the result produced by the operation.
-   */
-  getStats(): Readonly<Record<string, JsonValue>> | null;
+  /** Returns flat telemetry values, or null when unavailable. */
+  getStats(): Readonly<Record<string, RuntimeMetadataValue>> | null;
 }
-/**
- * Defines the fields required to configure or inspect runtime diagnostics renderer.
- */
 
+/** Pass state retained in a renderer health snapshot. */
+export interface RuntimePassStatus {
+  /** Stable pass identifier. */
+  readonly id?: string;
+  /** Diagnostic display name. */
+  readonly name?: string;
+  /** Whether the pass executed in the recorded frame. */
+  readonly executed?: boolean;
+  /** Whether the pass is enabled. */
+  readonly enabled?: boolean;
+  /** Inclusive GPU duration in milliseconds, or null when unavailable. */
+  readonly gpuTimeMs?: number | null;
+  /** Explanation for a skipped pass. */
+  readonly skippedReason?: string | null;
+}
+
+/** Vendor feature evaluation embedded in runtime health. */
+export interface RuntimeVendorStatus {
+  /** Whether DLSS super resolution was evaluated. */
+  readonly dlssSrEvaluated: boolean;
+  /** Whether DLSS ray reconstruction was evaluated. */
+  readonly dlssRrEvaluated: boolean;
+  /** Whether FSR 3 was evaluated. */
+  readonly fsr3Evaluated: boolean;
+  /** Active Reflex mode identifier. */
+  readonly reflexMode: number;
+}
+
+/** Renderer inspection data embedded in runtime health. */
+export interface RuntimeRenderGraphSnapshot {
+  /** Snapshot schema version. */
+  readonly schemaVersion?: '2.0.0';
+  /** Pass states in execution order. */
+  readonly passes?: readonly RuntimePassStatus[];
+  /** Vendor evaluation state. */
+  readonly vendor?: RuntimeVendorStatus;
+  /** Internal render extent in pixels. */
+  readonly renderSize?: readonly [number, number];
+  /** Presentation extent in pixels. */
+  readonly displaySize?: readonly [number, number];
+  /** Inspection error text when the snapshot could not be collected. */
+  readonly error?: string;
+}
+
+/** Renderer interface required for diagnostic binding. */
 export interface RuntimeDiagnosticsRenderer {
-  /**
-   * Performs inspect render graph for this RuntimeDiagnosticsRenderer.
-   * @returns {JsonValue} Returns the result produced by the operation.
-   */
-  inspectRenderGraph(): JsonValue;
+  /** Returns a JSON-safe render-graph snapshot. */
+  inspectRenderGraph(): RuntimeRenderGraphSnapshot;
 }
-/**
- * Defines the fields required to configure or inspect runtime health.
- */
 
+/** Immutable health snapshot published by the host bridge. */
 export interface RuntimeHealth {
-  /**
-   * The schema version setting or value used by RuntimeHealth.
-   */
-
+  /** Snapshot schema version. */
   readonly schemaVersion: '2.0.0';
-  /**
-   * Version reported by the implementation or data format.
-   */
-
+  /** SDK version string. */
   readonly version: string;
-  /**
-   * The native setting or value used by RuntimeHealth.
-   */
-
+  /** Whether a native host is present. */
   readonly native: boolean;
-  /**
-   * Monotonic revision number for the recorded state.
-   */
-
+  /** Monotonic publication revision. */
   readonly revision: number;
-  /**
-   * The render graph setting or value used by RuntimeHealth.
-   */
-
-  readonly renderGraph: Readonly<Record<string, JsonValue>> | null;
-  /**
-   * The settings setting or value used by RuntimeHealth.
-   */
-
+  /** Bound renderer snapshot, or null. */
+  readonly renderGraph: Readonly<RuntimeRenderGraphSnapshot> | null;
+  /** Current graphics settings, or null. */
   readonly settings: GraphicsSettings | null;
-  /**
-   * The active passes setting or value used by RuntimeHealth.
-   */
-
+  /** Identifiers of passes that executed in the bound snapshot. */
   readonly activePasses: readonly string[];
-  /**
-   * The vendor status setting or value used by RuntimeHealth.
-   */
-
-  readonly vendorStatus: Readonly<Record<string, JsonValue>> | null;
-  /**
-   * The call setting or value used by RuntimeHealth.
-   */
-
-  readonly [key: string]: JsonValue;
+  /** Vendor status copied from renderer diagnostics. */
+  readonly vendorStatus: Readonly<RuntimeVendorStatus> | null;
+  /** Additional flat scalar metadata published by the application. */
+  readonly [key: string]: RuntimeMetadataValue | Readonly<RuntimeRenderGraphSnapshot> | GraphicsSettings | readonly string[] | Readonly<RuntimeVendorStatus> | null;
 }
-/**
- * Defines the fields required to configure or inspect runtime health input.
- */
 
-export interface RuntimeHealthInput extends Record<string, JsonValue> {
-  /**
-   * Casimir renderer associated with the operation.
-   */
-
+/** Values accepted when publishing runtime health. */
+export interface RuntimeHealthInput {
+  /** Renderer to bind, or null to remove the binding. */
   renderer?: RuntimeDiagnosticsRenderer | null;
-  /**
-   * The settings setting or value used by RuntimeHealthInput.
-   */
-
+  /** Settings snapshot to publish. */
   settings?: GraphicsSettings | null;
+  /** Additional flat scalar metadata. */
+  readonly [key: string]: RuntimeMetadataValue | RuntimeDiagnosticsRenderer | GraphicsSettings | null | undefined;
 }
-/**
- * Defines the fields required to configure or inspect client.
- */
 
+/** Frozen SDK client safe to construct in standard browsers. */
 export interface Client {
-  /**
-   * Controls whether Client uses native.
-   */
-
+  /** Whether Casimir Browser provides a native host. */
   readonly isNative: boolean;
-  /**
-   * Version reported by the implementation or data format.
-   */
-
+  /** Host version, or null outside Casimir Browser. */
   readonly version: string | null;
-  /**
-   * The capabilities setting or value used by Client.
-   */
-
+  /** Adapter capabilities, or null when unavailable. */
   readonly capabilities: RuntimeCapabilities | null;
-  /**
-   * The graphics setting or value used by Client.
-   */
-
+  /** Graphics setting operations. */
   readonly graphics: GraphicsClient;
-  /**
-   * The mounts setting or value used by Client.
-   */
-
+  /** Authorized mount operations. */
   readonly mounts: MountsClient;
-  /**
-   * The telemetry setting or value used by Client.
-   */
-
+  /** Host telemetry operations. */
   readonly telemetry: TelemetryClient;
-  /**
-   * Returns the stats represented by this Client.
-   * @returns {Readonly<Record<string, JsonValue>> | null} Returns the result produced by the operation.
-   */
-  getStats(): Readonly<Record<string, JsonValue>> | null;
-  /**
-   * Performs bind renderer for this Client.
-   * @param {RuntimeDiagnosticsRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this Client for method chaining.
-   */
+  /** Returns flat host telemetry, or null when unavailable. */
+  getStats(): Readonly<Record<string, RuntimeMetadataValue>> | null;
+  /** Binds a renderer for health inspection and returns this client. */
   bindRenderer(renderer: RuntimeDiagnosticsRenderer): this;
 }
-/**
- * Constants or factory values exported as GRAPHICS_SETTINGS_KEYS.
- */
 
+/** Ordered names of every mutable graphics setting. */
 export const GRAPHICS_SETTINGS_KEYS: readonly (keyof GraphicsSettings)[];
-/**
- * Reports whether the current JavaScript context exposes the native Casimir host.
- */
 
+/** Reports whether the current context exposes the Casimir Browser host bridge. */
 export function isCasimirRuntime(): boolean;
-/**
- * Creates a frozen capability facade that is safe to use in standard browsers.
- */
 
+/** Creates a frozen client exposing graphics, mounts, telemetry, and renderer binding. */
 export function createClient(): Client;
-/**
- * Publishes renderer and graphics health to the Casimir host when it is available.
- */
 
+/** Publishes health fields and optionally binds a renderer. */
 export function publishRuntimeHealth(input?: RuntimeHealthInput): RuntimeHealth;
-/**
- * Reads the latest runtime health published by the native host integration.
- */
 
+/** Reads and publishes a fresh health snapshot from the current host. */
 export function getRuntimeHealth(): RuntimeHealth;
+
 export default createClient;

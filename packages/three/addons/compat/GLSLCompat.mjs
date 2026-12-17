@@ -201,11 +201,11 @@ class CompatMaterial extends HLSLMaterial {
 /** Translates supported GLSL or WGSL shaders into native HLSL materials. */
 export class GLSLCompat {
     /**
-   * Creates a translator for a native device.
-   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-   * @param {Record<string, number | string | boolean | null>} [options] - Translation and security settings.
-   * @throws {TypeError} When the device is unsuitable.
-   */
+     * Creates a translator for a native device.
+     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Record<string, number | string | boolean | null>} [options] - Translation and security settings.
+     * @throws {TypeError} When the device is unsuitable.
+     */
   constructor(device, options = {}) {
     if (!device?.isNative || typeof device.createShaderModule !== 'function') {
       throw new TypeError('GLSLCompat requires a native GPU device');
@@ -216,21 +216,21 @@ export class GLSLCompat {
   }
 
     /**
-   * Number of cached translation results.
-   * @type {number}
-   */
+     * Number of cached translation results.
+     * @type {number}
+     */
   get cacheSize() { return this._cache.size; }
     /**
-   * Clears translated-shader results.
-   * @returns {this} This translator.
-   */
+     * Clears translated-shader results.
+     * @returns {this} This translator.
+     */
   clearCache() { this._cache.clear(); return this; }
 
     /**
-   * Validates and translates one shader stage.
-   * @param {Record<string, number | string | boolean | null>} [request] - Source language, stage, entry point, and shader source.
-   * @returns {Promise<Record<string, number | string | boolean | null>>} Native shader, reflection, diagnostic, and cache status.
-   */
+     * Validates and translates one shader stage.
+     * @param {Record<string, number | string | boolean | null>} [request] - Source language, stage, entry point, and shader source.
+     * @returns {Promise<Record<string, number | string | boolean | null>>} Native shader, reflection, diagnostic, and cache status.
+     */
   async transpileShader(request = {}) {
     if (typeof request.source !== 'string' || !request.source.trim()) {
       return rejection('invalid-argument', 'shader source is empty');
@@ -333,11 +333,11 @@ export class GLSLCompat {
   }
 
     /**
-   * Creates a material from GLSL vertex and fragment sources.
-   * @param {Record<string, number | string | boolean | null>} [options] - Material settings and shader sources.
-   * @returns {Promise<Record<string, number | string | boolean | null>>} Material with native compiled shader state.
-   * @throws {TypeError} When a required shader source is missing.
-   */
+     * Creates a material from GLSL vertex and fragment sources.
+     * @param {Record<string, number | string | boolean | null>} [options] - Material settings and shader sources.
+     * @returns {Promise<Record<string, number | string | boolean | null>>} Material with native compiled shader state.
+     * @throws {TypeError} When a required shader source is missing.
+     */
   async createMaterial(options = {}) {
     for (const stage of ['vertexShader', 'fragmentShader']) {
       if (typeof options[stage] !== 'string' || !options[stage].trim()) {

@@ -1,4 +1,4 @@
-# Casimir Asset Plugin RPC v2
+# Casimir Asset Plugin Protocol
 
 This package defines the public subprocess boundary for on-device asset importers.
 The wire protocol is JSON-RPC 2.0 over the child process's `stdin` and `stdout`.

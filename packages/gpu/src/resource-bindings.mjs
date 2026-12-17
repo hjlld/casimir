@@ -31,14 +31,14 @@ function textureResource(raw, handle, descriptor) {
 export function installResourceBindings(device, context) {
   Object.assign(device, {
         /**
-     * Creates a native buffer resource.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createBuffer
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {BufferResource} Created or resolved instance.
-     */
+         * Creates a native buffer resource.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createBuffer
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {BufferResource} Created or resolved instance.
+         */
     createBuffer(desc = {}) {
       const h = context.raw ? context.raw.createBuffer({
         ...desc,
@@ -48,32 +48,32 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Uploads bytes to a native buffer.
-     * @param {BufferResource} buffer - GPU buffer.
-     * @param {number} offsetBytes - Byte offset.
-     * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
-     * @function
-     * @name writeBuffer
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Uploads bytes to a native buffer.
+         * @param {BufferResource} buffer - GPU buffer.
+         * @param {number} offsetBytes - Byte offset.
+         * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
+         * @function
+         * @name writeBuffer
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     writeBuffer(buffer, offsetBytes, data) {
       if (!context.raw) return false;
       return !!context.raw.writeBuffer(unwrap(buffer), offsetBytes || 0, data);
     },
 
         /**
-     * Transfers an authorized asset into a buffer.
-     * @param {string} assetUri - Authorized asset URI.
-     * @param {BufferResource} dstBuffer - Destination GPU buffer.
-     * @param {Record<string, number | string | boolean | null>} options - Optional settings.
-     * @function
-     * @name loadAssetToBuffer
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Transfers an authorized asset into a buffer.
+         * @param {string} assetUri - Authorized asset URI.
+         * @param {BufferResource} dstBuffer - Destination GPU buffer.
+         * @param {Record<string, number | string | boolean | null>} options - Optional settings.
+         * @function
+         * @name loadAssetToBuffer
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     loadAssetToBuffer(assetUri, dstBuffer, options = {}) {
       if (!context.raw || typeof context.raw.loadAssetToBuffer !== 'function') return false;
       return !!context.raw.loadAssetToBuffer(
@@ -90,16 +90,16 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Transfers an authorized asset into a texture.
-     * @param {string} assetUri - Authorized asset URI.
-     * @param {TextureResource} dstTexture - Destination GPU texture.
-     * @param {Record<string, number | string | boolean | null>} options - Optional settings.
-     * @function
-     * @name loadAssetToTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Transfers an authorized asset into a texture.
+         * @param {string} assetUri - Authorized asset URI.
+         * @param {TextureResource} dstTexture - Destination GPU texture.
+         * @param {Record<string, number | string | boolean | null>} options - Optional settings.
+         * @function
+         * @name loadAssetToTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     loadAssetToTexture(assetUri, dstTexture, options = {}) {
       if (!context.raw || typeof context.raw.loadAssetToTexture !== 'function') return false;
       return !!context.raw.loadAssetToTexture(
@@ -122,14 +122,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Creates a timeline fence.
-     * @param {number} initialValue - Initial timeline value.
-     * @function
-     * @name createFence
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {FenceResource} Created or resolved instance.
-     */
+         * Creates a timeline fence.
+         * @param {number} initialValue - Initial timeline value.
+         * @function
+         * @name createFence
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {FenceResource} Created or resolved instance.
+         */
     createFence(initialValue = 0) {
       const h = context.raw && typeof context.raw.createFence === 'function'
         ? context.raw.createFence(initialValue) : 0;
@@ -137,14 +137,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Creates a hardware video recorder.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createHardwareRecorder
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {RecorderResource} Created or resolved instance.
-     */
+         * Creates a hardware video recorder.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createHardwareRecorder
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {RecorderResource} Created or resolved instance.
+         */
     createHardwareRecorder(desc = {}) {
       const h = context.raw && typeof context.raw.createHardwareRecorder === 'function'
         ? context.raw.createHardwareRecorder(desc) : 0;
@@ -152,15 +152,15 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Adds an authorized audio track to a recorder.
-     * @param {RecorderResource} recorder - Hardware recorder.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name addRecorderAudioTrack
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Adds an authorized audio track to a recorder.
+         * @param {RecorderResource} recorder - Hardware recorder.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name addRecorderAudioTrack
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     addRecorderAudioTrack(recorder, desc = {}) {
       if (recorder && typeof recorder.addAudioTrack === 'function') {
         return recorder.addAudioTrack(desc);
@@ -175,16 +175,16 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Submits a color texture to a hardware recorder.
-     * @param {RecorderResource} recorder - Hardware recorder.
-     * @param {TextureResource|Handle} texture - GPU texture.
-     * @param {number} frameIndex - Target frame index.
-     * @function
-     * @name recordTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Submits a color texture to a hardware recorder.
+         * @param {RecorderResource} recorder - Hardware recorder.
+         * @param {TextureResource|Handle} texture - GPU texture.
+         * @param {number} frameIndex - Target frame index.
+         * @function
+         * @name recordTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     recordTexture(recorder, texture, frameIndex = 0) {
       if (!context.raw || typeof context.raw.recordTexture !== 'function') return false;
       return !!context.raw.recordTexture(
@@ -193,28 +193,28 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Finalizes a hardware recorder.
-     * @param {RecorderResource} recorder - Hardware recorder.
-     * @function
-     * @name finishHardwareRecorder
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Finalizes a hardware recorder.
+         * @param {RecorderResource} recorder - Hardware recorder.
+         * @function
+         * @name finishHardwareRecorder
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     finishHardwareRecorder(recorder) {
       if (!context.raw || typeof context.raw.finishHardwareRecorder !== 'function') return false;
       return !!context.raw.finishHardwareRecorder(unwrap(recorder));
     },
 
         /**
-     * Returns recorder encoding and capability statistics.
-     * @param {RecorderResource} recorder - Hardware recorder.
-     * @function
-     * @name getRecorderStats
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {Record<string, number | string | boolean | null>} Computed value.
-     */
+         * Returns recorder encoding and capability statistics.
+         * @param {RecorderResource} recorder - Hardware recorder.
+         * @function
+         * @name getRecorderStats
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
+         */
     getRecorderStats(recorder) {
       if (!context.raw || typeof context.raw.getRecorderStats !== 'function') {
         return {
@@ -232,15 +232,15 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Creates a hardware-decoded video texture.
-     * @param {string} assetUri - Authorized asset URI.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createVideoTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Creates a hardware-decoded video texture.
+         * @param {string} assetUri - Authorized asset URI.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createVideoTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     createVideoTexture(assetUri, desc = {}) {
       const descriptor = {
         width: desc.width || 0,
@@ -267,14 +267,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Creates a ray-tracing pipeline from shader and output descriptors.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createRayTracingPipeline
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {PipelineResource} Created or resolved instance.
-     */
+         * Creates a ray-tracing pipeline from shader and output descriptors.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createRayTracingPipeline
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {PipelineResource} Created or resolved instance.
+         */
     createRayTracingPipeline(desc = {}) {
       const create = context.raw?.createRayTracingPipeline ?? context.raw?.createRtPipeline;
       const normalized = {
@@ -289,28 +289,28 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Alias for createRayTracingPipeline.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createRtPipeline
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {PipelineResource} Created or resolved instance.
-     */
+         * Alias for createRayTracingPipeline.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createRtPipeline
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {PipelineResource} Created or resolved instance.
+         */
     createRtPipeline(desc = {}) {
       return device.createRayTracingPipeline(desc);
     },
 
         /**
-     * Refits an updatable bottom-level acceleration structure.
-     * @param {BlasResource} blas - Bottom-level acceleration structure.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name updateBLAS
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {boolean} Whether the condition holds.
-     */
+         * Refits an updatable bottom-level acceleration structure.
+         * @param {BlasResource} blas - Bottom-level acceleration structure.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name updateBLAS
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {boolean} Whether the condition holds.
+         */
     updateBLAS(blas, desc = {}) {
       const encoder = device.createCommandEncoder({ binary: true });
       encoder.updateBLAS(blas, desc);
@@ -318,14 +318,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Creates a native texture resource.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Creates a native texture resource.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     createTexture(desc = {}) {
       const normalized = desc.format === undefined
         ? desc
@@ -335,14 +335,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Creates a pooled transient texture.
-     * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
-     * @function
-     * @name createTransientTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Creates a pooled transient texture.
+         * @param {Record<string, number | string | boolean | null>} desc - Descriptor values.
+         * @function
+         * @name createTransientTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     createTransientTexture(desc = {}) {
       const normalized = desc.format === undefined
         ? desc
@@ -353,14 +353,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Transcodes and uploads compressed texture data.
-     * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
-     * @function
-     * @name transcodeAndUploadCompressedTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Transcodes and uploads compressed texture data.
+         * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
+         * @function
+         * @name transcodeAndUploadCompressedTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     transcodeAndUploadCompressedTexture(data) {
       const h = context.raw &&
         typeof context.raw.transcodeAndUploadCompressedTexture === 'function'
@@ -370,14 +370,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Decodes and uploads compressed image data.
-     * @param {Record<string, number | string | boolean | null>} descriptor - Texture descriptor.
-     * @function
-     * @name decodeAndUploadCompressedTexture
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {TextureResource} Created or resolved instance.
-     */
+         * Decodes and uploads compressed image data.
+         * @param {Record<string, number | string | boolean | null>} descriptor - Texture descriptor.
+         * @function
+         * @name decodeAndUploadCompressedTexture
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {TextureResource} Created or resolved instance.
+         */
     decodeAndUploadCompressedTexture(descriptor = {}) {
       const h = context.raw &&
         typeof context.raw.decodeAndUploadCompressedTexture === 'function'
@@ -387,14 +387,14 @@ export function installResourceBindings(device, context) {
     },
 
         /**
-     * Returns asynchronous compressed-texture upload state.
-     * @param {TextureResource|Handle} texture - GPU texture.
-     * @function
-     * @name getCompressedTextureState
-     * @memberof NativeGpuDevice#
-     * @instance
-     * @returns {Record<string, number | string | boolean | null>} Computed value.
-     */
+         * Returns asynchronous compressed-texture upload state.
+         * @param {TextureResource|Handle} texture - GPU texture.
+         * @function
+         * @name getCompressedTextureState
+         * @memberof NativeGpuDevice#
+         * @instance
+         * @returns {Record<string, number | string | boolean | null>} Returns the native state record described by this binding.
+         */
     getCompressedTextureState(texture) {
       if (!context.raw ||
           typeof context.raw.getCompressedTextureState !== 'function') {

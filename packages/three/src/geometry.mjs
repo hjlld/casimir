@@ -7,11 +7,11 @@ import {
 /** Array-backed vertex attribute with a fixed component count per item. */
 export class BufferAttribute {
     /**
-   * Creates Array-backed vertex attribute with a fixed component count per item.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Array-backed vertex attribute with a fixed component count per item.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     if (!ArrayBuffer.isView(array) && !Array.isArray(array)) throw new TypeError('BufferAttribute.array must be array-like');
     this.isBufferAttribute = true;
@@ -24,145 +24,145 @@ export class BufferAttribute {
     this.version = 0;
   }
     /**
-   * Reads the X component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the X component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getX(i) { return this.array[i * this.itemSize]; }
     /**
-   * Reads the Y component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the Y component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getY(i) { return this.array[i * this.itemSize + 1]; }
     /**
-   * Reads the Z component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the Z component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getZ(i) { return this.array[i * this.itemSize + 2]; }
     /**
-   * Reads the W component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the W component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getW(i) { return this.array[i * this.itemSize + 3]; }
     /**
-   * Writes the X component.
-   * @param {number} i - Vertex index.
-   * @param {number} v - Component value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes the X component.
+     * @param {number} i - Vertex index.
+     * @param {number} v - Component value.
+     * @returns {this|undefined} Updated instance.
+     */
   setX(i, v) { this.array[i * this.itemSize] = v; return this; }
     /**
-   * Writes the Y component.
-   * @param {number} i - Vertex index.
-   * @param {number} v - Component value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes the Y component.
+     * @param {number} i - Vertex index.
+     * @param {number} v - Component value.
+     * @returns {this|undefined} Updated instance.
+     */
   setY(i, v) { this.array[i * this.itemSize + 1] = v; return this; }
     /**
-   * Writes the Z component.
-   * @param {number} i - Vertex index.
-   * @param {number} v - Component value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes the Z component.
+     * @param {number} i - Vertex index.
+     * @param {number} v - Component value.
+     * @returns {this|undefined} Updated instance.
+     */
   setZ(i, v) { this.array[i * this.itemSize + 2] = v; return this; }
     /**
-   * Writes the W component.
-   * @param {number} i - Vertex index.
-   * @param {number} v - Component value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes the W component.
+     * @param {number} i - Vertex index.
+     * @param {number} v - Component value.
+     * @returns {this|undefined} Updated instance.
+     */
   setW(i, v) { this.array[i * this.itemSize + 3] = v; return this; }
     /**
-   * Writes X and Y components.
-   * @param {number} i - Vertex index.
-   * @param {number} x - X component.
-   * @param {number} y - Y component.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes X and Y components.
+     * @param {number} i - Vertex index.
+     * @param {number} x - X component.
+     * @param {number} y - Y component.
+     * @returns {this|undefined} Updated instance.
+     */
   setXY(i, x, y) { this.setX(i, x); this.setY(i, y); return this; }
     /**
-   * Writes X, Y, and Z components.
-   * @param {number} i - Vertex index.
-   * @param {number} x - X component.
-   * @param {number} y - Y component.
-   * @param {number} z - Z component.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes X, Y, and Z components.
+     * @param {number} i - Vertex index.
+     * @param {number} x - X component.
+     * @param {number} y - Y component.
+     * @param {number} z - Z component.
+     * @returns {this|undefined} Updated instance.
+     */
   setXYZ(i, x, y, z) { this.setXY(i, x, y); this.setZ(i, z); return this; }
     /**
-   * Writes all four components.
-   * @param {number} i - Vertex index.
-   * @param {number} x - X component.
-   * @param {number} y - Y component.
-   * @param {number} z - Z component.
-   * @param {number} w - W component.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes all four components.
+     * @param {number} i - Vertex index.
+     * @param {number} x - X component.
+     * @param {number} y - Y component.
+     * @param {number} z - Z component.
+     * @param {number} w - W component.
+     * @returns {this|undefined} Updated instance.
+     */
   setXYZW(i, x, y, z, w) { this.setXYZ(i, x, y, z); this.setW(i, w); return this; }
     /**
-   * Reads one component by index.
-   * @param {number} i - Vertex index.
-   * @param {number} component - Component index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads one component by index.
+     * @param {number} i - Vertex index.
+     * @param {number} component - Component index.
+     * @returns {number} Computed numeric value.
+     */
   getComponent(i, component) { return this.array[i * this.itemSize + component]; }
     /**
-   * Writes one component by index.
-   * @param {number} i - Vertex index.
-   * @param {number} component - Component index.
-   * @param {number} value - Usage or stored value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Writes one component by index.
+     * @param {number} i - Vertex index.
+     * @param {number} component - Component index.
+     * @param {number} value - Usage or stored value.
+     * @returns {this|undefined} Updated instance.
+     */
   setComponent(i, component, value) { this.array[i * this.itemSize + component] = value; return this; }
     /**
-   * Sets the buffer usage hint.
-   * @param {number} value - Usage or stored value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Sets the buffer usage hint.
+     * @param {number} value - Usage or stored value.
+     * @returns {this|undefined} Updated instance.
+     */
   setUsage(value) { this.usage = value; return this; }
     /**
-   * Returns an independent copy.
-   * @returns {BufferAttribute} Created or resolved instance.
-   */
+     * Returns an independent copy.
+     * @returns {BufferAttribute} Created or resolved instance.
+     */
   clone() { return new this.constructor(this.array.slice(), this.itemSize, this.normalized); }
     /**
-   * Copies array data and layout.
-   * @param {BufferAttribute} source - Source attribute.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Copies array data and layout.
+     * @param {BufferAttribute} source - Source attribute.
+     * @returns {this|undefined} Updated instance.
+     */
   copy(source) { this.array.set(source.array); this.itemSize = source.itemSize; this.normalized = source.normalized; return this; }
     /**
-   * Transforms vector items by a matrix.
-   * @param {Matrix4} matrix - Transform matrix.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Transforms vector items by a matrix.
+     * @param {Matrix4} matrix - Transform matrix.
+     * @returns {this|undefined} Updated instance.
+     */
   applyMatrix4(matrix) {
     const v = new Vector3();
     for (let i = 0; i < this.count; i++) { v.fromArray(this.array, i * this.itemSize).applyMatrix4(matrix); v.toArray(this.array, i * this.itemSize); }
     return this;
   }
     /**
-   * Whether the backing data changed.
-   * @type {boolean}
-   */
+     * Whether the backing data changed.
+     * @type {boolean}
+     */
   get needsUpdate() { return false; }
     /**
-   * Marks data changed.
-   * @param {boolean} value - Whether the buffer changed.
-   */
+     * Marks data changed.
+     * @param {boolean} value - Whether the buffer changed.
+     */
   set needsUpdate(value) { if (value) this.version++; }
 }
 /** Vertex attribute stored in a Float32Array. */
 export class Float32BufferAttribute extends BufferAttribute {
     /**
-   * Creates Vertex attribute stored in a Float32Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Vertex attribute stored in a Float32Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Float32Array ? array : new Float32Array(array), itemSize, normalized);
     this.isFloat32BufferAttribute = true;
@@ -171,11 +171,11 @@ export class Float32BufferAttribute extends BufferAttribute {
 /** Vertex attribute stored in a Uint16Array. */
 export class Uint16BufferAttribute extends BufferAttribute {
     /**
-   * Creates Vertex attribute stored in a Uint16Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Vertex attribute stored in a Uint16Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Uint16Array ? array : new Uint16Array(array), itemSize, normalized);
   }
@@ -183,11 +183,11 @@ export class Uint16BufferAttribute extends BufferAttribute {
 /** Vertex attribute stored in a Uint32Array. */
 export class Uint32BufferAttribute extends BufferAttribute {
     /**
-   * Creates Vertex attribute stored in a Uint32Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Vertex attribute stored in a Uint32Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Uint32Array ? array : new Uint32Array(array), itemSize, normalized);
   }
@@ -195,11 +195,11 @@ export class Uint32BufferAttribute extends BufferAttribute {
 /** Vertex attribute stored in a Uint8Array. */
 export class Uint8BufferAttribute extends BufferAttribute {
     /**
-   * Creates Vertex attribute stored in a Uint8Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Vertex attribute stored in a Uint8Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Uint8Array ? array : new Uint8Array(array), itemSize, normalized);
   }
@@ -207,11 +207,11 @@ export class Uint8BufferAttribute extends BufferAttribute {
 /** Vertex attribute stored in an Int16Array. */
 export class Int16BufferAttribute extends BufferAttribute {
     /**
-   * Creates Vertex attribute stored in an Int16Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Vertex attribute stored in an Int16Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Int16Array ? array : new Int16Array(array), itemSize, normalized);
   }
@@ -219,11 +219,11 @@ export class Int16BufferAttribute extends BufferAttribute {
 /** Vertex attribute stored in an Int32Array. */
 export class Int32BufferAttribute extends BufferAttribute {
     /**
-   * Creates Vertex attribute stored in an Int32Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Vertex attribute stored in an Int32Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Int32Array ? array : new Int32Array(array), itemSize, normalized);
   }
@@ -231,11 +231,11 @@ export class Int32BufferAttribute extends BufferAttribute {
 /** Half-precision vertex attribute stored in a Uint16Array. */
 export class Float16BufferAttribute extends BufferAttribute {
     /**
-   * Creates Half-precision vertex attribute stored in a Uint16Array.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates Half-precision vertex attribute stored in a Uint16Array.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(array, itemSize, normalized = false) {
     super(array instanceof Uint16Array ? array : new Uint16Array(array), itemSize, normalized);
     this.isFloat16BufferAttribute = true;
@@ -245,109 +245,109 @@ export class Float16BufferAttribute extends BufferAttribute {
 /** Shared storage for attributes with a common item stride. */
 export class InterleavedBuffer {
     /**
-   * Creates Shared storage for attributes with a common item stride.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} stride - Components stored per item.
-   */
+     * Creates Shared storage for attributes with a common item stride.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} stride - Components stored per item.
+     */
   constructor(array, stride) {
     this.isInterleavedBuffer = true; this.array = array; this.stride = stride;
     this.count = Math.floor(array.length / stride); this.usage = StaticDrawUsage; this.version = 0;
   }
     /**
-   * Whether the backing data changed.
-   * @type {boolean}
-   */
+     * Whether the backing data changed.
+     * @type {boolean}
+     */
   get needsUpdate() { return false; }
     /**
-   * Marks data changed.
-   * @param {boolean} v - Whether the buffer changed.
-   */
+     * Marks data changed.
+     * @param {boolean} v - Whether the buffer changed.
+     */
   set needsUpdate(v) { if (v) this.version++; }
     /**
-   * Sets the buffer usage hint.
-   * @param {number} v - Component value.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Sets the buffer usage hint.
+     * @param {number} v - Component value.
+     * @returns {this|undefined} Updated instance.
+     */
   setUsage(v) { this.usage = v; return this; }
     /**
-   * Returns an independent copy.
-   * @returns {InterleavedBuffer} Created or resolved instance.
-   */
+     * Returns an independent copy.
+     * @returns {InterleavedBuffer} Created or resolved instance.
+     */
   clone() { return new InterleavedBuffer(this.array.slice(), this.stride); }
 }
 /** View of one attribute inside an interleaved buffer. */
 export class InterleavedBufferAttribute {
     /**
-   * Creates View of one attribute inside an interleaved buffer.
-   * @param {InterleavedBuffer} interleavedBuffer - Shared interleaved storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {number} offset - Component offset in the shared buffer.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   */
+     * Creates View of one attribute inside an interleaved buffer.
+     * @param {InterleavedBuffer} interleavedBuffer - Shared interleaved storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {number} offset - Component offset in the shared buffer.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     */
   constructor(interleavedBuffer, itemSize, offset, normalized = false) {
     this.isInterleavedBufferAttribute = true; this.data = interleavedBuffer; this.itemSize = itemSize;
     this.offset = offset; this.normalized = normalized; this.count = interleavedBuffer.count;
   }
     /**
-   * Reads the X component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the X component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getX(i) { return this.data.array[i * this.data.stride + this.offset]; }
     /**
-   * Reads the Y component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the Y component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getY(i) { return this.data.array[i * this.data.stride + this.offset + 1]; }
     /**
-   * Reads the Z component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the Z component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getZ(i) { return this.data.array[i * this.data.stride + this.offset + 2]; }
     /**
-   * Reads the W component.
-   * @param {number} i - Vertex index.
-   * @returns {number} Computed numeric value.
-   */
+     * Reads the W component.
+     * @param {number} i - Vertex index.
+     * @returns {number} Computed numeric value.
+     */
   getW(i) { return this.data.array[i * this.data.stride + this.offset + 3]; }
     /**
-   * Transforms vector items by a matrix.
-   * @param {Matrix4} m - Transform matrix.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Transforms vector items by a matrix.
+     * @param {Matrix4} m - Transform matrix.
+     * @returns {this|undefined} Updated instance.
+     */
   applyMatrix4(m) { const v = new Vector3(); for (let i = 0; i < this.count; i++) { v.set(this.getX(i), this.getY(i), this.getZ(i)).applyMatrix4(m); this.data.array[i * this.data.stride + this.offset] = v.x; this.data.array[i * this.data.stride + this.offset + 1] = v.y; this.data.array[i * this.data.stride + this.offset + 2] = v.z; } return this; }
 }
 /** Per-instance attribute advanced once for each instance. */
 export class InstancedBufferAttribute extends BufferAttribute {
     /**
-   * Creates Per-instance attribute advanced once for each instance.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} itemSize - Number of components per item.
-   * @param {boolean} normalized - Whether integer components represent normalized values.
-   * @param {number} meshPerAttribute - Instances per attribute element.
-   */
+     * Creates Per-instance attribute advanced once for each instance.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} itemSize - Number of components per item.
+     * @param {boolean} normalized - Whether integer components represent normalized values.
+     * @param {number} meshPerAttribute - Instances per attribute element.
+     */
   constructor(array, itemSize, normalized = false, meshPerAttribute = 1) { super(array, itemSize, normalized); this.meshPerAttribute = meshPerAttribute; this.isInstancedBufferAttribute = true; }
     /**
-   * Returns an independent copy.
-   * @returns {InstancedBufferAttribute} Created or resolved instance.
-   */
+     * Returns an independent copy.
+     * @returns {InstancedBufferAttribute} Created or resolved instance.
+     */
   clone() { return new InstancedBufferAttribute(this.array.slice(), this.itemSize, this.normalized, this.meshPerAttribute); }
 }
 /** Interleaved storage with per-instance advancement. */
 export class InstancedInterleavedBuffer extends InterleavedBuffer {
     /**
-   * Creates Interleaved storage with per-instance advancement.
-   * @param {Array|TypedArray} array - Component storage.
-   * @param {number} stride - Components stored per item.
-   * @param {number} meshPerAttribute - Instances per attribute element.
-   */
+     * Creates Interleaved storage with per-instance advancement.
+     * @param {Array|TypedArray} array - Component storage.
+     * @param {number} stride - Components stored per item.
+     * @param {number} meshPerAttribute - Instances per attribute element.
+     */
   constructor(array, stride, meshPerAttribute = 1) { super(array, stride); this.meshPerAttribute = meshPerAttribute; this.isInstancedInterleavedBuffer = true; }
     /**
-   * Returns an independent copy.
-   * @returns {InstancedInterleavedBuffer} Created or resolved instance.
-   */
+     * Returns an independent copy.
+     * @returns {InstancedInterleavedBuffer} Created or resolved instance.
+     */
   clone() { return new InstancedInterleavedBuffer(this.array.slice(), this.stride, this.meshPerAttribute); }
 }
 
@@ -361,35 +361,35 @@ export class BufferGeometry extends EventDispatcher {
     this.userData = {}; this.drawRange = { start: 0, count: Infinity }; this._disposed = false;
   }
     /**
-   * Stores an attribute under a name.
-   * @param {string} name - Attribute or geometry name.
-   * @param {BufferAttribute} attribute - Buffer attribute.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Stores an attribute under a name.
+     * @param {string} name - Attribute or geometry name.
+     * @param {BufferAttribute} attribute - Buffer attribute.
+     * @returns {this|undefined} Updated instance.
+     */
   setAttribute(name, attribute) { this.attributes[name] = attribute; return this; }
     /**
-   * Returns a named attribute.
-   * @param {string} name - Attribute or geometry name.
-   * @returns {BufferAttribute|undefined} Computed value.
-   */
+     * Returns a named attribute.
+     * @param {string} name - Attribute or geometry name.
+     * @returns {BufferAttribute|undefined} Returns the attribute, or undefined when the geometry has none.
+     */
   getAttribute(name) { return this.attributes[name]; }
     /**
-   * Removes a named attribute.
-   * @param {string} name - Attribute or geometry name.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Removes a named attribute.
+     * @param {string} name - Attribute or geometry name.
+     * @returns {this|undefined} Updated instance.
+     */
   deleteAttribute(name) { delete this.attributes[name]; return this; }
     /**
-   * Tests whether an attribute exists.
-   * @param {string} name - Attribute or geometry name.
-   * @returns {boolean} Whether the condition holds.
-   */
+     * Tests whether an attribute exists.
+     * @param {string} name - Attribute or geometry name.
+     * @returns {boolean} Whether the condition holds.
+     */
   hasAttribute(name) { return this.attributes[name] !== undefined; }
     /**
-   * Sets index storage.
-   * @param {BufferAttribute|number[]} index - Index array or attribute.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Sets index storage.
+     * @param {BufferAttribute|number[]} index - Index array or attribute.
+     * @returns {this|undefined} Updated instance.
+     */
   setIndex(index) {
     if (index === null) this.index = null;
     else if (Array.isArray(index)) this.index = index.length > 65535 ? new Uint32BufferAttribute(index, 1) : new Uint16BufferAttribute(index, 1);
@@ -398,29 +398,29 @@ export class BufferGeometry extends EventDispatcher {
     return this;
   }
     /**
-   * Sets the active draw range.
-   * @param {number} start - First draw item.
-   * @param {number} count - Number of items.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Sets the active draw range.
+     * @param {number} start - First draw item.
+     * @param {number} count - Number of items.
+     * @returns {this|undefined} Updated instance.
+     */
   setDrawRange(start, count) { this.drawRange.start = start; this.drawRange.count = count; return this; }
     /**
-   * Adds a material group to the draw range.
-   * @param {number} start - First draw item.
-   * @param {number} count - Number of items.
-   * @param {number} materialIndex - Material slot index.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Adds a material group to the draw range.
+     * @param {number} start - First draw item.
+     * @param {number} count - Number of items.
+     * @param {number} materialIndex - Material slot index.
+     * @returns {this|undefined} Updated instance.
+     */
   addGroup(start, count, materialIndex = 0) { this.groups.push({ start, count, materialIndex }); return this; }
     /**
-   * Removes all material groups.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Removes all material groups.
+     * @returns {this|undefined} Updated instance.
+     */
   clearGroups() { this.groups.length = 0; return this; }
     /**
-   * Computes axis-aligned bounds from vertex positions.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Computes axis-aligned bounds from vertex positions.
+     * @returns {this|undefined} Updated instance.
+     */
   computeBoundingBox() {
     const position = this.attributes.position; if (!position) return;
     const box = new Box3(); const p = new Vector3();
@@ -428,9 +428,9 @@ export class BufferGeometry extends EventDispatcher {
     this.boundingBox = box;
   }
     /**
-   * Computes a bounding sphere from vertex positions.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Computes a bounding sphere from vertex positions.
+     * @returns {this|undefined} Updated instance.
+     */
   computeBoundingSphere() {
     if (!this.boundingBox) this.computeBoundingBox(); if (!this.boundingBox) return;
     const center = this.boundingBox.getCenter(new Vector3()); const position = this.attributes.position;
@@ -438,9 +438,9 @@ export class BufferGeometry extends EventDispatcher {
     this.boundingSphere = new Sphere(center, radius);
   }
     /**
-   * Computes smooth vertex normals from triangle winding.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Computes smooth vertex normals from triangle winding.
+     * @returns {this|undefined} Updated instance.
+     */
   computeVertexNormals() {
     const p = this.attributes.position; if (!p) return;
     const n = new Float32Array(p.count * 3); const index = this.index;
@@ -457,30 +457,30 @@ export class BufferGeometry extends EventDispatcher {
     this.setAttribute('normal', normal); return this;
   }
     /**
-   * Translates every vertex position.
-   * @param {number} x - X component.
-   * @param {number} y - Y component.
-   * @param {number} z - Z component.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Translates every vertex position.
+     * @param {number} x - X component.
+     * @param {number} y - Y component.
+     * @param {number} z - Z component.
+     * @returns {this|undefined} Updated instance.
+     */
   translate(x, y, z) { const p = this.attributes.position; if (p) for (let i = 0; i < p.count; i++) { p.setX(i, p.getX(i) + x); p.setY(i, p.getY(i) + y); p.setZ(i, p.getZ(i) + z); } return this; }
     /**
-   * Scales every vertex position.
-   * @param {number} x - X component.
-   * @param {number} y - Y component.
-   * @param {number} z - Z component.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Scales every vertex position.
+     * @param {number} x - X component.
+     * @param {number} y - Y component.
+     * @param {number} z - Z component.
+     * @returns {this|undefined} Updated instance.
+     */
   scale(x, y, z) { const p = this.attributes.position; if (p) for (let i = 0; i < p.count; i++) { p.setX(i, p.getX(i) * x); p.setY(i, p.getY(i) * y); p.setZ(i, p.getZ(i) * z); } return this; }
     /**
-   * Translates vertex positions so the bounding-box center is at the origin.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Translates vertex positions so the bounding-box center is at the origin.
+     * @returns {this|undefined} Updated instance.
+     */
   center() { if (!this.boundingBox) this.computeBoundingBox(); const c = this.boundingBox?.getCenter(new Vector3()); if (c) this.translate(-c.x, -c.y, -c.z); return this; }
     /**
-   * Returns an independent copy.
-   * @returns {BufferGeometry} Created or resolved instance.
-   */
+     * Returns an independent copy.
+     * @returns {BufferGeometry} Created or resolved instance.
+     */
   clone() {
     const out = new BufferGeometry(); out.name = this.name;
     for (const [name, value] of Object.entries(this.attributes)) out.setAttribute(name, value.isInterleavedBufferAttribute ? value : value.clone());
@@ -495,10 +495,10 @@ export class InstancedBufferGeometry extends BufferGeometry {
   /** Creates Geometry with a configurable instance count. */
   constructor() { super(); this.isInstancedBufferGeometry = true; this.instanceCount = Infinity; }
     /**
-   * Sets the number of rendered instances.
-   * @param {number} count - Number of items.
-   * @returns {this|undefined} Updated instance.
-   */
+     * Sets the number of rendered instances.
+     * @param {number} count - Number of items.
+     * @returns {this|undefined} Updated instance.
+     */
   setInstanceCount(count) { this.instanceCount = count; return this; }
 }
 
@@ -513,12 +513,12 @@ function primitive(position, normal, uv, index) {
 /** Subdivided rectangular plane in the XY plane. */
 export class PlaneGeometry extends BufferGeometry {
     /**
-   * Creates Subdivided rectangular plane in the XY plane.
-   * @param {number} width - Width.
-   * @param {number} height - Height.
-   * @param {number} widthSegments - Width segment count.
-   * @param {number} heightSegments - Height segment count.
-   */
+     * Creates Subdivided rectangular plane in the XY plane.
+     * @param {number} width - Width.
+     * @param {number} height - Height.
+     * @param {number} widthSegments - Width segment count.
+     * @param {number} heightSegments - Height segment count.
+     */
   constructor(width = 1, height = 1, widthSegments = 1, heightSegments = 1) {
     super(); this.type = 'PlaneGeometry'; const p = [], n = [], u = [], ix = [];
     for (let y = 0; y <= heightSegments; y++) for (let x = 0; x <= widthSegments; x++) {
@@ -531,14 +531,14 @@ export class PlaneGeometry extends BufferGeometry {
 /** Subdivided rectangular box. */
 export class BoxGeometry extends BufferGeometry {
     /**
-   * Creates Subdivided rectangular box.
-   * @param {number} width - Width.
-   * @param {number} height - Height.
-   * @param {number} depth - Depth.
-   * @param {number} widthSegments - Width segment count.
-   * @param {number} heightSegments - Height segment count.
-   * @param {number} depthSegments - Depth segment count.
-   */
+     * Creates Subdivided rectangular box.
+     * @param {number} width - Width.
+     * @param {number} height - Height.
+     * @param {number} depth - Depth.
+     * @param {number} widthSegments - Width segment count.
+     * @param {number} heightSegments - Height segment count.
+     * @param {number} depthSegments - Depth segment count.
+     */
   constructor(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1) {
     super(); this.type = 'BoxGeometry';
     const p = [], n = [], u = [], ix = [];
@@ -565,15 +565,15 @@ export class BoxGeometry extends BufferGeometry {
 /** UV sphere with configurable angular ranges. */
 export class SphereGeometry extends BufferGeometry {
     /**
-   * Creates UV sphere with configurable angular ranges.
-   * @param {number} radius - Radius.
-   * @param {number} widthSegments - Width segment count.
-   * @param {number} heightSegments - Height segment count.
-   * @param {number} phiStart - Starting azimuth.
-   * @param {number} phiLength - Azimuth range.
-   * @param {number} thetaStart - Starting polar angle.
-   * @param {number} thetaLength - Polar-angle range.
-   */
+     * Creates UV sphere with configurable angular ranges.
+     * @param {number} radius - Radius.
+     * @param {number} widthSegments - Width segment count.
+     * @param {number} heightSegments - Height segment count.
+     * @param {number} phiStart - Starting azimuth.
+     * @param {number} phiLength - Azimuth range.
+     * @param {number} thetaStart - Starting polar angle.
+     * @param {number} thetaLength - Polar-angle range.
+     */
   constructor(radius = 1, widthSegments = 12, heightSegments = 8, phiStart = 0, phiLength = Math.PI * 2, thetaStart = 0, thetaLength = Math.PI) {
     super(); this.type = 'SphereGeometry'; widthSegments = Math.max(3, Math.floor(widthSegments)); heightSegments = Math.max(2, Math.floor(heightSegments));
     const p = [], n = [], u = [], ix = [];
@@ -589,14 +589,14 @@ export class SphereGeometry extends BufferGeometry {
 /** Cylinder or tapered frustum with optional end caps. */
 export class CylinderGeometry extends BufferGeometry {
     /**
-   * Creates Cylinder or tapered frustum with optional end caps.
-   * @param {number} radiusTop - Radius at the top.
-   * @param {number} radiusBottom - Radius at the bottom.
-   * @param {number} height - Height.
-   * @param {number} radialSegments - Radial segment count.
-   * @param {number} heightSegments - Height segment count.
-   * @param {boolean} openEnded - Whether end caps are omitted.
-   */
+     * Creates Cylinder or tapered frustum with optional end caps.
+     * @param {number} radiusTop - Radius at the top.
+     * @param {number} radiusBottom - Radius at the bottom.
+     * @param {number} height - Height.
+     * @param {number} radialSegments - Radial segment count.
+     * @param {number} heightSegments - Height segment count.
+     * @param {boolean} openEnded - Whether end caps are omitted.
+     */
   constructor(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 8, heightSegments = 1, openEnded = false) {
     super(); this.type = 'CylinderGeometry'; radialSegments = Math.max(3, Math.floor(radialSegments)); heightSegments = Math.max(1, Math.floor(heightSegments));
     const p = [], n = [], u = [], ix = [];
@@ -618,13 +618,13 @@ export class CylinderGeometry extends BufferGeometry {
 /** Cylinder with a point at one end. */
 export class ConeGeometry extends CylinderGeometry {
     /**
-   * Creates Cylinder with a point at one end.
-   * @param {number} radius - Radius.
-   * @param {number} height - Height.
-   * @param {number} radial - Radial segment count.
-   * @param {number} heightSegments - Height segment count.
-   * @param {boolean} open - Whether end caps are omitted.
-   */
+     * Creates Cylinder with a point at one end.
+     * @param {number} radius - Radius.
+     * @param {number} height - Height.
+     * @param {number} radial - Radial segment count.
+     * @param {number} heightSegments - Height segment count.
+     * @param {boolean} open - Whether end caps are omitted.
+     */
   constructor(radius = 1, height = 1, radial = 8, heightSegments = 1, open = false) {
     super(0, radius, height, radial, heightSegments, open);
     this.type = 'ConeGeometry';
@@ -633,12 +633,12 @@ export class ConeGeometry extends CylinderGeometry {
 /** Closed torus with configurable major and minor segments. */
 export class TorusGeometry extends BufferGeometry {
     /**
-   * Creates Closed torus with configurable major and minor segments.
-   * @param {number} radius - Radius.
-   * @param {number} tube - Torus tube radius.
-   * @param {number} radialSegments - Radial segment count.
-   * @param {number} tubularSegments - Torus segment count.
-   */
+     * Creates Closed torus with configurable major and minor segments.
+     * @param {number} radius - Radius.
+     * @param {number} tube - Torus tube radius.
+     * @param {number} radialSegments - Radial segment count.
+     * @param {number} tubularSegments - Torus segment count.
+     */
   constructor(radius = 1, tube = .4, radialSegments = 8, tubularSegments = 12) {
     super(); this.type = 'TorusGeometry'; const p=[],u=[],ix=[];
     for(let j=0;j<=radialSegments;j++)for(let i=0;i<=tubularSegments;i++){const a=i/tubularSegments*Math.PI*2,b=j/radialSegments*Math.PI*2,x=(radius+tube*Math.cos(b))*Math.cos(a),y=(radius+tube*Math.cos(b))*Math.sin(a),z=tube*Math.sin(b);p.push(x,z,y);u.push(i/tubularSegments,j/radialSegments);}

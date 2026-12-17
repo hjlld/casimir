@@ -4,9 +4,9 @@ import { FXAA_SOURCE } from './PostShaders.mjs';
 /** Spatial FXAA post pass with configurable edge, contrast, and subpixel filtering. */
 export class FXAAPass extends PostPassBase {
     /**
-   * Creates an FXAA pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Filtering thresholds and inherited pass options.
-   */
+     * Creates an FXAA pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Filtering thresholds and inherited pass options.
+     */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: options.needsGBuffer === true }, 'FXAAPass', FXAA_SOURCE);
     this.contrastThreshold = Number(options.contrastThreshold ?? 0.12);
@@ -15,10 +15,10 @@ export class FXAAPass extends PostPassBase {
     this.edgeThreshold = Number(options.edgeThreshold ?? 0.25);
   }
     /**
-   * Adds FXAA filtering thresholds.
-   * @param {Uint32Array} constants - Destination constant words.
-   * @returns {Uint32Array} Updated constants.
-   */
+     * Adds FXAA filtering thresholds.
+     * @param {Uint32Array} constants - Destination constant words.
+     * @returns {Uint32Array} Updated constants.
+     */
   pack(constants) {
     constants[16] = constantFloat(this.contrastThreshold);
     constants[17] = constantFloat(this.relativeThreshold);

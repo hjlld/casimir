@@ -23,11 +23,11 @@ function cloneTransform(target, source) {
 /** Builds Three-compatible scenes, materials, skins, and animations from glTF JSON. */
 export class GltfParser {
     /**
-   * Creates a parser.
-   * @param {Record<string, number | string | boolean | null>} json - glTF document.
-   * @param {Uint8Array[]} buffers - Resolved binary buffers.
-   * @param {Record<string, number | string | boolean | null>} [options] - Scene, texture, device, and loader settings.
-   */
+     * Creates a parser.
+     * @param {Record<string, number | string | boolean | null>} json - glTF document.
+     * @param {Uint8Array[]} buffers - Resolved binary buffers.
+     * @param {Record<string, number | string | boolean | null>} [options] - Scene, texture, device, and loader settings.
+     */
   constructor(json, buffers, options = {}) {
     this.json = json;
     this.buffers = buffers;
@@ -38,9 +38,9 @@ export class GltfParser {
   }
 
     /**
-   * Resolves materials, textures, meshes, skins, scenes, and animations.
-   * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed scene, nodes, clips, asset data, and parser reference.
-   */
+     * Resolves materials, textures, meshes, skins, scenes, and animations.
+     * @returns {Promise<Record<string, number | string | boolean | null>>} Parsed scene, nodes, clips, asset data, and parser reference.
+     */
   async parse() {
     const json = this.json;
     const materials = [];

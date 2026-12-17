@@ -116,9 +116,9 @@ function command(op, payload) {
 /** Encodes GPU work into a compact binary command stream. */
 export class BinaryCommandEncoder {
     /**
-   * Creates an encoder whose completed stream is sent to a submit callback.
-   * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} submit - Receives encoded bytes and the active submission flag.
-   */
+     * Creates an encoder whose completed stream is sent to a submit callback.
+     * @param {(value: number | string | boolean | Record<string, number | string | boolean | null> | null) => void} submit - Receives encoded bytes and the active submission flag.
+     */
   constructor(submit) {
     this._submit = submit;
     this._commands = [];
@@ -132,10 +132,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes a compute dispatch.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, descriptor handles, workgroups, and constants.
-   * @returns {this} This encoder.
-   */
+     * Encodes a compute dispatch.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, descriptor handles, workgroups, and constants.
+     * @returns {this} This encoder.
+     */
   dispatchCompute(desc = {}) {
     const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
     const payload = new Writer().u32(handle(desc.pipeline));
@@ -149,10 +149,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Begins a render pass and configures attachments.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Color, depth, stencil, and optional shading-rate state.
-   * @returns {this} This encoder.
-   */
+     * Begins a render pass and configures attachments.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Color, depth, stencil, and optional shading-rate state.
+     * @returns {this} This encoder.
+     */
   beginRenderPass(desc = {}) {
     const colors = desc.colors || desc.colorAttachments || [];
     const payload = new Writer().u32(count(colors.length, 0, 4));
@@ -174,16 +174,16 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Ends the active render pass.
-   * @returns {this} This encoder.
-   */
+     * Ends the active render pass.
+     * @returns {this} This encoder.
+     */
   endRenderPass() { return this._push(OP.END_RENDER_PASS, new Writer()); }
 
     /**
-   * Sets viewport, depth range, and scissor rectangle.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Viewport and scissor bounds.
-   * @returns {this} This encoder.
-   */
+     * Sets viewport, depth range, and scissor rectangle.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Viewport and scissor bounds.
+     * @returns {this} This encoder.
+     */
   setViewportScissor(desc = {}) {
     const x = Number(desc.x ?? 0);
     const y = Number(desc.y ?? 0);
@@ -196,10 +196,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes an indexed draw with vertex, index, constants, and shader resources.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Draw state and resource handles.
-   * @returns {this} This encoder.
-   */
+     * Encodes an indexed draw with vertex, index, constants, and shader resources.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Draw state and resource handles.
+     * @returns {this} This encoder.
+     */
   drawIndexed(desc = {}) {
     const vertices = desc.vertexBuffers || [];
     const vHandles = desc.vertexBufferHandles || vertices.map((entry) => entry?.buffer ?? entry);
@@ -230,10 +230,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes a mesh-shader dispatch.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, thread groups, and constants.
-   * @returns {this} This encoder.
-   */
+     * Encodes a mesh-shader dispatch.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, thread groups, and constants.
+     * @returns {this} This encoder.
+     */
   dispatchMesh(desc = {}) {
     const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
     const payload = new Writer().u32(handle(desc.pipeline))
@@ -243,10 +243,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes compute work for asynchronous queue submission.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, thread groups, and constants.
-   * @returns {this} This encoder.
-   */
+     * Encodes compute work for asynchronous queue submission.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, thread groups, and constants.
+     * @returns {this} This encoder.
+     */
   dispatchAsyncCompute(desc = {}) {
     const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
     const payload = new Writer().u32(handle(desc.pipeline))
@@ -256,10 +256,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes a ray-tracing dispatch.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, output, dimensions, and constants.
-   * @returns {this} This encoder.
-   */
+     * Encodes a ray-tracing dispatch.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, output, dimensions, and constants.
+     * @returns {this} This encoder.
+     */
   dispatchRays(desc = {}) {
     const output = desc.outputTexture ?? desc.output;
     const outputHandle = output?.kind === 'buffer' || output?.isStorageBuffer ? 0 : handle(output);
@@ -270,10 +270,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes an indirect draw or mesh dispatch.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, argument buffer, and count buffer.
-   * @returns {this} This encoder.
-   */
+     * Encodes an indirect draw or mesh dispatch.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Pipeline, argument buffer, and count buffer.
+     * @returns {this} This encoder.
+     */
   executeIndirect(desc = {}) {
     const kind = desc.kind === 'mesh' || desc.kind === 1 ? 1 : 0;
     const payload = new Writer().u32(kind).u32(handle(desc.pipeline))
@@ -285,62 +285,62 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Signals a fence from a queue.
-   * @param {string|number} queue - Queue name or index.
-   * @param {Record<string, number | string | boolean | null>|number} fence - Fence resource or handle.
-   * @param {number} [value=0] - Timeline value.
-   * @returns {this} This encoder.
-   */
+     * Signals a fence from a queue.
+     * @param {string|number} queue - Queue name or index.
+     * @param {Record<string, number | string | boolean | null>|number} fence - Fence resource or handle.
+     * @param {number} [value=0] - Timeline value.
+     * @returns {this} This encoder.
+     */
   queueSignal(queue, fence, value = 0) {
     return this._push(OP.QUEUE_SIGNAL, new Writer()
       .u32(QUEUES[String(queue).toLowerCase()] ?? count(queue)).u32(handle(fence)).u64(value));
   }
 
     /**
-   * Makes a queue wait for a fence value.
-   * @param {string|number} queue - Queue name or index.
-   * @param {Record<string, number | string | boolean | null>|number} fence - Fence resource or handle.
-   * @param {number} [value=0] - Timeline value.
-   * @returns {this} This encoder.
-   */
+     * Makes a queue wait for a fence value.
+     * @param {string|number} queue - Queue name or index.
+     * @param {Record<string, number | string | boolean | null>|number} fence - Fence resource or handle.
+     * @param {number} [value=0] - Timeline value.
+     * @returns {this} This encoder.
+     */
   queueWait(queue, fence, value = 0) {
     return this._push(OP.QUEUE_WAIT, new Writer()
       .u32(QUEUES[String(queue).toLowerCase()] ?? count(queue)).u32(handle(fence)).u64(value));
   }
 
     /**
-   * Acquires a pooled transient texture for a pass.
-   * @param {Record<string, number | string | boolean | null>|number} texture - Texture resource or handle.
-   * @returns {this} This encoder.
-   */
+     * Acquires a pooled transient texture for a pass.
+     * @param {Record<string, number | string | boolean | null>|number} texture - Texture resource or handle.
+     * @returns {this} This encoder.
+     */
   acquireTransientTexture(texture) {
     return this._push(OP.ACQUIRE_TRANSIENT_TEXTURE, new Writer().u32(handle(texture)).u32(0));
   }
 
     /**
-   * Releases a transient texture back to its pool.
-   * @param {Record<string, number | string | boolean | null>|number} texture - Texture resource or handle.
-   * @returns {this} This encoder.
-   */
+     * Releases a transient texture back to its pool.
+     * @param {Record<string, number | string | boolean | null>|number} texture - Texture resource or handle.
+     * @returns {this} This encoder.
+     */
   releaseTransientTexture(texture) {
     return this._push(OP.RELEASE_TRANSIENT_TEXTURE, new Writer().u32(handle(texture)).u32(0));
   }
 
     /**
-   * Adds a named GPU timestamp marker.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Pass identifier, phase, and marker name.
-   * @returns {this} This encoder.
-   */
+     * Adds a named GPU timestamp marker.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Pass identifier, phase, and marker name.
+     * @returns {this} This encoder.
+     */
   timestampMarker(desc = {}) {
     return this._push(OP.TIMESTAMP_MARKER, new Writer().u32(desc.passId).u32(desc.phase === 'end' ? 1 : 0)
       .bytes(fixedBytes(desc.name, 32)));
   }
 
     /**
-   * Encodes creation of a bottom-level acceleration structure.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Geometry buffers, counts, offsets, and flags.
-   * @returns {this} This encoder.
-   */
+     * Encodes creation of a bottom-level acceleration structure.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Geometry buffers, counts, offsets, and flags.
+     * @returns {this} This encoder.
+     */
   createBLAS(desc = {}) {
     return this._push(OP.CREATE_BLAS, new Writer().u32(handle(desc.handle || desc.blas))
       .u32(handle(desc.vertexBuffer)).u32(count(desc.vertexCount)).u32(count(desc.vertexStride, 12))
@@ -349,11 +349,11 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Updates an existing bottom-level acceleration structure.
-   * @param {Record<string, number | string | boolean | null>|number} blas - Acceleration structure or handle.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Replacement geometry data.
-   * @returns {this} This encoder.
-   */
+     * Updates an existing bottom-level acceleration structure.
+     * @param {Record<string, number | string | boolean | null>|number} blas - Acceleration structure or handle.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Replacement geometry data.
+     * @returns {this} This encoder.
+     */
   updateBLAS(blas, desc = {}) {
     const geometryFlags = desc.geometryFlags ??
       (desc.opaque === false ? 1 : 0);
@@ -364,11 +364,11 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Updates top-level instances from bottom-level acceleration structures.
-   * @param {Record<string, number | string | boolean | null>|number} tlas - Top-level structure or handle.
-   * @param {Record<string, number | string | boolean | null>[]} [instances] - Instance transforms and descriptors.
-   * @returns {this} This encoder.
-   */
+     * Updates top-level instances from bottom-level acceleration structures.
+     * @param {Record<string, number | string | boolean | null>|number} tlas - Top-level structure or handle.
+     * @param {Record<string, number | string | boolean | null>[]} [instances] - Instance transforms and descriptors.
+     * @returns {this} This encoder.
+     */
   updateTLAS(tlas, instances = []) {
     const payload = new Writer().u32(handle(tlas)).u32(instances.length).u32(0);
     for (const instance of instances) {
@@ -379,21 +379,21 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Requests a buffer readback.
-   * @param {Record<string, number | string | boolean | null>|number} buffer - Source buffer.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Byte range and request identifier.
-   * @returns {this} This encoder.
-   */
+     * Requests a buffer readback.
+     * @param {Record<string, number | string | boolean | null>|number} buffer - Source buffer.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Byte range and request identifier.
+     * @returns {this} This encoder.
+     */
   readbackBuffer(buffer, desc = {}) {
     return this._push(OP.READBACK_BUFFER, new Writer().u32(handle(buffer)).u32(count(desc.offsetBytes))
       .u32(count(desc.dataBytes)).u32(desc.requestId ?? 0));
   }
 
     /**
-   * Encodes a temporal or vendor denoising pass.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Inputs, outputs, history reset, and camera state.
-   * @returns {this} This encoder.
-   */
+     * Encodes a temporal or vendor denoising pass.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Inputs, outputs, history reset, and camera state.
+     * @returns {this} This encoder.
+     */
   runDenoiserPass(desc = {}) {
     const p = new Writer().u32(DENOISERS[desc.backend || 'temporal'] ?? 0)
       .u32(handle(desc.colorIn)).u32(handle(desc.depth)).u32(handle(desc.mvec))
@@ -409,10 +409,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes ReSTIR direct illumination.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Scene, light, output, camera, and sampling settings.
-   * @returns {this} This encoder.
-   */
+     * Encodes ReSTIR direct illumination.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Scene, light, output, camera, and sampling settings.
+     * @returns {this} This encoder.
+     */
   runRestirDiPass(desc = {}) {
     const p = new Writer().u32(handle(desc.tlas)).u32(handle(desc.lightsBuffer)).u32(handle(desc.colorOut))
       .u32(count(desc.lightCount, 1)).u32((desc.useCanvasDepth ? 1 : 0) | (desc.resetHistory ? 2 : 0) |
@@ -423,10 +423,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes ReSTIR indirect illumination.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Scene, output, camera, and sampling settings.
-   * @returns {this} This encoder.
-   */
+     * Encodes ReSTIR indirect illumination.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Scene, output, camera, and sampling settings.
+     * @returns {this} This encoder.
+     */
   runRestirGiPass(desc = {}) {
     const p = new Writer().u32(handle(desc.tlas)).u32(handle(desc.colorOut))
       .u32((desc.useCanvasDepth ? 1 : 0) | (desc.resetHistory ? 2 : 0) | (desc.splitCompare ? 4 : 0)).u32(0)
@@ -437,11 +437,11 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Composites a source texture with a blend mode.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Source, mode, opacity, and alpha policy.
-   * @returns {this} This encoder.
-   * @throws {TypeError} When the blend mode is unknown.
-   */
+     * Composites a source texture with a blend mode.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Source, mode, opacity, and alpha policy.
+     * @returns {this} This encoder.
+     * @throws {TypeError} When the blend mode is unknown.
+     */
   compositeToCanvas(desc = {}) {
     const base = COMPOSITE_MODES[desc.mode || 'replace'];
     if (base === undefined) throw new TypeError(`Unknown composite mode: ${desc.mode}`);
@@ -451,10 +451,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Encodes preallocation of a pooled transient texture.
-   * @param {Record<string, number | string | boolean | null>} [desc] - Size, format, usage, and lifetime bounds.
-   * @returns {this} This encoder.
-   */
+     * Encodes preallocation of a pooled transient texture.
+     * @param {Record<string, number | string | boolean | null>} [desc] - Size, format, usage, and lifetime bounds.
+     * @returns {this} This encoder.
+     */
   createTransientTexture(desc = {}) {
     return this._push(OP.CREATE_TRANSIENT_TEXTURE, new Writer().u32(handle(desc.handle || desc.texture))
       .u32(count(desc.width)).u32(count(desc.height)).u32(desc.format).u32(desc.usage)
@@ -463,11 +463,11 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Sets the Reflex latency mode.
-   * @param {string|number} mode - Off, on, boost, or numeric mode.
-   * @returns {this} This encoder.
-   * @throws {TypeError} When the mode is invalid.
-   */
+     * Sets the Reflex latency mode.
+     * @param {string|number} mode - Off, on, boost, or numeric mode.
+     * @returns {this} This encoder.
+     * @throws {TypeError} When the mode is invalid.
+     */
   setReflexMode(mode) {
     const numeric = typeof mode === 'string'
       ? Object.freeze({ off: 0, on: 1, boost: 2 })[mode.toLowerCase()]
@@ -479,11 +479,11 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Advances a hardware video texture.
-   * @param {Record<string, number | string | boolean | null>|number} texture - Video texture or handle.
-   * @param {Record<string, number | string | boolean | null>} [options] - Frame index, loop, and playback time.
-   * @returns {this} This encoder.
-   */
+     * Advances a hardware video texture.
+     * @param {Record<string, number | string | boolean | null>|number} texture - Video texture or handle.
+     * @param {Record<string, number | string | boolean | null>} [options] - Frame index, loop, and playback time.
+     * @returns {this} This encoder.
+     */
   stepVideoTexture(texture, options = {}) {
     const loop = options.loop === true ? 1 : 0;
     return this._push(OP.STEP_VIDEO_TEXTURE, new Writer()
@@ -493,9 +493,9 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Closes the encoder and returns all recorded commands.
-   * @returns {Uint8Array} Encoded command bytes.
-   */
+     * Closes the encoder and returns all recorded commands.
+     * @returns {Uint8Array} Encoded command bytes.
+     */
   finish() {
     this._closed = true;
     const length = this._commands.reduce((sum, bytes) => sum + bytes.byteLength, 0);
@@ -506,10 +506,10 @@ export class BinaryCommandEncoder {
   }
 
     /**
-   * Finishes and submits the command stream.
-   * @param {boolean} [active=true] - Whether to mark the submission active.
-   * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Result returned by the submit callback.
-   */
+     * Finishes and submits the command stream.
+     * @param {boolean} [active=true] - Whether to mark the submission active.
+     * @returns {number | string | boolean | Record<string, number | string | boolean | null> | null} Result returned by the submit callback.
+     */
   submit(active = true) {
     const bytes = this.finish();
     return this._submit(bytes, active);

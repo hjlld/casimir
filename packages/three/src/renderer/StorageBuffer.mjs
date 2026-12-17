@@ -13,12 +13,12 @@ function byteView(data) {
 /** Typed storage buffer that can also be exposed as a rendered buffer attribute. */
 export class StorageBuffer {
     /**
-   * Creates a storage buffer.
-   * @param {number|ArrayBuffer|ArrayBufferView} dataOrByteLength - Initial data or capacity in bytes.
-   * @param {Record<string, number | string | boolean | null>} [options] - Device, stride, item size, count, usage, binding, and label.
-   * @throws {TypeError} When initial data is unsupported.
-   * @throws {RangeError} When the byte length is invalid.
-   */
+     * Creates a storage buffer.
+     * @param {number|ArrayBuffer|ArrayBufferView} dataOrByteLength - Initial data or capacity in bytes.
+     * @param {Record<string, number | string | boolean | null>} [options] - Device, stride, item size, count, usage, binding, and label.
+     * @throws {TypeError} When initial data is unsupported.
+     * @throws {RangeError} When the byte length is invalid.
+     */
   constructor(dataOrByteLength, options = {}) {
     this.isStorageBuffer = true;
     this._device = options.device ?? null;
@@ -36,16 +36,16 @@ export class StorageBuffer {
     this.version = 0;
   }
     /**
-   * Native buffer after allocation.
-   * @type {Record<string, number | string | boolean | null>|null}
-   */
+     * Native buffer after allocation.
+     * @type {Record<string, number | string | boolean | null>|null}
+     */
   get buffer() { return this._resource; }
     /**
-   * Allocates and uploads initial data when needed.
-   * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
-   * @returns {Record<string, number | string | boolean | null>} Native buffer resource.
-   * @throws {Error} When disposed, nonnative, or allocation fails.
-   */
+     * Allocates and uploads initial data when needed.
+     * @param {Record<string, number | string | boolean | null>} [device] - Native graphics device.
+     * @returns {Record<string, number | string | boolean | null>} Native buffer resource.
+     * @throws {Error} When disposed, nonnative, or allocation fails.
+     */
   ensure(device = this._device) {
     if (this._disposed) throw new Error('StorageBuffer has been disposed');
     if (!device?.isNative) throw new Error('StorageBuffer requires a native GPU device');
@@ -64,22 +64,22 @@ export class StorageBuffer {
     return this._resource;
   }
     /**
-   * Bindless shader-resource descriptor index.
-   * @type {number}
-   */
+     * Bindless shader-resource descriptor index.
+     * @type {number}
+     */
   get srvIndex() { return this._device?.getDescriptorIndex(this.ensure(), 'srv') ?? 0; }
     /**
-   * Bindless unordered-access descriptor index.
-   * @type {number}
-   */
+     * Bindless unordered-access descriptor index.
+     * @type {number}
+     */
   get uavIndex() { return this._device?.getDescriptorIndex(this.ensure(), 'uav') ?? 0; }
     /**
-   * Uploads bytes into a byte range.
-   * @param {ArrayBuffer|ArrayBufferView|number[]} data - Data to upload.
-   * @param {number} [offsetBytes=0] - Destination byte offset.
-   * @returns {boolean} Whether the write succeeded.
-   * @throws {RangeError} When the range is outside the buffer.
-   */
+     * Uploads bytes into a byte range.
+     * @param {ArrayBuffer|ArrayBufferView|number[]} data - Data to upload.
+     * @param {number} [offsetBytes=0] - Destination byte offset.
+     * @returns {boolean} Whether the write succeeded.
+     * @throws {RangeError} When the range is outside the buffer.
+     */
   write(data, offsetBytes = 0) {
     if (this._disposed) return false;
     const bytes = byteView(data);
@@ -92,12 +92,12 @@ export class StorageBuffer {
     return true;
   }
     /**
-   * Reads a byte range asynchronously.
-   * @param {number} [offsetBytes=0] - Source byte offset.
-   * @param {number} [sizeBytes] - Number of bytes to read.
-   * @returns {Promise<ArrayBufferView>} Readback data.
-   * @throws {RangeError} When the range is outside the buffer.
-   */
+     * Reads a byte range asynchronously.
+     * @param {number} [offsetBytes=0] - Source byte offset.
+     * @param {number} [sizeBytes] - Number of bytes to read.
+     * @returns {Promise<ArrayBufferView>} Readback data.
+     * @throws {RangeError} When the range is outside the buffer.
+     */
   async readbackAsync(offsetBytes = 0, sizeBytes = this.byteLength - offsetBytes) {
     offsetBytes = Math.trunc(Number(offsetBytes) || 0);
     sizeBytes = Math.trunc(Number(sizeBytes) || 0);
@@ -105,13 +105,13 @@ export class StorageBuffer {
     return this._device.readbackBufferAsync(this.ensure(), offsetBytes, sizeBytes);
   }
     /**
-   * Creates a geometry attribute view backed by this storage buffer.
-   * @param {number} [itemSize] - Components per vertex.
-   * @param {number} [byteOffset=0] - First byte offset.
-   * @param {number} [byteStride] - Bytes between vertices.
-   * @returns {Record<string, number | string | boolean | null>} BufferAttribute view.
-   * @throws {RangeError} When the layout is invalid.
-   */
+     * Creates a geometry attribute view backed by this storage buffer.
+     * @param {number} [itemSize] - Components per vertex.
+     * @param {number} [byteOffset=0] - First byte offset.
+     * @param {number} [byteStride] - Bytes between vertices.
+     * @returns {Record<string, number | string | boolean | null>} BufferAttribute view.
+     * @throws {RangeError} When the layout is invalid.
+     */
   asBufferAttribute(itemSize = this.itemSize, byteOffset = 0, byteStride = this.stride) {
     if (!Number.isInteger(itemSize) || itemSize <= 0 || !Number.isInteger(byteStride) || byteStride < itemSize * 4 || byteOffset < 0) {
       throw new RangeError('Invalid StorageBuffer attribute view');
@@ -126,9 +126,9 @@ export class StorageBuffer {
     return attribute;
   }
     /**
-   * Destroys the native buffer.
-   * @returns {boolean} Whether a native resource was destroyed.
-   */
+     * Destroys the native buffer.
+     * @returns {boolean} Whether a native resource was destroyed.
+     */
   dispose() {
     if (this._disposed) return false;
     this._disposed = true;

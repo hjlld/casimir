@@ -37,10 +37,10 @@ export function adapterFeatures(device) {
 /** Base render-graph pass for temporal or vendor image upscalers. */
 export class UpscalerPass {
     /**
-   * Creates an upscaler pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, mode, sharpness, and enabled state.
-   * @param {string} [type='UpscalerPass'] - Pass type name.
-   */
+     * Creates an upscaler pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Identifier, name, mode, sharpness, and enabled state.
+     * @param {string} [type='UpscalerPass'] - Pass type name.
+     */
   constructor(options = {}, type = 'UpscalerPass') {
     this.type = type; this.id = options.id || type; this.name = options.name || this.id;
     this.mode = options.mode || 'quality'; this.sharpness = Number(options.sharpness ?? 0);
@@ -49,21 +49,21 @@ export class UpscalerPass {
     this._resetHistory = true; this._applied = false;
   }
     /**
-   * Resolution scale and mode settings for the selected quality mode.
-   * @type {Record<string, number | string | boolean | null>}
-   */
+     * Resolution scale and mode settings for the selected quality mode.
+     * @type {Record<string, number | string | boolean | null>}
+     */
   get settings() {
     const settings = UPSCALER_MODES[this.mode];
     if (!settings) throw new RangeError(`Unknown ${this.type} mode: ${this.mode}`);
     return settings;
   }
     /**
-   * Registers the pass with a renderer and applies its resolution scale.
-   * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
-   * @returns {this} This pass.
-   * @throws {TypeError} When the renderer is invalid.
-   * @throws {Error} When the required adapter feature is unavailable.
-   */
+     * Registers the pass with a renderer and applies its resolution scale.
+     * @param {Record<string, number | string | boolean | null>} renderer - NativeRenderer instance.
+     * @returns {this} This pass.
+     * @throws {TypeError} When the renderer is invalid.
+     * @throws {Error} When the required adapter feature is unavailable.
+     */
   attach(renderer) {
     if (!renderer?.renderGraph || !renderer.device) throw new TypeError('attach requires a NativeRenderer');
     if (this.renderer && this.renderer !== renderer) this._restore();
@@ -95,11 +95,11 @@ export class UpscalerPass {
     this._applied = false; this._resetHistory = true;
   }
     /**
-   * Enables or disables upscaling and restores resolution when disabled.
-   * @param {boolean} value - Desired enabled state.
-   * @returns {this} This pass.
-   * @throws {Error} When enabling an unsupported upscaler.
-   */
+     * Enables or disables upscaling and restores resolution when disabled.
+     * @param {boolean} value - Desired enabled state.
+     * @returns {this} This pass.
+     * @throws {Error} When enabling an unsupported upscaler.
+     */
   setEnabled(value) {
     const next = value !== false;
     if (next === this.enabled) return this;
@@ -108,9 +108,9 @@ export class UpscalerPass {
     return this;
   }
     /**
-   * Sets temporal jitter before rendering.
-   * @param {Record<string, number | string | boolean | null>} context - Render context containing the active renderer.
-   */
+     * Sets temporal jitter before rendering.
+     * @param {Record<string, number | string | boolean | null>} context - Render context containing the active renderer.
+     */
   beforeRender({ renderer }) {
     if (!this.enabled || !this.isSupported()) return;
     if (renderer !== this.renderer) this.attach(renderer);
@@ -120,29 +120,29 @@ export class UpscalerPass {
     this._frame++;
   }
     /**
-   * Reports whether the adapter supports this upscaler.
-   * @returns {boolean} Whether the upscaler is available.
-   */
+     * Reports whether the adapter supports this upscaler.
+     * @returns {boolean} Whether the upscaler is available.
+     */
   isSupported() { return false; }
     /**
-   * Explains why the upscaler is unavailable.
-   * @returns {string} Unsupported-capability reason.
-   */
+     * Explains why the upscaler is unavailable.
+     * @returns {string} Unsupported-capability reason.
+     */
   unsupportedReason() { return 'adapter capability was not reported'; }
     /**
-   * Validates support before the pass is compiled.
-   * @throws {Error} When the required adapter feature is unavailable.
-   */
+     * Validates support before the pass is compiled.
+     * @throws {Error} When the required adapter feature is unavailable.
+     */
   compile() {
     if (!this.enabled) return;
     if (!this.isSupported()) throw new UnsupportedCapabilityError(this.type, this.unsupportedReason());
   }
     /**
-   * Records guide preparation and temporal upscaling.
-   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-   * @param {Record<string, number | string | boolean | null>} context - Frame targets, camera, history, and graph resources.
-   * @throws {Error} When the required feature is unavailable.
-   */
+     * Records guide preparation and temporal upscaling.
+     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+     * @param {Record<string, number | string | boolean | null>} context - Frame targets, camera, history, and graph resources.
+     * @throws {Error} When the required feature is unavailable.
+     */
   record(encoder, context) {
     if (!this.enabled) return;
     if (!this.renderer || context.renderer !== this.renderer) this.attach(context.renderer);
@@ -167,10 +167,10 @@ export class UpscalerPass {
     state.colorTarget = state.displayTarget;
   }
     /**
-   * Extracts depth, motion, normal, and albedo guides.
-   * @param {Record<string, number | string | boolean | null>} context - Frame context.
-   * @returns {Record<string, number | string | boolean | null>} Guide textures.
-   */
+     * Extracts depth, motion, normal, and albedo guides.
+     * @param {Record<string, number | string | boolean | null>} context - Frame context.
+     * @returns {Record<string, number | string | boolean | null>} Guide textures.
+     */
   guides(context) {
     const g = context.gBuffer || context.renderState?.gBuffer || {};
     return { depth: g.depth, mvec: g.motionVectors, normalRoughness: g.normalRoughness,
@@ -186,11 +186,11 @@ export class UpscalerPass {
     this._registered = false; this.renderer = null;
   }
     /**
-   * Selects a quality mode and reapplies resolution settings.
-   * @param {string} mode - Upscaler quality mode.
-   * @returns {this} This pass.
-   * @throws {RangeError} When the mode is unknown.
-   * @throws {Error} When the selected mode is unsupported.
-   */
+     * Selects a quality mode and reapplies resolution settings.
+     * @param {string} mode - Upscaler quality mode.
+     * @returns {this} This pass.
+     * @throws {RangeError} When the mode is unknown.
+     * @throws {Error} When the selected mode is unsupported.
+     */
   setMode(mode) { this.mode = mode; if (this._applied) { this._restore(); this._apply(); } return this; }
 }

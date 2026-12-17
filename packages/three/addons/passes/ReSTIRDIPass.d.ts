@@ -1,17 +1,12 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource  } from '@casimir-gpu/gpu';
 /**
- * Defines the fields required to configure or inspect re stirdipass options.
+ * Configuration values accepted by re stirdipass.
  */
 
 export interface ReSTIRDIPassOptions {
   /**
-   * The id setting or value used by ReSTIRDIPassOptions.
+   * Stable identifier.
    */
 
   id?: string;
@@ -26,12 +21,12 @@ export interface ReSTIRDIPassOptions {
 
   enabled?: boolean;
   /**
-   * The temporal blend setting or value used by ReSTIRDIPassOptions.
+   * Numeric temporal blend parameter retained by ReSTIRDIPassOptions.
    */
 
   temporalBlend?: number;
   /**
-   * The max distance setting or value used by ReSTIRDIPassOptions.
+   * max distance bound used by ReSTIRDIPassOptions.
    */
 
   maxDistance?: number;
@@ -46,7 +41,7 @@ export interface ReSTIRDIPassOptions {
 
   height?: number;
   /**
-   * The output setting or value used by ReSTIRDIPassOptions.
+   * Output resource or value.
    */
 
   output?: TextureResource;
@@ -62,7 +57,7 @@ export declare class ReSTIRDIPass {
 
   readonly type: 'ReSTIRDIPass';
   /**
-   * The id setting or value used by ReSTIRDIPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -77,34 +72,34 @@ export declare class ReSTIRDIPass {
 
   enabled: boolean;
   /**
-   * The needs gbuffer setting or value used by ReSTIRDIPass.
+   * Structured needs gbuffer value retained by ReSTIRDIPass.
    */
 
   readonly needsGBuffer: true;
   /**
-   * The output resource setting or value used by ReSTIRDIPass.
+   * Native output resource GPU resource used by ReSTIRDIPass.
    */
 
   outputResource: TextureResource | null;
   /**
-   * Creates a ReSTIRDIPass using the supplied configuration.
-   * @param {ReSTIRDIPassOptions} options - Configuration consumed by this operation.
+   * Creates a ReSTIRDIPass; supplied values configure options.
+   * @param {ReSTIRDIPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: ReSTIRDIPassOptions);
   /**
-   * Performs compile for this ReSTIRDIPass.
+   * Compiles the shader and pipeline resources required by ReSTIRDIPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {JsonValue} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Returns the result produced by the operation.
+   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
+   * @returns {Promise<this>} Resolves with the this result.
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Performs record for this ReSTIRDIPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
-   * @returns {this} Returns this ReSTIRDIPass for method chaining.
+   * Records the record command through ReSTIRDIPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  record(encoder: BinaryCommandEncoder, context?: Record<string, JsonValue>): this;
+  record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;
   /**
    * Releases native resources held by this ReSTIRDIPass.
    * @returns {void} Completes without returning a value.

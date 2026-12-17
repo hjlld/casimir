@@ -1,10 +1,5 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
 import type { BinaryCommandEncoder, NativeGpuDevice } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 /**
  * Motion-blur post pass using camera-relative motion vectors and depth.
  */
@@ -16,7 +11,7 @@ export class MotionBlurPass {
 
   readonly type: 'MotionBlurPass';
   /**
-   * The id setting or value used by MotionBlurPass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -31,51 +26,51 @@ export class MotionBlurPass {
 
   enabled: boolean;
   /**
-   * The needs gbuffer setting or value used by MotionBlurPass.
+   * Structured needs gbuffer value retained by MotionBlurPass.
    */
 
   readonly needsGBuffer: true;
   /**
-   * The velocity scale setting or value used by MotionBlurPass.
+   * Numeric velocity scale parameter retained by MotionBlurPass.
    */
 
   velocityScale: number;
   /**
-   * The sample count setting or value used by MotionBlurPass.
+   * Number of sample values represented by MotionBlurPass.
    */
 
   sampleCount: number;
   /**
-   * The max velocity setting or value used by MotionBlurPass.
+   * max velocity bound used by MotionBlurPass.
    */
 
   maxVelocity: number;
   /**
-   * Creates a MotionBlurPass using the supplied configuration.
-   * @param {{ id?: string; name?: string; enabled?: boolean; velocityScale?: number; sampleCount?: number; maxVelocity?: number }} options - Configuration consumed by this operation.
+   * Creates a MotionBlurPass; supplied values configure options.
+   * @param {{ id?: string; name?: string; enabled?: boolean; velocityScale?: number; sampleCount?: number; maxVelocity?: number }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean;
     velocityScale?: number; sampleCount?: number; maxVelocity?: number });
   /**
-   * Performs attach for this MotionBlurPass.
+   * Invokes the attach operation on MotionBlurPass.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {this} Returns this MotionBlurPass for method chaining.
+   * @returns {this} Returns this instance for method chaining.
    */
   attach(renderer: NativeRenderer): this;
   /**
-   * Performs compile for this MotionBlurPass.
+   * Compiles the shader and pipeline resources required by MotionBlurPass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @param {NativeRenderer} [renderer] - Casimir renderer associated with the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<void>;
   /**
-   * Performs record for this MotionBlurPass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
+   * Records the record command through MotionBlurPass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} context - Structured context value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
-  record(encoder: BinaryCommandEncoder, context: Record<string, JsonValue>): void;
+  record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
   /**
    * Sets the enabled represented by this MotionBlurPass.
    * @param {boolean} enabled - Whether the feature is active.

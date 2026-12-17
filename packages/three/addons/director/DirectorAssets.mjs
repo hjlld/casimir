@@ -72,12 +72,12 @@ export class DirectorAssets {
   }
 
     /**
-   * Registers a custom asset descriptor.
-   * @param {Record<string, number | string | boolean | null>} input - Unique identifier, kind, geometry, bounds, and material settings.
-   * @returns {Record<string, number | string | boolean | null>} Frozen asset descriptor.
-   * @throws {TypeError} When input is not an object.
-   * @throws {Error} When the identifier is missing or duplicated.
-   */
+     * Registers a custom asset descriptor.
+     * @param {Record<string, number | string | boolean | null>} input - Unique identifier, kind, geometry, bounds, and material settings.
+     * @returns {Record<string, number | string | boolean | null>} Frozen asset descriptor.
+     * @throws {TypeError} When input is not an object.
+     * @throws {Error} When the identifier is missing or duplicated.
+     */
   registerAsset(input) {
     if (!input || typeof input !== 'object') throw new TypeError('asset must be an object');
     const id = String(input.id ?? input.name ?? '').trim();
@@ -93,23 +93,23 @@ export class DirectorAssets {
   }
 
     /**
-   * Lists registered assets.
-   * @returns {Record<string, number | string | boolean | null>[]} Asset descriptor copies.
-   */
+     * Lists registered assets.
+     * @returns {Record<string, number | string | boolean | null>[]} Asset descriptor copies.
+     */
   listAssets() { return Array.from(this._assets.values(), (asset) => ({ ...asset, bounds: [...asset.bounds] })); }
     /**
-   * Finds a registered asset.
-   * @param {string} id - Asset identifier.
-   * @returns {Record<string, number | string | boolean | null>|null} Asset descriptor or null.
-   */
+     * Finds a registered asset.
+     * @param {string} id - Asset identifier.
+     * @returns {Record<string, number | string | boolean | null>|null} Asset descriptor or null.
+     */
   getAsset(id) { return this._assets.get(String(id)) ?? null; }
     /**
-   * Instantiates a registered asset.
-   * @param {string} id - Asset identifier.
-   * @param {Record<string, number | string | boolean | null>} [options] - Instance overrides.
-   * @returns {Record<string, number | string | boolean | null>} Generated scene object.
-   * @throws {RangeError} When the asset is unknown.
-   */
+     * Instantiates a registered asset.
+     * @param {string} id - Asset identifier.
+     * @param {Record<string, number | string | boolean | null>} [options] - Instance overrides.
+     * @returns {Record<string, number | string | boolean | null>} Generated scene object.
+     * @throws {RangeError} When the asset is unknown.
+     */
   create(id, options) { const asset = this._assets.get(String(id)); if (!asset) throw new RangeError(`Unknown asset: ${id}`); return createProceduralAsset(asset, options); }
 }
 

@@ -18,9 +18,9 @@ function formatElapsed(milliseconds) {
  */
 export class OfflineExportUi {
     /**
-   * Creates the progress UI.
-   * @param {Record<string, number | string | boolean | null>} [options] - Title, overlay, and animation-frame suppression settings.
-   */
+     * Creates the progress UI.
+     * @param {Record<string, number | string | boolean | null>} [options] - Title, overlay, and animation-frame suppression settings.
+     */
   constructor(options = {}) {
     this.title = String(options.title || DEFAULT_TITLE);
     this.showOverlay = options.showOverlay !== false &&
@@ -36,9 +36,9 @@ export class OfflineExportUi {
   }
 
     /**
-   * Opens the progress overlay and pauses page animation callbacks.
-   * @param {string} [message='Preparing'] - Initial status.
-   */
+     * Opens the progress overlay and pauses page animation callbacks.
+     * @param {string} [message='Preparing'] - Initial status.
+     */
   open(message = 'Preparing') {
     this._installRafGuard();
     if (!this.showOverlay || this._overlay) return;
@@ -79,9 +79,9 @@ export class OfflineExportUi {
   }
 
     /**
-   * Updates status, progress, and elapsed time.
-   * @param {OfflineExportUiUpdate} [options] - Status and progress values.
-   */
+     * Updates status, progress, and elapsed time.
+     * @param {OfflineExportUiUpdate} [options] - Status and progress values.
+     */
   update(options = {}) {
     const { message, current = 0, total = 0, indeterminate = false,
       elapsedMs = 0 } = options;

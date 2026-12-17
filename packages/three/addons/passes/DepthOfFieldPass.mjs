@@ -4,9 +4,9 @@ import { DOF_SOURCE } from './PostShaders.mjs';
 /** Depth-of-field post pass with camera focus distance, focal length, aperture, and blur limits. */
 export class DepthOfFieldPass extends PostPassBase {
     /**
-   * Creates a depth-of-field pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Focus, lens, and blur settings.
-   */
+     * Creates a depth-of-field pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Focus, lens, and blur settings.
+     */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'DepthOfFieldPass', DOF_SOURCE);
     this.focusDistance = Number(options.focusDistance ?? 10);
@@ -15,12 +15,12 @@ export class DepthOfFieldPass extends PostPassBase {
     this.maxBlur = Number(options.maxBlur ?? 12);
   }
     /**
-   * Adds depth and camera lens constants.
-   * @param {Uint32Array} constants - Destination constant words.
-   * @param {Record<string, number | string | boolean | null>} context - Frame context containing depth and camera data.
-   * @returns {Uint32Array} Updated constants.
-   * @throws {Error} When depth is missing.
-   */
+     * Adds depth and camera lens constants.
+     * @param {Uint32Array} constants - Destination constant words.
+     * @param {Record<string, number | string | boolean | null>} context - Frame context containing depth and camera data.
+     * @returns {Uint32Array} Updated constants.
+     * @throws {Error} When depth is missing.
+     */
   pack(constants, context) {
     const g = context.gBuffer || context.renderState?.gBuffer;
     if (!g?.depth?.handle) throw new Error('DepthOfFieldPass requires gBuffer.depth');

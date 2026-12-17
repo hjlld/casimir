@@ -1,70 +1,70 @@
 /**
- * Names the vec3 values used by the Casimir SDK.
+ * Type used for vec3 values in the Casimir SDK.
  */
 
 export type Vec3 = readonly [number, number, number] | Float32Array;
 /**
- * Names the quat values used by the Casimir SDK.
+ * Type used for quat values in the Casimir SDK.
  */
 
 export type Quat = readonly [number, number, number, number] | Float32Array;
 /**
- * Names the world id values used by the Casimir SDK.
+ * Type used for world ID values in the Casimir SDK.
  */
 
 export type WorldId = number;
 /**
- * Names the shape id values used by the Casimir SDK.
+ * Type used for shape ID values in the Casimir SDK.
  */
 
 export type ShapeId = number;
 /**
- * Names the body id values used by the Casimir SDK.
+ * Type used for body ID values in the Casimir SDK.
  */
 
 export type BodyId = number;
 /**
- * Names the constraint id values used by the Casimir SDK.
+ * Type used for constraint ID values in the Casimir SDK.
  */
 
 export type ConstraintId = number;
 /**
- * Names the character id values used by the Casimir SDK.
+ * Type used for character ID values in the Casimir SDK.
  */
 
 export type CharacterId = number;
 /**
- * Names the handle id values used by the Casimir SDK.
+ * Type used for handle ID values in the Casimir SDK.
  */
 
 export type HandleId<T> = T | { readonly id: T | 0 };
 
 /**
- * Constants or factory values exported as MotionType.
+ * Named numeric values exposed as MotionType.
  */
 
 export const MotionType: Readonly<{ STATIC: 0; KINEMATIC: 1; DYNAMIC: 2 }>;
 /**
- * Constants or factory values exported as ShapeType.
+ * Named numeric values exposed as ShapeType.
  */
 
 export const ShapeType: Readonly<{
   BOX: 0; SPHERE: 1; CAPSULE: 2; CONVEX_HULL: 3; STATIC_MESH: 4;
 }>;
 /**
- * Constants or factory values exported as ConstraintType.
+ * Named numeric values exposed as ConstraintType.
  */
 
 export const ConstraintType: Readonly<{
   FIXED: 0; HINGE: 1; POINT: 2; DISTANCE: 3; SIX_DOF: 4;
 }>;
 /**
- * Constants or factory values exported as ContactEventType.
+ * Named numeric values exposed as ContactEventType.
  */
 
 export const ContactEventType: Readonly<{ ADDED: 1; PERSISTED: 2; REMOVED: 3 }>;
 /**
- * Constants or factory values exported as GroundState.
+ * Named numeric values exposed as GroundState.
  */
 
 export const GroundState: Readonly<{
@@ -72,63 +72,63 @@ export const GroundState: Readonly<{
 }>;
 
 /**
- * Defines the fields required to configure or inspect physics capabilities.
+ * Describes physics capabilities data exchanged with the Casimir SDK.
  */
 
 export interface PhysicsCapabilities {
   /**
-   * The struct size setting or value used by PhysicsCapabilities.
+   * Numeric struct size parameter retained by PhysicsCapabilities.
    */
 
   readonly structSize: number;
   /**
-   * The abi version setting or value used by PhysicsCapabilities.
+   * Numeric abi version parameter retained by PhysicsCapabilities.
    */
 
   readonly abiVersion: number;
   /**
-   * The jolt version setting or value used by PhysicsCapabilities.
+   * Text identifying jolt version for PhysicsCapabilities.
    */
 
   readonly joltVersion: string;
   /**
-   * The deterministic setting or value used by PhysicsCapabilities.
+   * deterministic bound used by PhysicsCapabilities.
    */
 
   readonly deterministic: boolean;
   /**
-   * The avx2 setting or value used by PhysicsCapabilities.
+   * Whether avx2 is enabled for PhysicsCapabilities.
    */
 
   readonly avx2: boolean;
   /**
-   * The max threads setting or value used by PhysicsCapabilities.
+   * max threads bound used by PhysicsCapabilities.
    */
 
   readonly maxThreads: number;
   /**
-   * The supported shapes setting or value used by PhysicsCapabilities.
+   * Numeric supported shapes parameter retained by PhysicsCapabilities.
    */
 
   readonly supportedShapes: number;
 }
 /**
- * Defines the fields required to configure or inspect world options.
+ * Configuration values accepted by world.
  */
 
 export interface WorldOptions {
   /**
-   * The max bodies setting or value used by WorldOptions.
+   * max bodies bound used by WorldOptions.
    */
 
   maxBodies?: number;
   /**
-   * The max body pairs setting or value used by WorldOptions.
+   * max body pairs bound used by WorldOptions.
    */
 
   maxBodyPairs?: number;
   /**
-   * The max contact constraints setting or value used by WorldOptions.
+   * max contact constraints bound used by WorldOptions.
    */
 
   maxContactConstraints?: number;
@@ -138,22 +138,22 @@ export interface WorldOptions {
 
   tempAllocatorBytes?: number;
   /**
-   * The max threads setting or value used by WorldOptions.
+   * max threads bound used by WorldOptions.
    */
 
   maxThreads?: number;
   /**
-   * The gravity setting or value used by WorldOptions.
+   * Structured gravity value retained by WorldOptions.
    */
 
   gravity?: Vec3;
   /**
-   * The max rays setting or value used by WorldOptions.
+   * max rays bound used by WorldOptions.
    */
 
   maxRays?: number;
   /**
-   * The max contact events setting or value used by WorldOptions.
+   * max contact events bound used by WorldOptions.
    */
 
   maxContactEvents?: number;
@@ -164,7 +164,7 @@ interface BodyCommon {
   restitution?: number; linearDamping?: number; angularDamping?: number; isSensor?: boolean;
 }
 /**
- * Names the shape descriptor values used by the Casimir SDK.
+ * Type used for shape descriptor values in the Casimir SDK.
  */
 
 export type ShapeDescriptor =
@@ -174,14 +174,14 @@ export type ShapeDescriptor =
   | { shapeType: 'convex_hull'; vertices: Float32Array }
   | { shapeType: 'static_mesh'; vertices: Float32Array; indices: Uint32Array };
 /**
- * Names the body descriptor values used by the Casimir SDK.
+ * Type used for body descriptor values in the Casimir SDK.
  */
 
 export type BodyDescriptor =
   | (BodyCommon & { shapeId: HandleId<ShapeId>; shapeType?: never })
   | (BodyCommon & ShapeDescriptor);
 /**
- * Names the shape cast descriptor values used by the Casimir SDK.
+ * Type used for shape cast descriptor values in the Casimir SDK.
  */
 
 export type ShapeCastDescriptor =
@@ -190,7 +190,7 @@ export type ShapeCastDescriptor =
   | { shapeType: 'capsule'; position: Vec3; rotation?: Quat; direction: Vec3; radius: number; halfHeight: number }
   | { shapeId: HandleId<ShapeId>; shapeType?: never; position: Vec3; rotation?: Quat; direction: Vec3 };
 /**
- * Defines the fields required to configure or inspect constraint descriptor.
+ * Describes the constraint values consumed by the native API.
  */
 
 export interface ConstraintDescriptor {
@@ -200,78 +200,78 @@ export interface ConstraintDescriptor {
 
   type: 0 | 1 | 2 | 3 | 4;
   /**
-   * The body a setting or value used by ConstraintDescriptor.
+   * Selection for body a accepted by ConstraintDescriptor.
    */
 
   bodyA?: HandleId<BodyId> | 0;
   /**
-   * The body b setting or value used by ConstraintDescriptor.
+   * Structured body b value retained by ConstraintDescriptor.
    */
 
   bodyB: HandleId<BodyId>;
   /**
-   * The point a setting or value used by ConstraintDescriptor.
+   * Structured point a value retained by ConstraintDescriptor.
    */
 
   pointA: Vec3;
   /**
-   * The point b setting or value used by ConstraintDescriptor.
+   * Structured point b value retained by ConstraintDescriptor.
    */
 
   pointB: Vec3;
   /**
-   * The axis setting or value used by ConstraintDescriptor.
+   * Structured axis value retained by ConstraintDescriptor.
    */
 
   axis?: Vec3;
   /**
-   * The secondary axis setting or value used by ConstraintDescriptor.
+   * Structured secondary axis value retained by ConstraintDescriptor.
    */
 
   secondaryAxis?: Vec3;
   /**
-   * The limit min setting or value used by ConstraintDescriptor.
+   * limit min bound used by ConstraintDescriptor.
    */
 
   limitMin?: number;
   /**
-   * The limit max setting or value used by ConstraintDescriptor.
+   * limit max bound used by ConstraintDescriptor.
    */
 
   limitMax?: number;
   /**
-   * The target velocity setting or value used by ConstraintDescriptor.
+   * Numeric target velocity parameter retained by ConstraintDescriptor.
    */
 
   targetVelocity?: number;
   /**
-   * The max force setting or value used by ConstraintDescriptor.
+   * max force bound used by ConstraintDescriptor.
    */
 
   maxForce?: number;
   /**
-   * The enable limits setting or value used by ConstraintDescriptor.
+   * Whether enable limits is enabled for ConstraintDescriptor.
    */
 
   enableLimits?: boolean;
   /**
-   * The enable motor setting or value used by ConstraintDescriptor.
+   * Whether enable motor is enabled for ConstraintDescriptor.
    */
 
   enableMotor?: boolean;
 }
 /**
- * Defines the fields required to configure or inspect character descriptor.
+ * Describes the character values consumed by the native API.
  */
 
 export interface CharacterDescriptor {
   /**
-   * The radius setting or value used by CharacterDescriptor.
+   * Radius in scene units.
    */
 
   radius: number;
   /**
-   * The half height setting or value used by CharacterDescriptor.
+   * Numeric half height parameter retained by CharacterDescriptor.
    */
 
   halfHeight: number;
@@ -281,28 +281,28 @@ export interface CharacterDescriptor {
 
   position: Vec3;
   /**
-   * The max slope angle deg setting or value used by CharacterDescriptor.
+   * max slope angle deg bound used by CharacterDescriptor.
    */
 
   maxSlopeAngleDeg?: number;
   /**
-   * The mass setting or value used by CharacterDescriptor.
+   * Numeric mass parameter retained by CharacterDescriptor.
    */
 
   mass?: number;
   /**
-   * The max strength setting or value used by CharacterDescriptor.
+   * max strength bound used by CharacterDescriptor.
    */
 
   maxStrength?: number;
   /**
-   * The step up height setting or value used by CharacterDescriptor.
+   * Numeric step up height parameter retained by CharacterDescriptor.
    */
 
   stepUpHeight?: number;
 }
 /**
- * Defines the fields required to configure or inspect character state.
+ * Reports character state values returned by the operation.
  */
 
 export interface CharacterState {
@@ -312,59 +312,59 @@ export interface CharacterState {
 
   readonly position: readonly [number, number, number];
   /**
-   * The velocity setting or value used by CharacterState.
+   * Numeric velocity parameter retained by CharacterState.
    */
 
   readonly velocity: readonly [number, number, number];
   /**
-   * The ground normal setting or value used by CharacterState.
+   * Numeric ground normal parameter retained by CharacterState.
    */
 
   readonly groundNormal: readonly [number, number, number];
   /**
-   * The ground state setting or value used by CharacterState.
+   * Selection for ground state accepted by CharacterState.
    */
 
   readonly groundState: 0 | 1 | 2 | 3;
   /**
-   * The ground body id setting or value used by CharacterState.
+   * Selection for ground body ID accepted by CharacterState.
    */
 
   readonly groundBodyId: BodyId | 0;
 }
 /**
- * Defines the fields required to configure or inspect shape cast hit.
+ * Describes shape cast hit data exchanged with the Casimir SDK.
  */
 
 export interface ShapeCastHit {
   /**
-   * The hit setting or value used by ShapeCastHit.
+   * Whether hit is enabled for ShapeCastHit.
    */
 
   readonly hit: boolean;
   /**
-   * The body id setting or value used by ShapeCastHit.
+   * Selection for body ID accepted by ShapeCastHit.
    */
 
   readonly bodyId: BodyId | 0;
   /**
-   * The fraction setting or value used by ShapeCastHit.
+   * Numeric fraction parameter retained by ShapeCastHit.
    */
 
   readonly fraction: number;
   /**
-   * The point setting or value used by ShapeCastHit.
+   * Numeric point parameter retained by ShapeCastHit.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * The normal setting or value used by ShapeCastHit.
+   * Numeric normal parameter retained by ShapeCastHit.
    */
 
   readonly normal: readonly [number, number, number];
 }
 /**
- * Defines the fields required to configure or inspect contact event.
+ * Describes contact event data exchanged with the Casimir SDK.
  */
 
 export interface ContactEvent {
@@ -374,84 +374,84 @@ export interface ContactEvent {
 
   readonly type: 1 | 2 | 3;
   /**
-   * The body a setting or value used by ContactEvent.
+   * Structured body a value retained by ContactEvent.
    */
 
   readonly bodyA: BodyId;
   /**
-   * The body b setting or value used by ContactEvent.
+   * Structured body b value retained by ContactEvent.
    */
 
   readonly bodyB: BodyId;
   /**
-   * The point setting or value used by ContactEvent.
+   * Numeric point parameter retained by ContactEvent.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * The normal setting or value used by ContactEvent.
+   * Numeric normal parameter retained by ContactEvent.
    */
 
   readonly normal: readonly [number, number, number];
   /**
-   * The impulse setting or value used by ContactEvent.
+   * Numeric impulse parameter retained by ContactEvent.
    */
 
   readonly impulse: number;
 }
 /**
- * Defines the fields required to configure or inspect step stats.
+ * Reports step stats values returned by the operation.
  */
 
 export interface StepStats {
   /**
-   * The active count setting or value used by StepStats.
+   * Number of active values represented by StepStats.
    */
 
   readonly activeCount: number;
   /**
-   * The total bodies setting or value used by StepStats.
+   * Numeric total bodies parameter retained by StepStats.
    */
 
   readonly totalBodies: number;
   /**
-   * The step ms setting or value used by StepStats.
+   * step time in milliseconds.
    */
 
   readonly stepMs: number;
   /**
-   * The error seq setting or value used by StepStats.
+   * Numeric error seq parameter retained by StepStats.
    */
 
   readonly errorSeq: number;
 }
 /**
- * Defines the fields required to configure or inspect raycast scratch.
+ * Describes raycast scratch data exchanged with the Casimir SDK.
  */
 
 export interface RaycastScratch {
   /**
-   * The origins setting or value used by RaycastScratch.
+   * Structured origins value retained by RaycastScratch.
    */
 
   readonly origins: Float32Array;
   /**
-   * The directions setting or value used by RaycastScratch.
+   * Structured directions value retained by RaycastScratch.
    */
 
   readonly directions: Float32Array;
   /**
-   * The max distances setting or value used by RaycastScratch.
+   * max distances bound used by RaycastScratch.
    */
 
   readonly maxDistances: Float32Array;
   /**
-   * The body ids setting or value used by RaycastScratch.
+   * Structured body IDS value retained by RaycastScratch.
    */
 
   readonly bodyIds: Uint32Array;
   /**
-   * The hits setting or value used by RaycastScratch.
+   * Structured hits value retained by RaycastScratch.
    */
 
   readonly hits: Float32Array;
@@ -463,12 +463,12 @@ export interface RaycastScratch {
 
 export class ShapeHandle {
   /**
-   * The id setting or value used by ShapeHandle.
+   * Stable identifier.
    */
 
   readonly id: ShapeId | 0;
   /**
-   * The destroyed setting or value used by ShapeHandle.
+   * Whether destroyed is enabled for ShapeHandle.
    */
 
   readonly destroyed: boolean;
@@ -484,12 +484,12 @@ export class ShapeHandle {
 
 export class BodyHandle {
   /**
-   * The id setting or value used by BodyHandle.
+   * Stable identifier.
    */
 
   readonly id: BodyId | 0;
   /**
-   * The destroyed setting or value used by BodyHandle.
+   * Whether destroyed is enabled for BodyHandle.
    */
 
   readonly destroyed: boolean;
@@ -505,12 +505,12 @@ export class BodyHandle {
 
 export class ConstraintHandle {
   /**
-   * The id setting or value used by ConstraintHandle.
+   * Stable identifier.
    */
 
   readonly id: ConstraintId | 0;
   /**
-   * The destroyed setting or value used by ConstraintHandle.
+   * Whether destroyed is enabled for ConstraintHandle.
    */
 
   readonly destroyed: boolean;
@@ -526,12 +526,12 @@ export class ConstraintHandle {
 
 export class CharacterHandle {
   /**
-   * The id setting or value used by CharacterHandle.
+   * Stable identifier.
    */
 
   readonly id: CharacterId | 0;
   /**
-   * The destroyed setting or value used by CharacterHandle.
+   * Whether destroyed is enabled for CharacterHandle.
    */
 
   readonly destroyed: boolean;
@@ -548,7 +548,7 @@ export class CharacterHandle {
 
 export class JoltWorld {
   /**
-   * The id setting or value used by JoltWorld.
+   * Stable identifier.
    */
 
   readonly id: WorldId | 0;
@@ -558,176 +558,176 @@ export class JoltWorld {
 
   readonly isNative: boolean;
   /**
-   * The destroyed setting or value used by JoltWorld.
+   * Whether destroyed is enabled for JoltWorld.
    */
 
   readonly destroyed: boolean;
   /**
-   * The max rays setting or value used by JoltWorld.
+   * max rays bound used by JoltWorld.
    */
 
   readonly maxRays: number;
   /**
-   * The max contact events setting or value used by JoltWorld.
+   * max contact events bound used by JoltWorld.
    */
 
   readonly maxContactEvents: number;
   /**
-   * The raycast scratch setting or value used by JoltWorld.
+   * Structured raycast scratch value retained by JoltWorld.
    */
 
   readonly raycastScratch: RaycastScratch;
   /**
-   * The last contact count setting or value used by JoltWorld.
+   * Number of last contact values represented by JoltWorld.
    */
 
   readonly lastContactCount: number;
   /**
-   * The last contact dropped count setting or value used by JoltWorld.
+   * Number of last contact dropped values represented by JoltWorld.
    */
 
   readonly lastContactDroppedCount: number;
   /**
-   * The last step stats setting or value used by JoltWorld.
+   * Structured last step stats value retained by JoltWorld.
    */
 
   readonly lastStepStats: StepStats;
   /**
-   * Performs create shape for this JoltWorld.
-   * @param {ShapeDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {ShapeHandle} Returns the result produced by the operation.
+   * Creates a shape for JoltWorld.
+   * @param {ShapeDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {ShapeHandle} Returns the ShapeHandle value produced by the member.
    */
   createShape(descriptor: ShapeDescriptor): ShapeHandle;
   /**
    * Releases native resources held by this JoltWorld.
-   * @param {HandleId<ShapeId>} shape - Input value consumed by this operation.
+   * @param {HandleId<ShapeId>} shape - Structured shape value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
   destroyShape(shape: HandleId<ShapeId>): void;
   /**
-   * Performs create body for this JoltWorld.
-   * @param {BodyDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {BodyHandle} Returns the result produced by the operation.
+   * Creates a body for JoltWorld.
+   * @param {BodyDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {BodyHandle} Returns the BodyHandle value produced by the member.
    */
   createBody(descriptor: BodyDescriptor): BodyHandle;
   /**
    * Removes the identified item from this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input value consumed by this operation.
+   * @param {HandleId<BodyId>} body - Structured body value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
   removeBody(body: HandleId<BodyId>): void;
   /**
    * Sets the body transform represented by this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input value consumed by this operation.
+   * @param {HandleId<BodyId>} body - Structured body value retained by this operation.
    * @param {Vec3} position - Position vector in the coordinate space documented by the owner.
    * @param {Quat} rotation - Rotation represented in the convention documented by the owner.
-   * @param {boolean} activate - Input value consumed by this operation.
+   * @param {boolean} [activate] - Whether activate is enabled for this operation.
    * @returns {void} Completes without returning a value.
    */
   setBodyTransform(body: HandleId<BodyId>, position: Vec3, rotation: Quat, activate?: boolean): void;
   /**
    * Sets the body velocity represented by this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input value consumed by this operation.
-   * @param {Vec3} linearVelocity - Input value consumed by this operation.
-   * @param {Vec3} angularVelocity - Input value consumed by this operation.
+   * @param {HandleId<BodyId>} body - Structured body value retained by this operation.
+   * @param {Vec3} linearVelocity - Structured linear velocity value retained by this operation.
+   * @param {Vec3} angularVelocity - Structured angular velocity value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
   setBodyVelocity(body: HandleId<BodyId>, linearVelocity: Vec3, angularVelocity: Vec3): void;
   /**
-   * Performs apply impulse for this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input value consumed by this operation.
-   * @param {Vec3} impulse - Input value consumed by this operation.
-   * @param {Vec3 | null} worldPoint - Input value consumed by this operation.
+   * Applies impulse to the values held by JoltWorld.
+   * @param {HandleId<BodyId>} body - Structured body value retained by this operation.
+   * @param {Vec3} impulse - Structured impulse value retained by this operation.
+   * @param {Vec3 | null} [worldPoint] - Selection for world point accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   applyImpulse(body: HandleId<BodyId>, impulse: Vec3, worldPoint?: Vec3 | null): void;
   /**
-   * Performs apply force for this JoltWorld.
-   * @param {HandleId<BodyId>} body - Input value consumed by this operation.
-   * @param {Vec3} force - Input value consumed by this operation.
-   * @param {Vec3 | null} worldPoint - Input value consumed by this operation.
+   * Applies force to the values held by JoltWorld.
+   * @param {HandleId<BodyId>} body - Structured body value retained by this operation.
+   * @param {Vec3} force - Structured force value retained by this operation.
+   * @param {Vec3 | null} [worldPoint] - Selection for world point accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   applyForce(body: HandleId<BodyId>, force: Vec3, worldPoint?: Vec3 | null): void;
   /**
-   * Performs raycast batch for this JoltWorld.
-   * @param {Float32Array} origins - Input value consumed by this operation.
-   * @param {Float32Array} directions - Input value consumed by this operation.
-   * @param {Float32Array} maxDistances - Input value consumed by this operation.
-   * @param {Uint32Array | null} outBodyIds - Input value consumed by this operation.
-   * @param {Float32Array | null} outHits - Input value consumed by this operation.
-   * @returns {number} Returns the result produced by the operation.
+   * Computes raycast batch results for JoltWorld.
+   * @param {Float32Array} origins - Structured origins value retained by this operation.
+   * @param {Float32Array} directions - Structured directions value retained by this operation.
+   * @param {Float32Array} maxDistances - max distances bound used by this operation. supplied to this operation.
+   * @param {Uint32Array | null} [outBodyIds] - Selection for out body IDS accepted by this operation.
+   * @param {Float32Array | null} [outHits] - Selection for out hits accepted by this operation.
+   * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   raycastBatch(
     origins: Float32Array, directions: Float32Array, maxDistances: Float32Array,
     outBodyIds?: Uint32Array | null, outHits?: Float32Array | null,
   ): number;
   /**
-   * Performs shape cast for this JoltWorld.
-   * @param {ShapeCastDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {ShapeCastHit | null} Returns the result produced by the operation.
+   * Computes shape cast results for JoltWorld.
+   * @param {ShapeCastDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {ShapeCastHit | null} Returns the ShapeCastHit value, or null when unavailable.
    */
   shapeCast(descriptor: ShapeCastDescriptor): ShapeCastHit | null;
   /**
-   * Performs create constraint for this JoltWorld.
-   * @param {ConstraintDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {ConstraintHandle} Returns the result produced by the operation.
+   * Creates a constraint for JoltWorld.
+   * @param {ConstraintDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {ConstraintHandle} Returns the ConstraintHandle value produced by the member.
    */
   createConstraint(descriptor: ConstraintDescriptor): ConstraintHandle;
   /**
    * Removes the identified item from this JoltWorld.
-   * @param {HandleId<ConstraintId>} constraint - Input value consumed by this operation.
+   * @param {HandleId<ConstraintId>} constraint - Structured constraint value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
   removeConstraint(constraint: HandleId<ConstraintId>): void;
   /**
-   * Performs drain contact events for this JoltWorld.
-   * @returns {Readonly<{ count: number; droppedCount: number }>} Returns the result produced by the operation.
+   * Removes and returns queued contact events records for JoltWorld.
+   * @returns {Readonly<{ count: number; droppedCount: number }>} Returns the Readonly<{ count: number; droppedCount: number }> value produced by the member.
    */
   drainContactEvents(): Readonly<{ count: number; droppedCount: number }>;
   /**
    * Returns the contact event represented by this JoltWorld.
-   * @param {number} index - Input value consumed by this operation.
-   * @returns {ContactEvent | null} Returns the result produced by the operation.
+   * @param {number} index - Zero-based position in the owning collection. supplied to this operation.
+   * @returns {ContactEvent | null} Returns the ContactEvent value, or null when unavailable.
    */
   getContactEvent(index: number): ContactEvent | null;
   /**
-   * Performs create character for this JoltWorld.
-   * @param {CharacterDescriptor} descriptor - Configuration consumed by this operation.
-   * @returns {CharacterHandle} Returns the result produced by the operation.
+   * Creates a character for JoltWorld.
+   * @param {CharacterDescriptor} descriptor - Descriptor for the object or operation.
+   * @returns {CharacterHandle} Returns the CharacterHandle value produced by the member.
    */
   createCharacter(descriptor: CharacterDescriptor): CharacterHandle;
   /**
    * Updates the character state of this JoltWorld.
-   * @param {HandleId<CharacterId>} character - Input value consumed by this operation.
+   * @param {HandleId<CharacterId>} character - Structured character value retained by this operation.
    * @param {number} fixedDeltaSeconds - Duration or time value in seconds.
-   * @param {Vec3} desiredVelocity - Input value consumed by this operation.
-   * @returns {CharacterState | null} Returns the result produced by the operation.
+   * @param {Vec3} desiredVelocity - Structured desired velocity value retained by this operation.
+   * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(character: HandleId<CharacterId>, fixedDeltaSeconds: number, desiredVelocity: Vec3): CharacterState | null;
   /**
    * Releases native resources held by this JoltWorld.
-   * @param {HandleId<CharacterId>} character - Input value consumed by this operation.
+   * @param {HandleId<CharacterId>} character - Structured character value retained by this operation.
    * @returns {void} Completes without returning a value.
    */
   destroyCharacter(character: HandleId<CharacterId>): void;
   /**
-   * Performs step for this JoltWorld.
+   * Updates  on JoltWorld.
    * @param {number} fixedDeltaSeconds - Duration or time value in seconds.
-   * @param {number} collisionSteps - Input value consumed by this operation.
-   * @returns {StepStats} Returns the result produced by the operation.
+   * @param {number} [collisionSteps] - Numeric collision steps parameter retained by this operation.
+   * @returns {StepStats} Returns the StepStats value produced by the member.
    */
   step(fixedDeltaSeconds: number, collisionSteps?: number): StepStats;
   /**
-   * Performs read active transforms for this JoltWorld.
-   * @param {Uint32Array} bodyIds - Input value consumed by this operation.
-   * @param {Float32Array} transforms - Input value consumed by this operation.
-   * @returns {number} Returns the result produced by the operation.
+   * Returns the active transforms for JoltWorld.
+   * @param {Uint32Array} bodyIds - Structured body IDS value retained by this operation.
+   * @param {Float32Array} transforms - transforms time in milliseconds. supplied to this operation.
+   * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   readActiveTransforms(bodyIds: Uint32Array, transforms: Float32Array): number;
   /**
    * Returns the last error represented by this JoltWorld.
-   * @returns {Readonly<{ seq: number; message: string }>} Returns the result produced by the operation.
+   * @returns {Readonly<{ seq: number; message: string }>} Returns the Readonly<{ seq: number; message: string }> value produced by the member.
    */
   getLastError(): Readonly<{ seq: number; message: string }>;
   /**
@@ -747,19 +747,19 @@ export class JoltPhysics {
 
   readonly isNative: boolean;
   /**
-   * The capabilities setting or value used by JoltPhysics.
+   * Selection for capabilities accepted by JoltPhysics.
    */
 
   readonly capabilities: PhysicsCapabilities | null;
   /**
-   * Performs create world for this JoltPhysics.
-   * @param {WorldOptions} options - Configuration consumed by this operation.
-   * @returns {JoltWorld} Returns the result produced by the operation.
+   * Creates a world for JoltPhysics.
+   * @param {WorldOptions} [options] - Options controlling this operation.
+   * @returns {JoltWorld} Returns the JoltWorld value produced by the member.
    */
   createWorld(options?: WorldOptions): JoltWorld;
   /**
    * Returns the last error represented by this JoltPhysics.
-   * @returns {Readonly<{ seq: number; message: string }>} Returns the result produced by the operation.
+   * @returns {Readonly<{ seq: number; message: string }>} Returns the Readonly<{ seq: number; message: string }> value produced by the member.
    */
   getLastError(): Readonly<{ seq: number; message: string }>;
 }

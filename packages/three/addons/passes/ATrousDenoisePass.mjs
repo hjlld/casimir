@@ -5,9 +5,9 @@ import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformP
 /** Edge-aware à-trous denoiser for ray-traced shadows, reflections, ReSTIR, and path-traced signals. */
 export class ATrousDenoisePass extends RTPassBase {
     /**
-   * Creates a denoising pass.
-   * @param {Record<string, number | string | boolean | null>} [options] - Iterations, input and guide passes, composition, and inherited options.
-   */
+     * Creates a denoising pass.
+     * @param {Record<string, number | string | boolean | null>} [options] - Iterations, input and guide passes, composition, and inherited options.
+     */
   constructor(options = {}) {
     super(options, 'denoise');
     this.type = 'ATrousDenoisePass'; this.id = options.id || this.type;
@@ -29,11 +29,11 @@ export class ATrousDenoisePass extends RTPassBase {
   }
 
     /**
-   * Compiles filter, copy, and composition pipelines.
-   * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
-   * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
-   * @returns {Promise<this>} Compiled pass.
-   */
+     * Compiles filter, copy, and composition pipelines.
+     * @param {Record<string, number | string | boolean | null>} device - Native graphics device.
+     * @param {Record<string, number | string | boolean | null>} renderer - Active renderer.
+     * @returns {Promise<this>} Compiled pass.
+     */
   async compile(device, renderer) {
     await super.compile(device, renderer);
     const make = async (source, entry) => {
@@ -88,11 +88,11 @@ export class ATrousDenoisePass extends RTPassBase {
   }
 
     /**
-   * Records multi-iteration filtering and optional frame composition.
-   * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
-   * @param {Record<string, number | string | boolean | null>} [context] - Graph, frame targets, and renderer state.
-   * @returns {this} This pass.
-   */
+     * Records multi-iteration filtering and optional frame composition.
+     * @param {Record<string, number | string | boolean | null>} encoder - Command encoder.
+     * @param {Record<string, number | string | boolean | null>} [context] - Graph, frame targets, and renderer state.
+     * @returns {this} This pass.
+     */
   record(encoder, context = {}) {
     if (this.enabled === false) return this;
     const renderer = this._renderer;

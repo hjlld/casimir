@@ -21,9 +21,9 @@ function finite(value, fallback) { const n = Number(value); return Number.isFini
 /** Staged scene controller for camera shots, entities, physics, and lipsync. */
 export class DirectorStage {
     /**
-   * Creates a stage.
-   * @param {Record<string, number | string | boolean | null>} [options] - Scene, camera, renderer, physics world, and lighting settings.
-   */
+     * Creates a stage.
+     * @param {Record<string, number | string | boolean | null>} [options] - Scene, camera, renderer, physics world, and lighting settings.
+     */
   constructor(options = {}) {
     this.scene = options.scene ?? new Scene();
     this.camera = options.camera ?? new PerspectiveCamera(42, 16 / 9, 0.05, 2000);
@@ -63,49 +63,49 @@ export class DirectorStage {
 
   _assertLive() { if (this._disposed) throw new Error('DirectorStage is disposed'); }
     /**
-   * Whether the stage has been disposed.
-   * @type {boolean}
-   */
+     * Whether the stage has been disposed.
+     * @type {boolean}
+     */
   get disposed() { return this._disposed; }
     /**
-   * Current timeline position in seconds.
-   * @type {number}
-   */
+     * Current timeline position in seconds.
+     * @type {number}
+     */
   get timeSec() { return this._time; }
     /**
-   * Number of timeline frames advanced.
-   * @type {number}
-   */
+     * Number of timeline frames advanced.
+     * @type {number}
+     */
   get frame() { return this._frame; }
     /**
-   * Number of live entities.
-   * @type {number}
-   */
+     * Number of live entities.
+     * @type {number}
+     */
   get entityCount() { return this._entities.size; }
     /**
-   * Snapshot of audio and lipsync tracks.
-   * @type {Record<string, number | string | boolean | null>[]}
-   */
+     * Snapshot of audio and lipsync tracks.
+     * @type {Record<string, number | string | boolean | null>[]}
+     */
   get audioTracks() { return this._audio.map((track) => ({ ...track })); }
 
     /**
-   * Registers an asset description.
-   * @param {Record<string, number | string | boolean | null>} asset - Asset definition.
-   * @returns {Record<string, number | string | boolean | null>} Registered asset.
-   */
+     * Registers an asset description.
+     * @param {Record<string, number | string | boolean | null>} asset - Asset definition.
+     * @returns {Record<string, number | string | boolean | null>} Registered asset.
+     */
   registerAsset(asset) { this._assertLive(); return this._assets.registerAsset(asset); }
     /**
-   * Lists registered assets.
-   * @returns {Record<string, number | string | boolean | null>[]} Asset definitions.
-   */
+     * Lists registered assets.
+     * @returns {Record<string, number | string | boolean | null>[]} Asset definitions.
+     */
   listAssets() { this._assertLive(); return this._assets.listAssets(); }
 
     /**
-   * Registers a named scene anchor.
-   * @param {Record<string, number | string | boolean | null>} anchor - Anchor definition.
-   * @returns {Record<string, number | string | boolean | null>} Normalized anchor.
-   * @throws {Error} When the identifier already exists.
-   */
+     * Registers a named scene anchor.
+     * @param {Record<string, number | string | boolean | null>} anchor - Anchor definition.
+     * @returns {Record<string, number | string | boolean | null>} Normalized anchor.
+     * @throws {Error} When the identifier already exists.
+     */
   registerAnchor(anchor) {
     this._assertLive();
     const normalized = normalizeAnchor(anchor);
@@ -115,21 +115,21 @@ export class DirectorStage {
   }
 
     /**
-   * Finds anchors matching optional filters.
-   * @param {Record<string, number | string | boolean | null>} [filter] - Identifier, kind, tag, or position filters.
-   * @returns {Record<string, number | string | boolean | null>[]} Matching anchors.
-   */
+     * Finds anchors matching optional filters.
+     * @param {Record<string, number | string | boolean | null>} [filter] - Identifier, kind, tag, or position filters.
+     * @returns {Record<string, number | string | boolean | null>[]} Matching anchors.
+     */
   queryAnchors(filter = {}) {
     this._assertLive();
     return queryAnchors(Array.from(this._anchors.values()), filter);
   }
 
     /**
-   * Adds a renderable entity to the scene.
-   * @param {Record<string, number | string | boolean | null>} [spec] - Asset, identifier, transform, color, and metadata.
-   * @returns {Record<string, number | string | boolean | null>} Created entity identity.
-   * @throws {Error} When the identifier already exists.
-   */
+     * Adds a renderable entity to the scene.
+     * @param {Record<string, number | string | boolean | null>} [spec] - Asset, identifier, transform, color, and metadata.
+     * @returns {Record<string, number | string | boolean | null>} Created entity identity.
+     * @throws {Error} When the identifier already exists.
+     */
   spawnEntity(spec = {}) {
     this._assertLive();
     const assetId = String(spec.asset ?? spec.assetId ?? spec.kind ?? 'cube');
@@ -156,10 +156,10 @@ export class DirectorStage {
   }
 
     /**
-   * Removes an entity and its attached body.
-   * @param {string} id - Entity identifier.
-   * @returns {boolean} Whether an entity was removed.
-   */
+     * Removes an entity and its attached body.
+     * @param {string} id - Entity identifier.
+     * @returns {boolean} Whether an entity was removed.
+     */
   removeEntity(id) {
     this._assertLive();
     const entity = this._entities.get(String(id));
@@ -171,10 +171,10 @@ export class DirectorStage {
   }
 
     /**
-   * Reads a public entity snapshot.
-   * @param {string} id - Entity identifier.
-   * @returns {Record<string, number | string | boolean | null>|null} Entity state or null.
-   */
+     * Reads a public entity snapshot.
+     * @param {string} id - Entity identifier.
+     * @returns {Record<string, number | string | boolean | null>|null} Entity state or null.
+     */
   getEntity(id) {
     this._assertLive();
     const entity = this._entities.get(String(id));
@@ -188,12 +188,12 @@ export class DirectorStage {
   }
 
     /**
-   * Attaches or reuses a physics body for an entity.
-   * @param {string} entityId - Target entity.
-   * @param {Record<string, number | string | boolean | null>} [description] - Body type, mass, and motion settings.
-   * @returns {Record<string, number | string | boolean | null>} Body attachment result.
-   * @throws {RangeError} When the entity is unknown.
-   */
+     * Attaches or reuses a physics body for an entity.
+     * @param {string} entityId - Target entity.
+     * @param {Record<string, number | string | boolean | null>} [description] - Body type, mass, and motion settings.
+     * @returns {Record<string, number | string | boolean | null>} Body attachment result.
+     * @throws {RangeError} When the entity is unknown.
+     */
   attachJoltBody(entityId, description = {}) {
     this._assertLive();
     const entity = this._entities.get(String(entityId));
@@ -210,12 +210,12 @@ export class DirectorStage {
   }
 
     /**
-   * Sets a character pose.
-   * @param {string} entityId - Target entity.
-   * @param {Record<string, number | string | boolean | null>} [spec] - Pose rotation and blendshape values.
-   * @returns {Record<string, number | string | boolean | null>} Applied pose.
-   * @throws {RangeError} When the entity is unknown.
-   */
+     * Sets a character pose.
+     * @param {string} entityId - Target entity.
+     * @param {Record<string, number | string | boolean | null>} [spec] - Pose rotation and blendshape values.
+     * @returns {Record<string, number | string | boolean | null>} Applied pose.
+     * @throws {RangeError} When the entity is unknown.
+     */
   setAnimPose(entityId, spec = {}) {
     this._assertLive();
     const entity = this._entities.get(String(entityId));
@@ -226,13 +226,13 @@ export class DirectorStage {
   }
 
     /**
-   * Aims a character toward a point.
-   * @param {string} entityId - Target entity.
-   * @param {number[]|null} target - World-space target or null.
-   * @param {Record<string, number | string | boolean | null>} [options] - Aim limits and smoothing.
-   * @returns {Record<string, number | string | boolean | null>} Applied look-at state.
-   * @throws {RangeError} When the entity is unknown.
-   */
+     * Aims a character toward a point.
+     * @param {string} entityId - Target entity.
+     * @param {number[]|null} target - World-space target or null.
+     * @param {Record<string, number | string | boolean | null>} [options] - Aim limits and smoothing.
+     * @returns {Record<string, number | string | boolean | null>} Applied look-at state.
+     * @throws {RangeError} When the entity is unknown.
+     */
   setLookAt(entityId, target, options = {}) {
     this._assertLive();
     const entity = this._entities.get(String(entityId));
@@ -243,13 +243,13 @@ export class DirectorStage {
   }
 
     /**
-   * Adds an audio track that drives character visemes.
-   * @param {Record<string, number | string | boolean | null>} [spec] - Target entity, WAV data or URI, envelope, timing, volume, and loop settings.
-   * @returns {Promise<Record<string, number | string | boolean | null>>} Track identity.
-   * @throws {RangeError} When the target is unknown.
-   * @throws {TypeError} When no phrase source is supplied.
-   * @throws {Error} When a WAV request fails.
-   */
+     * Adds an audio track that drives character visemes.
+     * @param {Record<string, number | string | boolean | null>} [spec] - Target entity, WAV data or URI, envelope, timing, volume, and loop settings.
+     * @returns {Promise<Record<string, number | string | boolean | null>>} Track identity.
+     * @throws {RangeError} When the target is unknown.
+     * @throws {TypeError} When no phrase source is supplied.
+     * @throws {Error} When a WAV request fails.
+     */
   async addAudioLipsync(spec = {}) {
     this._assertLive();
     const target = this._entities.get(String(spec.entityId ?? spec.targetEntityId ?? ''));
@@ -289,21 +289,21 @@ export class DirectorStage {
   }
 
     /**
-   * Selects a camera composition.
-   * @param {Record<string, number | string | boolean | null>} [spec] - Preset, subject, distance, angle, and lens settings.
-   * @returns {Record<string, number | string | boolean | null>} Active shot description.
-   */
+     * Selects a camera composition.
+     * @param {Record<string, number | string | boolean | null>} [spec] - Preset, subject, distance, angle, and lens settings.
+     * @returns {Record<string, number | string | boolean | null>} Active shot description.
+     */
   setCameraShot(spec = {}) {
     this._assertLive();
     return this._setShot(spec);
   }
 
     /**
-   * Renders the stage to video with the offline exporter.
-   * @param {Record<string, number | string | boolean | null>} [options] - Range, codec, resolution, and output options.
-   * @returns {Promise<Record<string, number | string | boolean | null>>} Export statistics.
-   * @throws {Error} When no renderer is attached.
-   */
+     * Renders the stage to video with the offline exporter.
+     * @param {Record<string, number | string | boolean | null>} [options] - Range, codec, resolution, and output options.
+     * @returns {Promise<Record<string, number | string | boolean | null>>} Export statistics.
+     * @throws {Error} When no renderer is attached.
+     */
   async renderOffscreen(options = {}) {
     this._assertLive();
     if (!this.renderer) throw new Error('DirectorStage.renderOffscreen requires a native renderer');
@@ -341,12 +341,12 @@ export class DirectorStage {
   }
 
     /**
-   * Advances speech, physics, and animated shots.
-   * @param {number} [deltaSeconds] - Timeline increment.
-   * @param {number} [timeSec] - Absolute timeline time.
-   * @param {Record<string, number | string | boolean | null>} [options] - Warmup and physics toggles.
-   * @returns {Record<string, number | string | boolean | null>} Frame and timeline state.
-   */
+     * Advances speech, physics, and animated shots.
+     * @param {number} [deltaSeconds] - Timeline increment.
+     * @param {number} [timeSec] - Absolute timeline time.
+     * @param {Record<string, number | string | boolean | null>} [options] - Warmup and physics toggles.
+     * @returns {Record<string, number | string | boolean | null>} Frame and timeline state.
+     */
   step(deltaSeconds = 1 / 60, timeSec = this._time + deltaSeconds, options = {}) {
     this._assertLive();
     const dt = Math.max(0, finite(deltaSeconds, 0));
@@ -391,15 +391,15 @@ export class DirectorStage {
   }
 
     /**
-   * Lists internal entity records for export and telemetry.
-   * @returns {Record<string, number | string | boolean | null>[]} Live entity records.
-   */
+     * Lists internal entity records for export and telemetry.
+     * @returns {Record<string, number | string | boolean | null>[]} Live entity records.
+     */
   listEntityRecords() { return Array.from(this._entities.values()); }
 
     /**
-   * Returns structured stage, physics, render-graph, and export telemetry.
-   * @returns {Record<string, number | string | boolean | null>} Telemetry snapshot.
-   */
+     * Returns structured stage, physics, render-graph, and export telemetry.
+     * @returns {Record<string, number | string | boolean | null>} Telemetry snapshot.
+     */
   getTelemetry() {
     this._assertLive();
     return {
@@ -413,9 +413,9 @@ export class DirectorStage {
   }
 
     /**
-   * Computes a deterministic hash of the public stage state.
-   * @returns {string} State hash.
-   */
+     * Computes a deterministic hash of the public stage state.
+     * @returns {string} State hash.
+     */
   computeStateHash() { return hashDirectorState(serializeDirectorState(this)); }
 
   /** Releases entities, tracks, and owned physics resources. */

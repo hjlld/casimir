@@ -1,76 +1,80 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
+import type { NativeGpuDevice, RecorderStats } from '@casimir-gpu/gpu';
+import type { Camera, Scene } from '@casimir-gpu/three';
 
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { RecorderStats } from '@casimir-gpu/gpu';
+/** Physics service advanced before each exported frame is rendered. */
+export interface OfflineExporterPhysics {
+  /** Advances simulation by a fixed frame interval in seconds. */
+  step(deltaSeconds: number, collisionSteps?: number): void;
+  /** Copies simulated transforms to scene objects when supported. */
+  syncTransforms?(): void;
+}
 
 /**
- * Defines the fields required to configure or inspect offline audio track.
+ * Describes offline audio track data exchanged with the Casimir SDK.
  */
 
 export interface OfflineAudioTrack {
   /**
-   * The uri setting or value used by OfflineAudioTrack.
+   * Text identifying URI for OfflineAudioTrack.
    */
 
   uri?: string;
   /**
-   * The asset uri setting or value used by OfflineAudioTrack.
+   * Text identifying asset URI for OfflineAudioTrack.
    */
 
   assetUri?: string;
   /**
-   * The start sec setting or value used by OfflineAudioTrack.
+   * Start offset in seconds.
    */
 
   startSec?: number;
   /**
-   * The volume setting or value used by OfflineAudioTrack.
+   * Numeric volume parameter retained by OfflineAudioTrack.
    */
 
   volume?: number;
   /**
-   * The loop setting or value used by OfflineAudioTrack.
+   * Whether loop is true for OfflineAudioTrack.
    */
 
   loop?: boolean;
 }
 
 /**
- * Defines the fields required to configure or inspect offline export step.
+ * Describes offline export step data exchanged with the Casimir SDK.
  */
 
 export interface OfflineExportStep {
   /**
-   * The frame index setting or value used by OfflineExportStep.
+   * Zero-based frame index used by OfflineExportStep.
    */
 
   readonly frameIndex: number;
   /**
-   * The time sec setting or value used by OfflineExportStep.
+   * Timeline position in seconds.
    */
 
   readonly timeSec: number;
   /**
-   * The dt setting or value used by OfflineExportStep.
+   * Numeric dt parameter retained by OfflineExportStep.
    */
 
   readonly dt: number;
   /**
-   * The recorded frames setting or value used by OfflineExportStep.
+   * Numeric recorded frames parameter retained by OfflineExportStep.
    */
 
   readonly recordedFrames: number;
 }
 
 /**
- * Defines the fields required to configure or inspect offline export result.
+ * Reports offline export result values returned by the operation.
  */
 
 export interface OfflineExportResult extends RecorderStats {
   /**
-   * The output path setting or value used by OfflineExportResult.
+   * Text identifying output path for OfflineExportResult.
    */
 
   readonly outputPath: string;
@@ -85,52 +89,52 @@ export interface OfflineExportResult extends RecorderStats {
 
   readonly height: number;
   /**
-   * The fps setting or value used by OfflineExportResult.
+   * Frame rate in frames per second.
    */
 
   readonly fps: number;
   /**
-   * The codec setting or value used by OfflineExportResult.
+   * Selection for codec accepted by OfflineExportResult.
    */
 
   readonly codec: 'h264' | 'hevc' | 'hevc-10bit';
   /**
-   * The total frames setting or value used by OfflineExportResult.
+   * Numeric total frames parameter retained by OfflineExportResult.
    */
 
   readonly totalFrames: number;
   /**
-   * The warmup frames setting or value used by OfflineExportResult.
+   * Numeric warmup frames parameter retained by OfflineExportResult.
    */
 
   readonly warmupFrames: number;
   /**
-   * The recorded frames setting or value used by OfflineExportResult.
+   * Numeric recorded frames parameter retained by OfflineExportResult.
    */
 
   readonly recordedFrames: number;
   /**
-   * The audio track count setting or value used by OfflineExportResult.
+   * Number of audio track values represented by OfflineExportResult.
    */
 
   readonly audioTrackCount: number;
   /**
-   * The elapsed wall ms setting or value used by OfflineExportResult.
+   * elapsed wall time in milliseconds.
    */
 
   readonly elapsedWallMs: number;
   /**
-   * The effective export fps setting or value used by OfflineExportResult.
+   * Numeric effective export FPS parameter retained by OfflineExportResult.
    */
 
   readonly effectiveExportFps: number;
   /**
-   * The raf callbacks suppressed setting or value used by OfflineExportResult.
+   * Numeric raf callbacks suppressed parameter retained by OfflineExportResult.
    */
 
   readonly rafCallbacksSuppressed: number;
   /**
-   * The overlay shown setting or value used by OfflineExportResult.
+   * Whether overlay shown is enabled for OfflineExportResult.
    */
 
   readonly overlayShown: boolean;
@@ -140,19 +144,19 @@ export interface OfflineExportResult extends RecorderStats {
 
   readonly cancelled: boolean;
   /**
-   * The recorder stats setting or value used by OfflineExportResult.
+   * Structured recorder stats value retained by OfflineExportResult.
    */
 
   readonly recorderStats: RecorderStats;
   /**
-   * The gpu error setting or value used by OfflineExportResult.
+   * Numeric GPU error parameter retained by OfflineExportResult.
    */
 
   readonly gpuError: { readonly seq: number; readonly message?: string };
 }
 
 /**
- * Defines the fields required to configure or inspect offline exporter options.
+ * Configuration values accepted by offline exporter.
  */
 
 export interface OfflineExporterOptions {
@@ -167,52 +171,52 @@ export interface OfflineExporterOptions {
 
   height?: number;
   /**
-   * The fps setting or value used by OfflineExporterOptions.
+   * Frame rate in frames per second.
    */
 
   fps?: number;
   /**
-   * The codec setting or value used by OfflineExporterOptions.
+   * Selection for codec accepted by OfflineExporterOptions.
    */
 
   codec?: 'h264' | 'hevc' | 'hevc-10bit' | 'hevc10';
   /**
-   * The bitrate mbps setting or value used by OfflineExporterOptions.
+   * Numeric bitrate mbps parameter retained by OfflineExporterOptions.
    */
 
   bitrateMbps?: number;
   /**
-   * The output path setting or value used by OfflineExporterOptions.
+   * Text identifying output path for OfflineExporterOptions.
    */
 
   outputPath?: string;
   /**
-   * The output uri setting or value used by OfflineExporterOptions.
+   * Text identifying output URI for OfflineExporterOptions.
    */
 
   outputUri?: string;
   /**
-   * The warmup frames setting or value used by OfflineExporterOptions.
+   * Numeric warmup frames parameter retained by OfflineExporterOptions.
    */
 
   warmupFrames?: number;
   /**
-   * The audio tracks setting or value used by OfflineExporterOptions.
+   * Ordered audio tracks values consumed by OfflineExporterOptions.
    */
 
   audioTracks?: readonly OfflineAudioTrack[];
   /**
-   * The audio track setting or value used by OfflineExporterOptions.
+   * Structured audio track value retained by OfflineExporterOptions.
    */
 
   audioTrack?: OfflineAudioTrack;
   /**
-   * The physics world setting or value used by OfflineExporterOptions.
+   * Structured physics world value retained by OfflineExporterOptions.
    */
 
-  physicsWorld?: { step(deltaSeconds: number, collisionSteps?: number): JsonValue };
+  physicsWorld?: OfflineExporterPhysics;
   /**
-   * The on step setting or value used by OfflineExporterOptions.
+   * Whether on step is enabled for OfflineExporterOptions.
    */
 
   onStep?: (step: {
@@ -222,54 +226,54 @@ export interface OfflineExporterOptions {
     isWarmup: boolean;
   }) => void;
   /**
-   * The gpu setting or value used by OfflineExporterOptions.
+   * Structured GPU value retained by OfflineExporterOptions.
    */
 
-  gpu?: JsonValue;
+  gpu?: NativeGpuDevice;
   /**
    * Native Casimir GPU device that owns and executes the resource.
    */
 
-  device?: JsonValue;
+  device?: NativeGpuDevice;
   /**
-   * The overlay title setting or value used by OfflineExporterOptions.
+   * Text identifying overlay title for OfflineExporterOptions.
    */
 
   overlayTitle?: string;
   /**
-   * The show progress overlay setting or value used by OfflineExporterOptions.
+   * Whether show progress overlay is enabled for OfflineExporterOptions.
    */
 
   showProgressOverlay?: boolean;
   /**
-   * The pause page raf setting or value used by OfflineExporterOptions.
+   * Whether pause page raf is enabled for OfflineExporterOptions.
    */
 
   pausePageRaf?: boolean;
 }
 
 /**
- * Defines the fields required to configure or inspect offline render range options.
+ * Configuration values accepted by offline render range.
  */
 
 export interface OfflineRenderRangeOptions {
   /**
-   * The frames setting or value used by OfflineRenderRangeOptions.
+   * Numeric frames parameter retained by OfflineRenderRangeOptions.
    */
 
   frames?: number;
   /**
-   * The total frames setting or value used by OfflineRenderRangeOptions.
+   * Numeric total frames parameter retained by OfflineRenderRangeOptions.
    */
 
   totalFrames?: number;
   /**
-   * The duration sec setting or value used by OfflineRenderRangeOptions.
+   * Duration in seconds.
    */
 
   durationSec?: number;
   /**
-   * The on progress setting or value used by OfflineRenderRangeOptions.
+   * Numeric on progress parameter retained by OfflineRenderRangeOptions.
    */
 
   onProgress?: (progress: {
@@ -280,7 +284,7 @@ export interface OfflineRenderRangeOptions {
 }
 
 /**
- * Defines the fields required to configure or inspect offline record target renderer.
+ * Describes offline record target renderer data exchanged with the Casimir SDK.
  */
 
 export interface OfflineRecordTargetRenderer {
@@ -300,60 +304,60 @@ export interface OfflineRecordTargetRenderer {
 
   readonly height: number;
   /**
-   * The pixel ratio setting or value used by OfflineRecordTargetRenderer.
+   * Numeric pixel ratio parameter retained by OfflineRecordTargetRenderer.
    */
 
   readonly pixelRatio?: number;
   /**
-   * The render scale setting or value used by OfflineRecordTargetRenderer.
+   * Numeric render scale parameter retained by OfflineRecordTargetRenderer.
    */
 
   readonly renderScale?: number;
   /**
    * Sets the pixel ratio represented by this OfflineRecordTargetRenderer.
-   * @param {number} ratio - Input value consumed by this operation.
-   * @returns {JsonValue} Returns the result produced by the operation.
+   * @param {number} ratio - Numeric ratio parameter retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  setPixelRatio?(ratio: number): JsonValue;
+  setPixelRatio?(ratio: number): this;
   /**
    * Sets the size represented by this OfflineRecordTargetRenderer.
    * @param {number} width - Width in the coordinate space used by the owning declaration.
    * @param {number} height - Height in the coordinate space used by the owning declaration.
-   * @param {boolean} updateStyle - Input value consumed by this operation.
-   * @returns {JsonValue} Returns the result produced by the operation.
+   * @param {boolean} [updateStyle] - Whether update style is enabled for this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  setSize(width: number, height: number, updateStyle?: boolean): JsonValue;
+  setSize(width: number, height: number, updateStyle?: boolean): this;
   /**
    * Sets the render scale represented by this OfflineRecordTargetRenderer.
    * @param {number} scale - Scale factors applied on each axis.
-   * @returns {JsonValue} Returns the result produced by the operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  setRenderScale?(scale: number): JsonValue;
+  setRenderScale?(scale: number): this;
   /**
    * Sets the simulation time represented by this OfflineRecordTargetRenderer.
    * @param {number} seconds - Duration or time value in seconds.
-   * @returns {JsonValue} Returns the result produced by the operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  setSimulationTime?(seconds: number): JsonValue;
+  setSimulationTime?(seconds: number): this;
   /**
    * Returns the record target represented by this OfflineRecordTargetRenderer.
-   * @returns {{ readonly handle: number } | null} Returns the result produced by the operation.
+   * @returns {{ readonly handle: number } | null} Returns the { readonly handle: number } value, or null when unavailable.
    */
   getRecordTarget(): { readonly handle: number } | null;
   /**
-   * Performs render for this OfflineRecordTargetRenderer.
-   * @param {JsonValue} scene - Input value consumed by this operation.
-   * @param {JsonValue} camera - Input value consumed by this operation.
-   * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @returns {JsonValue} Returns the result produced by the operation.
+   * Invokes the render operation on OfflineRecordTargetRenderer.
+   * @param {Scene} scene - Structured scene value retained by this operation.
+   * @param {Camera} camera - Structured camera value retained by this operation.
+   * @param {number} [deltaSeconds] - Elapsed time in seconds.
+   * @returns {boolean} Reports whether the condition or operation succeeded.
    */
-  render(scene: JsonValue, camera: JsonValue, deltaSeconds?: number): JsonValue;
+  render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
   /**
-   * Performs ready for this OfflineRecordTargetRenderer.
-   * @param {JsonValue} scene - Input value consumed by this operation.
-   * @returns {Promise<boolean>} Returns the result produced by the operation.
+   * Returns the y for OfflineRecordTargetRenderer.
+   * @param {Scene} [scene] - Structured scene value retained by this operation.
+   * @returns {Promise<boolean>} Resolves with the boolean result.
    */
-  ready?(scene?: JsonValue): Promise<boolean>;
+  ready?(scene?: Scene): Promise<boolean>;
 }
 
 /**
@@ -362,16 +366,16 @@ export interface OfflineRecordTargetRenderer {
 
 export class OfflineExporter {
   /**
-   * Creates a OfflineExporter using the supplied configuration.
+   * Creates an OfflineExporter; supplied values configure renderer, scene, camera, options.
    * @param {OfflineRecordTargetRenderer} renderer - Casimir renderer associated with the operation.
-   * @param {JsonValue} scene - Input value consumed by this operation.
-   * @param {JsonValue} camera - Input value consumed by this operation.
-   * @param {OfflineExporterOptions} options - Configuration consumed by this operation.
+   * @param {Scene} scene - Structured scene value retained by this operation.
+   * @param {Camera} camera - Structured camera value retained by this operation.
+   * @param {OfflineExporterOptions} options - Options controlling this operation.
    */
   constructor(
     renderer: OfflineRecordTargetRenderer,
-    scene: JsonValue,
-    camera: JsonValue,
+    scene: Scene,
+    camera: Camera,
     options: OfflineExporterOptions,
   );
   /**
@@ -385,17 +389,17 @@ export class OfflineExporter {
 
   readonly height: number;
   /**
-   * The fps setting or value used by OfflineExporter.
+   * Frame rate in frames per second.
    */
 
   readonly fps: number;
   /**
-   * The codec setting or value used by OfflineExporter.
+   * Selection for codec accepted by OfflineExporter.
    */
 
   readonly codec: 'h264' | 'hevc' | 'hevc-10bit';
   /**
-   * The output path setting or value used by OfflineExporter.
+   * Text identifying output path for OfflineExporter.
    */
 
   readonly outputPath: string;
@@ -405,7 +409,7 @@ export class OfflineExporter {
 
   readonly isNative: boolean;
   /**
-   * The recorder stats setting or value used by OfflineExporter.
+   * Structured recorder stats value retained by OfflineExporter.
    */
 
   readonly recorderStats: Readonly<RecorderStats>;
@@ -415,55 +419,55 @@ export class OfflineExporter {
 
   readonly cancelled: boolean;
   /**
-   * The raf callbacks suppressed setting or value used by OfflineExporter.
+   * Numeric raf callbacks suppressed parameter retained by OfflineExporter.
    */
 
   readonly rafCallbacksSuppressed: number;
   /**
-   * The frame index setting or value used by OfflineExporter.
+   * Zero-based frame index used by OfflineExporter.
    */
 
   frameIndex: number;
   /**
-   * The time sec setting or value used by OfflineExporter.
+   * Timeline position in seconds.
    */
 
   timeSec: number;
   /**
-   * The recorded frames setting or value used by OfflineExporter.
+   * Numeric recorded frames parameter retained by OfflineExporter.
    */
 
   recordedFrames: number;
   /**
-   * Performs start for this OfflineExporter.
-   * @returns {Promise<this>} Returns the result produced by the operation.
+   * Invokes the start operation on OfflineExporter.
+   * @returns {Promise<this>} Resolves with the this result.
    */
   start(): Promise<this>;
   /**
-   * Performs step frame for this OfflineExporter.
-   * @param {number} dt - Input value consumed by this operation.
-   * @returns {OfflineExportStep} Returns the result produced by the operation.
+   * Updates frame on OfflineExporter.
+   * @param {number} [dt] - Numeric dt parameter retained by this operation.
+   * @returns {OfflineExportStep} Returns the OfflineExportStep value produced by the member.
    */
   stepFrame(dt?: number): OfflineExportStep;
   /**
-   * Performs finish for this OfflineExporter.
-   * @returns {Promise<RecorderStats & { gpuError: { seq: number } }>} Returns the result produced by the operation.
+   * Invokes the finish operation on OfflineExporter.
+   * @returns {Promise<RecorderStats & { gpuError: { seq: number } }>} Resolves with the RecorderStats & { gpuError: { seq: number } } result.
    */
   finish(): Promise<RecorderStats & { gpuError: { seq: number } }>;
   /**
-   * Performs render range for this OfflineExporter.
-   * @param {OfflineRenderRangeOptions} options - Configuration consumed by this operation.
-   * @returns {Promise<OfflineExportResult>} Returns the result produced by the operation.
+   * Invokes the render range operation on OfflineExporter.
+   * @param {OfflineRenderRangeOptions} [options] - Options controlling this operation.
+   * @returns {Promise<OfflineExportResult>} Resolves with the OfflineExportResult result.
    */
   renderRange(options?: OfflineRenderRangeOptions): Promise<OfflineExportResult>;
   /**
-   * Performs cancel for this OfflineExporter.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * Tests whether cancel holds for OfflineExporter.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   cancel(): Promise<void>;
   /**
    * Releases native resources held by this OfflineExporter.
-   * @returns {Promise<void>} Returns the result produced by the operation.
+   * @returns {Promise<void>} Resolves with the void result.
    */
   dispose(): Promise<void>;
 }

@@ -1,11 +1,11 @@
 /** Error raised when a feature requires a different graphics backend. */
 export class UnsupportedBackendError extends Error {
     /**
-   * Creates the error.
-   * @param {string} feature - Unavailable feature.
-   * @param {string} backend - Active backend.
-   * @param {string} [expected='metal'] - Required backend.
-   */
+     * Creates the error.
+     * @param {string} feature - Unavailable feature.
+     * @param {string} backend - Active backend.
+     * @param {string} [expected='metal'] - Required backend.
+     */
   constructor(feature, backend, expected = 'metal') {
     super(`${feature} is unavailable on the ${backend || 'unknown'} backend; ${expected} hardware support is required`);
     this.name = 'UnsupportedBackendError';
@@ -18,10 +18,10 @@ export class UnsupportedBackendError extends Error {
 /** Error raised when the active adapter lacks a required capability. */
 export class UnsupportedCapabilityError extends Error {
     /**
-   * Creates the error.
-   * @param {string} feature - Unavailable feature.
-   * @param {string} [reason] - Capability diagnostic.
-   */
+     * Creates the error.
+     * @param {string} feature - Unavailable feature.
+     * @param {string} [reason] - Capability diagnostic.
+     */
   constructor(feature, reason = 'The GPU did not report this capability') {
     super(`${feature} is not supported: ${reason}`);
     this.name = 'UnsupportedCapabilityError';
@@ -34,10 +34,10 @@ export class UnsupportedCapabilityError extends Error {
 /** Error raised when an effect lacks required G-buffer guides. */
 export class MissingGuideBufferError extends Error {
     /**
-   * Creates the error.
-   * @param {string} feature - Effect name.
-   * @param {string[]} [missing] - Missing guide names.
-   */
+     * Creates the error.
+     * @param {string} feature - Effect name.
+     * @param {string[]} [missing] - Missing guide names.
+     */
   constructor(feature, missing = []) {
     super(`${feature} requires G-Buffer guides: ${missing.join(', ') || 'unavailable'}`);
     this.name = 'MissingGuideBufferError';

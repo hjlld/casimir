@@ -1,18 +1,13 @@
-/**
- * Names the json value values used by the Casimir SDK.
- */
-
-export type JsonValue = string | number | boolean | bigint | null | undefined | JsonValue[] | object;
-import type { NativeRenderer } from '@casimir-gpu/three';
+import type { NativeRenderer , PassRecordContext } from '@casimir-gpu/three';
 import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource  } from '@casimir-gpu/gpu';
 type RTPass = { outputResource: TextureResource | null };
 /**
- * Defines the fields required to configure or inspect atrous denoise pass options.
+ * Configuration values accepted by atrous denoise pass.
  */
 
 export interface ATrousDenoisePassOptions {
   /**
-   * The id setting or value used by ATrousDenoisePassOptions.
+   * Stable identifier.
    */
 
   id?: string;
@@ -27,57 +22,57 @@ export interface ATrousDenoisePassOptions {
 
   enabled?: boolean;
   /**
-   * The iterations setting or value used by ATrousDenoisePassOptions.
+   * Selection for iterations accepted by ATrousDenoisePassOptions.
    */
 
   iterations?: 1 | 2 | 3 | 4;
   /**
-   * The depth weight setting or value used by ATrousDenoisePassOptions.
+   * Numeric depth weight parameter retained by ATrousDenoisePassOptions.
    */
 
   depthWeight?: number;
   /**
-   * The normal power setting or value used by ATrousDenoisePassOptions.
+   * Numeric normal power parameter retained by ATrousDenoisePassOptions.
    */
 
   normalPower?: number;
   /**
-   * The bias setting or value used by ATrousDenoisePassOptions.
+   * Bias applied in scene units or the owner-defined range.
    */
 
   bias?: number;
   /**
-   * The compose setting or value used by ATrousDenoisePassOptions.
+   * Whether compose is enabled for ATrousDenoisePassOptions.
    */
 
   compose?: boolean;
   /**
-   * The shadow pass setting or value used by ATrousDenoisePassOptions.
+   * Structured shadow pass value retained by ATrousDenoisePassOptions.
    */
 
   shadowPass?: RTPass;
   /**
-   * The ao pass setting or value used by ATrousDenoisePassOptions.
+   * Structured ao pass value retained by ATrousDenoisePassOptions.
    */
 
   aoPass?: RTPass;
   /**
-   * The reflection pass setting or value used by ATrousDenoisePassOptions.
+   * Structured reflection pass value retained by ATrousDenoisePassOptions.
    */
 
   reflectionPass?: RTPass;
   /**
-   * The restir di pass setting or value used by ATrousDenoisePassOptions.
+   * Structured restir di pass value retained by ATrousDenoisePassOptions.
    */
 
   restirDiPass?: RTPass;
   /**
-   * The restir gi pass setting or value used by ATrousDenoisePassOptions.
+   * Structured restir gi pass value retained by ATrousDenoisePassOptions.
    */
 
   restirGiPass?: RTPass;
   /**
-   * The input pass setting or value used by ATrousDenoisePassOptions.
+   * Structured input pass value retained by ATrousDenoisePassOptions.
    */
 
   inputPass?: RTPass;
@@ -93,7 +88,7 @@ export declare class ATrousDenoisePass {
 
   readonly type: 'ATrousDenoisePass';
   /**
-   * The id setting or value used by ATrousDenoisePass.
+   * Stable identifier.
    */
 
   readonly id: string;
@@ -108,69 +103,69 @@ export declare class ATrousDenoisePass {
 
   enabled: boolean;
   /**
-   * The needs gbuffer setting or value used by ATrousDenoisePass.
+   * Structured needs gbuffer value retained by ATrousDenoisePass.
    */
 
   readonly needsGBuffer: true;
   /**
-   * The iterations setting or value used by ATrousDenoisePass.
+   * Numeric iterations parameter retained by ATrousDenoisePass.
    */
 
   iterations: number;
   /**
-   * The shadow pass setting or value used by ATrousDenoisePass.
+   * Selection for shadow pass accepted by ATrousDenoisePass.
    */
 
   shadowPass: RTPass | null;
   /**
-   * The ao pass setting or value used by ATrousDenoisePass.
+   * Selection for ao pass accepted by ATrousDenoisePass.
    */
 
   aoPass: RTPass | null;
   /**
-   * The reflection pass setting or value used by ATrousDenoisePass.
+   * Selection for reflection pass accepted by ATrousDenoisePass.
    */
 
   reflectionPass: RTPass | null;
   /**
-   * The compose setting or value used by ATrousDenoisePass.
+   * Whether compose is enabled for ATrousDenoisePass.
    */
 
   compose: boolean;
   /**
-   * The restir di pass setting or value used by ATrousDenoisePass.
+   * Selection for restir di pass accepted by ATrousDenoisePass.
    */
 
   restirDiPass: RTPass | null;
   /**
-   * The restir gi pass setting or value used by ATrousDenoisePass.
+   * Selection for restir gi pass accepted by ATrousDenoisePass.
    */
 
   restirGiPass: RTPass | null;
   /**
-   * The output resource setting or value used by ATrousDenoisePass.
+   * Native output resource GPU resource used by ATrousDenoisePass.
    */
 
   outputResource: TextureResource | null;
   /**
-   * Creates a ATrousDenoisePass using the supplied configuration.
-   * @param {ATrousDenoisePassOptions} options - Configuration consumed by this operation.
+   * Creates an ATrousDenoisePass; supplied values configure options.
+   * @param {ATrousDenoisePassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: ATrousDenoisePassOptions);
   /**
-   * Performs compile for this ATrousDenoisePass.
+   * Compiles the shader and pipeline resources required by ATrousDenoisePass.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {JsonValue} renderer - Casimir renderer associated with the operation.
-   * @returns {Promise<this>} Returns the result produced by the operation.
+   * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
+   * @returns {Promise<this>} Resolves with the this result.
    */
   compile(device: NativeGpuDevice, renderer: NativeRenderer): Promise<this>;
   /**
-   * Performs record for this ATrousDenoisePass.
-   * @param {JsonValue} encoder - Input value consumed by this operation.
-   * @param {Record<string, JsonValue>} context - Input value consumed by this operation.
-   * @returns {this} Returns this ATrousDenoisePass for method chaining.
+   * Records the record command through ATrousDenoisePass.
+   * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
+   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @returns {this} Returns this instance for method chaining.
    */
-  record(encoder: BinaryCommandEncoder, context?: Record<string, JsonValue>): this;
+  record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;
   /**
    * Releases native resources held by this ATrousDenoisePass.
    * @returns {void} Completes without returning a value.

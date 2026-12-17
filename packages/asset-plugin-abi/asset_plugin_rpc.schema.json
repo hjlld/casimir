@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://casimir.invalid/schemas/asset_plugin_rpc.schema.json",
-  "title": "Casimir Asset Plugin RPC v2",
+  "title": "Casimir Asset Plugin Protocol",
   "oneOf": [
     {
       "$ref": "#/$defs/Request"
