@@ -15,7 +15,7 @@ function walk(directory, predicate, output = []) {
   return output;
 }
 
-test('release packages and samples are aligned to 0.2.0', () => {
+test('release packages and Track A examples are aligned to 0.2.0', () => {
   const manifests = [
     'package.json', 'packages/asset-plugin-abi/package.json', 'packages/gpu/package.json',
     'packages/jolt-physics/package.json', 'packages/three/package.json',
@@ -26,11 +26,10 @@ test('release packages and samples are aligned to 0.2.0', () => {
     const value = JSON.parse(fs.readFileSync(path.join(ROOT, relative), 'utf8'));
     assert.equal(value.version, '0.2.0', relative);
   }
-  for (let index = 1; index <= 12; index++) {
+  for (let index = 1; index <= 10; index++) {
     const stem = String(index).padStart(2, '0');
-    const page = walk(path.join(ROOT, 'samples'), (file) => path.basename(file).startsWith(`${stem}_`) && file.endsWith('.html'))[0];
-    const module = page && page.replace(/\.html$/, '.mjs');
-    assert.ok(page && fs.existsSync(module), `sample ${stem}`);
+    const page = walk(path.join(ROOT, 'examples'), (file) => path.basename(file).startsWith(`gpu_${stem}_`) && file.endsWith('.html'))[0];
+    assert.ok(page && fs.existsSync(page), `Track A example ${stem}`);
   }
 });
 

@@ -91,12 +91,12 @@ function command(args, cwd) {
 }
 
 async function gateD() {
-  const run = command([process.execPath, 'tests/e2e_s6_sample_sweep.mjs'], CORE + '\\open_sdk');
+  const run = command([process.execPath, 'tests/e2e_d2_gpu_examples_sweep.mjs'], CORE + '\\open_sdk');
   const report = JSON.parse(fs.readFileSync(
-    path.join(CORE, 'captures', 'TASK_OPENSDK_V2_S6_SAMPLE_PROBE.json'), 'utf8'));
+    path.join(CORE, 'captures', 'TASK_SDK_DOCS_D2_HARDWARE.json'), 'utf8'));
   assert.equal(run.exitCode, 0, JSON.stringify(run));
   assert.equal(report.pass, true);
-  return { pass: true, run, samples: report.samples };
+  return { pass: true, run, examples: report.samples };
 }
 
 function gateE() {

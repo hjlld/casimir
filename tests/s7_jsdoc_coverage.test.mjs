@@ -218,7 +218,7 @@ test('S7 JSDoc is English-only and free of forbidden public links', async () => 
 });
 
 test('S7 JavaScript modules stay below 500 effective source lines', async () => {
-  const roots = ['packages', 'tools', 'samples', 'scripts', 'tests'];
+  const roots = ['packages', 'tools', 'examples', 'scripts', 'tests'];
   const files = (await Promise.all(roots.map(filesBelow))).flat();
   const violations = [];
   for (const file of files) {
