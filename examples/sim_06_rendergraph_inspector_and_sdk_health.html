@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>RenderGraph Inspector and SDK Runtime Health</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #05070b; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #edf1f4; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			#panel { position: fixed; top: 16px; right: 16px; width: 340px; max-height: 62vh; overflow: hidden; border: 1px solid #74d9ff33; border-radius: 15px; padding: 13px; color: #cfe6f1; background: #07111ce8; box-shadow: 0 16px 50px #0008; font: 10px/1.55 "JetBrains Mono", monospace; backdrop-filter: blur(16px); }
+			#panel h2 { margin: 0 0 8px; color: #fff; font-size: 12px; letter-spacing: .08em; }
+			.row { display: grid; grid-template-columns: 1fr auto auto; gap: 7px; padding: 3px 0; border-top: 1px solid #ffffff0c; }
+			.ok { color: #75efbd; } .muted { color: #677f91; }
+			.controls { position: fixed; left: 20px; bottom: 20px; display: flex; gap: 6px; }
+			button { border: 1px solid #72dbff55; border-radius: 999px; padding: 9px 13px; color: #d0e8f2; background: #0b1420e8; font: 11px "JetBrains Mono", monospace; cursor: pointer; }
+			button.active { color: #06131b; background: #83dcff; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Native Inspector</strong>Binding SDK RuntimeHealth</output>
+		<aside id="panel"><h2>RENDER GRAPH · SCHEMA 2.0.0</h2><div id="passes"></div><div id="summary"></div></aside>
+		<div class="controls"><button data-pass="pulse" class="active">Compute Pulse</button><button data-pass="shadows" class="active">DXR Shadows</button><button data-pass="bloom" class="active">HDR Bloom</button></div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/sdk": "../packages/sdk/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import { createClient, getRuntimeHealth } from '@casimir-gpu/sdk';
+			import {
+				AmbientLight, BufferGeometry, ComputePass, DirectionalLight, Mesh, MeshBasicMaterial,
+				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
+				StorageBuffer, TorusGeometry,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { DXRShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass.mjs';
+			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
+			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
+			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
+			import { BufferUsage } from '@casimir-gpu/gpu';
+			
+			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { sdkNative: false, healthSchemaVersion: '', healthRevision: 0, executedPassCount: 0,
+					activePasses: 0, gBufferActive: false, activeResourceCount: 0 },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x05070b } );
+			const scene = new Scene(), camera = new PerspectiveCamera( 42, 1, 0.05, 70 );
+			camera.position.set( 5.4, 3.1, 7.5 );
+			const controls = new OrbitControls( camera, canvas ); controls.enableDamping = true; controls.target.set( 0, 1.25, 0 );
+			
+			// Step 1: The SDK client is safe in any page and binds to a native renderer for host-facing health.
+			const client = createClient().bindRenderer( renderer );
+			example.metrics.sdkNative = client.isNative;
+			example.clientVersion = client.version;
+			
+			// Step 2: Compute pulse, opaque geometry, ray-query shadows, denoise composition, bloom, and AgX share one graph.
+			const ring = new Mesh( new TorusGeometry( 1.32, 0.34, 56, 128 ), new MeshStandardMaterial( { color: 0xb8c5d0, metalness: 0.94, roughness: 0.16 } ) );
+			ring.position.y = 1.45; ring.rotation.x = 0.72; scene.add( ring );
+			const sphere = new Mesh( new SphereGeometry( 0.64, 72, 48 ), new MeshStandardMaterial( { color: 0xe9d8b8, roughness: 0.26, metalness: 0.12 } ) );
+			sphere.position.y = 1.45; scene.add( sphere );
+			const core = new Mesh( new SphereGeometry( 0.3, 48, 32 ), new MeshBasicMaterial( { color: 0x8de7ff } ) ); core.position.set( 2.1, 2.2, - 0.6 ); scene.add( core );
+			const floor = new Mesh( new TorusGeometry( 2.15, 0.08, 20, 128 ), new MeshStandardMaterial( { color: 0x2d3a46, metalness: 0.6, roughness: 0.3 } ) );
+			floor.position.y = 0.08; floor.rotation.x = Math.PI * 0.5; scene.add( floor );
+			scene.add( new AmbientLight( 0x8ea8c6, 0.5 ) );
+			const sun = new DirectionalLight( 0xffe0b4, 5.2 ); sun.position.set( - 3.5, 6, 4 ); scene.add( sun );
+			const rim = new PointLight( 0x4db9ff, 24, 12, 2 ); rim.position.set( 3.2, 2.4, - 2 ); scene.add( rim );
+			const pulseBuffer = new StorageBuffer( 256 * 16, { device: renderer.device, stride: 16, itemSize: 4,
+				usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, bindless: true, label: 'Animated ring pulse' } );
+			const pulsePass = new ComputePass( { name: 'ComputePulse', hlslSource: `
+				cbuffer Params : register( b0 ) { float time; uint outputIndex; };
+				[numthreads( 8, 1, 1 )] void CSMain( uint3 id : SV_DispatchThreadID ) {
+					if ( id.x >= 256u ) return;
+					RWStructuredBuffer<float4> pulse = ResourceDescriptorHeap[ NonUniformResourceIndex( outputIndex ) ];
+					float angle = float( id.x ) * 0.0245437f; pulse[ id.x ] = float4( cos( angle ), sin( angle ), 0.5f + 0.5f * sin( time * 3.0f + angle ), 1.0f );
+				}`, workgroups: [ 32, 1, 1 ], uniforms: { time: 0, outputIndex: 0 } } );
+			pulsePass.uniforms.outputIndex = pulseBuffer.uavIndex;
+			renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', pulsePass );
+			const shadow = new DXRShadowPass( { id: 'AreaShadows', mode: 'rayquery', lightIndex: 0, samplesPerPixel: 4, lightRadius: 0.06, bias: 0.004 } );
+			const denoise = new ATrousDenoisePass( { id: 'ShadowDenoise', iterations: 3, compose: true, shadowPass: shadow, bias: 0.004 } );
+			const bloom = new BloomPass( { id: 'HDRBloom', threshold: 1.05, strength: 0.48 } );
+			const tone = new ToneMappingPass( { id: 'AgxTone', mode: 'agx' } );
+			renderer.renderGraph.insertPassBefore( 'CompositePass', shadow ); renderer.renderGraph.insertPassBefore( 'CompositePass', denoise );
+			bloom.attach( renderer ); tone.attach( renderer );
+			
+			// Step 3: A compact overlay renders the actual inspector and RuntimeHealth data every few frames.
+			const passesNode = document.getElementById( 'passes' ), summaryNode = document.getElementById( 'summary' );
+			const updateInspector = ( graph, health ) => {
+			
+				passesNode.innerHTML = graph.passes.map( ( pass ) => `<div class="row"><span>${pass.id}</span><span>${pass.kind === 'Compute' ? 'compute' : 'direct'}</span><span class="${pass.executed ? 'ok' : 'muted'}">${pass.executed ? 'OK' : 'off'}</span></div>` ).join( '' );
+				summaryNode.innerHTML = `<div class="row"><span>GPU time</span><span>${graph.passes[ 0 ]?.gpuTimeMs == null ? 'n/a' : `${graph.passes[ 0 ].gpuTimeMs.toFixed( 3 )} ms`}</span><span></span></div><div class="row"><span>Descriptors</span><span>${graph.descriptors.activeResourceCount} live</span><span></span></div><div class="row"><span>Geometry / Texture</span><span>${graph.descriptors.cachedGeometries} / ${graph.descriptors.cachedTextures}</span><span></span></div><div class="row"><span>Render → Display</span><span>${graph.renderSize.join( '×' )} → ${graph.displaySize.join( '×' )}</span><span></span></div><div class="row"><span>Health revision</span><span>${health.revision}</span><span class="ok">${health.activePasses.length} active</span></div>`;
+			
+			};
+			
+			const buttons = [ ...document.querySelectorAll( 'button[data-pass]' ) ];
+			for ( const button of buttons ) button.addEventListener( 'click', () => {
+			
+				const kind = button.dataset.pass;
+				if ( kind === 'pulse' ) pulsePass.enabled = ! pulsePass.enabled;
+				if ( kind === 'shadows' ) shadow.enabled = ! shadow.enabled;
+				if ( kind === 'bloom' ) bloom.setEnabled( ! bloom.enabled );
+				button.classList.toggle( 'active', kind === 'pulse' ? pulsePass.enabled : kind === 'shadows' ? shadow.enabled : bloom.enabled );
+			
+			} );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				// Step 4: Runtime toggles alter native pass state and the next inspector/health snapshots in lockstep.
+				const elapsed = performance.now() * 0.001;
+				pulsePass.setUniform( 'time', elapsed );
+				ring.rotation.y = elapsed * 0.38; ring.rotation.z = elapsed * 0.16; sphere.rotation.y = elapsed * 0.62;
+				core.scale.setScalar( 1 + Math.sin( elapsed * 3 ) * 0.16 );
+				controls.update( 1 / 60 ); renderer.render( scene, camera, 1 / 60 );
+				example.frames ++; example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				const graph = renderer.inspectRenderGraph(), health = getRuntimeHealth();
+				if ( example.frames % 4 === 0 ) updateInspector( graph, health );
+				example.metrics.healthSchemaVersion = health.schemaVersion; example.metrics.healthRevision = health.revision;
+				example.metrics.executedPassCount = health.activePasses.length; example.metrics.activePasses = health.activePasses.length;
+				example.metrics.gBufferActive = graph.gBufferActive;
+				example.metrics.activeResourceCount = Number( graph.descriptors.activeResourceCount );
+			
+				// Step 5: Public metrics bind the SDK health contract to actual pass execution and descriptor counts.
+				example.ready = example.frames >= 8 && health.schemaVersion === '2.0.0' && health.activePasses.length >= 5;
+				status.innerHTML = `<strong>Native Inspector</strong>${client.isNative ? 'SDK native' : 'SDK host-safe'} · revision ${health.revision} · ${health.activePasses.length} executed passes · ${example.metrics.activeResourceCount} live resources`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId ); controls.dispose(); pulsePass.dispose(); pulseBuffer.dispose();
+				shadow.dispose(); denoise.dispose(); bloom.dispose(); tone.dispose(); renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Native Jolt Constraints and Pendulums</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090c12; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e8eef2; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min( 760px, 94vw ); transform: translateX(-50%); }
+			button { border: 1px solid #79d9ff4d; border-radius: 999px; padding: 9px 14px; color: #d1e5ee; background: #0d151ee8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover { color: #08131b; background: #83d8f8; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Kinetic Mechanics Bench</strong>Assembling native constraints</output>
+		<div class="controls"><button id="cradle">Lift &amp; Release Cradle</button><button id="motor">Reverse Hinge Motor</button><button id="weight">Drop Test Weight on Bridge</button></div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
+			} from 'three';
+			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { nativePhysics: false, constraintCount: 0, bodyCount: 0, cradleMomentumTransferred: false, motorVelocity: 2.2, stepMs: 0 },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x090d14 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 40, 1, 0.05, 80 );
+			camera.position.set( 7.6, 4.7, 10.4 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 2.25, 0 );
+			
+			// Step 1: A shared native world drives the cradle, bridge, motor, and test weight.
+			const physics = new PhysicsWorld( { maxBodies: 512, gravity: [ 0, - 9.81, 0 ] } );
+			example.metrics.nativePhysics = physics.isNative;
+			const steel = new MeshStandardMaterial( { color: 0xb8c6d2, metalness: 0.93, roughness: 0.12 } );
+			const brass = new MeshStandardMaterial( { color: 0xd4a34b, metalness: 0.82, roughness: 0.25 } );
+			const dark = new MeshStandardMaterial( { color: 0x323c47, metalness: 0.52, roughness: 0.35 } );
+			const addStatic = ( size, position ) => {
+			
+				const mesh = new Mesh( new BoxGeometry( ...size ), dark );
+				mesh.position.set( ...position ); scene.add( mesh );
+				return physics.addBody( mesh, { motionType: 'static', friction: 0.7 } );
+			
+			};
+			
+			// Step 2: Five steel spheres hang from ten distance constraints and begin with one sphere drawn aside.
+			const frameBars = [];
+			for ( const x of [ - 3.05, - 1.9, - 0.75, 0.4, 1.55, 2.7 ] ) frameBars.push( addStatic( [ 0.09, 4.8, 0.09 ], [ x, 2.65, 0 ] ) );
+			addStatic( [ 6.5, 0.1, 0.1 ], [ - 0.18, 5.02, 0 ] );
+			const cradle = [];
+			const cradleInitial = [];
+			for ( let index = 0; index < 5; index ++ ) {
+			
+				const sphere = new Mesh( new SphereGeometry( 0.27, 48, 32 ), steel );
+				const x = - 2 + index * 0.62 + ( index === 4 ? 0.48 : 0 ), y = 2.9;
+				sphere.position.set( x, y, 0 ); scene.add( sphere );
+				const entry = physics.addBody( sphere, { motionType: 'dynamic', mass: 1.4, friction: 0.02,
+					restitution: 0.94, linearDamping: 0.01, angularDamping: 0.01 } );
+				cradle.push( entry ); cradleInitial.push( [ x, y, 0 ] );
+				for ( const side of [ - 0.34, 0.34 ] ) physics.addConstraint( { type: 'distance', bodyB: entry,
+					pointA: [ - 2 + index * 0.62 + side, 5.02, 0.12 ], pointB: [ x, y, 0 ] } );
+			
+			}
+			
+			// Step 3: Five hinged bridge planks and a motorized escapement share the same native solver.
+			const planks = [], plankEntries = [];
+			for ( let index = 0; index < 5; index ++ ) {
+			
+				const plank = new Mesh( new BoxGeometry( 0.86, 0.1, 0.72 ), index % 2 ? brass : steel );
+				plank.position.set( - 2.6 + index * 0.88, 1.72, 2.05 ); scene.add( plank );
+				planks.push( plank );
+				plankEntries.push( physics.addBody( plank, { motionType: 'dynamic', mass: 2.2, friction: 0.5, restitution: 0.05 } ) );
+			
+			}
+			
+			const leftSupport = addStatic( [ 0.25, 1.7, 0.82 ], [ - 3.16, 1.0, 2.05 ] );
+			const rightSupport = addStatic( [ 0.25, 1.7, 0.82 ], [ 1.36, 1.0, 2.05 ] );
+			physics.addConstraint( { type: 'hinge', bodyA: leftSupport, bodyB: plankEntries[ 0 ], axis: [ 0, 0, 1 ] } );
+			for ( let index = 1; index < planks.length; index ++ ) physics.addConstraint( { type: 'hinge',
+				bodyA: plankEntries[ index - 1 ], bodyB: plankEntries[ index ], axis: [ 0, 0, 1 ] } );
+			physics.addConstraint( { type: 'hinge', bodyA: plankEntries[ 4 ], bodyB: rightSupport, axis: [ 0, 0, 1 ] } );
+			const hub = addStatic( [ 0.42, 0.42, 0.42 ], [ - 4.25, 2.5, - 1.2 ] );
+			const paddle = new Mesh( new BoxGeometry( 0.16, 1.65, 0.28 ), brass );
+			paddle.position.set( - 4.25, 2.5, - 1.2 ); scene.add( paddle );
+			const paddleEntry = physics.addBody( paddle, { motionType: 'dynamic', mass: 1.4, friction: 0.25 } );
+			const motor = physics.addConstraint( { type: 'hinge', bodyA: hub, bodyB: paddleEntry, axis: [ 0, 0, 1 ],
+				enableMotor: true, targetVelocity: 2.2, maxForce: 180 } );
+			let motorVelocity = 2.2, released = 0;
+			let testWeight = null;
+			const liftCradle = () => {
+			
+				released = 0;
+				physics.world.applyImpulse( cradle[ 4 ].body, [ - 7.5, 0.4, 0 ], null );
+			
+			};
+			
+			document.getElementById( 'cradle' ).addEventListener( 'click', liftCradle );
+			document.getElementById( 'motor' ).addEventListener( 'click', () => {
+			
+				motorVelocity *= - 1;
+				motor.targetVelocity = motorVelocity;
+			
+			} );
+			document.getElementById( 'weight' ).addEventListener( 'click', () => {
+			
+				if ( testWeight ) physics.removeBody( testWeight );
+				const weight = new Mesh( new SphereGeometry( 0.3, 40, 28 ), brass );
+				weight.position.set( - 0.85, 4.4, 2.05 ); scene.add( weight );
+				testWeight = physics.addBody( weight, { motionType: 'dynamic', mass: 18, friction: 0.5, restitution: 0.08 } );
+			
+			} );
+			scene.add( new AmbientLight( 0x9ab5ce, 0.58 ) );
+			const key = new DirectionalLight( 0xffe3bd, 4.8 ); key.position.set( - 3, 6, 5 ); scene.add( key );
+			const rim = new PointLight( 0x4baaff, 24, 14, 2 ); rim.position.set( 3.5, 3.5, - 2 ); scene.add( rim );
+			
+			// Step 4: Controls inject native impulses or change motor targets; teardown remains constraint-first.
+			window.__dropBridgeWeight = () => document.getElementById( 'weight' ).click();
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			liftCradle();
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				const step = physics.step( 1 / 60, 2 );
+				let transferred = false;
+				for ( let index = 0; index < cradle.length; index ++ ) {
+			
+					const position = cradle[ index ].object.position;
+					const distance = Math.hypot( position.x - cradleInitial[ index ][ 0 ], position.y - cradleInitial[ index ][ 1 ], position.z );
+					if ( index < 4 && distance > 0.045 ) transferred = true;
+			
+				}
+			
+				example.metrics.cradleMomentumTransferred ||= transferred;
+				controls.update( 1 / 60 ); renderer.render( scene, camera, 1 / 60 );
+				example.frames ++; example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.metrics.constraintCount = Number( physics.world.constraintCount ?? physics._constraints.size );
+				example.metrics.bodyCount = physics.bodies.length;
+				example.metrics.motorVelocity = motorVelocity;
+				example.metrics.stepMs = Number( step.stepMs ?? step.durationMs ?? 0 );
+			
+				// Step 5: Constraint, body, momentum, and native step telemetry update together.
+				example.ready = example.frames >= 8 && example.metrics.constraintCount >= 10 && example.metrics.cradleMomentumTransferred;
+				status.innerHTML = `<strong>Kinetic Mechanics Bench</strong>${example.metrics.constraintCount} constraints · ${example.metrics.bodyCount} bodies · motor ${motorVelocity.toFixed( 1 )} rad/s · cradle ${example.metrics.cradleMomentumTransferred ? 'transferring' : 'winding up'}`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId ); controls.dispose();
+				physics.removeConstraint( motor );
+				for ( const record of physics._constraints.values() ) record.handle?.destroy?.();
+				physics.dispose(); renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>

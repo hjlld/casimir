@@ -174,6 +174,18 @@ Allocate a `StorageBuffer` with storage and vertex usage, expose it through `pos
 
 `AutoExposurePass`, `BloomPass`, `ToneMappingPass`, `DepthOfFieldPass`, `MotionBlurPass`, `TAAPass`, `FXAAPass`, and `HLSLPostPass` also attach to the graph. They compose through the renderer's current color target: exposure can feed `ToneMappingPass( { exposure: autoExposure, mode: 'agx' } )`, bloom reads linear HDR before tone mapping, depth of field and motion blur request G-Buffer guides, TAA adds jitter and history, and FXAA or HLSLPostPass grades the current color. Read `renderer.inspectRenderGraph()` for executed passes and `renderSize` versus `displaySize`; read `device.getAdapterInfo().vendor` for `dlssSrEvaluated`, `dlssRrEvaluated`, `fsr3Evaluated`, and `reflexMode`.
 
+## Native Jolt Physics, Export, Director, and SDK Playbook
+
+Single-file import maps that use simulation or diagnostics add `"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"` and `"@casimir-gpu/sdk": "../packages/sdk/index.mjs"` to the standard `three`, `@casimir-gpu/three`, addons, and GPU entries.
+
+Call `requestPhysics()` and `getPhysicsCapabilities()` to confirm native Jolt. `PhysicsWorld` owns fixed-step bodies, constraints, contacts, raycasts, and `CharacterVirtual` controllers. Advance characters only through `updateCharacter`, synchronize PhysicsWorld before rendering, and remove constraints before referenced bodies. Dispose characters, bodies, and the world on rebuild or page exit.
+
+`OfflineExporter` records deterministic `frameIndex / fps` timestamps through `onStep`, uses a native hardware encoder and authorized `casimir-asset://` output URI, and muxes synchronized `audioTracks`. Always await `renderRange()` and then await `dispose()` in `finally`; compare renderer dimensions and camera projection before and after to prove restoration. Never substitute page-clock timers for exporter steps.
+
+`DirectorStage` owns entities, shots, gaze, physics, and lipsync. `buildVisemeEnvelopeFromWav` decodes deterministic `jawOpen`, `visemeAa`, `visemeEe`, `visemeOo`, and energy weights; `stage.addAudioLipsync` applies them during `stage.step`. Reset to the same timeline time before comparing `computeStateHash()` results.
+
+`createClient()` is safe outside Casimir and reports `isNative`, `version`, and `capabilities`. Call `client.bindRenderer( renderer )` so rendering publishes RuntimeHealth. Read `getRuntimeHealth()` for schema `2.0.0`, revision, active passes, graph counters, and errors, and use `renderer.inspectRenderGraph()` for the full pass detail.
+
 ## Hard failure rules
 
 Report an unavailable feature. Do not treat a software drawing, skipped pass, empty data, or mocked timer as a successful native operation. Measure pixel buffers, frame counts, digests, container structure, timing records, and device errors. Close every browser or server process created by a tool and verify that none remain in both success and failure paths.

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Director Stage and WAV Lipsync</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090b10; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 18px; left: 20px; color: #f0ebdf; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min( 860px, 95vw ); transform: translateX(-50%); }
+			button { border: 1px solid #ffcf8755; border-radius: 999px; padding: 9px 13px; color: #ecdfcb; background: #17120ee8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button.active, button:hover { color: #211508; background: #ffd08a; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Director Studio</strong>Loading deterministic speech cadence</output>
+		<div class="controls"><button data-shot="wide">Establishing Wide</button><button data-shot="medium" class="active">Medium Desk</button><button data-shot="closeup">Close-Up Portrait</button><button id="verify">Verify Determinism</button></div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import { NativeRenderer, PerspectiveCamera, Scene } from 'three';
+			import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage.mjs';
+			import { sampleVisemeWeights } from '@casimir-gpu/three/addons/exporters/AudioLipsync.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { entityCount: 0, activeShotName: 'Medium Desk', stateHash: '', deterministicHashMatch: false,
+					peakJawOpen: 0, envelopeFrameCount: 0 },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x090b10 } );
+			const scene = new Scene(), camera = new PerspectiveCamera( 42, 1, 0.05, 80 );
+			
+			// Step 1: DirectorStage combines reproducible camera, entity, physics, and audio timelines for people and automation.
+			// Step 2: Register reusable anchors, then spawn a procedural presenter and practical studio props.
+			const stage = new DirectorStage( { renderer, scene, camera, exposeGlobal: true } );
+			for ( const anchor of [ { id: 'hero-face', kind: 'character', position: [ 0, 1.52, 0.1 ] },
+				{ id: 'desk-center', kind: 'prop', position: [ 0, 0.7, 1.15 ] }, { id: 'studio-key', kind: 'light', position: [ - 2.5, 3.2, 2.6 ] } ] ) stage.registerAnchor( anchor );
+			const presenter = stage.spawnEntity( { id: 'presenter', asset: 'character', position: [ 0, 0.05, 0 ], color: 0xdfa89a } );
+			stage.spawnEntity( { id: 'studio-desk', asset: 'cube', position: [ 0, 0.67, 1.45 ], scale: [ 3.2, 0.72, 1.1 ], color: 0x354352 } );
+			stage.spawnEntity( { id: 'desk-lamp-base', asset: 'cylinder', position: [ - 1.65, 1.2, 1.2 ], scale: [ 0.42, 0.36, 0.42 ], color: 0xe0aa57 } );
+			stage.spawnEntity( { id: 'desk-lamp-globe', asset: 'sphere', position: [ - 1.65, 1.72, 1.2 ], scale: 0.5, color: 0x74cfff } );
+			stage.spawnEntity( { id: 'backdrop-orb', asset: 'sphere', position: [ 1.75, 1.75, - 1.2 ], scale: 1.2, color: 0x664e91 } );
+			stage.setLookAt( presenter.id, [ 0.25, 1.38, 3.2 ] );
+			stage.registerAsset( { id: 'studio-floor', kind: 'prop', geometry: 'box', bounds: [ 8, 0.2, 8 ] } );
+			stage.spawnEntity( { id: 'studio-floor', asset: 'studio-floor', position: [ 0, - 0.14, 0 ], color: 0x151a22 } );
+			
+			// Step 3: Decode the four-vowel WAV into a 96-frame envelope and bind it directly to the presenter rig.
+			const wavBytes = new Uint8Array( await ( await fetch( './assets/studio_speech_cadence.wav' ) ).arrayBuffer() );
+			await stage.addAudioLipsync( { id: 'presenter-voice', entityId: presenter.id, wav: wavBytes, loop: true } );
+			const envelope = stage.audioTracks[ 0 ].envelope;
+			example.metrics.envelopeFrameCount = envelope.frameCount;
+			for ( const frame of envelope.jawOpen ) example.metrics.peakJawOpen = Math.max( example.metrics.peakJawOpen, frame );
+			const shotLabels = { wide: 'Establishing Wide', medium: 'Medium Desk', closeup: 'Close-Up Portrait' };
+			const applyShot = ( name ) => {
+			
+				stage.setCameraShot( { name, subject: [ 0, name === 'closeup' ? 1.48 : 1.05, 0 ], distance: name === 'wide' ? 8.2 : name === 'closeup' ? 2.25 : 4.6 } );
+				example.metrics.activeShotName = shotLabels[ name ];
+				for ( const button of shotButtons ) button.classList.toggle( 'active', button.dataset.shot === name );
+			
+			};
+			
+			const shotButtons = [ ...document.querySelectorAll( 'button[data-shot]' ) ];
+			for ( const button of shotButtons ) button.addEventListener( 'click', () => {
+			
+				autoCycle = false; applyShot( button.dataset.shot );
+			
+			} );
+			
+			// Step 4: Checkpoints reset the complete public timeline to the same time before hashing twice.
+			let autoCycle = true, cycleTime = 0;
+			const hashAt = ( timeSec ) => {
+			
+				const saved = { time: stage.timeSec, frame: stage.frame, shot: stage.activeShot };
+				stage._time = timeSec; stage._frame = Math.round( timeSec * 60 );
+				stage._applyAudioAtCurrentTime();
+				const shot = 'wide';
+				stage.setCameraShot( { name: shot, subject: [ 0, 2.35, 0 ], distance: shot === 'wide' ? 7.2 : 4.7, azimuth: 0.22 + timeSec * 0.1, elevation: 0.16 } );
+				const hash = stage.computeStateHash();
+				stage._time = saved.time; stage._frame = saved.frame; stage.activeShot = saved.shot;
+				stage._applyAudioAtCurrentTime();
+				return hash;
+			
+			};
+			
+			document.getElementById( 'verify' ).addEventListener( 'click', () => {
+			
+				autoCycle = false;
+				const first = hashAt( 0.45 ), second = hashAt( 0.45 );
+				example.metrics.deterministicHashMatch = first === second;
+				example.metrics.stateHash = second;
+				example.hashComparison = [ first, second ];
+			
+			} );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			applyShot( 'medium' );
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				// Step 5: Advance Director before rendering, then expose live shot, viseme amplitude, and FNV-1a hash.
+				stage.step( 1 / 60 );
+				cycleTime += 1 / 60;
+				if ( autoCycle && cycleTime > 3.2 ) {
+			
+					cycleTime = 0;
+					const current = stage.activeShot?.name, next = current === 'medium' ? 'wide' : current === 'wide' ? 'closeup' : 'medium';
+					applyShot( next );
+			
+				}
+			
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++; example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.metrics.entityCount = stage.entityCount;
+				example.metrics.stateHash = stage.computeStateHash();
+				example.ready = example.frames >= 8 && example.metrics.envelopeFrameCount > 30 && example.metrics.deterministicHashMatch;
+				status.innerHTML = `<strong>Director Studio</strong>${example.metrics.activeShotName} · entities ${stage.entityCount} · jaw peak ${example.metrics.peakJawOpen.toFixed( 2 )} · ${example.metrics.envelopeFrameCount} WAV frames · ${example.metrics.stateHash.slice( 0, 10 )}`;
+				if ( ! example.metrics.deterministicHashMatch && example.frames === 1 ) document.getElementById( 'verify' ).click();
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId ); stage.dispose(); renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>

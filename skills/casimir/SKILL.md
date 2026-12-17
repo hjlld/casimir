@@ -212,6 +212,49 @@ Post passes chain through the renderer's current color target. A typical HDR cha
 
 After rendering, inspect `renderer.inspectRenderGraph()` for pass execution and `renderSize` versus `displaySize`. Read `device.getAdapterInfo().vendor` for the evaluated DLSS, FSR, and Reflex state. A declared pass is not evidence of execution; report `dlssSrEvaluated`, `dlssRrEvaluated`, `fsr3Evaluated`, or `reflexMode` only from adapter telemetry.
 
+## `@casimir-gpu/jolt-physics` Simulation, Export, Director, and SDK Playbook
+
+### Add physics and SDK client imports to a single file
+
+Extend the native Three import map with the workspace packages when the tutorial uses native Jolt physics or the host-safe SDK facade:
+
+```html
+<script type="importmap">
+{
+	"imports": {
+		"three": "../packages/three/index.mjs",
+		"@casimir-gpu/three": "../packages/three/index.mjs",
+		"@casimir-gpu/three/addons/": "../packages/three/addons/",
+		"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+		"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs",
+		"@casimir-gpu/sdk": "../packages/sdk/index.mjs"
+	}
+}
+</script>
+```
+
+### Drive native bodies and characters on a fixed step
+
+Call `requestPhysics()` and `getPhysicsCapabilities()` before relying on Jolt. Construct `PhysicsWorld` with explicit capacity and gravity, add native bodies or call `createCharacter()`, and advance with a fixed `1 / 60` step before rendering. Character movement comes only from `updateCharacter()`; do not duplicate collision resolution in JavaScript. Read `lastStepStats`, contact drain counters, and raycast hits as evidence.
+
+Keep ownership explicit. Remove constraints before removing the bodies they reference, remove characters before their render objects, and dispose the world after its scene. `PhysicsWorld.dispose()` performs this order for owned records, but interactive rebuild code must follow the same order when it removes individual links.
+
+### Record deterministic frames and audio
+
+`OfflineExporter( renderer, scene, camera, options )` captures the renderer's current dimensions, camera projection and render state. Drive every visible value from `onStep( { frameIndex, timeSec, ... } )` using the supplied exact time rather than page clocks or `requestAnimationFrame`. Request a hardware codec through `codec`, `fps`, `frameCount`, and an authorized `casimir-asset://` output URI. Add synchronized audio with `audioTracks`; WAV bytes must remain on the native muxing path.
+
+Always await `renderRange()` inside `try` and `await exporter.dispose()` in `finally`. Verify the writer's completed frame count, GPU error sequence, and that live renderer dimensions and projection matrix match their pre-export snapshots. Resume the preview only after disposal.
+
+### Choreograph Director shots and WAV visemes
+
+`DirectorStage( { renderer, scene, camera, exposeGlobal, physicsWorld } )` owns named anchors, entities, camera shots, physics synchronization, and audio tracks. Use `spawnEntity`, `setLookAt`, `setCameraShot`, then `step()` before `renderer.render()`. `computeStateHash()` hashes public transforms, shots, audio, and viseme state; reset to the same timeline point before each comparison instead of assuming asynchronous side effects are deterministic.
+
+Decode deterministic mouth motion with `buildVisemeEnvelopeFromWav( wavBytes, { fps } )` and `sampleVisemeWeights()`, or attach it through `await stage.addAudioLipsync( { entityId, wav, loop } )`. Envelope weights include `jawOpen`, `visemeAa`, `visemeEe`, `visemeOo`, and `energy`. Pass the same authorized WAV URI to `OfflineExporter` when rendering a video with speech.
+
+### Publish renderer health through the SDK client
+
+`createClient()` is host-safe and reports `isNative`, `version`, and `capabilities`. After constructing `NativeRenderer`, call `client.bindRenderer( renderer )`; each render publishes a runtime health snapshot. `getRuntimeHealth()` returns schema `2.0.0` with revision, active pass identifiers, render graph state, resource counts, and errors. Toggling a pass changes the next snapshot after it has actually been recorded. Display `renderer.inspectRenderGraph()` for details and `getRuntimeHealth()` for the host-facing health contract rather than maintaining a second pass list.
+
 ## Automate through MCP
 
 Start the MCP package as a stdio server and give it a browser endpoint owned by the operation. Validate tool arguments at the server boundary. Capture tools return structured numeric data. Inspect the result and renderer state.

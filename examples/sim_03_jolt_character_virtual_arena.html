@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Native Jolt CharacterVirtual Arena</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a1019; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e8f2f7; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; right: 20px; bottom: 20px; display: flex; gap: 7px; }
+			button { border: 1px solid #65e2d050; border-radius: 999px; padding: 10px 15px; color: #d4f4ed; background: #0c1a1de8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover { color: #071b19; background: #72e6d6; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>CharacterVirtual Arena</strong>Building native course colliders</output>
+		<div class="controls"><button id="auto">Auto-Patrol: On</button></div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
+			} from 'three';
+			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { nativePhysics: false, groundState: 0, groundStateLabel: 'UNKNOWN', maxElevationReached: 0, raycastHitDistance: 0, characterMovedDistance: 0 },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b1420 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 44, 1, 0.05, 90 );
+			camera.position.set( 6.8, 4.2, 8.5 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true; controls.target.set( 0, 1.05, 0 );
+			const physics = new PhysicsWorld( { gravity: [ 0, - 9.81, 0 ] } );
+			example.metrics.nativePhysics = physics.isNative;
+			
+			// Step 1: Six 0.22 m stairs, a walkable 26 degree ramp, and a blocking 58 degree slope share one static world.
+			const mats = [ new MeshStandardMaterial( { color: 0x30495a, roughness: 0.62 } ), new MeshStandardMaterial( { color: 0x42b9aa, roughness: 0.5 } ),
+				new MeshStandardMaterial( { color: 0xe6a748, roughness: 0.48 } ), new MeshStandardMaterial( { color: 0xf05d68, roughness: 0.52 } ) ];
+			const addStatic = ( geometry, material, position, rotation = [ 0, 0, 0 ] ) => {
+			
+				const mesh = new Mesh( geometry, material ); mesh.position.set( ...position ); mesh.rotation.set( ...rotation ); scene.add( mesh );
+				return physics.addBody( mesh, { motionType: 'static', friction: 0.82 } );
+			
+			};
+			
+			addStatic( new BoxGeometry( 15, 0.3, 9 ), mats[ 0 ], [ 0, - 0.15, 0 ] );
+			for ( let index = 0; index < 6; index ++ ) addStatic( new BoxGeometry( 0.56, 0.22, 1.5 ), mats[ 1 ], [ - 2 + index * 0.55, 0.11 + index * 0.22, 0 ] );
+			addStatic( new BoxGeometry( 3.8, 0.16, 1.5 ), mats[ 2 ], [ 2.05, 1.46, 0 ] );
+			addStatic( new BoxGeometry( 3.7, 0.16, 1.5 ), mats[ 1 ], [ 0.35, 0.78, 2.55 ], [ 0, 0, - 0.46 ] );
+			addStatic( new BoxGeometry( 0.18, 4.3, 1.7 ), mats[ 3 ], [ 3.8, 1.8, - 1.65 ], [ 0, 0, - 1.01 ] );
+			addStatic( new BoxGeometry( 3.4, 0.22, 1.6 ), mats[ 2 ], [ 0.2, 0.55, - 1.8 ] );
+			addStatic( new BoxGeometry( 2.2, 0.22, 1.5 ), mats[ 1 ], [ 2.3, 0.92, - 2.9 ] );
+			
+			// Step 2: CharacterVirtual performs sweep-and-slide, stair step-up, grounding, and steep-slope decisions in native Jolt.
+			const avatar = new Group();
+			const bodyMesh = new Mesh( new CylinderGeometry( 0.36, 0.36, 1.1, 28 ), new MeshStandardMaterial( { color: 0x54ddd0, metalness: 0.34, roughness: 0.34 } ) );
+			bodyMesh.position.y = 0.55; avatar.add( bodyMesh );
+			const head = new Mesh( new SphereGeometry( 0.25, 28, 20 ), mats[ 2 ] ); head.position.y = 1.32; avatar.add( head );
+			const facing = new Mesh( new BoxGeometry( 0.16, 0.16, 0.25 ), mats[ 3 ] ); facing.position.set( 0, 1.25, 0.24 ); avatar.add( facing );
+			avatar.position.set( - 3.45, 0.72, 0 ); scene.add( avatar );
+			const character = physics.createCharacter( avatar, { radius: 0.36, halfHeight: 0.55, maxSlopeAngleDeg: 42, stepUpHeight: 0.32, mass: 78 } );
+			const laserMaterial = new MeshStandardMaterial( { color: 0x60ffde, emissive: 0x20e5cc, emissiveIntensity: 4 } );
+			const laser = new Mesh( new CylinderGeometry( 0.012, 0.012, 1, 8 ), laserMaterial ); scene.add( laser );
+			const marker = new Mesh( new SphereGeometry( 0.07, 20, 14 ), laserMaterial ); scene.add( marker );
+			
+			// Step 3: Feeler queries read the native rigid world each simulation step and visualize their hit.
+			const probe = () => {
+			
+				const origin = [ avatar.position.x, avatar.position.y + 0.95, avatar.position.z ];
+				const hit = physics.raycast( origin, [ 0, - 1, 0 ], 2.4 );
+				if ( hit ) {
+			
+					const point = hit.point, distance = Math.max( 0.05, origin[ 1 ] - point[ 1 ] );
+					laser.position.set( origin[ 0 ], origin[ 1 ] - distance * 0.5, origin[ 2 ] ); laser.scale.y = distance;
+					marker.position.set( ...point ); laser.visible = marker.visible = true;
+					example.metrics.raycastHitDistance = hit.distance;
+			
+				} else laser.visible = marker.visible = false;
+			
+			};
+			
+			// Step 4: Manual input and an enabled-by-default waypoint patrol both request velocity through the same native controller.
+			let autoPatrol = true;
+			const keys = new Set(), start = avatar.position.clone();
+			document.getElementById( 'auto' ).addEventListener( 'click', ( event ) => {
+			
+				autoPatrol = ! autoPatrol;
+				event.currentTarget.textContent = `Auto-Patrol: ${autoPatrol ? 'On' : 'Off'}`;
+			
+			} );
+			window.addEventListener( 'keydown', ( event ) => keys.add( event.code ) );
+			window.addEventListener( 'keyup', ( event ) => keys.delete( event.code ) );
+			scene.add( new AmbientLight( 0x8bb5d9, 0.72 ) );
+			const key = new DirectionalLight( 0xffe5be, 4.4 ); key.position.set( - 3, 6, 5 ); scene.add( key );
+			const fill = new PointLight( 0x5b8cff, 18, 13, 2 ); fill.position.set( 4, 3, 2 ); scene.add( fill );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			let frameId = 0, state = null;
+			const renderFrame = () => {
+			
+				let velocity = [ 0, - 6, 0 ];
+				if ( autoPatrol ) velocity = [ avatar.position.x < 3.1 ? 2.35 : Math.sin( performance.now() * 0.001 ) * 1.1, - 7, avatar.position.z > 0.8 ? - 1.35 : 0 ];
+				else if ( keys.has( 'KeyD' ) || keys.has( 'ArrowRight' ) ) velocity = [ 2.3, - 7, 0 ];
+				else if ( keys.has( 'KeyA' ) || keys.has( 'ArrowLeft' ) ) velocity = [ - 2.3, - 7, 0 ];
+				state = physics.updateCharacter( character, 1 / 60, velocity );
+				probe(); controls.update( 1 / 60 ); renderer.render( scene, camera, 1 / 60 );
+				example.frames ++; example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.metrics.groundState = Number( state?.groundState ?? - 1 );
+				example.metrics.groundStateLabel = String( state?.groundStateLabel ?? state?.groundStateName ?? example.metrics.groundState );
+				example.metrics.maxElevationReached = Math.max( example.metrics.maxElevationReached, avatar.position.y );
+				example.metrics.characterMovedDistance = avatar.position.distanceTo( start );
+			
+				// Step 5: Ground state, climb height, ray distance, and traveled path expose the native character solve.
+				example.ready = example.frames >= 8 && example.metrics.maxElevationReached > 0.5 && example.metrics.characterMovedDistance > 1 && example.metrics.raycastHitDistance > 0;
+				status.innerHTML = `<strong>CharacterVirtual Arena</strong>${example.metrics.groundStateLabel} · elevation ${example.metrics.maxElevationReached.toFixed( 2 )} m · traveled ${example.metrics.characterMovedDistance.toFixed( 2 )} m · ray ${example.metrics.raycastHitDistance.toFixed( 2 )} m`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId ); controls.dispose(); physics.dispose(); renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>
