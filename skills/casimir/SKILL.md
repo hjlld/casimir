@@ -67,6 +67,57 @@ Do not retry from a late frame after a partial failure without resetting animati
 
 A camera cut invalidates more than projection state. Reset path accumulation, reservoir history, temporal antialiasing, and reconstruction history according to the passes in the graph.
 
+## `@casimir-gpu/gpu` Explicit D3D12 RHI Playbook
+
+### Size the physical canvas first
+
+Set `canvas.width` and `canvas.height` from the CSS client size and device-pixel ratio. Call `device.setTargetCanvasSize( width, height )`, then create color and depth textures at those same physical dimensions. Use the same width and height for a render pass viewport and scissor. A `300x150` default canvas presenting a larger target is a sizing bug.
+
+### Record a minimal graphics frame
+
+Compile vertex and pixel shaders as `vs_6_6` and `ps_6_6`, wait for both diagnostics, and create one pipeline. The typed defaults select RGBA8 UNORM, no culling, opaque blending, and no depth. Enable depth with `depthTest: true` and `depthWrite: true`; D32 is then selected without a magic format number.
+
+```js
+const pipeline = device.createGraphicsPipeline( {
+  vertexShader,
+  fragmentShader: pixelShader,
+  inputStreams: [
+    { semanticName: 'POSITION', format: VertexFormat.FLOAT2, alignedByteOffset: 0, stride: 20 },
+    { semanticName: 'COLOR', format: VertexFormat.FLOAT3, alignedByteOffset: 8, stride: 20 },
+  ],
+} );
+device.createCommandEncoder()
+  .beginRenderPass( { colors: [ { texture: colorTarget, loadOp: 'clear', clear: [ 0.03, 0.04, 0.06, 1 ] } ] } )
+  .setViewportScissor( { x: 0, y: 0, width: physicalWidth, height: physicalHeight } )
+  .drawIndexed( { pipeline, vertexBuffers: [ { buffer: vertices, stride: 20 } ], indexBuffer: indices, indexFormat: 'uint32', indexCount: 3 } )
+  .endRenderPass()
+  .compositeToCanvas( { source: colorTarget, mode: 'replace' } )
+  .submit( true );
+```
+
+`submit` pumps the accepted frame. Do not call `device.pumpFrame()` a second time for the same submission.
+
+### Respect HLSL register packing
+
+HLSL constant buffers pack declaration order into 16-byte registers. In `cbuffer Params : register(b0) { float scale; float3 tint; };`, `scale` is at byte 0 and `tint` starts at byte 4, not byte 16 as GLSL `std140` would place it. Do not hand-calculate offsets. After compilation, call `device.getShaderReflection( shader )`, construct `new CBufferPacker( reflection, { cbuffer: 'Params' } )`, call `packer.set( name, value )`, and upload with `packer.writeToBuffer( device, constantBuffer )`.
+
+### Address bindless resources by descriptor slot
+
+Create bindless textures or buffers, then resolve each slot with `device.getDescriptorIndex( resource, 'srv' )` or `'uav'`. Pass the integer slots through constants or a storage buffer. In SM 6.6 HLSL, address resources through `Texture2D<float4> texture = ResourceDescriptorHeap[ NonUniformResourceIndex( slot ) ];` or `RWTexture2D` for writes. Never pass a resource handle where the shader expects a descriptor slot.
+
+### Submit compute and cross-queue timelines
+
+Compile compute as `cs_6_6`, await compilation, and create `device.createComputePipeline( { shader, bindless: true } )`. Record direct work with `encoder.dispatchCompute`, and asynchronous work with `encoder.dispatchAsyncCompute`. For producer/consumer work on different queues, create a fence with `device.createFence( 0 )`, then record `.queueSignal( 'compute', fence, step ).queueWait( 'direct', fence, step )` with one monotonically increasing value.
+
+### Choose advanced stages explicitly
+
+- Mesh shaders: compile `as_6_6` and/or `ms_6_6`, create `device.createMeshPipeline`, and call `encoder.dispatchMesh` without vertex-buffer input assembler state.
+- Ray tracing: create geometry buffers and a BLAS with `device.createBLAS`, create a TLAS with `device.createTLAS`, and update instance transforms with `encoder.updateTLAS`. Inline `RayQuery` work belongs only in shaders compiled for the matching DXR feature.
+- VRS Tier 2: create an `r8uint` texture with `TextureUsage.SHADING_RATE`, write `ShadingRate` values, and bind `vrs: { shadingRateImage, baseShadingRate, shadingRateCombiner }` to `beginRenderPass`.
+- DirectStorage and video: use `device.loadAssetToBuffer` only with an authorized `casimir-asset://` URI. Create hardware decode with `device.createVideoTexture`, advance it with `encoder.stepVideoTexture`, and present only after decoded-frame telemetry advances.
+
+Check `device.getAdapterInfo().features` before relying on an advanced stage. A missing feature is an explicit unsupported state, not permission to draw a different workload under the same example name.
+
 ## Automate through MCP
 
 Start the MCP package as a stdio server and give it a browser endpoint owned by the operation. Validate tool arguments at the server boundary. Capture tools return structured numeric data. Inspect the result and renderer state.

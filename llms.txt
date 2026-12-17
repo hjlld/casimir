@@ -85,6 +85,26 @@ The client remains safe to construct in a standard browser. Use `client.isNative
 
 MCP capture tools return numeric statistics and digests. Inspect the values, renderer error sequence, and executed passes. A successful JSON-RPC response does not by itself prove that a frame rendered.
 
+## `@casimir-gpu/gpu` Explicit D3D12 RHI Playbook
+
+### Canvas and graphics lifecycle
+
+Set `canvas.width`, `canvas.height`, and `device.setTargetCanvasSize( width, height )` to the same physical pixel dimensions as the color and depth targets. Match the viewport and scissor to those dimensions. Create minimal pipelines with `createGraphicsPipeline( { vertexShader, fragmentShader, inputStreams } )`; typed defaults select RGBA8 UNORM, no culling, opaque blending, and no depth. For depth, set `depthTest: true` and `depthWrite: true`; D32 and the LESS comparison are selected without numeric magic values. `pixelShader` is accepted as an alias for `fragmentShader`.
+
+Record `beginRenderPass`, `setViewportScissor`, `drawIndexed`, `endRenderPass`, and `compositeToCanvas`, then call `submit( true )`. Submission pumps the accepted frame, so do not pump that frame twice.
+
+### Constant buffers and bindless slots
+
+HLSL packs `float followed by float3` into one 16-byte register: the vector starts at byte 4. Do not copy GLSL `std140` offsets. Call `device.getShaderReflection( shader )`, build `new CBufferPacker( reflection, { cbuffer: 'Params' } )`, set named fields, and upload through `writeToBuffer`.
+
+Resolve bindless resources with `device.getDescriptorIndex( resource, 'srv' | 'uav' )`. Pass those slots to SM 6.6 shaders and index `ResourceDescriptorHeap[ NonUniformResourceIndex( slot ) ]`. Resource handles and descriptor indices are different numbers.
+
+### Compute, synchronization, and advanced stages
+
+Use `createComputePipeline` with bindless `cs_6_6` shaders and `dispatchCompute` for direct compute. Use `dispatchAsyncCompute`, `createFence( 0 )`, `queueSignal( 'compute', fence, value )`, and `queueWait( 'direct', fence, value )` for a monotonic cross-queue dependency.
+
+For advanced examples, check adapter features first. Mesh work uses `createMeshPipeline` and `dispatchMesh`. Ray tracing uses a BLAS from `createBLAS`, a TLAS from `createTLAS`, and per-frame transforms through `updateTLAS`. VRS Tier 2 binds an `r8uint` `TextureUsage.SHADING_RATE` image and `ShadingRate` values in the render pass. Authorized media uses `loadAssetToBuffer`, `createVideoTexture`, and `stepVideoTexture`. Report unsupported features explicitly.
+
 ## Hard failure rules
 
 Report an unavailable feature. Do not treat a software drawing, skipped pass, empty data, or mocked timer as a successful native operation. Measure pixel buffers, frame counts, digests, container structure, timing records, and device errors. Close every browser or server process created by a tool and verify that none remain in both success and failure paths.

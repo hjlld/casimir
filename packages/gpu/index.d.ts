@@ -1009,12 +1009,23 @@ export interface DeviceErrorHistory {
   recentErrors: DeviceErrorRecord[];
 }
 
+/** Color formats accepted by the graphics-pipeline convenience fields. */
+export type GraphicsColorFormat =
+  | number
+  | 'rgba8unorm' | 'rgba16float' | 'bgra8unorm' | 'r32float' | 'rg16float'
+  | 'r32uint' | 'rg32uint' | 'r8uint';
+
+/** Depth formats accepted by the graphics-pipeline convenience fields. */
+export type GraphicsDepthFormat = number | 'd32float' | 'depth32float' | 'none' | 'invalid';
+
 /** Descriptor for a D3D12 graphics pipeline compiled from native shader modules. */
 export interface GraphicsPipelineDescriptor {
   /** Vertex shader module. */
   vertexShader: ResourceRef<ShaderResource>;
-  /** Pixel shader module. */
-  fragmentShader: ResourceRef<ShaderResource>;
+  /** Pixel shader module; equivalent to the `pixelShader` alias. */
+  fragmentShader?: ResourceRef<ShaderResource>;
+  /** Pixel shader alias accepted for callers that use the explicit RHI stage name. */
+  pixelShader?: ResourceRef<ShaderResource>;
   /** Optional root signature descriptor. */
   rootSignature?: RootSignatureDescriptor;
   /** Input elements consumed by the vertex shader. */
@@ -1025,12 +1036,28 @@ export interface GraphicsPipelineDescriptor {
   depthStencil?: DepthStencilStateDescriptor;
   /** Blend configuration for render targets. */
   blend?: BlendStateDescriptor;
-  /** Primitive topology. */
-  topology?: 'triangle-list' | 'triangle-strip' | 'line-list' | 'line-strip' | 'point-list';
-  /** Depth attachment format. */
-  depthFormat?: TextureFormat;
+  /** Primitive topology name or native numeric value. */
+  topology?: 'triangle-list' | 'triangle-strip' | 'line-list' | 'line-strip' | 'point-list' | number;
+  /** Depth attachment format; defaults to D32 when depth testing is enabled and invalid otherwise. */
+  depthFormat?: GraphicsDepthFormat | TextureFormat;
+  /** Color attachment format applied to the first target and defaulting to RGBA8 UNORM. */
+  colorFormat?: GraphicsColorFormat | TextureFormat;
   /** Color attachment formats in pipeline order. */
-  colorFormats?: readonly TextureFormat[];
+  colorFormats?: readonly (GraphicsColorFormat | TextureFormat)[];
+  /** Face culling mode name or native numeric value; defaults to none. */
+  cullMode?: 'none' | 'front' | 'back' | number;
+  /** Color blend mode name or native numeric value; defaults to opaque. */
+  blendMode?: 'opaque' | 'alpha' | 'additive' | number;
+  /** Enables depth testing and selects D32 by default when no explicit format is supplied. */
+  depthTest?: boolean | 0 | 1;
+  /** Enables writes to passing depth samples. */
+  depthWrite?: boolean | 0 | 1;
+  /** Depth comparison name or native numeric value; defaults to less. */
+  depthFunc?: 'never' | 'less' | 'equal' | 'less-equal' | 'greater' | 'not-equal'
+    | 'greater-equal' | 'always' | number;
+  /** Alias of `depthFunc`. */
+  depthCompare?: 'never' | 'less' | 'equal' | 'less-equal' | 'greater' | 'not-equal'
+    | 'greater-equal' | 'always' | number;
   /** Submit specialized compiler flags. */
   flags?: number;
 }
