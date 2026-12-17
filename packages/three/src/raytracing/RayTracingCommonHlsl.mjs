@@ -7,72 +7,121 @@ struct RTSceneRecord {
   uint baseMapIndex, emissiveMapIndex, alphaMapIndex, materialFlags;
   float4 baseColor;
   float4 emissiveOpacity;
-  float4 surface; // roughness, metalness, alphaTest, reserved
+  float4 surface;
   uint world[12];
   uint previousWorld[12];
   float motionScale;
-  uint pad0, pad1, pad2;
+  uint vertexStructStride, normalStructStride, uvStructStride;
 };
-
+struct RTPackedVertex {
+  float4 position;
+  float4 normal;
+  float4 uv;
+};
+float3 RTReadFloat3(uint srv, uint structureStride, uint byteOffset) {
+  if (structureStride == 12u) {
+    StructuredBuffer<float3> values =
+        ResourceDescriptorHeap[NonUniformResourceIndex(srv)];
+    return values[byteOffset / 12u];
+  }
+  if (structureStride == 16u) {
+    StructuredBuffer<float4> values =
+        ResourceDescriptorHeap[NonUniformResourceIndex(srv)];
+    return values[byteOffset / 16u].xyz;
+  }
+  ByteAddressBuffer bytes =
+      ResourceDescriptorHeap[NonUniformResourceIndex(srv)];
+  return float3(asfloat(bytes.Load(byteOffset)),
+      asfloat(bytes.Load(byteOffset + 4u)),
+      asfloat(bytes.Load(byteOffset + 8u)));
+}
+float2 RTReadFloat2(uint srv, uint structureStride, uint byteOffset) {
+  if (structureStride == 8u) {
+    StructuredBuffer<float2> values =
+        ResourceDescriptorHeap[NonUniformResourceIndex(srv)];
+    return values[byteOffset / 8u];
+  }
+  if (structureStride == 16u) {
+    StructuredBuffer<float4> values =
+        ResourceDescriptorHeap[NonUniformResourceIndex(srv)];
+    return values[byteOffset / 16u].xy;
+  }
+  ByteAddressBuffer bytes =
+      ResourceDescriptorHeap[NonUniformResourceIndex(srv)];
+  return float2(asfloat(bytes.Load(byteOffset)),
+      asfloat(bytes.Load(byteOffset + 4u)));
+}
+float3 RTTransformPoint(const uint matrixRows[12], float3 value) {
+  return float3(
+      dot(float3(asfloat(matrixRows[0]), asfloat(matrixRows[1]),
+          asfloat(matrixRows[2])), value) + asfloat(matrixRows[3]),
+      dot(float3(asfloat(matrixRows[4]), asfloat(matrixRows[5]),
+          asfloat(matrixRows[6])), value) + asfloat(matrixRows[7]),
+      dot(float3(asfloat(matrixRows[8]), asfloat(matrixRows[9]),
+          asfloat(matrixRows[10])), value) + asfloat(matrixRows[11]));
+}
+float3 RTTransformNormal(const uint matrixRows[12], float3 value) {
+  float3 row0 = float3(asfloat(matrixRows[0]), asfloat(matrixRows[1]),
+      asfloat(matrixRows[2]));
+  float3 row1 = float3(asfloat(matrixRows[4]), asfloat(matrixRows[5]),
+      asfloat(matrixRows[6]));
+  float3 row2 = float3(asfloat(matrixRows[8]), asfloat(matrixRows[9]),
+      asfloat(matrixRows[10]));
+  return normalize(value.x * cross(row1, row2) +
+      value.y * cross(row2, row0) + value.z * cross(row0, row1));
+}
 RTSurface RTEvaluateSurface(
     StructuredBuffer<RTSceneRecord> table, uint instanceId,
     uint primitiveIndex, float2 bary) {
   RTSurface outSurface = (RTSurface)0;
+  outSurface.alphaTest = 2.0f;
   RTSceneRecord rec = table[instanceId];
-  Buffer<float> indices = ResourceDescriptorHeap[
-      NonUniformResourceIndex(rec.indexSrv)];
-  uint indexBase = rec.indexOffsetBytes >> 2u;
-  uint i0 = asuint(indices[indexBase + primitiveIndex * 3u]);
-  uint i1 = asuint(indices[indexBase + primitiveIndex * 3u + 1u]);
-  uint i2 = asuint(indices[indexBase + primitiveIndex * 3u + 2u]);
+  if (rec.indexSrv == 0u || rec.vertexSrv == 0u ||
+      rec.vertexStride < 12u) return outSurface;
+  uint i0, i1, i2;
+  if (rec.packed != 0u) {
+    StructuredBuffer<uint> indices =
+        ResourceDescriptorHeap[NonUniformResourceIndex(rec.indexSrv)];
+    uint at = (rec.indexOffsetBytes >> 2u) + primitiveIndex * 3u;
+    i0 = indices[at]; i1 = indices[at + 1u]; i2 = indices[at + 2u];
+  } else {
+    ByteAddressBuffer indices =
+        ResourceDescriptorHeap[NonUniformResourceIndex(rec.indexSrv)];
+    uint at = rec.indexOffsetBytes + primitiveIndex * 12u;
+    i0 = indices.Load(at); i1 = indices.Load(at + 4u);
+    i2 = indices.Load(at + 8u);
+  }
   float3 weights = float3(1.0f - bary.x - bary.y, bary.x, bary.y);
   uint ids[3] = {i0, i1, i2};
-  Buffer<float> positions = ResourceDescriptorHeap[
-      NonUniformResourceIndex(rec.vertexSrv)];
-  uint strideWords = max(rec.vertexStride, 12u) >> 2u;
-  uint positionBase = (rec.vertexBase + rec.positionOffset) >> 2u;
   float3 localPosition = float3(0.0f, 0.0f, 0.0f);
-  [unroll] for (uint i = 0u; i < 3u; ++i) {
-    uint at = positionBase + ids[i] * strideWords;
-    localPosition += weights[i] * float3(
-        positions[at], positions[at + 1u], positions[at + 2u]);
-  }
-  float3 worldPosition = float3(
-      dot(float3(asfloat(rec.world[0]), asfloat(rec.world[1]),
-        asfloat(rec.world[2])), localPosition) + asfloat(rec.world[3]),
-      dot(float3(asfloat(rec.world[4]), asfloat(rec.world[5]),
-        asfloat(rec.world[6])), localPosition) + asfloat(rec.world[7]),
-      dot(float3(asfloat(rec.world[8]), asfloat(rec.world[9]),
-        asfloat(rec.world[10])), localPosition) + asfloat(rec.world[11]));
-  float3 worldNormal = float3(0.0f, 1.0f, 0.0f);
-  if (!rec.packed && rec.normalSrv != 0u) {
-    Buffer<float> normals = ResourceDescriptorHeap[
-        NonUniformResourceIndex(rec.normalSrv)];
-    uint normalBase = (rec.normalBase + rec.normalOffset) >> 2u;
-    float3 localNormal = float3(0.0f, 0.0f, 0.0f);
-    [unroll] for (uint j = 0u; j < 3u; ++j) {
-      uint at = normalBase + ids[j] * strideWords;
-      localNormal += weights[j] * float3(
-          normals[at], normals[at + 1u], normals[at + 2u]);
-    }
-    worldNormal = float3(
-        dot(float3(asfloat(rec.world[0]), asfloat(rec.world[1]),
-          asfloat(rec.world[2])), localNormal),
-        dot(float3(asfloat(rec.world[4]), asfloat(rec.world[5]),
-          asfloat(rec.world[6])), localNormal),
-        dot(float3(asfloat(rec.world[8]), asfloat(rec.world[9]),
-          asfloat(rec.world[10])), localNormal));
-  }
+  float3 localNormal = float3(0.0f, 1.0f, 0.0f);
   float2 uv = float2(0.0f, 0.0f);
-  uint uvSrv = rec.packed ? rec.vertexSrv : rec.uvSrv;
-  uint uvBase = (rec.packed ? rec.vertexBase + rec.uvOffset :
-      rec.uvBase + rec.uvOffset) >> 2u;
-  if (uvSrv != 0u) {
-    Buffer<float> uvs = ResourceDescriptorHeap[NonUniformResourceIndex(uvSrv)];
-    [unroll] for (uint k = 0u; k < 3u; ++k) {
-      uint at = uvBase + ids[k] * strideWords;
-      uv += weights[k] * float2(uvs[at], uvs[at + 1u]);
+  if (rec.packed != 0u) {
+    StructuredBuffer<RTPackedVertex> vertices =
+        ResourceDescriptorHeap[NonUniformResourceIndex(rec.vertexSrv)];
+    [unroll] for (uint i = 0u; i < 3u; ++i) {
+      RTPackedVertex vertex = vertices[ids[i]];
+      localPosition += weights[i] * vertex.position.xyz;
+      localNormal += weights[i] * vertex.normal.xyz;
+      uv += weights[i] * vertex.uv.xy;
     }
+  } else {
+    [unroll] for (uint j = 0u; j < 3u; ++j) {
+      uint vertexByte = rec.vertexBase + ids[j] * rec.vertexStride;
+      localPosition += weights[j] * RTReadFloat3(
+          rec.vertexSrv, rec.vertexStructStride,
+          vertexByte + rec.positionOffset);
+      if (rec.normalSrv != 0u) localNormal += weights[j] * RTReadFloat3(
+          rec.normalSrv, rec.normalStructStride,
+          rec.normalBase + ids[j] * rec.vertexStride + rec.normalOffset);
+      if (rec.uvSrv != 0u) uv += weights[j] * RTReadFloat2(
+          rec.uvSrv, rec.uvStructStride,
+          rec.uvBase + ids[j] * rec.vertexStride + rec.uvOffset);
+    }
+  }
+  float3 worldNormal = RTTransformNormal(rec.world, localNormal);
+  if (any(isnan(worldNormal)) || any(isinf(worldNormal))) {
+    worldNormal = float3(0.0f, 1.0f, 0.0f);
   }
   float4 baseColor = rec.baseColor;
   if (rec.baseMapIndex != 0u) {
@@ -92,8 +141,10 @@ RTSurface RTEvaluateSurface(
     emission.rgb *= map.Load(int3(clamp(int2(uv * float2(ew, eh)),
         0, int2(ew - 1u, eh - 1u)), 0)).rgb;
   }
-  outSurface.position = worldPosition;
-  outSurface.normal = normalize(worldNormal + float3(0.0f, 1.0e-8f, 0.0f));
+  outSurface.position = RTTransformPoint(rec.world, localPosition);
+  outSurface.previousPosition =
+      RTTransformPoint(rec.previousWorld, localPosition);
+  outSurface.normal = worldNormal;
   outSurface.uv = uv;
   outSurface.baseColor = baseColor.rgb;
   outSurface.alpha = baseColor.a;
@@ -104,7 +155,6 @@ RTSurface RTEvaluateSurface(
   outSurface.instanceId = instanceId;
   return outSurface;
 }
-
 bool RTAcceptHit(StructuredBuffer<RTSceneRecord> table, uint instanceId,
                  uint primitiveIndex, float2 bary) {
   RTSurface surface = RTEvaluateSurface(table, instanceId, primitiveIndex, bary);
@@ -126,5 +176,7 @@ struct RTSurface {
   float metalness;
   float alphaTest;
   float pad2;
+  float3 previousPosition;
+  float pad3;
 };
 `;

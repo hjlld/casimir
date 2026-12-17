@@ -349,7 +349,8 @@ try {
     let pass;
     try {
       const module = await import(modulePath);
-      pass = new module[name]({ width: 64, height: 64 });
+      pass = new module[name]({ width: 64, height: 64,
+        ...(name === 'DXRShadowPass' ? { mode: 'rtpso' } : {}) });
       await pass.compile(device, renderer);
     } catch (error) {
       s4ShaderErrors[name] = String(error?.diagnostic?.message || error);

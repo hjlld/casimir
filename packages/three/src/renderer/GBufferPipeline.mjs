@@ -16,7 +16,7 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
   RWTexture2D<float> depthOut = ResourceDescriptorHeap[gParams[0].y];
   RWTexture2D<float4> normalOut = ResourceDescriptorHeap[gParams[0].z];
   RWTexture2D<float4> albedoOut = ResourceDescriptorHeap[gParams[0].w];
-  RWTexture2D<float4> motionOut = ResourceDescriptorHeap[gParams[1].x];
+  RWTexture2D<float2> motionOut = ResourceDescriptorHeap[gParams[1].x];
   RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[gParams[0].x];
   StructuredBuffer<RTSceneRecord> table =
       ResourceDescriptorHeap[gParams[1].y];
@@ -48,10 +48,10 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
       asfloat(gParams[10].w), asfloat(gParams[11].w),
       asfloat(gParams[12].w), asfloat(gParams[13].w));
   float2 uv = (float2(id.xy) + 0.5f) / float2(size);
-  float4 nearH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
-      1.0f - uv.y * 2.0f, 1.0f, 1.0f));
-  float4 farH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
-      1.0f - uv.y * 2.0f, 0.0f, 1.0f));
+  float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f) -
+      float2(asfloat(gParams[15].x), asfloat(gParams[15].y));
+  float4 nearH = mul(invViewProj, float4(ndc, 1.0f, 1.0f));
+  float4 farH = mul(invViewProj, float4(ndc, 0.0f, 1.0f));
   float3 origin = nearH.xyz / nearH.w;
   float3 direction = normalize(farH.xyz / farH.w - origin);
   RayDesc ray;
@@ -82,7 +82,8 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
         -surface.normal : surface.normal;
     float4 clip = mul(viewProj, float4(surface.position, 1.0f));
     depth = saturate(clip.z / max(clip.w, 1.0e-6f));
-    float4 previous = mul(previousViewProj, float4(surface.position, 1.0f));
+    float4 previous = mul(previousViewProj,
+        float4(surface.previousPosition, 1.0f));
     float2 previousUv = previous.xy / max(previous.w, 1.0e-6f) *
         float2(0.5f, -0.5f) + 0.5f;
     motion = uv - previousUv;
@@ -93,7 +94,7 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
   depthOut[pixel] = depth;
   normalOut[pixel] = normal;
   albedoOut[pixel] = albedo;
-  motionOut[pixel] = float4(motion, 0.0f, 1.0f);
+  motionOut[pixel] = motion;
 }`;
 
 function multiply(a, b) {
@@ -223,6 +224,8 @@ export class GBufferPipeline {
     f.set(this._viewProjectionInverse, 8);
     f.set(viewProj, 24);
     f.set(previous, 40);
+    f[60] = this._jitter[0] * 2 / target.width;
+    f[61] = -this._jitter[1] * 2 / target.height;
     encoder.dispatchCompute({
       pipeline: this.compiled.pipeline,
       workgroups: [Math.ceil(target.width / 8), Math.ceil(target.height / 8), 1],

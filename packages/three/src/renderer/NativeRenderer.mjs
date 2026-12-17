@@ -242,6 +242,11 @@ export class NativeRenderer {
         clip[yIndex] = -clip[yIndex];
         clip[zIndex] = 0.5 * (clip[zIndex] + clip[wIndex]);
       }
+      const jitter = this.gBufferPipeline?._jitter || [0, 0];
+      if (jitter[0] || jitter[1]) {
+        clip[12] += jitter[0] * 2 / this.viewport.width;
+        clip[13] -= jitter[1] * 2 / this.viewport.height;
+      }
       const viewProj = projection.multiply(camera.matrixWorldInverse);
       const cameraPosition = camera.getWorldPosition(new Vector3());
       const base = material.color ?? { r: 1, g: 1, b: 1 }; const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };

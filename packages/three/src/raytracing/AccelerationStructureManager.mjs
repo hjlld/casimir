@@ -117,6 +117,7 @@ export class AccelerationStructureManager {
       const buffer = this.device.createBuffer({
         sizeBytes: data.byteLength,
         usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
+        bindless: true,
         label: 'Ray tracing generated indices',
       });
       if (!buffer?.handle || !this.device.writeBuffer(buffer, 0, data)) {

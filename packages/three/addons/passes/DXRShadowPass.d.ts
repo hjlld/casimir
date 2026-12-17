@@ -2,6 +2,7 @@ import type { NativeGpuDevice, TextureResource } from '@casimir-gpu/gpu';
 export interface DXRShadowPassOptions {
   id?: string; name?: string; enabled?: boolean; mode?: 'rayquery' | 'rtpso';
   lightRadius?: number; samplesPerPixel?: number; bias?: number;
+  lightIndex?: number;
   width?: number; height?: number; output?: TextureResource;
 }
 export declare class DXRShadowPass {

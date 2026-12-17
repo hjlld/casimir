@@ -62,12 +62,12 @@ export class GpuResourceCache {
         resource = attribute.gpuBuffer.ensure(this.device); offset = attribute.byteOffset ?? 0; stride = attribute.byteStride ?? attribute.gpuBuffer.stride ?? stride;
       } else if (attribute.isInterleavedBufferAttribute) {
         if (!interleaved.has(attribute.data)) {
-          const shared = this._buffer({ sizeBytes: attribute.data.array.byteLength, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: `${name} interleaved` }, rawBytes(attribute));
+          const shared = this._buffer({ sizeBytes: attribute.data.array.byteLength, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, bindless: true, label: `${name} interleaved` }, rawBytes(attribute));
           interleaved.set(attribute.data, shared); record.resources.push(shared);
         }
         resource = interleaved.get(attribute.data); offset += attribute.offset * (attribute.data.array.BYTES_PER_ELEMENT || 4);
       } else {
-        resource = this._buffer({ sizeBytes: rawBytes(attribute).byteLength, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: `${name} vertices` }, rawBytes(attribute));
+        resource = this._buffer({ sizeBytes: rawBytes(attribute).byteLength, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, bindless: true, label: `${name} vertices` }, rawBytes(attribute));
         record.resources.push(resource);
       }
       const view = { attribute, name, resource, offset, stride, itemSize: attribute.itemSize, count: attribute.count, instance: !!attribute.isInstancedBufferAttribute };
@@ -75,7 +75,7 @@ export class GpuResourceCache {
     }
     if (geometry.index) {
       const data = rawBytes(geometry.index);
-      record.index = { attribute: geometry.index, resource: this._buffer({ sizeBytes: data.byteLength, usage: BufferUsage.INDEX | BufferUsage.COPY_DST, label: 'indices' }, data),
+      record.index = { attribute: geometry.index, resource: this._buffer({ sizeBytes: data.byteLength, usage: BufferUsage.INDEX | BufferUsage.COPY_DST, bindless: true, label: 'indices' }, data),
         format: geometry.index.array instanceof Uint32Array ? 'uint32' : 'uint16', offset: geometry.index.byteOffset ?? 0, count: geometry.index.count };
       record.resources.push(record.index.resource);
     }

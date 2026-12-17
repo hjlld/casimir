@@ -11,12 +11,13 @@ import { ReSTIRDIPass } from '../packages/three/addons/passes/ReSTIRDIPass.mjs';
 import { ReSTIRGIPass } from '../packages/three/addons/passes/ReSTIRGIPass.mjs';
 import { ATrousDenoisePass } from '../packages/three/addons/passes/ATrousDenoisePass.mjs';
 import { PathTracingPass } from '../packages/three/addons/passes/PathTracingPass.mjs';
+import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
 
 function device() {
   let handle = 1;
   return {
-    blas: [], tlas: [],
-    createBuffer() { return { handle: handle++ }; },
+    blas: [], tlas: [], buffers: [],
+    createBuffer(desc) { this.buffers.push(desc); return { handle: handle++ }; },
     writeBuffer() { return true; },
     createBLAS(desc) { this.blas.push(desc); return { handle: handle++ }; },
     createTLAS(desc) { this.tlas.push(desc.instances); return { handle: handle++ }; },
@@ -77,6 +78,87 @@ test('all seven passes expose independent lifecycle and on-demand G-buffer needs
     pass.enabled = false;
     assert.equal(pass.enabled, false);
   }
-  assert.equal(new DXRShadowPass().mode, 'rtpso');
+  assert.equal(new DXRShadowPass().mode, 'rayquery');
+  assert.equal(new DXRShadowPass({ mode: 'rtpso' }).mode, 'rtpso');
   assert.equal(new ATrousDenoisePass({ iterations: 9 }).iterations, 4);
+});
+
+test('geometry and generated index buffers are bindless', () => {
+  const gpu = device();
+  const resourceCache = new GpuResourceCache(gpu);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(
+    [0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  geometry.setIndex([0, 1, 2]);
+  resourceCache.getGeometry(geometry);
+  assert.equal(gpu.buffers.length, 2);
+  assert.equal(gpu.buffers.every((desc) => desc.bindless === true), true);
+
+  const managed = device();
+  const manager = new AccelerationStructureManager(managed, resourceCache);
+  manager.ensure(new Scene().add(new Mesh(geometry, new MeshBasicMaterial())));
+  assert.equal(managed.buffers[0].bindless, true);
+  manager.dispose();
+});
+
+function passHarness(pass) {
+  const requests = [], dispatches = [];
+  const gpu = {
+    getDescriptorIndex(resource, view) {
+      requests.push({ handle: resource.handle, view });
+      return resource.handle * 10 + (view === 'uav' ? 2 : 1);
+    },
+  };
+  const renderer = {
+    gBuffer: {
+      depth: { handle: 1 }, normalRoughness: { handle: 2 },
+      albedoMetallic: { handle: 3 }, motionVectors: { handle: 4 },
+    },
+    accelerationStructures: {
+      get: () => ({ tlas: { handle: 9 }, srvIndex: 90 }),
+    },
+    gBufferPipeline: {
+      table: { buffer: { handle: 8 }, signature: 'scene-a' },
+      _viewProjectionInverse: new Float32Array(16),
+      _previousViewProj: new Float32Array(16),
+      _cameraPosition: [0, 0, 0, 1],
+    },
+    viewport: { width: 64, height: 64 },
+  };
+  pass._device = gpu;
+  pass._renderer = renderer;
+  pass._compiled = { device: gpu, pipeline: { handle: 70 } };
+  pass._output = { handle: 101 };
+  pass._history = { handle: 102 };
+  pass.width = 64; pass.height = 64;
+  const encoder = { dispatchCompute(desc) { dispatches.push(desc); } };
+  const record = (context = {}) => pass.record(encoder, {
+    scene: {}, lights: { count: 0, srvIndex: 0 }, ...context,
+  });
+  return { requests, dispatches, record, renderer, pass };
+}
+
+test('pass inputs use SRV descriptors and only output uses UAV', () => {
+  const harness = passHarness(new RTAOPass());
+  harness.record();
+  const gbufferViews = harness.requests.filter((entry) =>
+    entry.handle >= 1 && entry.handle <= 4);
+  assert.equal(gbufferViews.length, 4);
+  assert.equal(gbufferViews.every((entry) => entry.view === 'srv'), true);
+  assert.deepEqual(harness.requests.find((entry) => entry.handle === 101),
+    { handle: 101, view: 'uav' });
+  assert.equal(harness.dispatches[0].constants[2] > 0, true);
+});
+
+test('path tracer accumulates static frames and resets on camera motion', () => {
+  const harness = passHarness(new PathTracingPass({ takeover: false }));
+  const camera = { matrixWorld: { elements: new Array(16).fill(0).map(
+    (_, index) => index % 5 === 0 ? 1 : 0) } };
+  harness.record({ camera });
+  assert.equal(harness.pass.sampleCount, 1);
+  harness.record({ camera });
+  assert.equal(harness.pass.sampleCount, 2);
+  camera.matrixWorld.elements[12] = 1;
+  harness.record({ camera });
+  assert.equal(harness.pass.sampleCount, 1);
 });

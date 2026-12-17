@@ -134,10 +134,10 @@ export class RTPassBase {
     const input = this._inputIndices(context);
     constants[0] = acceleration.srvIndex;
     constants[1] = table.srvIndex;
-    constants[2] = bindless(this._device, gBuffer.depth, 'uav');
-    constants[3] = bindless(this._device, gBuffer.normalRoughness, 'uav');
-    constants[4] = bindless(this._device, gBuffer.albedoMetallic, 'uav');
-    constants[5] = bindless(this._device, gBuffer.motionVectors, 'uav');
+    constants[2] = bindless(this._device, gBuffer.depth, 'srv');
+    constants[3] = bindless(this._device, gBuffer.normalRoughness, 'srv');
+    constants[4] = bindless(this._device, gBuffer.albedoMetallic, 'srv');
+    constants[5] = bindless(this._device, gBuffer.motionVectors, 'srv');
     constants[6] = bindless(this._device, this._output, 'uav');
     constants[7] = context.lights?.srvIndex || 0;
     constants[8] = bindless(this._device, previous, 'srv');
@@ -156,8 +156,8 @@ export class RTPassBase {
     if (this.mode === 'denoise') {
       // The compact filter shader reads its source from g1.x (albedo slot)
       // and its noisy/guide channel from g1.y (motion slot).
-      constants[3] = bindless(this._device, gBuffer.normalRoughness, 'uav');
-      constants[2] = bindless(this._device, gBuffer.depth, 'uav');
+      constants[3] = bindless(this._device, gBuffer.normalRoughness, 'srv');
+      constants[2] = bindless(this._device, gBuffer.depth, 'srv');
     }
     if (context.camera && renderer.gBufferPipeline) {
       floats.set(renderer.gBufferPipeline._viewProjectionInverse ||

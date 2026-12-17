@@ -102,6 +102,12 @@ export class RayTracingSceneTable {
     }
     writeMatrix(words, mapBase + 48, previous);
     setFloat(words, mapBase + 60, object.userData?.motionScale ?? 1);
+    put(61, packed ? 48 :
+      (position?.attribute?.gpuBuffer?.stride || 0));
+    put(62, packed ? 48 :
+      (normal?.attribute?.gpuBuffer?.stride || 0));
+    put(63, packed ? 48 :
+      (uv?.attribute?.gpuBuffer?.stride || 0));
   }
 
   _signature(acceleration) {
