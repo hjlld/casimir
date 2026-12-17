@@ -13,20 +13,38 @@ function hostObject() {
   ) ? globalThis.casimir : null;
 }
 
+/**
+ * Reports whether the current JavaScript context exposes the native Casimir host.
+ * @returns {boolean} True when the host identifies itself as Casimir.
+ */
 export function isCasimirRuntime() {
   return hostObject() !== null;
 }
 
 export { GRAPHICS_SETTINGS_KEYS };
 
+/**
+ * Publishes renderer and graphics health to the Casimir host when it is available.
+ * @param {object} [input] - Health fields to publish. Native host data is a safe no-op.
+ * @returns {object|null} The published health object, or null outside Casimir.
+ */
 export function publishRuntimeHealth(input = {}) {
   return writeRuntimeHealth(input, hostObject());
 }
 
+/**
+ * Reads the latest runtime health published by the native host integration.
+ * @returns {object|null} A health snapshot, or null when no native host is present.
+ */
 export function getRuntimeHealth() {
   return readRuntimeHealth(hostObject());
 }
 
+/**
+ * Creates a frozen capability facade that is safe to use in standard browsers.
+ * @returns {object} A client exposing graphics settings, mounts, telemetry, and renderer binding.
+ * @throws {TypeError} When bindRenderer receives an object without inspectRenderGraph().
+ */
 export function createClient() {
   const host = hostObject();
   const native = host !== null;

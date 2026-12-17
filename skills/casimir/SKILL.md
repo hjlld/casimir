@@ -41,7 +41,7 @@ For scripts over CDP, call `casimir_director_*` tools. They invoke public stage 
 
 ## Export deterministic media
 
-Use `OfflineExporter(renderer, scene, camera, options)`. Select `h264`, `hevc`, or `hevc-10bit`; give an authorized `casimir://captures/...` or mounted asset URI. Audio uses `audioTracks` or the native `addRecorderAudioTrack` path.
+Use `OfflineExporter(renderer, scene, camera, options)`. Select `h264`, `hevc`, or `hevc-10bit`; give an authorized `casimir-asset://captures/...` or mounted asset URI. Audio uses `audioTracks` or the native `addRecorderAudioTrack` path.
 
 Warmup and capture at `dt = 1 / fps`. The exporter calls `renderer.getRecordTarget()` so NVENC consumes the post-processed native texture without CPU readback. It restores renderer dimensions, pixel ratio, render scale, camera aspect, and projection matrix on every exit path.
 

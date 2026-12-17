@@ -6,6 +6,44 @@ import {
 export const SAMPLE_WIDTH = 640;
 export const SAMPLE_HEIGHT = 360;
 
+function createHud(canvas, options) {
+  const existing = document.getElementById('sample-hud');
+  if (existing) existing.remove();
+  const hud = document.createElement('aside');
+  hud.id = 'sample-hud';
+  hud.setAttribute('aria-label', 'Sample instrumentation');
+  hud.style.cssText = [
+    'position:fixed','top:14px','left:14px','z-index:20','pointer-events:none',
+    'max-width:min(620px,calc(100vw - 28px))','padding:10px 12px',
+    'border:1px solid #30343D','border-radius:8px','background:#0E1117',
+    'color:#DCE5EE','font:12px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace',
+    'box-shadow:0 8px 30px #0008',
+  ].join(';');
+  const title = document.createElement('div');
+  title.textContent = options.title ?? document.title ?? 'Casimir OpenSDK sample';
+  title.style.cssText = 'color:#F2F6FA;font-weight:650;margin-bottom:4px';
+  const details = document.createElement('div');
+  details.dataset.role = 'instrument-details';
+  details.style.cssText = 'color:#7AC6E6';
+  const hints = document.createElement('div');
+  hints.textContent = options.hints ?? 'Drag to orbit, use the wheel to zoom';
+  hints.style.cssText = 'color:#EEB178;margin-top:4px';
+  hud.append(title, details, hints);
+  document.body.append(hud);
+  canvas.setAttribute('aria-describedby', hud.id);
+  return details;
+}
+
+function graphSummary(renderer) {
+  const report = renderer.inspectRenderGraph?.() ?? {};
+  const passes = Array.isArray(report.passes) ? report.passes : [];
+  if (passes.length === 0) return 'explicit graph pending';
+  return passes.map((pass) => {
+    const timing = Number.isFinite(pass.gpuTimeMs) ? ` ${pass.gpuTimeMs.toFixed(2)} ms` : '';
+    return `${pass.name ?? pass.id ?? 'pass'}${timing}`;
+  }).join(' / ');
+}
+
 export async function startSample(options = {}) {
   const canvas = document.getElementById('c');
   const renderer = new NativeRenderer({
@@ -33,10 +71,12 @@ export async function startSample(options = {}) {
   const state = {
     renderer, scene, camera, device: renderer.device, ready: false,
     framesExecuted: 0, errors: [], running: true,
+    title: options.title ?? document.title ?? 'Casimir OpenSDK sample', hints: options.hints,
     inspectRenderGraph() { return renderer.inspectRenderGraph(); },
     adapter() { return renderer.device.getAdapterInfo(); },
     captureFrame: options.captureFrame ?? null,
   };
+  const hudDetails = createHud(canvas, options);
   globalThis.__sampleState = state;
   globalThis.__casimirRenderer = renderer;
   globalThis.__casimirDevice = renderer.device;
@@ -49,6 +89,10 @@ export async function startSample(options = {}) {
       state.update?.({ renderer, scene, camera, device: renderer.device, state, time });
       renderer.render(scene, camera, 1 / 60);
       state.framesExecuted = renderer.info.render.frame;
+      if (state.framesExecuted % 12 === 0) {
+        hudDetails.textContent = `D3D12 SM 6.6+ | ${renderer.width ?? SAMPLE_WIDTH}x${
+          renderer.height ?? SAMPLE_HEIGHT} | ${graphSummary(renderer)}`;
+      }
     } catch (error) {
       if (state.errors.length < 32) state.errors.push(String(error?.stack ?? error));
     }

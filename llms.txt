@@ -79,8 +79,8 @@ stage.setCameraShot({ name: 'medium', subject: [0, 0, 0] });
 import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter';
 const exporter = new OfflineExporter(renderer, scene, camera, {
   width: 640, height: 360, fps: 24, codec: 'h264',
-  outputUri: 'casimir://captures/shot.mp4',
-  audioTracks: [{ assetUri: 'casimir://captures/dialogue.wav' }],
+  outputUri: 'casimir-asset://captures/shot.mp4',
+  audioTracks: [{ assetUri: 'casimir-asset://captures/dialogue.wav' }],
 });
 const stats = await exporter.renderRange({ frames: 12 });
 ```

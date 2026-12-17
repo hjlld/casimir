@@ -1,0 +1,12 @@
+{
+  "source": {
+    "includePattern": ".+\\.mjs$",
+    "excludePattern": "(^|/|\\\\)_"
+  },
+  "sourceType": "module",
+  "tags": {
+    "allowUnknownTags": true,
+    "dictionaries": ["jsdoc"]
+  },
+  "plugins": []
+}
