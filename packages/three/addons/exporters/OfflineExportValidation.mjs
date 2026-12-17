@@ -1,0 +1,125 @@
+export const DEFAULT_FPS = 60;
+export const DEFAULT_WARMUP_FRAMES = 12;
+export const DEFAULT_CODEC = 'hevc-10bit';
+export const MAX_AUDIO_TRACKS = 8;
+export const MAX_WAIT_MS = 30000;
+const CODECS = new Map([
+  ['h264', 'h264'], ['hevc', 'hevc'],
+  ['hevc10', 'hevc-10bit'], ['hevc-10bit', 'hevc-10bit'],
+  ['hdr10', 'hevc-10bit'],
+]);
+
+export function nowMs() {
+  return globalThis.performance?.now?.() ??
+    Number(globalThis.process?.hrtime?.bigint?.() / 1000000n);
+}
+
+export function delay(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+export function positiveInteger(value, fallback, label) {
+  const number = Number(value ?? fallback);
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new TypeError(`${label} must be a positive integer`);
+  }
+  return number;
+}
+
+export function nonNegativeInteger(value, fallback, label) {
+  const number = Number(value ?? fallback);
+  if (!Number.isSafeInteger(number) || number < 0) {
+    throw new TypeError(`${label} must be a non-negative integer`);
+  }
+  return number;
+}
+
+export function positiveNumber(value, fallback, label) {
+  const number = Number(value ?? fallback);
+  if (!Number.isFinite(number) || number <= 0) {
+    throw new TypeError(`${label} must be a positive finite number`);
+  }
+  return number;
+}
+
+export function normalizeCodec(value) {
+  const codec = CODECS.get(String(value ?? DEFAULT_CODEC).toLowerCase());
+  if (!codec) throw new TypeError(`Unsupported codec: ${value}`);
+  return codec;
+}
+
+function checkedAssetUri(value, label, extensions) {
+  const uri = String(value ?? '');
+  if (!uri.startsWith('casimir-asset://') || uri.includes('\0') ||
+      uri.includes('\\')) {
+    throw new TypeError(`${label} must be an authorized casimir-asset:// URI`);
+  }
+  const remainder = uri.slice('casimir-asset://'.length);
+  const slash = remainder.indexOf('/');
+  const rawPath = slash < 0 ? '' : remainder.slice(slash);
+  if (!rawPath || /[?#]/.test(remainder)) {
+    throw new TypeError(`${label} must name one mounted asset without a query`);
+  }
+  let rawSegments;
+  try { rawSegments = rawPath.split('/').map((part) => decodeURIComponent(part)); }
+  catch { throw new TypeError(`${label} contains invalid URI encoding`); }
+  if (rawSegments.some((part) => part === '..' || part === '.')) {
+    throw new TypeError(`${label} must not traverse outside its mount`);
+  }
+  let parsed;
+  try { parsed = new URL(uri); } catch {
+    throw new TypeError(`${label} is not a valid asset URI`);
+  }
+  if (!parsed.hostname || parsed.search || parsed.hash) {
+    throw new TypeError(`${label} must name one mounted asset without a query`);
+  }
+  if (!new RegExp(`\\.(?:${extensions.join('|')})$`, 'i').test(parsed.pathname)) {
+    throw new TypeError(`${label} must end in .${extensions.join('|.')}`);
+  }
+  return uri;
+}
+
+export function normalizeOutputUri(value) {
+  return checkedAssetUri(value, 'outputPath', ['mp4', 'mkv']);
+}
+
+export function normalizeAudioTracks(value) {
+  if (value == null) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > MAX_AUDIO_TRACKS) {
+    throw new TypeError(`audioTracks must be an array of at most ${
+      MAX_AUDIO_TRACKS} tracks`);
+  }
+  return Object.freeze(value.map((track, index) => {
+    if (!track || typeof track !== 'object') {
+      throw new TypeError(`audioTracks[${index}] must be an object`);
+    }
+    const assetUri = checkedAssetUri(
+      track.assetUri ?? track.uri, `audioTracks[${index}].uri`, ['wav', 'mp3'],
+    );
+    const startSec = Number(track.startSec ?? 0);
+    const volume = Number(track.volume ?? 1);
+    if (!Number.isFinite(startSec) || startSec < 0) {
+      throw new TypeError(`audioTracks[${index}].startSec must be non-negative`);
+    }
+    if (!Number.isFinite(volume) || volume < 0 || volume > 4) {
+      throw new TypeError(`audioTracks[${index}].volume must be in [0, 4]`);
+    }
+    return Object.freeze({
+      assetUri, startSec, volume, loop: track.loop === true,
+    });
+  }));
+}
+
+export function emptyStats() {
+  return Object.freeze({
+    backend: 'unavailable', zeroCopyInput: false, cpuPixelReadback: false,
+    encodedFrames: 0, droppedFrames: 0, audioTrackCount: 0,
+    avgEncodeMs: 0, codec: '', hdr10Bit: false,
+  });
+}
+
+export function copyProjection(camera) {
+  const elements = camera?.projectionMatrix?.elements;
+  if (!elements || typeof elements.length !== 'number') return null;
+  return Array.from(elements, (value) => Number(value));
+}

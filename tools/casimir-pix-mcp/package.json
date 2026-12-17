@@ -1,7 +1,6 @@
 {
-  "name": "@casimir/pix-mcp",
-  "version": "1.0.0",
-  "private": true,
+  "name": "casimir-pix-mcp",
+  "version": "0.2.0",
   "description": "Lightweight stdio MCP server for Microsoft PIX captures and Casimir pass timings.",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",

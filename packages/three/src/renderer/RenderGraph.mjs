@@ -17,7 +17,8 @@ function outputKey(passId, output, index) {
 export class RenderGraph {
   constructor(device, options = {}) {
     this.device = device; this.name = options.name || 'RenderGraph'; this._passes = []; this._nextPassId = 0;
-    this._timings = null; this._lastFramePasses = []; this._transients = new Map(); this.frame = 0;
+    this._timings = null; this._lastFramePasses = []; this._lastOrderedPasses = [];
+    this._transients = new Map(); this.frame = 0;
   }
   get passes() { return this._passes.slice(); }
   addPass(input, options = {}) {
@@ -151,6 +152,7 @@ export class RenderGraph {
         ...(asyncCompute ? { fenceValue: (pass ?? declaration).fenceValue } : {}) });
     }
     this._lastFramePasses = recorded; this._lastTransients = newlyCreated;
+    this._lastOrderedPasses = ordered.map((entry) => entry.id);
     for (const token of newlyCreated) {
       const producer = ordered[token.first]; (producer._transients ??= []).push(token.resource);
     }
@@ -168,16 +170,47 @@ export class RenderGraph {
       }
       return null;
     };
+    const recorded = new Map(this._lastFramePasses.map((entry) => [entry.id, entry]));
+    const ordered = this._lastOrderedPasses || [];
+    const passes = this._passes.map((p) => {
+      const timing = findTiming(p.id, p.name);
+      const executed = recorded.has(p.id);
+      const inactive = !p.enabled || p.pass?.enabled === false;
+      const skippedReason = inactive
+        ? String(p.skippedReason ?? p.pass?.skippedReason ??
+          (p.enabled ? 'pass.enabled=false' : 'declaration.enabled=false'))
+        : executed ? null : 'not-executed';
+      const degradedReason = inactive
+        ? String(p.degradedReason ?? p.pass?.degradedReason ?? skippedReason)
+        : String(p.degradedReason ?? p.pass?.degradedReason ?? skippedReason ?? '') || null;
+      const state = p.pass ?? p;
+      const fenceValue = Number.isSafeInteger(state.fenceValue) && state.fenceValue >= 0
+        ? state.fenceValue : null;
+      const gpuTimeMs = Number.isFinite(timing?.gpuTimeMs) ? timing.gpuTimeMs
+        : Number.isFinite(timing?.durationMs) ? timing.durationMs : null;
+      return Object.freeze({
+        id: p.id, name: p.name, enabled: p.enabled, executed, skippedReason,
+        degradedReason,
+        kind: p.kind || (p.pass?.isComputePass ? 'Compute' : 'Raster'),
+        asyncCompute: !!(p.pass?.asyncCompute || p.asyncCompute),
+        fenceValue, inputs: Object.freeze(p.inputs.slice()),
+        outputs: Object.freeze(p.outputs.slice()),
+        dependencies: Object.freeze(p.dependencies.map(referenceName)),
+        gpuTimeMs, timing,
+      });
+    });
+    const transients = (this._lastTransients || []).map(({ key, resource, first, last }) => Object.freeze({
+      key, handle: resource.handle, width: resource.width ?? 0,
+      height: resource.height ?? 0, format: resource.format ?? '',
+      firstPass: ordered[first] ?? null, lastPass: ordered[last] ?? null,
+      first, last,
+    }));
     return Object.freeze({
       name: this.name, frame: this.frame, timings: this._timings,
-      passes: Object.freeze(this._passes.map((p) => Object.freeze({ id: p.id, name: p.name, enabled: p.enabled,
-        kind: p.kind || (p.pass?.isComputePass ? 'Compute' : 'Raster'), asyncCompute: !!(p.pass?.asyncCompute || p.asyncCompute),
-        inputs: p.inputs.slice(), outputs: p.outputs.slice(), dependencies: p.dependencies.map(referenceName),
-        ...(p.pass?.asyncCompute || p.asyncCompute ? { fenceValue: (p.pass ?? p).fenceValue ?? 0 } : {}),
-        timing: findTiming(p.id, p.name) }))),
+      passes: Object.freeze(passes),
       lastRecorded: this._lastFramePasses.map((p) => Object.freeze({ ...p })),
-      transients: (this._lastTransients || []).map(({ key, resource, first, last }) => Object.freeze({ key, handle: resource.handle, first, last })),
+      transients: Object.freeze(transients),
     });
   }
-  dispose() { this.clearPasses(); this._lastTransients = []; this._timings = null; }
+  dispose() { this.clearPasses(); this._lastTransients = []; this._lastOrderedPasses = []; this._timings = null; }
 }

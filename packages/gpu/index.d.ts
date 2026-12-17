@@ -28,9 +28,12 @@ export interface GpuResource<K extends ResourceKind = ResourceKind> {
   destroy(): boolean;
 }
 export type BufferResource = GpuResource<'buffer'>;
-export type TextureResource = GpuResource<'texture' | 'video-texture'> & {
-  readonly width?: number;
-  readonly height?: number;
+export type TextureResource = GpuResource<'texture'> & {
+  readonly width: number;
+  readonly height: number;
+  readonly depthOrArrayLayers: number;
+  readonly mipLevelCount: number;
+  readonly format: TextureFormat | string;
 };
 export type ShaderResource = GpuResource<'shader'>;
 export type PipelineResource = GpuResource<'pipeline'>;

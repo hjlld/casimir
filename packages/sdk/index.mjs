@@ -1,5 +1,11 @@
 globalThis.__casimirOpenSdkActive = true;
 
+import { GRAPHICS_SETTINGS_KEYS } from './src/graphics-settings.mjs';
+import {
+  getRuntimeHealth as readRuntimeHealth,
+  publishRuntimeHealth as writeRuntimeHealth,
+} from './src/runtime-health.mjs';
+
 function hostObject() {
   return globalThis.casimir && (
     globalThis.casimir.isNative === true ||
@@ -9,6 +15,16 @@ function hostObject() {
 
 export function isCasimirRuntime() {
   return hostObject() !== null;
+}
+
+export { GRAPHICS_SETTINGS_KEYS };
+
+export function publishRuntimeHealth(input = {}) {
+  return writeRuntimeHealth(input, hostObject());
+}
+
+export function getRuntimeHealth() {
+  return readRuntimeHealth(hostObject());
 }
 
 export function createClient() {
@@ -45,7 +61,7 @@ export function createClient() {
       return host.getStats();
     },
   });
-  return Object.freeze({
+  const client = Object.freeze({
     isNative: native,
     version: native && host.version ? String(host.version) : null,
     capabilities: native && typeof host.getCapabilities === 'function'
@@ -55,7 +71,15 @@ export function createClient() {
     mounts,
     telemetry,
     getStats: telemetry.getStats,
+    bindRenderer(renderer) {
+      if (!renderer || typeof renderer.inspectRenderGraph !== 'function') {
+        throw new TypeError('bindRenderer requires a renderer with inspectRenderGraph()');
+      }
+      publishRuntimeHealth({ renderer });
+      return client;
+    },
   });
+  return client;
 }
 
 export default createClient;

@@ -50,9 +50,6 @@ export class ATrousDenoisePass extends RTPassBase {
     this._ping = this._createTexture();
     this._pong = this._createTexture();
     this._frameSnapshot = this._createTexture();
-    this._ping.width = width; this._ping.height = height;
-    this._pong.width = width; this._pong.height = height;
-    this._frameSnapshot.width = width; this._frameSnapshot.height = height;
   }
 
   _discover(graph) {

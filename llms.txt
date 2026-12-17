@@ -1,0 +1,126 @@
+# Casimir OpenSDK v2 — LLM Guide
+
+Use this file as the compact integration contract for `@casimir-gpu/*` 0.2.0.
+
+## Package map
+
+- `@casimir-gpu/gpu`: Layer-0 D3D12 device and resources.
+- `@casimir-gpu/jolt-physics`: Layer-1 native physics.
+- `@casimir-gpu/three`: Layer-2 scene API, renderer, graph, passes, and addons.
+- `@casimir-gpu/sdk`: Layer-3 host settings and runtime health.
+- `@casimir-gpu/mcp`: Layer-3 stdio/CDP automation.
+
+Import only public entry points. Layer 0–2 never read host globals. Use `three -> @casimir-gpu/three` in a bundler or the README import map in a browser.
+
+## Minimal scene
+
+```js
+import {
+  AmbientLight, DirectionalLight, Mesh, MeshStandardMaterial,
+  NativeRenderer, PerspectiveCamera, Scene, SphereGeometry,
+} from '@casimir-gpu/three';
+
+const renderer = new NativeRenderer({ canvas, width: 640, height: 360 });
+const scene = new Scene();
+scene.add(new AmbientLight(0xffffff, 0.3));
+const sun = new DirectionalLight(0xffffff, 3);
+sun.position.set(3, 5, 4); scene.add(sun);
+const mesh = new Mesh(new SphereGeometry(), new MeshStandardMaterial({ color: 0x2ea8c7 }));
+scene.add(mesh);
+const camera = new PerspectiveCamera(45, 16 / 9, 0.05, 100);
+camera.position.set(0, 0, 4); camera.lookAt(0, 0, 0);
+await renderer.ready(scene);
+renderer.render(scene, camera, 1 / 60);
+```
+
+## Shader authoring
+
+Prefer HLSL SM 6.6 through `HLSLMaterial`, `ComputePass`, and ray-tracing passes. Uniforms and resource bindings are obtained from native DXC reflection.
+
+For existing GLSL/WGSL:
+
+```js
+const compat = new GLSLCompat(renderer.device);
+const material = await compat.createMaterial({ vertexShader, fragmentShader });
+```
+
+Security defaults cannot be relaxed. Limits are 262144 source bytes and loop depth 32; unsafe extensions are rejected and bounds are clamped. Rejections are structured and must not crash or restart the GPU process.
+
+## Render graph
+
+Passes expose IDs, dependencies, inputs, outputs, kind, async state, and transient resource declarations. Use `renderer.renderGraph.insertPassBefore('CompositePass', pass)` or `addPass(pass)`. A disabled pass remains in the ordered diagnostic list and includes a reason.
+
+Read `renderer.inspectRenderGraph()` after at least one render. The `2.0.0` snapshot is frozen and JSON-safe:
+
+```js
+const graph = renderer.inspectRenderGraph();
+const executed = graph.passes.filter((pass) => pass.executed);
+```
+
+Use `renderSize` for internal ray work, `displaySize` for presentation, `memory` and `descriptors` for budgets, `vendor` for evaluated features, and `lastError.seq` as the device health indicator.
+
+## DirectorStage
+
+```js
+import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage';
+const stage = new DirectorStage({ renderer, scene, camera });
+stage.spawnEntity({ id: 'hero', asset: 'character', position: [0, -0.8, 0] });
+stage.attachJoltBody('hero', { motionType: 'kinematic' });
+stage.setAnimPose('hero', { pose: 'wave', time: 0.25 });
+stage.setLookAt('hero', [0, 1, 2]);
+stage.setCameraShot({ name: 'medium', subject: [0, 0, 0] });
+```
+
+`addAudioLipsync` accepts a WAV `ArrayBuffer`/typed array, URI, or envelope. Browser stages publish `globalThis.__casimirDirectorStage` unless `exposeGlobal: false`; disposal clears it. State is serializable and `computeStateHash()` is deterministic.
+
+## Offline export
+
+```js
+import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter';
+const exporter = new OfflineExporter(renderer, scene, camera, {
+  width: 640, height: 360, fps: 24, codec: 'h264',
+  outputUri: 'casimir://captures/shot.mp4',
+  audioTracks: [{ assetUri: 'casimir://captures/dialogue.wav' }],
+});
+const stats = await exporter.renderRange({ frames: 12 });
+```
+
+Codes are `h264`, `hevc`, and `hevc-10bit`. Recording is zero-copy from `renderer.getRecordTarget()`. Export fails if NVENC, decode, or an authorized URI is unavailable. State restoration is guaranteed through finish, cancel, dispose, and error paths.
+
+## Physics
+
+`PhysicsWorld` is native Jolt. Create it from `@casimir-gpu/three/addons/physics/PhysicsWorld`, add bodies from Three objects, use constraints and raycasts, and advance by a fixed timestep. `createCharacter` and `updateCharacter` drive `CharacterVirtual`.
+
+## SDK
+
+```js
+import { createClient, getRuntimeHealth } from '@casimir-gpu/sdk';
+const client = createClient().bindRenderer(renderer);
+const health = getRuntimeHealth();
+```
+
+`GRAPHICS_SETTINGS_KEYS` is generated from the same 34-field schema as host `casimir_graphics_settings.h`. Invalid enums and ranges are host errors, never silently coerced. Runtime health includes graph passes, descriptor/memory counts, vendor state, and settings.
+
+## MCP
+
+Start `@casimir-gpu/mcp` as a stdio server. Configure CDP with `CASIMIR_CDP_PORT` or tool options. Scene tools include:
+
+- `casimir_open_scene`
+- `casimir_capture_frame`
+- `casimir_get_diagnostics`
+- `casimir_set_graphics`
+- `casimir_list_mounted_assets`
+- `casimir_render_video`
+
+Director tools are prefixed `casimir_director_` and map directly to public stage methods. `capture_preview` returns numeric luminance/RGB, NaN count, and digest. Diagnostics must contain a valid graph snapshot and healthy error sequence.
+
+`casimir-pix-mcp` exposes environment, capture, GPU-event, and timing-query tools. Pass classification accepts modular and legacy names.
+
+## Validation rules
+
+1. Never treat a missing native feature as a successful fallback.
+2. Keep shader modules in the native process; do not transpile on CPU as a substitute.
+3. Use fixed timesteps for deterministic capture and export.
+4. Inspect JSON snapshots, frame statistics, container atoms, decode buffers, and digests.
+5. Track spawned browser processes and verify zero owned processes after every test.
+6. Keep public class names prefix-free and source modules below 500 lines.

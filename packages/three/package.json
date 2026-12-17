@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/three",
-  "version": "0.2.0-alpha.1",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./index.mjs",
@@ -11,7 +11,7 @@
     "./addons/*": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" }
   },
   "dependencies": {
-    "@casimir-gpu/gpu": "0.2.0-alpha.1",
-    "@casimir-gpu/jolt-physics": "0.2.0-alpha.1"
+    "@casimir-gpu/gpu": "0.2.0",
+    "@casimir-gpu/jolt-physics": "0.2.0"
   }
 }

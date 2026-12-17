@@ -8,6 +8,7 @@ import { HLSLMaterial } from './HLSLMaterial.mjs';
 import { Vector3 } from '../math.mjs';
 import { AccelerationStructureManager } from '../raytracing/AccelerationStructureManager.mjs';
 import { GBufferPipeline } from './GBufferPipeline.mjs';
+import { inspectRenderGraph as buildRenderGraphInspection } from './RenderGraphInspector.mjs';
 
 function rgba(color, alpha = 1) {
   if (typeof color === 'number') return [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255, alpha];
@@ -117,6 +118,12 @@ export class NativeRenderer {
     return this;
   }
   clearShadingRate() { this._shadingRate = null; return this; }
+  getRecordTarget() { return this._displayTarget ?? this._frameTarget; }
+  inspectRenderGraph() { return buildRenderGraphInspection(this); }
+  _needsGBuffer() {
+    return this.gBufferEnabled || this.renderGraph.passes.some((entry) =>
+      entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true);
+  }
   setViewport(x, y, w, h) { Object.assign(this.viewport, { x, y, width: w, height: h }); return this; }
   setScissor(x, y, w, h) { Object.assign(this.scissor, { x, y, width: w, height: h }); return this; }
   setClearColor(color, alpha = this.clearAlpha) { this.clearColor = color; this.clearAlpha = alpha; return this; }
@@ -195,8 +202,7 @@ export class NativeRenderer {
       gBuffer: null, previousCamera: this._previousCamera,
       jitter: [...(this.gBufferPipeline?._jitter || [0, 0])],
     };
-    const wantsGBuffer = this.gBufferEnabled || this.renderGraph.passes.some((entry) =>
-      entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true);
+    const wantsGBuffer = this._needsGBuffer();
     if (wantsGBuffer) {
       if (!this.gBufferPipeline.compiled) throw new Error('GBufferPipeline is not compiled; call ready() after enabling G-Buffer');
       this.gBuffer = this.gBufferPipeline.record(encoder, this._currentFrame);

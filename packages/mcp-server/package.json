@@ -1,0 +1,17 @@
+{
+  "name": "@casimir-gpu/mcp",
+  "version": "0.2.0",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "bin": { "casimir-mcp": "./bin/casimir-mcp.mjs" },
+  "exports": {
+    ".": { "types": "./index.d.ts", "import": "./index.mjs" }
+  },
+  "files": ["index.mjs", "index.d.ts", "bin", "src", "tsconfig.json"],
+  "dependencies": {
+    "@casimir-gpu/sdk": "0.2.0",
+    "@casimir-gpu/three": "0.2.0"
+  }
+}

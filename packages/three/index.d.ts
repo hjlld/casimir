@@ -269,10 +269,67 @@ export interface RenderGraphPass {
   vrs?: { image?: TextureResource; baseRate?: string; combiner?: string | number };
 }
 export interface RenderGraphContext { device: NativeGpuDevice; graph: RenderGraph; passId: string; resources: Map<string, { resource: TextureResource }>; [key: string]: unknown }
+export interface RenderGraphPassInspection {
+  readonly id: string;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly executed: boolean;
+  readonly skippedReason: string | null;
+  readonly degradedReason: string | null;
+  readonly kind: string;
+  readonly asyncCompute: boolean;
+  readonly fenceValue: number | null;
+  readonly inputs: readonly unknown[];
+  readonly outputs: readonly unknown[];
+  readonly dependencies: readonly string[];
+  readonly gpuTimeMs: number | null;
+  readonly timing: unknown;
+}
+export interface RenderGraphTransientInspection {
+  readonly key: string;
+  readonly handle: number;
+  readonly width: number;
+  readonly height: number;
+  readonly format: string;
+  readonly firstPass: string | null;
+  readonly lastPass: string | null;
+}
 export interface RenderGraphInspection {
   readonly name: string; readonly frame: number; readonly timings: unknown;
-  readonly passes: readonly { id: string; name: string; enabled: boolean; kind: string; asyncCompute: boolean; inputs: unknown[]; outputs: unknown[]; dependencies: string[]; timing: unknown }[];
+  readonly passes: readonly RenderGraphPassInspection[];
   readonly lastRecorded: readonly { id: string; name: string; kind: string; asyncCompute: boolean }[];
+  readonly transients: readonly RenderGraphTransientInspection[];
+}
+export interface RenderGraphDiagnosticSnapshot {
+  readonly schemaVersion: '2.0.0';
+  readonly frame: number;
+  readonly renderSize: readonly [number, number];
+  readonly displaySize: readonly [number, number];
+  readonly renderScale: number;
+  readonly gBufferActive: boolean;
+  readonly vrs: {
+    readonly enabled: boolean;
+    readonly baseRate: string | null;
+    readonly combiner: string | null;
+    readonly tileSize: number;
+  };
+  readonly descriptors: {
+    readonly activeResourceCount: number;
+    readonly maxSrvDescriptors: number;
+    readonly maxUavDescriptors: number;
+    readonly cachedTextures: number;
+    readonly cachedGeometries: number;
+  };
+  readonly memory: Readonly<Record<string, number | null>>;
+  readonly vendor: {
+    readonly dlssSrEvaluated: boolean;
+    readonly dlssRrEvaluated: boolean;
+    readonly fsr3Evaluated: boolean;
+    readonly reflexMode: number;
+  };
+  readonly passes: readonly RenderGraphPassInspection[];
+  readonly transients: readonly RenderGraphTransientInspection[];
+  readonly lastError: Readonly<Record<string, unknown>>;
 }
 export class RenderGraph {
   constructor(device: NativeGpuDevice, options?: { name?: string }); device: NativeGpuDevice; frame: number;
@@ -307,6 +364,8 @@ export class NativeRenderer {
   clearShadingRate(): this;
   setViewport(x: number, y: number, width: number, height: number): this; setScissor(x: number, y: number, width: number, height: number): this;
   setClearColor(color: number | string | Color, alpha?: number): this; render(scene: Scene, camera: Camera, deltaSeconds?: number): boolean;
+  getRecordTarget(): TextureResource | null;
+  inspectRenderGraph(): RenderGraphDiagnosticSnapshot;
   setJitter(x?: number, y?: number): this; clearJitter(): this;
   updateRayTracingScene(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   setAnimationLoop(callback: ((time: number, frame: unknown) => void) | null): void; dispose(): void;

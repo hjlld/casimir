@@ -28,6 +28,10 @@ import MotionBlurPass from '@casimir-gpu/three/addons/passes/MotionBlurPass';
 import ToneMappingPass from '@casimir-gpu/three/addons/passes/ToneMappingPass';
 import FXAAPass from '@casimir-gpu/three/addons/passes/FXAAPass';
 import HLSLPostPass from '@casimir-gpu/three/addons/passes/HLSLPostPass';
+import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage';
+import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter';
+import { buildVisemeEnvelopeFromWav, sampleVisemeWeights } from '@casimir-gpu/three/addons/exporters/AudioLipsync';
+import { GLSLCompat, expandGLSLChunks, normalizeShaderSecurityOptions } from '@casimir-gpu/three/addons/compat/GLSLCompat';
 
 const scene = new Scene();
 const group = new Group();
@@ -37,7 +41,7 @@ const mesh = new Mesh(geometry, material);
 const instances = new InstancedMesh(new BoxGeometry(), material, 4);
 instances.setMatrixAt(0, new Matrix4());
 group.add(mesh, instances); scene.add(group);
-const camera: Camera = new PerspectiveCamera(60, 4 / 3, 0.1, 100);
+const camera: PerspectiveCamera = new PerspectiveCamera(60, 4 / 3, 0.1, 100);
 const bytes = new StorageBuffer(256, { stride: 16, itemSize: 4 });
 const attribute = bytes.asBufferAttribute();
 attribute.gpuBuffer = bytes;
@@ -55,6 +59,23 @@ graph.insertPassBefore('OpaqueForwardPass', compute);
 graph.setPassDependencies('OpaqueForwardPass', ['ComputePass']);
 const summary: readonly string[] = graph.inspect().passes.map((pass) => pass.name);
 void [summary, custom, material, mesh, Quaternion];
+const graphSnapshot: string = renderer.inspectRenderGraph().schemaVersion;
+const recordTarget = renderer.getRecordTarget();
+const director = new DirectorStage({ renderer, scene, camera });
+director.spawnEntity({ id: 'hero', asset: 'character' });
+director.step(1 / 60);
+director.dispose();
+const exporter = new OfflineExporter(renderer, scene, camera, {
+  width: 640, height: 360, fps: 24, codec: 'h264', outputUri: 'casimir://captures/type-test.mp4',
+});
+void exporter.renderRange({ frames: 1 });
+const wavEnvelope = buildVisemeEnvelopeFromWav(new Uint8Array(44));
+const viseme = sampleVisemeWeights(wavEnvelope, 0);
+const compat = new GLSLCompat(renderer.device);
+void compat.transpileShader({ source: 'void main() {}', stage: 'vertex' });
+const expanded: string = expandGLSLChunks('#include <common>');
+const security = normalizeShaderSecurityOptions({});
+void [graphSnapshot, recordTarget, viseme, expanded, security];
 
 const directLoader = new DirectAssetLoader(renderer.device);
 const ktx2Loader = new KTX2Loader(renderer.device);

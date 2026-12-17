@@ -1,0 +1,10 @@
+export declare const DEFAULT_FPS: number;
+export declare const DEFAULT_WARMUP_FRAMES: number;
+export declare const DEFAULT_CODEC: string;
+export declare const MAX_AUDIO_TRACKS: number;
+export declare const MAX_WAIT_MS: number;
+export declare function delay(milliseconds: number): Promise<void>;
+export declare function normalizeCodec(value: unknown): string;
+export declare function normalizeOutputUri(value: unknown): string;
+export declare function normalizeAudioTracks(value: unknown): unknown[];
+export declare function copyProjection(camera: unknown): number[] | null;

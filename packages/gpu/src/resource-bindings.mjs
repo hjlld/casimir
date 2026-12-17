@@ -1,5 +1,28 @@
 import { makeHardwareRecorder, makeResource, normalizeTextureFormat, unwrap } from './helpers.mjs';
 
+function textureResource(raw, handle, descriptor) {
+  const resource = makeResource(raw, 'texture', handle);
+  const metadata = {
+    width: Math.max(0, Math.trunc(Number(descriptor.width) || 0)),
+    height: Math.max(0, Math.trunc(Number(descriptor.height) || 0)),
+    depthOrArrayLayers: Math.max(1, Math.trunc(
+      Number(descriptor.depthOrArrayLayers ?? descriptor.arrayLayers ?? 1) || 1,
+    )),
+    mipLevelCount: Math.max(1, Math.trunc(
+      Number(descriptor.mipLevelCount ?? descriptor.mipLevels ?? 1) || 1,
+    )),
+    format: descriptor.format,
+  };
+  for (const [key, value] of Object.entries(metadata)) {
+    Object.defineProperty(resource, key, {
+      get: () => value,
+      enumerable: true,
+      configurable: false,
+    });
+  }
+  return Object.freeze(resource);
+}
+
 export function installResourceBindings(device, context) {
   Object.assign(device, {
     createBuffer(desc = {}) {
@@ -157,7 +180,7 @@ export function installResourceBindings(device, context) {
         ? desc
         : { ...desc, format: normalizeTextureFormat(desc.format) };
       const h = context.raw ? context.raw.createTexture(normalized) : 0;
-      return makeResource(context.raw, 'texture', h);
+      return textureResource(context.raw, h, normalized);
     },
 
     createTransientTexture(desc = {}) {
@@ -166,7 +189,7 @@ export function installResourceBindings(device, context) {
         : { ...desc, format: normalizeTextureFormat(desc.format) };
       const h = context.raw && typeof context.raw.createTransientTexture === 'function'
         ? context.raw.createTransientTexture(normalized) : 0;
-      return makeResource(context.raw, 'texture', h);
+      return textureResource(context.raw, h, normalized);
     },
 
     transcodeAndUploadCompressedTexture(data) {

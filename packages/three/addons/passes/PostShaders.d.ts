@@ -1,0 +1,9 @@
+export declare const FXAA_SOURCE: string;
+export declare const TAA_SOURCE: string;
+export declare const AUTO_EXPOSURE_SOURCE: string;
+export declare const DOWNSAMPLE_SOURCE: string;
+export declare const UPSAMPLE_SOURCE: string;
+export declare const BLOOM_COMBINE_SOURCE: string;
+export declare const DOF_SOURCE: string;
+export declare const MOTION_BLUR_SOURCE: string;
+export declare const TONE_MAPPING_SOURCE: string;
