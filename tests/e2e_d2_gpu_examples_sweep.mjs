@@ -122,6 +122,14 @@ try {
   });
   await send('Runtime.enable');
   await send('Page.enable');
+  const videoMount = path.join(CORE, 'captures', 's5_video_mount');
+  await callCasimirPipe({ method: 'mounts_remove', id: 'video-demo' }, 5000).catch(() => null);
+  const added = await callCasimirPipe({
+    method: 'mounts_add', id: 'video-demo', label: 'Track A hardware media',
+    format: 'captures', path: videoMount,
+  }, 15000);
+  const granted = await callCasimirPipe({ method: 'mounts_grant', id: 'video-demo', origin }, 15000);
+  if (!added?.ok || !granted?.ok) throw new Error(`Unable to authorize video-demo mount: ${JSON.stringify({ added, granted })}`);
   for (const file of files) {
     consoleErrors.length = 0;
     const row = { file };
