@@ -44,6 +44,7 @@ class ShadowPass extends RTPassBase {
   }
 
   record(encoder, context = {}) {
+    if (this.enabled === false) return this;
     if (this.mode !== 'rtpso') return super.record(encoder, context);
     if (!this._compiled) throw new Error(`${this.name} must be compiled first`);
     const renderer = this._renderer, g = renderer.gBuffer;

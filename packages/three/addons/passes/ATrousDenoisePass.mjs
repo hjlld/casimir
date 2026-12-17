@@ -17,33 +17,42 @@ export class ATrousDenoisePass extends RTPassBase {
 
   _discover(graph) {
     const declarations = graph?.passes || [];
-    const enabled = (candidate) => declarations.some((entry) =>
-      entry.enabled && (entry.pass === candidate ||
-        entry.id === candidate?.id || entry.name === candidate?.name));
+    const enabled = (candidate) => candidate && candidate.enabled !== false &&
+      declarations.every((entry) => !(entry.pass === candidate ||
+        entry.id === candidate.id || entry.name === candidate.name) || entry.enabled);
     const find = (kind) => declarations.find((entry) =>
-      entry.enabled && entry.pass?.type === kind)?.pass || null;
+      entry.enabled !== false && entry.pass?.enabled !== false &&
+      entry.pass?.type === kind)?.pass || null;
+    const active = {};
     for (const key of ['shadowPass', 'aoPass', 'reflectionPass',
       'restirDiPass', 'restirGiPass']) {
-      if (this[key] && !enabled(this[key])) this[key] = null;
+      active[key] = enabled(this[key]) ? this[key] : find({
+        shadowPass: 'DXRShadowPass', aoPass: 'RTAOPass',
+        reflectionPass: 'DXRReflectionPass', restirDiPass: 'ReSTIRDIPass',
+        restirGiPass: 'ReSTIRGIPass',
+      }[key]);
     }
-    this.shadowPass ||= find('DXRShadowPass');
-    this.aoPass ||= find('RTAOPass');
-    this.reflectionPass ||= find('DXRReflectionPass');
-    this.restirDiPass ||= find('ReSTIRDIPass');
-    this.restirGiPass ||= find('ReSTIRGIPass');
-    if (this.inputPass && !enabled(this.inputPass)) this.inputPass = null;
-    this.inputPass ||= this.restirGiPass || this.restirDiPass ||
-      this.reflectionPass || this.aoPass || this.shadowPass;
-    this.guidePass = this.shadowPass || this.aoPass || null;
+    active.inputPass = enabled(this.inputPass) ? this.inputPass :
+      active.restirGiPass || active.restirDiPass || active.reflectionPass ||
+      active.aoPass || active.shadowPass;
+    active.guidePass = active.shadowPass || active.aoPass || null;
+    return active;
   }
 
   record(encoder, context = {}) {
-    this._discover(context.graph);
-    if (!this.inputPass) return this;
+    if (this.enabled === false) return this;
+    const active = this._discover(context.graph || this._renderer?.renderGraph);
+    this._activeInputPass = active.inputPass;
+    this._activeGuidePass = active.guidePass;
+    if (!active.inputPass) {
+      this._activeInputPass = null;
+      return this;
+    }
     const normalOutput = this._output;
     this._output = context.frameTarget || normalOutput;
     super.record(encoder, context);
     this._output = normalOutput;
+    this._activeInputPass = null;
     return this;
   }
 }

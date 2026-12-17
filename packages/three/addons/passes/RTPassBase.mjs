@@ -1,4 +1,4 @@
-import { GpuTextureFormat, TextureUsage } from '@casimir-gpu/gpu';
+import { BufferUsage, GpuTextureFormat, TextureUsage } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformPacker.mjs';
 import { buildRTShader } from './RTShaderLibrary.mjs';
 
@@ -37,6 +37,8 @@ export class RTPassBase {
     this._frame = 0;
     this.sampleCount = 0;
     this.outputResource = null;
+    this._reservoirs = null;
+    this._reservoirIndex = 0;
   }
 
   async compile(device, renderer) {
@@ -46,7 +48,7 @@ export class RTPassBase {
     this.width = this.width || renderer.viewport.width;
     this.height = this.height || renderer.viewport.height;
     const shader = device.createShaderModule({
-      source: buildRTShader(this.mode), stage: 'compute',
+      source: this._shaderSource?.() || buildRTShader(this.mode), stage: 'compute',
       entryPoint: 'Main', target: 'cs_6_6',
     });
     await waitShaderDiagnostic(device, shader, this.name);
@@ -75,6 +77,30 @@ export class RTPassBase {
     if (this.mode !== 'denoise' && !this._history) this._history = this._createTexture();
   }
 
+  _ensureReservoirs(stride) {
+    const bytes = this.width * this.height * stride;
+    if (this._reservoirs?.[0]?.sizeBytes === bytes) return;
+    this._disposeReservoirs();
+    this._reservoirs = [0, 1].map(() => this._device.createBuffer({
+      sizeBytes: bytes,
+      usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+      structureStride: stride,
+      bindless: true,
+      label: `${this.name} reservoir`,
+    }));
+    if (this._reservoirs.some((buffer) => !buffer?.handle)) {
+      throw new Error(`${this.name} reservoir allocation failed`);
+    }
+    this._reservoirIndex = 0;
+  }
+
+  _disposeReservoirs() {
+    for (const buffer of this._reservoirs || []) {
+      if (buffer?.handle) this._device.destroy(buffer);
+    }
+    this._reservoirs = null;
+  }
+
   _configuration() {
     if (this.mode === 'shadow') return [this.lightRadius, this.bias, 0, 0];
     if (this.mode === 'reflection') return [this.maxRoughness, this.bias, 0, 0];
@@ -99,6 +125,7 @@ export class RTPassBase {
 
   _inputIndices(context) {
     const upstream = context.denoiseInput?.outputResource ||
+      this._activeInputPass?.outputResource ||
       this.inputPass?.outputResource || null;
     const side = context.denoiseGuide?.outputResource ||
       this.guidePass?.outputResource || null;
@@ -107,6 +134,7 @@ export class RTPassBase {
   }
 
   record(encoder, context = {}) {
+    if (this.enabled === false) return this;
     if (!this._compiled) throw new Error(`${this.name} must be compiled first`);
     const renderer = this._renderer;
     const gBuffer = renderer.gBuffer;
@@ -140,17 +168,28 @@ export class RTPassBase {
     constants[5] = bindless(this._device, gBuffer.motionVectors, 'srv');
     constants[6] = bindless(this._device, this._output, 'uav');
     constants[7] = context.lights?.srvIndex || 0;
-    constants[8] = bindless(this._device, previous, 'srv');
+    const reservoirs = this._reservoirs;
+    const reservoirPrevious = reservoirs && this._historyValid
+      ? reservoirs[this._reservoirIndex] : null;
+    const reservoirCurrent = reservoirs
+      ? reservoirs[1 - this._reservoirIndex] : null;
+    constants[8] = reservoirs
+      ? bindless(this._device, reservoirPrevious, 'srv')
+      : bindless(this._device, previous, 'srv');
     if (this.mode === 'denoise') {
       constants[4] = input[0] || constants[4];
       constants[5] = input[1] || constants[5];
+    } else if (reservoirs) {
+      constants[9] = bindless(this._device, reservoirCurrent, 'uav');
     } else {
       constants[5] = bindless(this._device, previous, 'srv');
     }
     constants[10] = this.width;
     constants[11] = this.height;
     constants[12] = context.lights?.count || 0;
-    constants[13] = this.sampleCount;
+    constants[13] = this.mode === 'shadow'
+      ? Math.max(1, Math.min(8, this.samplesPerPixel || 1))
+      : this.sampleCount;
     constants[14] = Number.isInteger(this.lightIndex) && this.lightIndex >= 0
       ? this.lightIndex : 0xffffffff;
     constants[15] = this._frame;
@@ -175,12 +214,14 @@ export class RTPassBase {
       workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
       constants,
     });
+    if (reservoirs) this._reservoirIndex = 1 - this._reservoirIndex;
     if (this.mode === 'denoise') return this;
+    const written = this._output;
     if (this._history) {
-      const swap = this._output;
+      const swap = written;
       this._output = this._history;
       this._history = swap;
-      this.outputResource = this._output;
+      this.outputResource = written;
     }
     this._historyValid = true;
     this.lastRecord = { sampleCount: this.sampleCount, reset: changed };
@@ -190,11 +231,15 @@ export class RTPassBase {
   dispose() {
     if (!this._device) return;
     if (this._compiled) {
-      this._device.destroy(this._compiled.pipeline);
-      this._device.destroy(this._compiled.shader);
+      if (this._compiled.pipeline) this._device.destroy(this._compiled.pipeline);
+      if (this._compiled.shader) this._device.destroy(this._compiled.shader);
+      for (const shader of Object.values(this._compiled.shaders || {})) {
+        this._device.destroy(shader);
+      }
     }
     if (!this.output?.handle) this._output?.handle && this._device.destroy(this._output);
     this._history?.handle && this._device.destroy(this._history);
+    this._disposeReservoirs();
     this._compiled = null; this._output = null; this._history = null;
     this.outputResource = null;
   }

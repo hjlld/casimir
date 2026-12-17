@@ -102,12 +102,17 @@ test('geometry and generated index buffers are bindless', () => {
 });
 
 function passHarness(pass) {
-  const requests = [], dispatches = [];
+  const requests = [], dispatches = [], destroyed = [];
+  let nextBuffer = 500;
   const gpu = {
     getDescriptorIndex(resource, view) {
       requests.push({ handle: resource.handle, view });
       return resource.handle * 10 + (view === 'uav' ? 2 : 1);
     },
+    createBuffer(desc) {
+      return { handle: nextBuffer++, ...desc };
+    },
+    destroy(resource) { destroyed.push(resource?.handle); return true; },
   };
   const renderer = {
     gBuffer: {
@@ -135,7 +140,7 @@ function passHarness(pass) {
   const record = (context = {}) => pass.record(encoder, {
     scene: {}, lights: { count: 0, srvIndex: 0 }, ...context,
   });
-  return { requests, dispatches, record, renderer, pass };
+  return { requests, dispatches, destroyed, record, renderer, pass };
 }
 
 test('pass inputs use SRV descriptors and only output uses UAV', () => {
@@ -147,7 +152,29 @@ test('pass inputs use SRV descriptors and only output uses UAV', () => {
   assert.equal(gbufferViews.every((entry) => entry.view === 'srv'), true);
   assert.deepEqual(harness.requests.find((entry) => entry.handle === 101),
     { handle: 101, view: 'uav' });
+  assert.equal(harness.pass.outputResource.handle, 101);
   assert.equal(harness.dispatches[0].constants[2] > 0, true);
+});
+
+test('RTPSO shader dictionaries and reservoir buffers dispose completely', () => {
+  const gpu = { destroys: [], destroy(value) { this.destroys.push(value.handle); return true; } };
+  const pass = new DXRShadowPass({ mode: 'rtpso' });
+  pass._device = gpu;
+  pass._compiled = {
+    device: gpu, pipeline: { handle: 1 },
+    shaders: { RayGen: { handle: 2 }, Miss: { handle: 3 },
+      ClosestHit: { handle: 4 }, AnyHit: { handle: 5 } },
+  };
+  pass.dispose();
+  assert.deepEqual(gpu.destroys, [1, 2, 3, 4, 5]);
+
+  const harness = passHarness(new ReSTIRDIPass());
+  harness.pass._ensureReservoirs(32);
+  assert.equal(harness.pass._reservoirs.length, 2);
+  assert.equal(harness.pass._reservoirs.every((buffer) =>
+    buffer.structureStride === 32 && buffer.bindless === true), true);
+  harness.pass._disposeReservoirs();
+  assert.equal(harness.destroyed.length, 2);
 });
 
 test('path tracer accumulates static frames and resets on camera motion', () => {

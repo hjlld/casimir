@@ -2,7 +2,7 @@ import {
   RAY_TRACING_COMMON_HLSL, RT_SURFACE_STRUCT,
 } from '../../src/raytracing/RayTracingCommonHlsl.mjs';
 
-const HEADER = `
+export const RT_COMMON_HEADER = `
 cbuffer Params : register(b0) {
   uint4 g0; uint4 g1; uint4 g2; uint4 g3;
   float4 config;
@@ -327,5 +327,5 @@ export function buildRTShader(mode) {
     path: ['RT_MODE_PATH', PATH],
   };
   const [name, body] = definitions[mode] || definitions.shadow;
-  return `#define ${name} 1\n${HEADER}\n${body}`;
+  return `#define ${name} 1\n${RT_COMMON_HEADER}\n${body}`;
 }
