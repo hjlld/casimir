@@ -155,6 +155,8 @@
 					example.ready = example.frames >= 8;
 					example.backend = String( renderer.backend );
 					example.errorSeq = Number( renderer.device.getLastError().seq );
+					const videoAdapter = renderer.device.getAdapterInfo();
+					example.metrics.videoDecodeSupported = Boolean( videoAdapter.apiSupport?.videoDecode || videoAdapter.features?.videoDecode );
 			
 					// Step 5: Decoder handle, timeline position, and accepted frame count remain observable.
 					status.innerHTML = `<strong>Hardware Cinema</strong>handle ${videoTexture.handle} · frame ${videoTexture.currentFrame} · ${videoTexture.playing ? 'playing' : 'paused'} · ${example.frames} rendered`;

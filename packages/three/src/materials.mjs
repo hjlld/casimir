@@ -361,7 +361,7 @@ export class Material extends EventDispatcher {
 
 			this._version ++; this._needsUpdate = true;
 
-		}
+		} else this._needsUpdate = false;
 
 	}
 	/** Hook for modifying compilation state before a material is compiled. */

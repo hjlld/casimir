@@ -182,6 +182,36 @@ Compile a `cs_6_6` `ComputePass`, call `renderer.renderGraph.insertPassBefore( '
 - Hardware picking: `new GpuRaycaster().setFromCamera( ndc, camera )` and `await raycaster.intersectSceneAsync( renderer, scene )` use DXR 1.1 acceleration structures.
 - Video: `new HardwareVideoTexture( device, uri, options )`, `await texture.ready()`, then advance playback through `renderer.render( scene, camera, dt )`; bindless material sampling reads the decoder's native texture.
 
+## `@casimir-gpu/three` Ray Tracing, ReSTIR, Upscaling, and Post-Processing Playbook
+
+### Compose DXR passes with denoising
+
+`DXRShadowPass`, `DXRReflectionPass`, `RTAOPass`, `ReSTIRDIPass`, and `ReSTIRGIPass` declare `needsGBuffer`. Inserting one into the render graph makes `NativeRenderer.ready()` compile the on-demand G-Buffer. Each pass reads depth, normals, roughness, motion vectors, and material data through the G-Buffer and obtains its TLAS from `AccelerationStructureManager`; the pass writes its stochastic signal to `outputResource`.
+
+Those signals are inputs, not final presentation. Insert the producer before `ATrousDenoisePass`, set that pass's matching `shadowPass`, `reflectionPass`, `aoPass`, `restirDiPass`, or `restirGiPass`, and use `compose: true`. The denoiser snapshots the lit frame, runs the requested edge-aware iterations, then composites the filtered and sibling channels back onto the current `frameTarget` before `CompositePass`:
+
+```js
+const shadowPass = new DXRShadowPass( { id: 'AreaShadows', mode: 'rayquery', samplesPerPixel: 4 } );
+renderer.renderGraph.insertPassBefore( 'CompositePass', shadowPass );
+renderer.renderGraph.insertPassBefore( 'CompositePass', new ATrousDenoisePass( {
+	id: 'ShadowDenoise', iterations: 3, compose: true, shadowPass,
+} ) );
+```
+
+Toggling a producer disables that channel, but keep the composing denoiser enabled so the snapshot restores the unprocessed color instead of replacing the frame. Confirm the G-Buffer, `outputResource.handle`, and both executed passes through `renderer.inspectRenderGraph()`.
+
+### Accumulate path tracing and reconstruct rays
+
+`PathTracingPass( { samplesPerFrame, maxBounces, fireflyClamp, takeover: true } )` writes the accumulated image directly into `frameTarget`. Stationary frames raise `sampleCount`; a camera, scene, or light-table signature change resets accumulation to one. Use `DLSS( { mode: 'quality', rayReconstruction: true } ).attach( renderer )` only after `DLSS.isRayReconstructionSupported( device )` succeeds. Ray Reconstruction consumes the available G-Buffer guides, so retain the native progressive image as the fallback on adapters without the capability.
+
+### Attach upscalers and post passes
+
+`DLSS`, `FSR3`, `Reflex`, exposure, bloom, tone mapping, depth of field, motion blur, TAA, FXAA, and `HLSLPostPass` register themselves with `attach( renderer )`. Vendor features are published during native device warmup: call `await renderer.ready( scene )`, query capabilities, attach vendor passes, then call `renderer.ready( scene )` again so their guide requirements compile before the first `renderer.render()`. Do not insert a vendor upscaler after already submitting scene frames; Streamline expects its pass to be present before graph execution begins. Set the quality mode before the first upscaled frame, and dispose the previous upscaler before attaching a replacement because it owns the renderer's resolution scale and jitter. Reflex mode changes remain command-timeline state.
+
+Post passes chain through the renderer's current color target. A typical HDR chain attaches `AutoExposurePass`, `BloomPass`, and `ToneMappingPass( { mode: 'agx', exposure: autoExposure } )` in order. Lens and temporal passes such as `DepthOfFieldPass`, `MotionBlurPass`, and `TAAPass` request G-Buffer guides, while `FXAAPass` and `HLSLPostPass` need only the current color target. Use `HLSLPostPass` typed uniforms for live grading and `setEnabled` for A/B comparison; disabling TAA clears projection jitter.
+
+After rendering, inspect `renderer.inspectRenderGraph()` for pass execution and `renderSize` versus `displaySize`. Read `device.getAdapterInfo().vendor` for the evaluated DLSS, FSR, and Reflex state. A declared pass is not evidence of execution; report `dlssSrEvaluated`, `dlssRrEvaluated`, `fsr3Evaluated`, or `reflexMode` only from adapter telemetry.
+
 ## Automate through MCP
 
 Start the MCP package as a stdio server and give it a browser endpoint owned by the operation. Validate tool arguments at the server boundary. Capture tools return structured numeric data. Inspect the result and renderer state.

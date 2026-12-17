@@ -170,6 +170,7 @@
 					example.ready = example.frames >= 2 && example.metrics.verifiedHeader;
 					example.backend = String( renderer.backend );
 					example.errorSeq = Number( device.getLastError().seq );
+					example.metrics.directStorageBackend = String( device.getAdapterInfo().directStorageBackend || 'unavailable' );
 					status.innerHTML = `<strong>DirectStorage Sculptures</strong>${example.metrics.directStorageBackend} · ${example.metrics.streamedBytes.toLocaleString()} bytes · ${example.metrics.transferMs.toFixed( 3 )} ms · header ${example.metrics.verifiedHeader ? 'verified' : 'pending'}`;
 					frameId = requestAnimationFrame( renderFrame );
 			

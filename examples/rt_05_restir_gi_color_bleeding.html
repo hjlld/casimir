@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>ReSTIR GI Color Bleeding</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090908; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #fff3df; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; transform: translateX(-50%); }
+			button { border: 1px solid #ffd48a48; border-radius: 999px; padding: 9px 14px; color: #f1dec1; background: #17120ce8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(14px); }
+			button.active, button:hover { color: #211306; background: #ffd17c; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>ReSTIR GI</strong>Compiling diffuse bounce reservoirs</output>
+		<div class="controls">
+			<button data-angle="-0.6">Reflector · Left</button>
+			<button data-angle="0.15" class="active">Reflector · Center</button>
+			<button data-angle="0.72">Reflector · Right</button>
+			<button id="effect" class="active">ReSTIR GI: On</button>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, Scene, SphereGeometry,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { ReSTIRGIPass } from '@casimir-gpu/three/addons/passes/ReSTIRGIPass.mjs';
+			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { giHandle: 0, giSampleCount: 0, maxDistance: 10, giExecuted: false },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b0b0a } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 43, 1, 0.05, 60 );
+			camera.position.set( 0, 2.1, 8.4 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 1.15, 0 );
+			controls.minDistance = 5.5;
+			controls.maxDistance = 11;
+			
+			// Step 1: Saturated side walls surround neutral diffuse volumes in an open-front chamber.
+			const white = new MeshStandardMaterial( { color: 0xe9e5dc, metalness: 0, roughness: 0.96 } );
+			const red = new MeshStandardMaterial( { color: 0xd51620, metalness: 0, roughness: 0.93 } );
+			const green = new MeshStandardMaterial( { color: 0x06b982, metalness: 0, roughness: 0.93 } );
+			const add = ( geometry, material, position ) => {
+			
+				const mesh = new Mesh( geometry, material );
+				mesh.position.set( ...position );
+				scene.add( mesh );
+				return mesh;
+			
+			};
+			
+			add( new BoxGeometry( 8.2, 0.28, 7 ), white, [ 0, - 0.14, 0 ] );
+			add( new BoxGeometry( 8.2, 0.28, 7 ), white, [ 0, 4.2, 0 ] );
+			add( new BoxGeometry( 0.3, 4.2, 7 ), red, [ - 4, 2.05, 0 ] );
+			add( new BoxGeometry( 0.3, 4.2, 7 ), green, [ 4, 2.05, 0 ] );
+			add( new BoxGeometry( 8, 4.2, 0.3 ), new MeshStandardMaterial( { color: 0xd7d3cc, roughness: 0.94 } ), [ 0, 2.05, - 3.5 ] );
+			add( new BoxGeometry( 1.65, 0.38, 1.45 ), white, [ 0, 0.19, 0.25 ] );
+			add( new SphereGeometry( 1.12, 80, 56 ), white, [ - 0.15, 1.35, 0.12 ] );
+			const reflector = add( new BoxGeometry( 2.25, 0.12, 1.25 ),
+				new MeshStandardMaterial( { color: 0xf5efe2, metalness: 0.22, roughness: 0.46 } ), [ 2.15, 2.85, - 0.55 ] );
+			reflector.rotation.z = 0.15;
+			scene.add( new AmbientLight( 0x9ca9ba, 0.15 ) );
+			const beam = new DirectionalLight( 0xfff0d5, 7.2 );
+			beam.position.set( - 2.8, 5.2, 4.8 );
+			scene.add( beam );
+			
+			// Step 2: Diffuse ray bounces populate a temporal reservoir, then the denoiser composes the filtered bounce channel.
+			const giPass = new ReSTIRGIPass( {
+				id: 'ReSTIRDiffuseGI', maxDistance: 10, temporalBlend: 0.78, bias: 0.005,
+			} );
+			const denoisePass = new ATrousDenoisePass( {
+				id: 'ReSTIRGIDenoise', iterations: 4, compose: true, restirGiPass: giPass, bias: 0.005,
+			} );
+			renderer.renderGraph.insertPassBefore( 'CompositePass', giPass );
+			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
+			
+			// Step 3: Reflector presets change the dominant indirect-light direction without baking maps.
+			let reflectorTarget = 0.15;
+			const angleButtons = [ ...document.querySelectorAll( 'button[data-angle]' ) ];
+			for ( const button of angleButtons ) button.addEventListener( 'click', () => {
+			
+				reflectorTarget = Number( button.dataset.angle );
+				for ( const item of angleButtons ) item.classList.toggle( 'active', item === button );
+			
+			} );
+			const effectButton = document.getElementById( 'effect' );
+			window.__setTutorialEffect = ( enabled ) => {
+			
+				giPass.enabled = enabled !== false;
+				effectButton.classList.toggle( 'active', giPass.enabled );
+				effectButton.textContent = `ReSTIR GI: ${giPass.enabled ? 'On' : 'Off'}`;
+			
+			};
+			
+			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! giPass.enabled ) );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				reflector.rotation.z += ( reflectorTarget - reflector.rotation.z ) * 0.045;
+				reflector.position.x = 2.15 + Math.sin( reflector.rotation.z ) * 0.55;
+				controls.update( 1 / 60 );
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++;
+				example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				const graph = renderer.inspectRenderGraph();
+			
+				// Step 4: The resource handle, public temporal count, and distance budget are read after recording.
+				example.metrics.giHandle = giPass.outputResource?.handle || 0;
+				example.metrics.giSampleCount = giPass.sampleCount;
+				example.metrics.giExecuted = graph.passes.some( ( pass ) => pass.id === 'ReSTIRDiffuseGI' && pass.executed );
+				example.ready = example.frames >= 8 && example.metrics.giExecuted && example.metrics.giHandle > 0;
+			
+				// Step 5: Report live bounce state alongside the shared maximum path length.
+				status.innerHTML = `<strong>ReSTIR GI</strong>bounce range ${giPass.maxDistance} m · temporal sample ${giPass.sampleCount} · reflector ${reflector.rotation.z.toFixed( 2 )} rad`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId );
+				controls.dispose();
+				giPass.dispose();
+				denoisePass.dispose();
+				renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>

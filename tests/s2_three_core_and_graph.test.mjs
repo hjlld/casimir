@@ -281,6 +281,45 @@ test('HLSL material syncs live uniforms without recreating shaders or its pipeli
   material.dispose();
 });
 
+test('HLSL material selects the richer shared cbuffer reflection from both stages', async () => {
+  let shader = 0, uniformWrite = null, uniformSize = 0;
+  const diagnostics = new Map(), reflections = new Map();
+  const device = {
+    isNative: true, getLastError: () => ({ seq: 0, message: '' }),
+    createShaderModule({ target }) {
+      const handle = ++shader, fragment = target === 'ps_6_6';
+      diagnostics.set(handle, { ok: true, shaderHandle: handle, message: '' });
+      reflections.set(handle, { ok: true, inputs: [], resources: [],
+        cbuffers: [{ name: 'Frame', bindPoint: 0, sizeBytes: fragment ? 96 : 16, vars: fragment ? [
+          { name: 'time', startOffset: 0, sizeBytes: 4, varType: 'float', rows: 1, columns: 1, elements: 1 },
+          { name: 'mvp', startOffset: 16, sizeBytes: 64, varType: 'float', rows: 4, columns: 4, elements: 1 },
+          { name: 'patternIndex', startOffset: 80, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1, elements: 1 },
+        ] : [
+          { name: 'time', startOffset: 0, sizeBytes: 4, varType: 'float', rows: 1, columns: 1, elements: 1 },
+        ] }] });
+      return { handle };
+    },
+    getLastShaderDiag(item) { return diagnostics.get(item.handle); },
+    getShaderReflection(item) { return reflections.get(item.handle); },
+    createBuffer(description) { uniformSize = description.sizeBytes; return { handle: 70 }; },
+    writeBuffer(_buffer, _offset, bytes) { uniformWrite = bytes.slice(); return true; },
+    createGraphicsPipeline() { return { handle: 71 }; }, destroy() { return true; },
+    getDescriptorIndex() { return 811; },
+  };
+  const pattern = new Texture(); pattern.gpuResource = { handle: 90 };
+  const material = new HLSLMaterial({
+    vertexSource: 'float4 VSMain() : SV_POSITION { return 0; }',
+    fragmentSource: 'float4 PSMain() : SV_TARGET { return 1; }',
+    uniforms: { time: 2, mvp: new Matrix4(), patternIndex: pattern },
+  });
+  await material.compile(device);
+  assert.equal(uniformSize, 256);
+  assert.equal(new DataView(uniformWrite.buffer).getUint32(80, true), 811);
+  assert.equal(material._compiled.reflection, reflections.get(2));
+  assert.equal(material.needsUpdate, false);
+  material.dispose();
+});
+
 test('ComputePass packs live uniforms and object overrides into root constant words', async () => {
   const dispatches = [];
   const vars = [

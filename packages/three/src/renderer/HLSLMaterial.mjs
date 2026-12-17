@@ -3,7 +3,33 @@ import {
 } from '@casimir-gpu/gpu';
 import { Material, Texture } from '../materials.mjs';
 import { StorageBuffer } from './StorageBuffer.mjs';
-import { macroPrelude, packUniforms, waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
+import {
+	macroPrelude, packUniforms, selectMaterialCBuffer, waitNextFrame, waitShaderDiagnostic,
+} from './UniformPacker.mjs';
+
+function reflectedCBufferSize( reflection, preferred ) {
+
+	const cbuffer = selectMaterialCBuffer( reflection, preferred );
+	if ( ! cbuffer ) return - 1;
+	const reflectedBytes = Number( cbuffer.sizeBytes ) || 0;
+	const variableBytes = ( cbuffer.vars || [] ).reduce( ( total, variable ) =>
+		Math.max( total, Number( variable.startOffset ) + Number( variable.sizeBytes ) ), 0 );
+	return Math.max( reflectedBytes, variableBytes );
+
+}
+
+function selectStageReflection( vertex, fragment, preferred ) {
+
+	const vertexBytes = reflectedCBufferSize( vertex, preferred );
+	const fragmentBytes = reflectedCBufferSize( fragment, preferred );
+	if ( vertexBytes < 0 ) return fragment;
+	if ( fragmentBytes < 0 ) return vertex;
+	const vertexVariables = selectMaterialCBuffer( vertex, preferred )?.vars?.length || 0;
+	const fragmentVariables = selectMaterialCBuffer( fragment, preferred )?.vars?.length || 0;
+	return fragmentBytes > vertexBytes || fragmentBytes === vertexBytes && fragmentVariables > vertexVariables
+		? fragment : vertex;
+
+}
 
 function sourcePair( options ) {
 
@@ -113,7 +139,7 @@ export class HLSLMaterial extends Material {
 		await waitShaderDiagnostic( device, fragmentShader, 'HLSLMaterial fragment' );
 		const vertexReflection = device.getShaderReflection( vertexShader );
 		const fragmentReflection = device.getShaderReflection( fragmentShader );
-		const reflection = vertexReflection?.cbuffers?.length ? vertexReflection : fragmentReflection;
+		const reflection = selectStageReflection( vertexReflection, fragmentReflection, this.cbufferName );
 		const reflectedInputs = Array.isArray( vertexReflection?.inputs ) && vertexReflection.inputs.length
 			? vertexReflection.inputs : null;
 		const matchedInputStreams = reflectedInputs
@@ -151,7 +177,7 @@ export class HLSLMaterial extends Material {
 
 		}
 
-		this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this._needsUpdate = false;
+		this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this.needsUpdate = false;
 		this._uniformsDirty = false;
 		this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, reflection, pipeline, uniformBuffer, uniformBytes,
 			uniformBufferSize: uniformBuffer ? uniformBytes.byteLength : 0,

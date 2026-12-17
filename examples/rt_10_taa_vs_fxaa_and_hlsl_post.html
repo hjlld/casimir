@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>TAA, FXAA, and Custom HLSL Post</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #05070b; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #edf0f5; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; transform: translateX(-50%); }
+			button { border: 1px solid #9fbbff55; border-radius: 999px; padding: 9px 14px; color: #d4def5; background: #0d1220e8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(14px); }
+			button.active, button:hover { color: #0a1020; background: #b6cbff; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Edge Laboratory</strong>Accumulating temporal samples</output>
+		<div class="controls">
+			<button data-aa="taa" class="active">TAA</button>
+			<button data-aa="fxaa">FXAA</button>
+			<button data-aa="off">No AA</button>
+			<button id="grade" class="active">Custom HLSL Grade: On</button>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
+				MeshBasicMaterial, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { TAAPass } from '@casimir-gpu/three/addons/passes/TAAPass.mjs';
+			import { FXAAPass } from '@casimir-gpu/three/addons/passes/FXAAPass.mjs';
+			import { HLSLPostPass } from '@casimir-gpu/three/addons/passes/HLSLPostPass.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { aaMode: 'taa', customPostEnabled: true, executedPasses: [] },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x060912 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 42, 1, 0.05, 70 );
+			camera.position.set( 5.8, 3.2, 8.2 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 1.25, 0 );
+			controls.minDistance = 5;
+			controls.maxDistance = 15;
+			
+			// Step 1: Sub-pixel louvers, specular wires, and floor grids move just enough to challenge every AA path.
+			const stress = new Group();
+			scene.add( stress );
+			const floor = new Mesh( new BoxGeometry( 15, 0.18, 11 ), new MeshStandardMaterial( { color: 0x111722, metalness: 0.68, roughness: 0.24 } ) );
+			floor.position.y = - 0.18;
+			scene.add( floor );
+			for ( let x = - 7; x <= 7; x += 0.5 ) {
+			
+				const line = new Mesh( new BoxGeometry( 0.035, 0.04, 10.5 ), new MeshBasicMaterial( { color: x % 1 === 0 ? 0x92e5ff : 0xffb76a } ) );
+				line.position.set( x, 0.01, 0 );
+				stress.add( line );
+			
+			}
+			
+			for ( let z = - 5; z <= 5; z += 0.5 ) {
+			
+				const line = new Mesh( new BoxGeometry( 14.5, 0.04, 0.035 ), new MeshBasicMaterial( { color: z % 1 === 0 ? 0x92e5ff : 0xffb76a } ) );
+				line.position.set( 0, 0.012, z );
+				stress.add( line );
+			
+			}
+			
+			const steel = new MeshStandardMaterial( { color: 0xdfe9f2, metalness: 0.92, roughness: 0.14 } );
+			const dark = new MeshStandardMaterial( { color: 0x1b2531, metalness: 0.72, roughness: 0.26 } );
+			for ( let index = 0; index < 25; index ++ ) {
+			
+				const louver = new Mesh( new BoxGeometry( 0.075, 3.6, 0.28 ), index % 3 === 0 ? steel : dark );
+				louver.position.set( - 3.6 + index * 0.3, 1.8, - 1.65 + Math.sin( index * 0.4 ) * 0.16 );
+				louver.rotation.z = 0.62;
+				stress.add( louver );
+			
+			}
+			
+			for ( let index = 0; index < 12; index ++ ) {
+			
+				const wire = new Mesh( new CylinderGeometry( 0.016, 0.016, 5.4, 7 ), steel );
+				wire.position.set( - 2.8 + index * 0.5, 2.05, 1.1 );
+				wire.rotation.z = 0.42 + index * 0.085;
+				stress.add( wire );
+			
+			}
+			
+			scene.add( new AmbientLight( 0x91a8ce, 0.65 ) );
+			const key = new DirectionalLight( 0xffedc9, 4 );
+			key.position.set( - 4, 6, 5 );
+			scene.add( key );
+			const rim = new PointLight( 0x61cbff, 22, 12, 2 );
+			rim.position.set( 3.2, 2.5, - 1 );
+			scene.add( rim );
+			
+			// Step 2: TAA owns projection jitter and history; FXAA is spatial; a custom HLSL grade follows either.
+			const taa = new TAAPass( { id: 'TemporalAA', historyBlend: 0.12, velocityWeight: 2.5 } );
+			const fxaa = new FXAAPass( { id: 'SpatialFXAA', enabled: false, contrastThreshold: 0.08, relativeThreshold: 0.12, subpixelBlend: 0.55 } );
+			const grade = new HLSLPostPass( {
+				id: 'OpticalGrade',
+				uniforms: { vignetteStrength: 0.62, sharpenAmount: 0.55 },
+				hlslSource: `
+					float2 centered = uv - 0.5;
+					int2 p = int2( pixel );
+					int2 hi = int2( width - 1, height - 1 );
+					Texture2D<float4> source = ResourceDescriptorHeap[inputIndex];
+					int2 split = int2( centered * vignetteStrength * float2( width, height ) * 1.8 );
+					float3 color = float3( source.Load( int3( clamp( p + split, 0, hi ), 0 ) ).r,
+						inputColor.g, source.Load( int3( clamp( p - split, 0, hi ), 0 ) ).b );
+					float3 blur = ( source.Load( int3( clamp( p + int2( 1, 0 ), 0, hi ), 0 ) ).rgb +
+						source.Load( int3( clamp( p + int2( - 1, 0 ), 0, hi ), 0 ) ).rgb +
+						source.Load( int3( clamp( p + int2( 0, 1 ), 0, hi ), 0 ) ).rgb +
+						source.Load( int3( clamp( p + int2( 0, - 1 ), 0, hi ), 0 ) ).rgb ) * 0.25;
+					color += ( color - blur ) * sharpenAmount;
+					float vignette = 1.0 - vignetteStrength * smoothstep( 0.16, 0.72, dot( centered, centered ) );
+					return float4( max( color * vignette, 0.0 ), 1.0 );`,
+			} );
+			taa.attach( renderer );
+			fxaa.attach( renderer );
+			grade.attach( renderer );
+			let aaMode = 'taa';
+			
+			// Step 3: Switching AA releases jitter/history when TAA leaves, while the custom grade toggles independently.
+			const setAAMode = ( mode ) => {
+			
+				aaMode = mode;
+				taa.setEnabled( mode === 'taa' );
+				fxaa.setEnabled( mode === 'fxaa' );
+				if ( mode === 'taa' ) taa.reset();
+				example.metrics.aaMode = mode;
+				for ( const button of aaButtons ) button.classList.toggle( 'active', button.dataset.aa === mode );
+			
+			};
+			
+			const aaButtons = [ ...document.querySelectorAll( 'button[data-aa]' ) ];
+			for ( const button of aaButtons ) button.addEventListener( 'click', () => setAAMode( button.dataset.aa ) );
+			const gradeButton = document.getElementById( 'grade' );
+			window.__setTutorialEffect = ( enabled ) => {
+			
+				grade.setEnabled( enabled !== false );
+				example.metrics.customPostEnabled = grade.enabled;
+				gradeButton.classList.toggle( 'active', grade.enabled );
+				gradeButton.textContent = `Custom HLSL Grade: ${grade.enabled ? 'On' : 'Off'}`;
+			
+			};
+			
+			gradeButton.addEventListener( 'click', () => window.__setTutorialEffect( ! grade.enabled ) );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				const elapsed = performance.now() * 0.001;
+				stress.rotation.y = Math.sin( elapsed * 1.3 ) * 0.018;
+				stress.rotation.x = Math.sin( elapsed * 0.9 ) * 0.006;
+				grade.setUniform( 'vignetteStrength', 0.62 + Math.sin( elapsed * 0.8 ) * 0.08 );
+				grade.setUniform( 'sharpenAmount', 0.55 + Math.cos( elapsed * 1.1 ) * 0.1 );
+				controls.update( 1 / 60 );
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++;
+				example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				const graph = renderer.inspectRenderGraph();
+			
+				// Step 4: Executed pass identifiers come from public graph inspection after recording.
+				example.metrics.executedPasses = graph.passes.filter( ( pass ) => pass.executed ).map( ( pass ) => pass.id );
+				const aaExecuted = aaMode === 'taa' ? example.metrics.executedPasses.includes( 'TemporalAA' )
+					: aaMode === 'fxaa' ? example.metrics.executedPasses.includes( 'SpatialFXAA' ) : true;
+				example.ready = example.frames >= 8 && aaExecuted;
+			
+				// Step 5: Report the active spatial/temporal filter, grade state, and vector of executed stages.
+				status.innerHTML = `<strong>Edge Laboratory</strong>${aaMode.toUpperCase()} · custom grade ${grade.enabled ? 'on' : 'off'} · ${example.metrics.executedPasses.join( ' → ' )}`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId );
+				controls.dispose();
+				taa.dispose();
+				fxaa.dispose();
+				grade.dispose();
+				renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>

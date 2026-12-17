@@ -158,6 +158,22 @@ Allocate a `StorageBuffer` with storage and vertex usage, expose it through `pos
 - Picking: `GpuRaycaster` issues DXR 1.1 RayQuery work against the scene acceleration structures.
 - Video: `HardwareVideoTexture` binds a hardware decoder texture and advances it with the renderer timeline.
 
+## `@casimir-gpu/three` Ray Tracing, ReSTIR, Upscaling, and Post-Processing Playbook
+
+### DXR passes and denoised composition
+
+`DXRShadowPass`, `DXRReflectionPass`, `RTAOPass`, `ReSTIRDIPass`, and `ReSTIRGIPass` set `needsGBuffer`. Their presence makes `NativeRenderer.ready()` compile the on-demand G-Buffer; each pass consumes its guides and a TLAS supplied by `AccelerationStructureManager`, then writes its noisy signal to `outputResource`. Insert the producer before `CompositePass`, followed by `ATrousDenoisePass( { iterations, compose: true, shadowPass, aoPass, reflectionPass, restirDiPass, or restirGiPass } )`. Compose snapshots the lit frame, filters the selected signal, and composites the filtered channels onto the current `frameTarget` before presentation. Verify `gBufferActive`, pass execution, and the resource handle. When disabling a producer, leave the composing denoiser enabled so the snapshot restores the original image.
+
+### Progressive path tracing with DLSS Ray Reconstruction
+
+`PathTracingPass( { samplesPerFrame, maxBounces, fireflyClamp, takeover: true } )` accumulates into `frameTarget`. `sampleCount` rises on stationary frames and resets to one after camera, scene, or light changes. Attach `new DLSS( { mode: 'quality', rayReconstruction: true } ).attach( renderer )` only when `DLSS.isRayReconstructionSupported( device )` is true. Without that feature, keep the progressive native result.
+
+### Upscalers, latency, and HDR post
+
+`DLSS`, `FSR3`, and `Reflex` expose static capability checks, then `attach( renderer )`. Native adapter features are populated during `await renderer.ready( scene )`: probe capabilities after that call, attach vendor passes before submitting any scene render, and call `renderer.ready( scene )` again to compile their guide requirements. Inserting an upscaler after the graph has already rendered can disturb vendor pass boundaries. Attach one temporal upscaler at a time and dispose it before switching, because attach owns render scale and jitter. Optional Reflex uses `boost`, `on`, or `off` commands.
+
+`AutoExposurePass`, `BloomPass`, `ToneMappingPass`, `DepthOfFieldPass`, `MotionBlurPass`, `TAAPass`, `FXAAPass`, and `HLSLPostPass` also attach to the graph. They compose through the renderer's current color target: exposure can feed `ToneMappingPass( { exposure: autoExposure, mode: 'agx' } )`, bloom reads linear HDR before tone mapping, depth of field and motion blur request G-Buffer guides, TAA adds jitter and history, and FXAA or HLSLPostPass grades the current color. Read `renderer.inspectRenderGraph()` for executed passes and `renderSize` versus `displaySize`; read `device.getAdapterInfo().vendor` for `dlssSrEvaluated`, `dlssRrEvaluated`, `fsr3Evaluated`, and `reflexMode`.
+
 ## Hard failure rules
 
 Report an unavailable feature. Do not treat a software drawing, skipped pass, empty data, or mocked timer as a successful native operation. Measure pixel buffers, frame counts, digests, container structure, timing records, and device errors. Close every browser or server process created by a tool and verify that none remain in both success and failure paths.

@@ -197,7 +197,8 @@
 			
 				// Step 5: Read reflection allocation and descriptor resolution without touching the shader.
 				example.metrics.reflectedUniformBytes = material._compiled?.uniformBytes?.byteLength ?? 0;
-				example.metrics.bindlessTextureBound = Number( material._compiled?.uniforms?.patternIndex ) >= 0 && Number( pattern.gpuResource?.handle ) > 0;
+				example.metrics.bindlessTextureBound = Number( pattern.gpuResource?.handle ) > 0 &&
+					renderer.cache.getDescriptorIndex( pattern.gpuResource, 'srv' ) >= 0;
 				status.innerHTML = `<strong>Iridescent Wave</strong>SM 6.6 · ${example.metrics.reflectedUniformBytes} reflected bytes · ${example.metrics.uniformUpdates} live updates`;
 				frameId = requestAnimationFrame( renderFrame );
 			

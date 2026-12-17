@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>DXR Area Shadows</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0e1115; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #edf0ef; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min( 760px, 92vw ); transform: translateX(-50%); }
+			button { border: 1px solid #ffffff30; border-radius: 999px; padding: 9px 14px; color: #d9dfdd; background: #14191fe8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button.active, button:hover { border-color: #d9ae6e; color: #17120b; background: #efd09a; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Area Shadows</strong>Compiling ray-query shadow pass</output>
+		<div class="controls">
+			<button data-radius="0.005">Sharp Sun · 0.005</button>
+			<button data-radius="0.045" class="active">Soft Sky · 0.045</button>
+			<button data-radius="0.11">Broad Penumbra · 0.11</button>
+			<button id="effect" class="active">DXR Shadows: On</button>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, PointLight, Scene, TorusGeometry,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { DXRShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass.mjs';
+			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { shadowHandle: 0, denoisedHandle: 0, gBufferActive: false, lightRadius: 0.045, shadowEnabled: true },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x15191d } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 40, 1, 0.05, 80 );
+			camera.position.set( 7.2, 5.2, 10.5 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 1.15, - 0.6 );
+			controls.minDistance = 6;
+			controls.maxDistance = 19;
+			
+			// Step 1: A pale stone plaza and suspended ring expose contact hardening and long shadows.
+			const stone = new MeshStandardMaterial( { color: 0xbdb5a3, metalness: 0.04, roughness: 0.82 } );
+			const plaza = new Mesh( new BoxGeometry( 14, 0.28, 11 ), stone );
+			plaza.position.y = - 0.16;
+			scene.add( plaza );
+			const colonnade = new Group();
+			const pillarGeometry = new BoxGeometry( 0.48, 3.5, 0.48 );
+			const trimMaterial = new MeshStandardMaterial( { color: 0x8b9290, metalness: 0.32, roughness: 0.42 } );
+			for ( const z of [ - 2.2, 0.2 ] ) for ( const x of [ - 4.2, - 2.52, - 0.84, 0.84, 2.52, 4.2, 5.88 ] ) {
+			
+				const pillar = new Mesh( pillarGeometry, stone );
+				pillar.position.set( x, 1.58, z );
+				colonnade.add( pillar );
+				const cap = new Mesh( new BoxGeometry( 0.68, 0.16, 0.68 ), trimMaterial );
+				cap.position.set( x, 3.37, z );
+				colonnade.add( cap );
+			
+			}
+			
+			const beam = new Mesh( new BoxGeometry( 10.5, 0.34, 0.54 ), trimMaterial );
+			beam.position.set( 0.84, 3.62, - 2.2 );
+			colonnade.add( beam );
+			const ring = new Mesh( new TorusGeometry( 2.25, 0.2, 40, 112 ), new MeshStandardMaterial( {
+				color: 0xb27b3d, metalness: 0.82, roughness: 0.24,
+			} ) );
+			ring.position.set( 0.6, 3.48, - 0.9 );
+			ring.rotation.x = Math.PI * 0.5;
+			colonnade.add( ring );
+			scene.add( colonnade );
+			scene.add( new AmbientLight( 0x91a4b8, 0.42 ) );
+			const sun = new DirectionalLight( 0xffdfb4, 5.6 );
+			sun.position.set( - 6, 9, 4 );
+			scene.add( sun );
+			const bounce = new PointLight( 0x6aa4ff, 12, 12, 2 );
+			bounce.position.set( 4.5, 2.2, 3.8 );
+			scene.add( bounce );
+			
+			// Step 2: The ray-query producer writes stratified sun visibility; composing filters it into the lit image.
+			const shadowPass = new DXRShadowPass( {
+				id: 'AreaShadows', mode: 'rayquery', lightIndex: 0, samplesPerPixel: 4,
+				lightRadius: 0.045, bias: 0.004,
+			} );
+			const denoisePass = new ATrousDenoisePass( {
+				id: 'ShadowDenoise', iterations: 3, compose: true, shadowPass, bias: 0.004,
+			} );
+			renderer.renderGraph.insertPassBefore( 'CompositePass', shadowPass );
+			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
+			const radiusButtons = [ ...document.querySelectorAll( 'button[data-radius]' ) ];
+			for ( const button of radiusButtons ) button.addEventListener( 'click', () => {
+			
+				shadowPass.lightRadius = Number( button.dataset.radius );
+				example.metrics.lightRadius = shadowPass.lightRadius;
+				for ( const item of radiusButtons ) item.classList.toggle( 'active', item === button );
+			
+			} );
+			const effectButton = document.getElementById( 'effect' );
+			window.__setTutorialEffect = ( enabled ) => {
+			
+				// Step 3: Disabling the producer leaves the composing denoiser in place to restore the frame.
+				shadowPass.enabled = enabled !== false;
+				example.metrics.shadowEnabled = shadowPass.enabled;
+				effectButton.classList.toggle( 'active', shadowPass.enabled );
+				effectButton.textContent = `DXR Shadows: ${shadowPass.enabled ? 'On' : 'Off'}`;
+			
+			};
+			
+			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! shadowPass.enabled ) );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				ring.rotation.z += 0.0025;
+				controls.update( 1 / 60 );
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++;
+				example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				const graph = renderer.inspectRenderGraph();
+				const executed = graph.passes.filter( ( pass ) => pass.executed ).map( ( pass ) => pass.id );
+			
+				// Step 4: A nonzero output handle proves allocation; graph execution proves both stages recorded.
+				example.metrics.shadowHandle = shadowPass.outputResource?.handle || 0;
+				example.metrics.denoisedHandle = denoisePass.outputResource?.handle || 0;
+				example.metrics.gBufferActive = graph.gBufferActive;
+			
+				// Step 5: Public telemetry mirrors the live controls and native resources.
+				example.ready = example.frames >= 8 && example.metrics.gBufferActive && executed.includes( 'AreaShadows' );
+				status.innerHTML = `<strong>Area Shadows</strong>radius ${shadowPass.lightRadius.toFixed( 3 )} · G-Buffer ${graph.gBufferActive ? 'active' : 'pending'} · denoised handle ${example.metrics.denoisedHandle}`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId );
+				controls.dispose();
+				shadowPass.dispose();
+				denoisePass.dispose();
+				renderer.dispose();
+			
+			}, { once: true } );
+			
+		</script>
+	</body>
+</html>
