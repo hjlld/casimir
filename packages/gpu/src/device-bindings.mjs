@@ -391,7 +391,7 @@ export function installDeviceBindings( device, context ) {
 			const h = context.raw ? context.raw.createMeshPipeline( {
 				asShader: unwrap( desc.asShader ),
 				meshShader: unwrap( desc.meshShader ),
-				pixelShader: unwrap( desc.pixelShader ),
+				pixelShader: unwrap( desc.pixelShader ?? desc.fragmentShader ),
 				colorFormats: desc.colorFormats || [ 'bgra8unorm' ],
 				depthFormat: desc.depthFormat || 'invalid',
 				blendMode: desc.blendMode || 'replace',

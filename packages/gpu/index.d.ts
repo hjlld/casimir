@@ -469,7 +469,7 @@ export interface ShaderModuleDescriptor {
    * Numeric setting or measurement for `stage`.
    */
 
-  stage?: 'vertex' | 'fragment' | 'compute' | 'anyhit' | number;
+  stage?: 'vertex' | 'fragment' | 'compute' | 'amplification' | 'mesh' | 'anyhit' | number;
   /**
    * Numeric setting or measurement for `compileFlags`.
    */
@@ -1146,10 +1146,14 @@ export interface BlendStateDescriptor {
 
 /** Descriptor for a mesh-shader pipeline. */
 export interface MeshPipelineDescriptor {
+  /** Optional amplification shader that may cull or expand mesh work. */
+  asShader?: ResourceRef<ShaderResource>;
   /** Mesh-shader module. */
   meshShader: ResourceRef<ShaderResource>;
-  /** Fragment-shader module. */
-  fragmentShader: ResourceRef<ShaderResource>;
+  /** Pixel shader module. */
+  pixelShader?: ResourceRef<ShaderResource>;
+  /** Alias of `pixelShader`. */
+  fragmentShader?: ResourceRef<ShaderResource>;
   /** Rasterizer configuration. */
   rasterizer?: RasterizerDescriptor;
   /** Depth-stencil configuration. */
