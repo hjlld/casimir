@@ -302,7 +302,9 @@ export class BinaryCommandEncoder {
   dispatchMesh(descriptor: SimpleDispatchDescriptor): this;
   dispatchAsyncCompute(descriptor: SimpleDispatchDescriptor): this;
   dispatchRays(descriptor: SimpleDispatchDescriptor & {
-    output: ResourceRef<TextureResource>; width: number; height: number; depth?: number;
+    output?: ResourceRef<TextureResource | BufferResource>;
+    outputTexture?: ResourceRef<TextureResource>;
+    width: number; height: number; depth?: number;
   }): this;
   executeIndirect(descriptor: ExecuteIndirectDescriptor): this;
   queueSignal(queue: 'direct' | 'compute' | 'async' | 0 | 1, fence: ResourceRef<FenceResource>, value?: number | bigint): this;

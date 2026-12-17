@@ -91,9 +91,17 @@ const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;ove
 const directBytes = Buffer.from(new Float32Array([
   -0.22,-0.11,0,1, 0.22,-0.11,0,1, 0,0.20,0,1,
 ]).buffer);
-const mountedDirect = path.join(CORE, 'captures/m5_plugin_game_dir/s3_direct.bin');
-fs.mkdirSync(path.dirname(mountedDirect), { recursive: true });
-fs.writeFileSync(mountedDirect, directBytes);
+const gdeflateBytes = fs.readFileSync(path.join(SDK, 'tests/fixtures/S3_1_gdeflate_1mb.bin'));
+const textureBytes = Buffer.alloc(256 * 256 * 4);
+for (let pixel = 0; pixel < 256 * 256; pixel++) {
+  textureBytes[pixel * 4] = 48; textureBytes[pixel * 4 + 1] = 208;
+  textureBytes[pixel * 4 + 2] = 96; textureBytes[pixel * 4 + 3] = 255;
+}
+const mountDir = path.join(CORE, 'captures/s3_direct_mount');
+fs.mkdirSync(mountDir, { recursive: true });
+fs.writeFileSync(path.join(mountDir, 's3_direct.bin'), directBytes);
+fs.writeFileSync(path.join(mountDir, 's3_gdeflate.bin'), gdeflateBytes);
+fs.writeFileSync(path.join(mountDir, 's3_texture.rgba'), textureBytes);
 const server = http.createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url, 'http://local').pathname);
   if (pathname === '/') {
@@ -123,18 +131,25 @@ await new Promise((resolve, reject) => {
   server.once('error', reject);
   server.listen(19890, '127.0.0.1', resolve);
 });
-const skipDirect = process.env.CASIMIR_S3_SKIP_DIRECT === '1';
-const url = `http://127.0.0.1:19890/${skipDirect ? '?skip-direct=1' : ''}`;
+const url = 'http://127.0.0.1:19890/';
 const debugPort = 19431;
-const result = { startedAt: new Date().toISOString(), url, debugPort,
-  diagnosticSkipDirect: skipDirect };
+const result = { startedAt: new Date().toISOString(), url, debugPort };
 let child, socket;
 try {
   assert.equal(ownedProcesses().length, 0, 'owned Casimir processes existed before S3 gate');
-  child = spawn(EXE, [`--url=${url}`, `--remote-debugging-port=${debugPort}`, '--window-size=640,480',
+  child = spawn(EXE, ['--url=about:blank', `--remote-debugging-port=${debugPort}`, '--window-size=640,480',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   { cwd: CORE, windowsHide: true, stdio: 'ignore' });
   await wall(async () => (await callCasimirPipe({ method: 'status' }, 1500))?.brand === 'Casimir', 30000, 'Casimir startup');
+  await callCasimirPipe({ method: 'mounts_remove', id: 's3-direct' }, 5000).catch(() => null);
+  const mount = await callCasimirPipe({ method: 'mounts_add', id: 's3-direct',
+    label: 'OpenSDK S3.1 DirectStorage', format: 'captures', path: mountDir }, 15000);
+  assert.equal(mount.ok, true, JSON.stringify(mount));
+  const grant = await callCasimirPipe({ method: 'mounts_grant', id: 's3-direct',
+    origin: 'http://127.0.0.1:19890' }, 15000);
+  assert.equal(grant.ok, true, JSON.stringify(grant));
+  const navigation = await callCasimirPipe({ method: 'navigate', url }, 15000);
+  assert.equal(navigation.ok, true, JSON.stringify(navigation));
   const target = await wall(async () => {
     const list = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
     return list.find((entry) => entry.type === 'page' && entry.url.startsWith(url));
@@ -191,11 +206,14 @@ try {
   assert.ok(distance(regions.gltf.average, regions.raytrace.average) > 12, JSON.stringify(regions));
   const status = await callCasimirPipe({ method: 'status' }, 5000);
   result.nativeGpu = status.nativeGpu;
-  result.pass = page.pass === true && status.nativeGpu.lastError === '' && page.lastError.seq === 0;
+  result.pass = page.pass === true && status.nativeGpu.errorSeq === 0 &&
+    status.nativeGpu.lastError === '' && status.nativeGpu.recentErrors.length === 0 &&
+    page.lastError.seq === 0;
   if (!result.pass) process.exitCode = 1;
 } catch (error) {
   result.pass = false; result.error = String(error?.stack || error); process.exitCode = 1;
 } finally {
+  await callCasimirPipe({ method: 'mounts_remove', id: 's3-direct' }, 5000).catch(() => null);
   if (socket?.readyState === WebSocket.OPEN) socket.close();
   await callCasimirPipe({ method: 'shutdown' }, 2500).catch(() => null);
   await wall(() => ownedProcesses().length === 0, 10000, 'process cleanup').catch(stopOwned);
@@ -204,7 +222,7 @@ try {
   assert.equal(result.remainingOwnedProcesses, 0);
   result.completedAt = new Date().toISOString();
   fs.mkdirSync(CAPTURES, { recursive: true });
-  const output = path.join(CAPTURES, 'TASK_OPENSDK_V2_S3_RESULTS.json');
+  const output = path.join(CAPTURES, 'TASK_OPENSDK_V2_S3_1_RESULTS.json');
   fs.writeFileSync(output, `${JSON.stringify(result, null, 2)}\n`);
   console.log(JSON.stringify({ pass: result.pass, error: result.error || null, output }, null, 2));
 }

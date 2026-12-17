@@ -97,9 +97,9 @@ export class MeshletMesh extends Object3D {
       lightsIndex: frame.lights?.srvIndex ?? 0,
       lightCount: frame.lights?.count ?? 0,
       baseMapIndex: frame.textureIndexer?.(this.material.map) ?? 0,
-      normalMapIndex: frame.textureIndexer?.(this.material.normalMap) ?? 0,
       roughnessMapIndex: frame.textureIndexer?.(this.material.roughnessMap) ?? 0,
       metalnessMapIndex: frame.textureIndexer?.(this.material.metalnessMap) ?? 0,
+      cullingFlags: (this.frustumCulled ? 1 : 0) | (this.coneCulling ? 2 : 0),
     });
     if (this.indirectArgsBuffer) {
       encoder.executeIndirect({

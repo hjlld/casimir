@@ -1,7 +1,7 @@
 import {
   BlendMode, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat,
 } from '@casimir-gpu/gpu';
-import { waitNextFrame, waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
+import { macroPrelude, waitNextFrame, waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
 import { MESHLET_SHADER_SOURCES } from './MeshletShaders.mjs';
 
 function constantsFromReflection(reflection, values) {
@@ -38,9 +38,9 @@ export class MeshletPipeline {
     const meshSupported = adapter?.features?.meshShader === true ||
       adapter?.apiSupport?.meshShader === true;
     if (!meshSupported) throw new Error('MeshletMesh requires hardware mesh shader support');
-    const makeShader = async (key, stage, entryPoint, target, hlslVersion = 2021) => {
+    const makeShader = async (key, stage, entryPoint, target, hlslVersion = 2021, source = null) => {
       const shader = device.createShaderModule({
-        source: MESHLET_SHADER_SOURCES[key], stage, entryPoint, target,
+        source: source ?? MESHLET_SHADER_SOURCES[key], stage, entryPoint, target,
         hlslVersion, optimizationLevel: 3,
       });
       await waitShaderDiagnostic(device, shader, `Meshlet ${entryPoint}`);
@@ -48,7 +48,14 @@ export class MeshletPipeline {
     };
     const amplification = await makeShader('amplification', 'amplification', 'ASMain', 'as_6_6', 2018);
     const mesh = await makeShader('mesh', 'mesh', 'MSMain', 'ms_6_6');
-    const pixel = await makeShader('pixel', 'fragment', 'PSMain', 'ps_6_6');
+    const customPixel = this.material?.isHLSLMaterial === true;
+    const pixelSource = customPixel
+      ? macroPrelude(this.material.defines) + String(this.material.pixelSource || this.material.fragmentSource || '')
+      : null;
+    const pixelEntry = customPixel
+      ? (this.material.pixelEntry || this.material.fragmentEntry || 'PSMain') : 'PSMain';
+    if (customPixel && !pixelSource.trim()) throw new Error('Meshlet HLSLMaterial requires pixelSource or fragmentSource');
+    const pixel = await makeShader('pixel', 'fragment', pixelEntry, 'ps_6_6', 2021, pixelSource);
     this.shaders = { amplification, mesh, pixel };
     this.reflection = device.getShaderReflection(amplification);
     const errorBefore = Number(device.getLastError?.()?.seq ?? 0);

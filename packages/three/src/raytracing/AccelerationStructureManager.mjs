@@ -226,7 +226,9 @@ export class AccelerationStructureManager {
   ensure(scene, options = {}) {
     if (this._disposed) throw new Error('AccelerationStructureManager is disposed');
     if (!scene?.traverseVisible) throw new TypeError('ensure requires a Scene or Object3D');
-    const { record, objects, instances } = this._collect(scene, options.encoder);
+    const encoder = typeof options.updateBLAS === 'function' || typeof options.updateTLAS === 'function'
+      ? options : options.encoder;
+    const { record, objects, instances } = this._collect(scene, encoder);
     if (!instances.length) return null;
     const tlasSignature = signature([
       instances.map((entry) => `${entry.blas.handle}:${entry.mask}:${entry.flags}`).join(';'),
@@ -239,8 +241,8 @@ export class AccelerationStructureManager {
       this.stats.createTLAS++;
       this.stats.tlasResources++;
     } else if (record.signature !== tlasSignature) {
-      const updated = options.encoder
-        ? (options.encoder.updateTLAS(record.tlas, instances), true)
+      const updated = encoder
+        ? (encoder.updateTLAS(record.tlas, instances), true)
         : this.device.updateTLAS(record.tlas, instances);
       if (!updated) throw new Error('Native GPU failed to update a TLAS');
       this.stats.updateTLAS++;

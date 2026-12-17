@@ -6,8 +6,10 @@ import { StorageBuffer } from './StorageBuffer.mjs';
 import { macroPrelude, packUniforms, waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 
 function sourcePair(options) {
-  if (options.vertexSource !== undefined || options.fragmentSource !== undefined) {
-    return { vertex: String(options.vertexSource || ''), fragment: String(options.fragmentSource || '') };
+  if (options.vertexSource !== undefined || options.fragmentSource !== undefined ||
+      options.pixelSource !== undefined) {
+    return { vertex: String(options.vertexSource || ''),
+      fragment: String(options.fragmentSource || options.pixelSource || '') };
   }
   const source = String(options.hlslSource || '');
   if (!source) throw new TypeError('HLSLMaterial requires vertexSource/fragmentSource or hlslSource');
@@ -19,8 +21,10 @@ export class HLSLMaterial extends Material {
     this.isHLSLMaterial = true; this.type = 'HLSLMaterial';
     const pair = sourcePair(options);
     this.vertexSource = pair.vertex; this.fragmentSource = pair.fragment;
+    this.pixelSource = options.pixelSource ?? pair.fragment;
     this.hlslSource = options.hlslSource ?? null;
     this.vertexEntry = options.vertexEntry ?? 'VSMain'; this.fragmentEntry = options.fragmentEntry ?? 'PSMain';
+    this.pixelEntry = options.pixelEntry ?? this.fragmentEntry;
     this.cbufferName = options.cbufferName ?? null; this.defines = { ...(options.defines || {}) };
     this.uniforms = { ...(options.uniforms || {}) };
     this.inputStreams = options.inputStreams ?? [

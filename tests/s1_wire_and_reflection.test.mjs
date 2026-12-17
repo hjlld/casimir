@@ -78,6 +78,11 @@ test('async compute, rays, and timeline fields match the C ABI offsets', () => {
     pipeline: 1, output: 2, width: 80, height: 40, depth: 2, constants: [0xABCD],
   }));
   assert.deepEqual(Array.from({ length: 5 }, (_, i) => u32(rayBytes, 8 + i * 4)), [1,2,80,40,2]);
+  const bufferRayBytes = encoded((e) => e.dispatchRays({
+    pipeline: 1, output: { handle: 9, kind: 'buffer' }, width: 64, height: 32,
+  }));
+  assert.deepEqual(Array.from({ length: 5 }, (_, i) => u32(bufferRayBytes, 8 + i * 4)),
+    [1, 0, 64, 32, 1]);
   assert.equal(u32(rayBytes, 28), 1);
   assert.equal(u32(rayBytes, 32), 0xABCD);
 

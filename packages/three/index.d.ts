@@ -232,12 +232,13 @@ export class StorageBuffer {
   readbackAsync(offsetBytes?: number, sizeBytes?: number): Promise<Uint8Array>; asBufferAttribute(itemSize?: number, byteOffset?: number, byteStride?: number): BufferAttribute; dispose(): boolean;
 }
 export interface HLSLMaterialOptions extends Record<string, unknown> {
-  vertexSource?: string; fragmentSource?: string; hlslSource?: string; vertexEntry?: string; fragmentEntry?: string;
+  vertexSource?: string; fragmentSource?: string; pixelSource?: string; hlslSource?: string;
+  vertexEntry?: string; fragmentEntry?: string; pixelEntry?: string;
   uniforms?: Record<string, unknown>; defines?: Record<string, string | number | boolean>; cbufferName?: string;
 }
 export class HLSLMaterial extends Material {
-  constructor(options?: HLSLMaterialOptions); readonly isHLSLMaterial: true; vertexSource: string; fragmentSource: string;
-  uniforms: Record<string, unknown>; defines: Record<string, string | number | boolean>; vertexEntry: string; fragmentEntry: string;
+  constructor(options?: HLSLMaterialOptions); readonly isHLSLMaterial: true; vertexSource: string; fragmentSource: string; pixelSource: string;
+  uniforms: Record<string, unknown>; defines: Record<string, string | number | boolean>; vertexEntry: string; fragmentEntry: string; pixelEntry: string;
   compile(device: NativeGpuDevice, cache?: GpuResourceCache | null): Promise<{ pipeline: PipelineResource; uniformBuffer: BufferResource | null; uniformBytes: Uint8Array; vertexReflection: ShaderReflection | null; fragmentReflection: ShaderReflection | null }>;
   setUniform(name: string, value: unknown): this; getUniform(name: string): unknown;
 }
@@ -324,14 +325,14 @@ export class MeshletAsset {
   dispose(): void;
 }
 export class MeshletMesh extends Object3D {
-  constructor(asset: MeshletAsset, material?: MeshBasicMaterial | MeshStandardMaterial, options?: {
+  constructor(asset: MeshletAsset, material?: MeshBasicMaterial | MeshStandardMaterial | HLSLMaterial, options?: {
     frustumCulled?: boolean; coneCulling?: boolean; statistics?: boolean;
     indirectArgsBuffer?: BufferResource | null; indirectCountBuffer?: BufferResource | null;
     indirectMaxCommandCount?: number;
   });
   readonly isMeshletMesh: true;
   asset: MeshletAsset;
-  material: MeshBasicMaterial | MeshStandardMaterial;
+  material: MeshBasicMaterial | MeshStandardMaterial | HLSLMaterial;
   frustumCulled: boolean;
   coneCulling: boolean;
   indirectArgsBuffer: BufferResource | null;
@@ -354,7 +355,7 @@ export class AccelerationStructureManager {
     createBLAS: number; updateBLAS: number; createTLAS: number; updateTLAS: number;
     blasResources: number; tlasResources: number;
   };
-  ensure(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
+  ensure(scene: Scene, options?: BinaryCommandEncoder | { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   resolveInstance(scene: Scene, instanceId: number): { object: Mesh | MeshletMesh; instanceIndex: number } | null;
   get(scene: Scene): AccelerationSceneRecord | null;
   dispose(): void;
@@ -363,7 +364,7 @@ export interface RayTracingPassOptions {
   id?: string; name?: string; mode?: 'rtpso' | 'rayquery'; asyncCompute?: boolean;
   width?: number; height?: number; hlslSource?: string; rayGenEntry?: string;
   missEntry?: string; closestHitEntry?: string; entryPoint?: string;
-  output?: Texture | TextureResource | null; constants?: number[] | null;
+  output?: Texture | StorageBuffer | TextureResource | BufferResource | null; constants?: number[] | null;
 }
 export class RayTracingPass {
   constructor(options?: RayTracingPassOptions);

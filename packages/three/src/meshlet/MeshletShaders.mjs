@@ -16,9 +16,9 @@ cbuffer MeshUniforms : register(b0) {
   uint lightsIndex;
   uint lightCount;
   uint baseMapIndex;
-  uint normalMapIndex;
   uint roughnessMapIndex;
   uint metalnessMapIndex;
+  uint cullingFlags;
 };
 struct MeshletData {
   uint vertexOffset;
@@ -31,7 +31,19 @@ struct MeshletData {
 struct MeshPayload {
   uint count;
   uint meshletIndices[32];
-};`;
+};
+float3 TransformWorldNormal(float3 normal) {
+  float3 m0 = float3(model[0].x, model[0].y, model[0].z);
+  float3 m1 = float3(model[1].x, model[1].y, model[1].z);
+  float3 m2 = float3(model[2].x, model[2].y, model[2].z);
+  float3 c0 = cross(m1, m2);
+  float3 c1 = cross(m2, m0);
+  float3 c2 = cross(m0, m1);
+  float determinant = dot(m0, c0);
+  float3 transformed = normal.x * c0 + normal.y * c1 + normal.z * c2;
+  if (determinant < 0.0f) transformed = -transformed;
+  return normalize(transformed);
+}`;
 
 const AMPLIFICATION = `
 ${UNIFORMS}
@@ -59,20 +71,24 @@ void ASMain(uint3 groupId : SV_GroupID, uint lane : SV_GroupThreadID) {
     float scaleX = length(float3(model[0].x, model[0].y, model[0].z));
     float scaleY = length(float3(model[1].x, model[1].y, model[1].z));
     float scaleZ = length(float3(model[2].x, model[2].y, model[2].z));
-    float radius = meshlet.bounds.w * max(scaleX, max(scaleY, scaleZ));
-    float4 row0 = float4(viewProj[0][0], viewProj[0][1], viewProj[0][2], viewProj[0][3]);
-    float4 row1 = float4(viewProj[1][0], viewProj[1][1], viewProj[1][2], viewProj[1][3]);
-    float4 row2 = float4(viewProj[2][0], viewProj[2][1], viewProj[2][2], viewProj[2][3]);
-    float4 row3 = float4(viewProj[3][0], viewProj[3][1], viewProj[3][2], viewProj[3][3]);
-    keep = !SphereOutsidePlane(row3 + row0, worldCenter.xyz, radius);
-    keep = keep && !SphereOutsidePlane(row3 - row0, worldCenter.xyz, radius);
-    keep = keep && !SphereOutsidePlane(row3 + row1, worldCenter.xyz, radius);
-    keep = keep && !SphereOutsidePlane(row3 - row1, worldCenter.xyz, radius);
-    keep = keep && !SphereOutsidePlane(row2, worldCenter.xyz, radius);
-    keep = keep && !SphereOutsidePlane(row3 - row2, worldCenter.xyz, radius);
-    float3 toCamera = normalize(cameraPos.xyz - worldCenter.xyz);
-    float3 coneAxis = normalize(meshlet.cone.xyz);
-    keep = keep && (dot(coneAxis, toCamera) + meshlet.cone.w >= 0.0f);
+    if ((cullingFlags & 1u) != 0u) {
+      float radius = meshlet.bounds.w * max(scaleX, max(scaleY, scaleZ));
+      float4 row0 = float4(viewProj[0][0], viewProj[0][1], viewProj[0][2], viewProj[0][3]);
+      float4 row1 = float4(viewProj[1][0], viewProj[1][1], viewProj[1][2], viewProj[1][3]);
+      float4 row2 = float4(viewProj[2][0], viewProj[2][1], viewProj[2][2], viewProj[2][3]);
+      float4 row3 = float4(viewProj[3][0], viewProj[3][1], viewProj[3][2], viewProj[3][3]);
+      keep = !SphereOutsidePlane(row3 + row0, worldCenter.xyz, radius);
+      keep = keep && !SphereOutsidePlane(row3 - row0, worldCenter.xyz, radius);
+      keep = keep && !SphereOutsidePlane(row3 + row1, worldCenter.xyz, radius);
+      keep = keep && !SphereOutsidePlane(row3 - row1, worldCenter.xyz, radius);
+      keep = keep && !SphereOutsidePlane(row2, worldCenter.xyz, radius);
+      keep = keep && !SphereOutsidePlane(row3 - row2, worldCenter.xyz, radius);
+    }
+    if (keep && (cullingFlags & 2u) != 0u) {
+      float3 toCamera = normalize(cameraPos.xyz - worldCenter.xyz);
+      float3 coneAxis = TransformWorldNormal(meshlet.cone.xyz);
+      keep = dot(coneAxis, toCamera) + meshlet.cone.w >= 0.0f;
+    }
   }
   if (keep) {
     uint slot;
@@ -132,7 +148,7 @@ void MSMain(in payload MeshPayload payload, uint meshletSlot : SV_GroupID,
     VertexOutput output;
     output.position = mul(viewProj, worldPosition);
     output.worldPosition = worldPosition.xyz;
-    output.worldNormal = normalize(mul((float3x3)model, source.normal.xyz));
+    output.worldNormal = TransformWorldNormal(source.normal.xyz);
     output.uv = source.uv.xy;
     output.color = float4(1.0f, 1.0f, 1.0f, 1.0f);
     vertices[i] = output;

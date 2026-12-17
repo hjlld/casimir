@@ -215,7 +215,9 @@ export class BinaryCommandEncoder {
   }
 
   dispatchRays(desc = {}) {
-    const payload = new Writer().u32(handle(desc.pipeline)).u32(handle(desc.output || desc.outputTexture))
+    const output = desc.outputTexture ?? desc.output;
+    const outputHandle = output?.kind === 'buffer' || output?.isStorageBuffer ? 0 : handle(output);
+    const payload = new Writer().u32(handle(desc.pipeline)).u32(outputHandle)
       .u32(count(desc.width)).u32(count(desc.height)).u32(count(desc.depth, 1));
     constants(payload, desc.constants);
     return this._push(OP.DISPATCH_RAYS, payload);

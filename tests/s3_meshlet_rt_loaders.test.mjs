@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { AccelerationStructureManager } from '../packages/three/src/raytracing/AccelerationStructureManager.mjs';
 import {
   BufferGeometry, Float32BufferAttribute, InstancedMesh, Matrix4,
-  Mesh, MeshBasicMaterial, Scene, SphereGeometry, TorusGeometry,
+  HLSLMaterial, Mesh, MeshBasicMaterial, MeshletMesh, PerspectiveCamera,
+  RayTracingPass, Scene, SphereGeometry, TorusGeometry,
 } from '../packages/three/index.mjs';
 import { MeshletAsset } from '../packages/three/src/meshlet/MeshletAsset.mjs';
 import { GLTFLoader } from '../packages/three/addons/loaders/GLTFLoader.mjs';
@@ -203,4 +204,53 @@ test('GLB loader restores hierarchy, interleaved geometry, skin, material and an
   assert.equal(result.animations.length, 1);
   assert.equal(result.animations[0].name, 'Move');
   assert.deepEqual(Array.from(result.animations[0].tracks[0].getValueAt(0.5)), [1.5, 0, 0]);
+});
+
+test('RayTracingPass records bindless buffer output and forwards the encoder for updates', () => {
+  const pass = new RayTracingPass({ width: 64, height: 32, output: {
+    isStorageBuffer: true,
+    ensure: () => ({ handle: 31, kind: 'buffer' }),
+  } });
+  const device = { getDescriptorIndex: () => 44 };
+  const pipeline = { handle: 51 };
+  pass._compiled = { device, pipeline };
+  pass._device = device;
+  let capturedEnsure = null, capturedDispatch = null;
+  pass.accelerationStructures = { ensure(_scene, options) {
+    capturedEnsure = options; return { srvIndex: 22, tlas: { handle: 9 } };
+  } };
+  const encoder = { dispatchRays(desc) { capturedDispatch = desc; } };
+  pass.record(encoder, { scene: new Scene() });
+  assert.equal(capturedEnsure.encoder, encoder);
+  assert.equal(capturedDispatch.output, undefined);
+  assert.equal(capturedDispatch.width, 64);
+  assert.deepEqual(capturedDispatch.constants, [22, 44, 64, 32]);
+
+  pass.mode = 'rayquery'; pass.asyncCompute = true;
+  let asyncDispatch = null; let directDispatch = null;
+  pass.record({
+    dispatchAsyncCompute(desc) { asyncDispatch = desc; },
+    dispatchCompute(desc) { directDispatch = desc; },
+  }, { scene: new Scene() });
+  assert.ok(asyncDispatch?.pipeline);
+  assert.equal(directDispatch, null);
+});
+
+test('MeshletMaterial contract accepts fragment-only pixelSource and serializes culling flags', () => {
+  const material = new HLSLMaterial({
+    pixelSource: 'float4 CustomPixel() : SV_TARGET { return 1; }', pixelEntry: 'CustomPixel',
+  });
+  assert.equal(material.pixelSource, material.fragmentSource);
+  assert.equal(material.pixelEntry, 'CustomPixel');
+  const asset = MeshletAsset.fromGeometry(new SphereGeometry(0.2, 6, 4));
+  asset.upload = () => asset;
+  const mesh = new MeshletMesh(asset, material, { frustumCulled: false, coneCulling: true });
+  let packed = null, dispatched = null;
+  mesh._pipeline = { pipeline: { handle: 7 }, pack(values) { packed = values; return [1, 2, 3]; } };
+  mesh.record({ dispatchMesh(desc) { dispatched = desc; } }, {
+    camera: new PerspectiveCamera(), scene: new Scene(),
+    lights: { srvIndex: 0, count: 0 }, textureIndexer: () => 0,
+  });
+  assert.equal(packed.cullingFlags, 2);
+  assert.equal(dispatched.pipeline.handle, 7);
 });

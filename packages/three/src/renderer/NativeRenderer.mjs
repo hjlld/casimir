@@ -104,7 +104,13 @@ export class NativeRenderer {
     return true;
   }
   _materials(scene) {
-    const materials = []; scene?.traverse?.((object) => { if (object.visible !== false && isForwardObject(object)) for (const material of materialList(object.material)) if (material?.isMaterial && material.visible !== false) materials.push(material); }); return [...new Set(materials)];
+    const materials = []; scene?.traverse?.((object) => {
+      if (object.visible !== false && isForwardObject(object) && object.isMeshletMesh !== true) {
+        for (const material of materialList(object.material)) {
+          if (material?.isMaterial && material.visible !== false) materials.push(material);
+        }
+      }
+    }); return [...new Set(materials)];
   }
   render(scene, camera) {
     if (this._disposed) throw new Error('NativeRenderer is disposed');
