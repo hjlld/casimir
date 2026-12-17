@@ -18,6 +18,13 @@ test('D2 Track A examples are ten inline, dependency-free HTML programs that typ
     assert.doesNotMatch(html, /startSample|from\s+["'][^"']+\.mjs["']/, `${file} uses helper-module sugar`);
     const modules = [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)];
     assert.equal(modules.length, 1, `${file} must contain one inline module`);
+    const required = index === 4 ? [ 'createComputePipeline', 'dispatchCompute' ]
+      : index === 5 ? [ 'dispatchAsyncCompute', 'queueSignal', 'queueWait' ]
+        : index === 6 ? [ 'createMeshPipeline', 'dispatchMesh' ]
+          : index === 7 ? [ 'createBLAS', 'createTLAS', 'updateTLAS', 'RayQuery' ]
+            : index === 8 ? [ 'TextureUsage.SHADING_RATE', 'ShadingRate.RATE_2X2', 'ShadingRate.RATE_4X4' ]
+              : index === 9 ? [ 'loadAssetToBuffer', 'createVideoTexture', 'stepVideoTexture' ] : [];
+    for (const symbol of required) assert.ok(html.includes(symbol), `${file} must demonstrate ${symbol}`);
     virtual.set(path.join(root, 'tests', `__d2_gpu_example_${index}.js`), modules[0][1]);
   }
   const options = {

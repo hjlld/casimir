@@ -13,6 +13,20 @@ const only = process.env.CASIMIR_D2_ONLY ?? '';
 const files = fs.readdirSync(path.join(SDK, 'examples')).filter((name) => /^gpu_\d\d_.*\.html$/.test(name) && (!only || name.startsWith(only))).sort();
 const reportFile = path.join(CORE, 'captures', 'TASK_SDK_DOCS_D2_HARDWARE.json');
 
+function mechanismPass(row) {
+  const metrics = row.state?.metrics ?? {};
+  if (row.file.startsWith('gpu_01_')) return metrics.pipelineKind === 'graphics-minimal' && metrics.vertices === 3;
+  if (row.file.startsWith('gpu_02_')) return metrics.depthFormat === 'd32float' && metrics.depthAttachmentHandle > 0;
+  if (row.file.startsWith('gpu_03_')) return metrics.reflectedVarCount >= 4 && metrics.cbufferSizeBytes >= 80;
+  if (row.file.startsWith('gpu_04_')) return metrics.bindlessTextureCount === 16 && new Set(metrics.srvIndices).size === 16;
+  if (row.file.startsWith('gpu_05_')) return metrics.computeDispatches > 0 && metrics.graphicsDraws === 0;
+  if (row.file.startsWith('gpu_06_')) return metrics.asyncFenceValue >= 8 && metrics.fenceHandle > 0;
+  if (row.file.startsWith('gpu_07_')) return metrics.meshDispatches >= 8 && metrics.meshPipelineHandle > 0;
+  if (row.file.startsWith('gpu_08_')) return metrics.blasHandle > 0 && metrics.tlasHandle > 0 && metrics.tlasUpdates >= 8;
+  if (row.file.startsWith('gpu_09_')) return metrics.vrsTextureHandle > 0 && metrics.distinctRates === 3;
+  return metrics.videoTextureHandle > 0 && metrics.assetLoaded === true && metrics.videoSteps >= 8;
+}
+
 if (process.env.CASIMIR_D2_CHILD !== '1' && !only) {
   const rows = [];
   for (const file of files) {
@@ -146,8 +160,10 @@ try {
       const bmp = `${String(dump.prefix).replaceAll('\\\\', '\\')}_out.bmp`;
       await waitFor(() => fs.existsSync(bmp) && fs.statSync(bmp).size > 54, 10000, `${file} dump`);
       row.frame = readBmp(bmp);
+      row.mechanismPass = mechanismPass(row);
       row.pass = row.state.errorSeq === 0 && row.frame.nanCount === 0 &&
-        (row.frame.meanLuminance > .01 || row.frame.nonBlackRatio > .05) && consoleErrors.length === 0;
+        row.frame.meanLuminance > .03 && row.frame.nonBlackRatio > .08 &&
+        row.mechanismPass && consoleErrors.length === 0;
       row.consoleErrors = [...consoleErrors];
     } catch (error) {
       row.error = String(error?.message ?? error);
