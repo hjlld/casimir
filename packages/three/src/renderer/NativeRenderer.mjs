@@ -1,5 +1,5 @@
 import {
-  BufferUsage, CompositeMode, GpuTextureFormat, TextureUsage, requestNativeDevice,
+	BufferUsage, CompositeMode, GpuTextureFormat, TextureUsage, requestNativeDevice,
 } from '@casimir-gpu/gpu';
 import { BuiltinPipelines, builtinVariant } from './BuiltinPipelines.mjs';
 import { GpuResourceCache } from './GpuResourceCache.mjs';
@@ -12,173 +12,235 @@ import { AccelerationStructureManager } from '../raytracing/AccelerationStructur
 import { GBufferPipeline } from './GBufferPipeline.mjs';
 import { inspectRenderGraph as buildRenderGraphInspection } from './RenderGraphInspector.mjs';
 
-function rgba(color, alpha = 1) {
-  if (typeof color === 'number') return [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255, alpha];
-  if (typeof color === 'string' && color.startsWith('#')) return rgba(parseInt(color.slice(1).replace(/^([0-9a-f]{3})$/i, '$1$1').replace(/^(.)(.)(.)$/i, '$1$1$2$2$3$3'), 16), alpha);
-  return [Number(color?.r) || 0, Number(color?.g) || 0, Number(color?.b) || 0, Number(color?.a ?? alpha) || 0];
+function rgba( color, alpha = 1 ) {
+
+	if ( typeof color === 'number' ) return [ ( ( color >> 16 ) & 255 ) / 255, ( ( color >> 8 ) & 255 ) / 255, ( color & 255 ) / 255, alpha ];
+	if ( typeof color === 'string' && color.startsWith( '#' ) ) return rgba( parseInt( color.slice( 1 ).replace( /^([0-9a-f]{3})$/i, '$1$1' ).replace( /^(.)(.)(.)$/i, '$1$1$2$2$3$3' ), 16 ), alpha );
+	return [ Number( color?.r ) || 0, Number( color?.g ) || 0, Number( color?.b ) || 0, Number( color?.a ?? alpha ) || 0 ];
+
 }
-function materialList(material) { return Array.isArray(material) ? material : [material]; }
-function attributeForSemantic(stream) {
-  const semantic = String(stream?.semanticName || '').toUpperCase();
-  return semantic === 'POSITION' ? 'position' : semantic === 'NORMAL' ? 'normal' :
-    semantic === 'TEXCOORD' ? 'uv' : semantic === 'COLOR' ? 'color' :
-    semantic === 'BLENDINDICES' ? 'skinIndex' : semantic === 'BLENDWEIGHTS' ? 'skinWeight' : null;
+
+function materialList( material ) {
+
+	return Array.isArray( material ) ? material : [ material ];
+
 }
-function isForwardObject(object) {
-  return (object?.isMesh === true || object?.isMeshletMesh === true) &&
+
+function attributeForSemantic( stream ) {
+
+	const semantic = String( stream?.semanticName || '' ).toUpperCase();
+	return semantic === 'POSITION' ? 'position' : semantic === 'NORMAL' ? 'normal' :
+		semantic === 'TEXCOORD' ? 'uv' : semantic === 'COLOR' ? 'color' :
+			semantic === 'BLENDINDICES' ? 'skinIndex' : semantic === 'BLENDWEIGHTS' ? 'skinWeight' : null;
+
+}
+
+function isForwardObject( object ) {
+
+	return ( object?.isMesh === true || object?.isMeshletMesh === true ) &&
     object?.isLine !== true && object?.isPoints !== true && object?.isSprite !== true;
+
 }
+
 /** Three-compatible renderer that records scenes into an explicit native render graph. */
 export class NativeRenderer {
-    /**
+
+	/**
      * Creates a renderer.
      * @param {ConstructorParameters<typeof import('@casimir-gpu/three').NativeRenderer>[0]} [options] - Canvas, device, size, pixel ratio, clear color, and composite mode.
      */
-  constructor(options = {}) {
-    this.domElement = options.canvas ?? null;
-    this.device = options.device ?? requestNativeDevice({ canvas: this.domElement });
-    if (options.device && this.domElement) this.device.bindCanvas?.(this.domElement);
-    this.isNative = this.device?.isNative === true;
-    this.backend = this.device?.backend ?? 'unsupported';
-    this.pixelRatio = Math.max(Number(options.pixelRatio) || 1, 0.01);
-    const canvasWidth = this.domElement?.clientWidth || this.domElement?.width || 640;
-    const canvasHeight = this.domElement?.clientHeight || this.domElement?.height || 480;
-    this.width = Math.max(1, Math.floor(Number(options.width) || canvasWidth));
-    this.height = Math.max(1, Math.floor(Number(options.height) || canvasHeight));
-    this.clearColor = options.clearColor ?? 0x101822; this.clearAlpha = options.clearAlpha ?? 1;
-    this.compositeMode = options.compositeMode ?? 'replace';
-    this.viewport = { x: 0, y: 0, width: this.width, height: this.height };
-    this.scissor = { x: 0, y: 0, width: this.width, height: this.height };
-    this.renderScale = 1;
-    this._shadingRate = null;
-    this._previousCamera = null;
-    this.info = { render: { frame: 0, calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0, buffers: 0 } };
-    this.cache = new GpuResourceCache(this.device); this.builtins = new BuiltinPipelines(this.device, this.cache);
-    this.accelerationStructures = new AccelerationStructureManager(this.device, this.cache);
-    this.gBufferPipeline = new GBufferPipeline(this.device, this);
-    this.gBuffer = null; this.gBufferEnabled = false;
-    this.renderGraph = new RenderGraph(this.device, { name: 'NativeRenderer' });
-    this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null;
-    this._displayTarget = null; this._depthTarget = null; this._lightsBuffer = null;
-    this._lastPresentedTarget = null;
-    this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
-    this.renderGraph.addPass({ id: 'OpaqueForwardPass', name: 'OpaqueForwardPass', callback: (encoder, context) => this._forwardPass(encoder, 'opaque', context) });
-    this.renderGraph.addPass({ id: 'TransparentForwardPass', name: 'TransparentForwardPass', dependencies: ['OpaqueForwardPass'], callback: (encoder, context) => this._forwardPass(encoder, 'transparent', context) });
-    this.renderGraph.addPass({ id: 'CompositePass', name: 'CompositePass', dependencies: ['TransparentForwardPass'], callback: (encoder) => {
-      const source = this._renderState?.colorTarget || this._frameTarget;
-      this._lastPresentedTarget = source || null;
-      if (source) encoder.compositeToCanvas({ source, mode: this.compositeMode, opacity: 1 });
-    } });
-    this.setSize(this.width, this.height, false);
-  }
-    /**
+	constructor( options = {} ) {
+
+		this.domElement = options.canvas ?? null;
+		this.device = options.device ?? requestNativeDevice( { canvas: this.domElement } );
+		if ( options.device && this.domElement ) this.device.bindCanvas?.( this.domElement );
+		this.isNative = this.device?.isNative === true;
+		this.backend = this.device?.backend ?? 'unsupported';
+		this.pixelRatio = Math.max( Number( options.pixelRatio ) || 1, 0.01 );
+		const canvasWidth = this.domElement?.clientWidth || this.domElement?.width || 640;
+		const canvasHeight = this.domElement?.clientHeight || this.domElement?.height || 480;
+		this.width = Math.max( 1, Math.floor( Number( options.width ) || canvasWidth ) );
+		this.height = Math.max( 1, Math.floor( Number( options.height ) || canvasHeight ) );
+		this.clearColor = options.clearColor ?? 0x101822; this.clearAlpha = options.clearAlpha ?? 1;
+		this.compositeMode = options.compositeMode ?? 'replace';
+		this.viewport = { x: 0, y: 0, width: this.width, height: this.height };
+		this.scissor = { x: 0, y: 0, width: this.width, height: this.height };
+		this.renderScale = 1;
+		this._shadingRate = null;
+		this._previousCamera = null;
+		this.info = { render: { frame: 0, calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0, buffers: 0 } };
+		this.cache = new GpuResourceCache( this.device ); this.builtins = new BuiltinPipelines( this.device, this.cache );
+		this.accelerationStructures = new AccelerationStructureManager( this.device, this.cache );
+		this.gBufferPipeline = new GBufferPipeline( this.device, this );
+		this.gBuffer = null; this.gBufferEnabled = false;
+		this.renderGraph = new RenderGraph( this.device, { name: 'NativeRenderer' } );
+		this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null;
+		this._displayTarget = null; this._depthTarget = null; this._lightsBuffer = null;
+		this._lastPresentedTarget = null;
+		this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
+		this.renderGraph.addPass( { id: 'OpaqueForwardPass', name: 'OpaqueForwardPass', callback: ( encoder, context ) => this._forwardPass( encoder, 'opaque', context ) } );
+		this.renderGraph.addPass( { id: 'TransparentForwardPass', name: 'TransparentForwardPass', dependencies: [ 'OpaqueForwardPass' ], callback: ( encoder, context ) => this._forwardPass( encoder, 'transparent', context ) } );
+		this.renderGraph.addPass( { id: 'CompositePass', name: 'CompositePass', dependencies: [ 'TransparentForwardPass' ], callback: ( encoder ) => {
+
+			const source = this._renderState?.colorTarget || this._frameTarget;
+			this._lastPresentedTarget = source || null;
+			if ( source ) encoder.compositeToCanvas( { source, mode: this.compositeMode, opacity: 1 } );
+
+		} } );
+		this.setSize( this.width, this.height, false );
+
+	}
+	/**
      * Sets the display pixel ratio.
      * @param {number} pixelRatio - Positive device-pixel ratio.
      * @param {boolean} [resize=true] - Whether to rebuild targets immediately.
      * @returns {this} This renderer.
      */
-  setPixelRatio(pixelRatio, resize = true) {
-    this.pixelRatio = Math.max(Number(pixelRatio) || 1, 0.01);
-    if (resize) this.setSize(this.width, this.height, false);
-    return this;
-  }
-    /**
+	setPixelRatio( pixelRatio, resize = true ) {
+
+		this.pixelRatio = Math.max( Number( pixelRatio ) || 1, 0.01 );
+		if ( resize ) this.setSize( this.width, this.height, false );
+		return this;
+
+	}
+	/**
      * Sets logical canvas dimensions and rebuilds native targets.
      * @param {number} width - Logical width.
      * @param {number} height - Logical height.
      * @param {boolean} [updateStyle=true] - Whether to update canvas CSS size.
      * @returns {this} This renderer.
      */
-  setSize(width, height, updateStyle = true) {
-    this.width = Math.max(1, Math.floor(Number(width) || 1)); this.height = Math.max(1, Math.floor(Number(height) || 1));
-    const physicalWidth = Math.max(1, Math.floor(this.width * this.pixelRatio)), physicalHeight = Math.max(1, Math.floor(this.height * this.pixelRatio));
-    if (updateStyle && this.domElement?.style) { this.domElement.style.width = `${this.width}px`; this.domElement.style.height = `${this.height}px`; }
-    if (this.domElement) { this.domElement.width = physicalWidth; this.domElement.height = physicalHeight; }
-    this.viewport.width = physicalWidth; this.viewport.height = physicalHeight; this.scissor.width = physicalWidth; this.scissor.height = physicalHeight;
-    this.device.setTargetCanvasSize?.(physicalWidth, physicalHeight);
-    this._physicalSize = [physicalWidth, physicalHeight];
-    this._allocateTargets();
-    return this;
-  }
-  _allocateTargets() {
-    if (!this.isNative || !this._physicalSize) return;
-    const [displayWidth, displayHeight] = this._physicalSize;
-    const width = Math.max(1, Math.round(displayWidth * this.renderScale));
-    const height = Math.max(1, Math.round(displayHeight * this.renderScale));
-    this.renderWidth = width; this.renderHeight = height;
-    this._lastPresentedTarget = null;
-    for (const resource of [this._frameTarget, this._displayTarget, this._depthTarget]) {
-      if (resource?.handle) this.device.destroy(resource);
-    }
-    this._displayTarget = this.device.createTexture({ width: displayWidth, height: displayHeight,
-      format: 'rgba16float', usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED |
-      TextureUsage.STORAGE, bindless: true, label: 'NativeRenderer display' });
-    this._frameTarget = this.device.createTexture({ width, height, format: 'rgba16float',
-      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED | TextureUsage.STORAGE,
-      bindless: true, label: this.renderScale < 1 ? 'NativeRenderer internal frame' : 'NativeRenderer frame' });
-    this._depthTarget = this.device.createTexture({ width, height, format: 'depth32float',
-      usage: TextureUsage.DEPTH_STENCIL | TextureUsage.SAMPLED, bindless: true,
-      label: 'NativeRenderer depth' });
-    if (!this._frameTarget?.handle || !this._displayTarget?.handle || !this._depthTarget?.handle) {
-      throw new Error('NativeRenderer failed to allocate its render targets');
-    }
-  }
-    /**
+	setSize( width, height, updateStyle = true ) {
+
+		this.width = Math.max( 1, Math.floor( Number( width ) || 1 ) ); this.height = Math.max( 1, Math.floor( Number( height ) || 1 ) );
+		const physicalWidth = Math.max( 1, Math.floor( this.width * this.pixelRatio ) ), physicalHeight = Math.max( 1, Math.floor( this.height * this.pixelRatio ) );
+		if ( updateStyle && this.domElement?.style ) {
+
+			this.domElement.style.width = `${this.width}px`; this.domElement.style.height = `${this.height}px`;
+
+		}
+
+		if ( this.domElement ) {
+
+			this.domElement.width = physicalWidth; this.domElement.height = physicalHeight;
+
+		}
+
+		this.viewport.width = physicalWidth; this.viewport.height = physicalHeight; this.scissor.width = physicalWidth; this.scissor.height = physicalHeight;
+		this.device.setTargetCanvasSize?.( physicalWidth, physicalHeight );
+		this._physicalSize = [ physicalWidth, physicalHeight ];
+		this._allocateTargets();
+		return this;
+
+	}
+	_allocateTargets() {
+
+		if ( ! this.isNative || ! this._physicalSize ) return;
+		const [ displayWidth, displayHeight ] = this._physicalSize;
+		const width = Math.max( 1, Math.round( displayWidth * this.renderScale ) );
+		const height = Math.max( 1, Math.round( displayHeight * this.renderScale ) );
+		this.renderWidth = width; this.renderHeight = height;
+		this._lastPresentedTarget = null;
+		for ( const resource of [ this._frameTarget, this._displayTarget, this._depthTarget ] ) {
+
+			if ( resource?.handle ) this.device.destroy( resource );
+
+		}
+
+		this._displayTarget = this.device.createTexture( { width: displayWidth, height: displayHeight,
+			format: 'rgba16float', usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED |
+      TextureUsage.STORAGE, bindless: true, label: 'NativeRenderer display' } );
+		this._frameTarget = this.device.createTexture( { width, height, format: 'rgba16float',
+			usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED | TextureUsage.STORAGE,
+			bindless: true, label: this.renderScale < 1 ? 'NativeRenderer internal frame' : 'NativeRenderer frame' } );
+		this._depthTarget = this.device.createTexture( { width, height, format: 'depth32float',
+			usage: TextureUsage.DEPTH_STENCIL | TextureUsage.SAMPLED, bindless: true,
+			label: 'NativeRenderer depth' } );
+		if ( ! this._frameTarget?.handle || ! this._displayTarget?.handle || ! this._depthTarget?.handle ) {
+
+			throw new Error( 'NativeRenderer failed to allocate its render targets' );
+
+		}
+
+	}
+	/**
      * Sets the internal render resolution relative to display resolution.
      * @param {number} [scale=1] - Scale from 0.25 to 1.
      * @returns {this} This renderer.
      * @throws {RangeError} When the scale is outside the supported range.
      */
-  setRenderScale(scale = 1) {
-    const value = Number(scale);
-    if (!Number.isFinite(value) || value < 0.25 || value > 1) {
-      throw new RangeError('renderer.setRenderScale requires a scale between 0.25 and 1.0');
-    }
-    if (value === this.renderScale) return this;
-    this.renderScale = value;
-    this._allocateTargets();
-    return this;
-  }
-    /**
+	setRenderScale( scale = 1 ) {
+
+		const value = Number( scale );
+		if ( ! Number.isFinite( value ) || value < 0.25 || value > 1 ) {
+
+			throw new RangeError( 'renderer.setRenderScale requires a scale between 0.25 and 1.0' );
+
+		}
+
+		if ( value === this.renderScale ) return this;
+		this.renderScale = value;
+		this._allocateTargets();
+		return this;
+
+	}
+	/**
      * Sets variable-rate shading state.
      * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["setShadingRate"]>[0]} [options=null] - Shading-rate image, base rate, and combiner.
      * @returns {this} This renderer.
      * @throws {TypeError} When no shading-rate image is supplied.
      */
-  setShadingRate(options = null) {
-    if (!options || options.image == null && !options.texture) {
-      throw new TypeError('setShadingRate requires a shading-rate image');
-    }
-    this._shadingRate = Object.freeze({
-      image: options.image ?? options.texture,
-      baseRate: options.baseRate ?? '1x1',
-      combiner: options.combiner ?? 'passthrough',
-    });
-    return this;
-  }
-    /**
+	setShadingRate( options = null ) {
+
+		if ( ! options || options.image == null && ! options.texture ) {
+
+			throw new TypeError( 'setShadingRate requires a shading-rate image' );
+
+		}
+
+		this._shadingRate = Object.freeze( {
+			image: options.image ?? options.texture,
+			baseRate: options.baseRate ?? '1x1',
+			combiner: options.combiner ?? 'passthrough',
+		} );
+		return this;
+
+	}
+	/**
      * Restores uniform pixel shading.
      * @returns {this} This renderer.
      */
-  clearShadingRate() { this._shadingRate = null; return this; }
-    /**
+	clearShadingRate() {
+
+		this._shadingRate = null; return this;
+
+	}
+	/**
      * Returns the current color target for recording or presentation.
      * @returns {ReturnType<import('@casimir-gpu/three').NativeRenderer["getRecordTarget"]>} Display or internal color texture.
      */
-  getRecordTarget() {
-    return this._lastPresentedTarget ??
-      (this.renderScale < 1 ? this._displayTarget : this._frameTarget);
-  }
-    /**
+	getRecordTarget() {
+
+		return this._lastPresentedTarget ??
+      ( this.renderScale < 1 ? this._displayTarget : this._frameTarget );
+
+	}
+	/**
      * Returns the current render-graph execution and timing report.
      * @returns {ReturnType<import('@casimir-gpu/three').NativeRenderer["inspectRenderGraph"]>} Structured graph inspection.
      */
-  inspectRenderGraph() { return buildRenderGraphInspection(this); }
-  _needsGBuffer() {
-    return this.gBufferEnabled || this.renderGraph.passes.some((entry) =>
-      entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true);
-  }
-    /**
+	inspectRenderGraph() {
+
+		return buildRenderGraphInspection( this );
+
+	}
+	_needsGBuffer() {
+
+		return this.gBufferEnabled || this.renderGraph.passes.some( ( entry ) =>
+			entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true );
+
+	}
+	/**
      * Sets the viewport rectangle.
      * @param {number} x - Left coordinate.
      * @param {number} y - Top coordinate.
@@ -186,8 +248,12 @@ export class NativeRenderer {
      * @param {number} h - Height.
      * @returns {this} This renderer.
      */
-  setViewport(x, y, w, h) { Object.assign(this.viewport, { x, y, width: w, height: h }); return this; }
-    /**
+	setViewport( x, y, w, h ) {
+
+		Object.assign( this.viewport, { x, y, width: w, height: h } ); return this;
+
+	}
+	/**
      * Sets the scissor rectangle.
      * @param {number} x - Left coordinate.
      * @param {number} y - Top coordinate.
@@ -195,80 +261,120 @@ export class NativeRenderer {
      * @param {number} h - Height.
      * @returns {this} This renderer.
      */
-  setScissor(x, y, w, h) { Object.assign(this.scissor, { x, y, width: w, height: h }); return this; }
-    /**
+	setScissor( x, y, w, h ) {
+
+		Object.assign( this.scissor, { x, y, width: w, height: h } ); return this;
+
+	}
+	/**
      * Sets the clear color.
      * @param {number|string} color - Packed or CSS color.
      * @param {number} [alpha] - Clear alpha.
      * @returns {this} This renderer.
      */
-  setClearColor(color, alpha = this.clearAlpha) { this.clearColor = color; this.clearAlpha = alpha; return this; }
-    /**
+	setClearColor( color, alpha = this.clearAlpha ) {
+
+		this.clearColor = color; this.clearAlpha = alpha; return this;
+
+	}
+	/**
      * Updates ray-tracing acceleration structures for a scene.
      * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["updateRayTracingScene"]>[0]} scene - Scene to synchronize.
      * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["updateRayTracingScene"]>[1]} [options] - Update controls.
      * @returns {ReturnType<import('@casimir-gpu/three').NativeRenderer["updateRayTracingScene"]>} Acceleration-structure update result.
      */
-  updateRayTracingScene(scene, options = {}) {
-    return this.accelerationStructures.ensure(scene, options);
-  }
-    /**
+	updateRayTracingScene( scene, options = {} ) {
+
+		return this.accelerationStructures.ensure( scene, options );
+
+	}
+	/**
      * Sets projection jitter for temporal sampling.
      * @param {number} [x=0] - Horizontal offset.
      * @param {number} [y=0] - Vertical offset.
      * @returns {this} This renderer.
      */
-  setJitter(x = 0, y = 0) {
-    this.gBufferPipeline.setJitter(x, y); return this;
-  }
-    /**
+	setJitter( x = 0, y = 0 ) {
+
+		this.gBufferPipeline.setJitter( x, y ); return this;
+
+	}
+	/**
      * Clears projection jitter.
      * @returns {this} This renderer.
      */
-  clearJitter() { return this.setJitter(0, 0); }
-    /**
+	clearJitter() {
+
+		return this.setJitter( 0, 0 );
+
+	}
+	/**
      * Compiles built-in pipelines and prepares materials, meshlets, and passes.
      * @param {Parameters<import('@casimir-gpu/three').NativeRenderer["ready"]>[0]} [scene=null] - Scene to prepare.
      * @returns {Promise<boolean>} Whether a native renderer is ready.
      */
-  async ready(scene = null) {
-    if (!this.isNative) return false;
-    this._readyPromise ??= this.builtins.compile();
-    await this._readyPromise; this._ready = true;
-    if (scene) {
-      const variants = [];
-      for (const material of this._materials(scene)) if (material?.isHLSLMaterial) await material.compile(this.device, this.cache);
-      scene.traverseVisible((object) => {
-        if (!isForwardObject(object)) return;
-        if (object.isMeshletMesh) return;
-        const materials = materialList(object.material).filter((material) => material?.isMeshBasicMaterial || material?.isMeshStandardMaterial);
-        if (materials.length) variants.push(builtinVariant(this.cache.getGeometry(object)));
-      });
-      await this.builtins.prepare(variants);
-      const meshlets = [];
-      scene.traverseVisible((object) => { if (object.isMeshletMesh) meshlets.push(object); });
-      for (const meshlet of meshlets) await meshlet.compile(this.device, this);
-      for (const declaration of this.renderGraph.passes) {
-        const pass = declaration.pass;
-        if (typeof pass?.compile === 'function') await pass.compile(this.device, this);
-      }
-      if (this.gBufferEnabled || this.renderGraph.passes.some((entry) =>
-        entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true)) {
-        await this.gBufferPipeline.compile();
-      }
-    }
-    return true;
-  }
-  _materials(scene) {
-    const materials = []; scene?.traverse?.((object) => {
-      if (object.visible !== false && isForwardObject(object) && object.isMeshletMesh !== true) {
-        for (const material of materialList(object.material)) {
-          if (material?.isMaterial && material.visible !== false) materials.push(material);
-        }
-      }
-    }); return [...new Set(materials)];
-  }
-    /**
+	async ready( scene = null ) {
+
+		if ( ! this.isNative ) return false;
+		this._readyPromise ??= this.builtins.compile();
+		await this._readyPromise; this._ready = true;
+		if ( scene ) {
+
+			const variants = [];
+			for ( const material of this._materials( scene ) ) if ( material?.isHLSLMaterial ) await material.compile( this.device, this.cache );
+			scene.traverseVisible( ( object ) => {
+
+				if ( ! isForwardObject( object ) ) return;
+				if ( object.isMeshletMesh ) return;
+				const materials = materialList( object.material ).filter( ( material ) => material?.isMeshBasicMaterial || material?.isMeshStandardMaterial );
+				if ( materials.length ) variants.push( builtinVariant( this.cache.getGeometry( object ) ) );
+
+			} );
+			await this.builtins.prepare( variants );
+			const meshlets = [];
+			scene.traverseVisible( ( object ) => {
+
+				if ( object.isMeshletMesh ) meshlets.push( object );
+
+			} );
+			for ( const meshlet of meshlets ) await meshlet.compile( this.device, this );
+			for ( const declaration of this.renderGraph.passes ) {
+
+				const pass = declaration.pass;
+				if ( typeof pass?.compile === 'function' ) await pass.compile( this.device, this );
+
+			}
+
+			if ( this.gBufferEnabled || this.renderGraph.passes.some( ( entry ) =>
+				entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true ) ) {
+
+				await this.gBufferPipeline.compile();
+
+			}
+
+		}
+
+		return true;
+
+	}
+	_materials( scene ) {
+
+		const materials = []; scene?.traverse?.( ( object ) => {
+
+			if ( object.visible !== false && isForwardObject( object ) && object.isMeshletMesh !== true ) {
+
+				for ( const material of materialList( object.material ) ) {
+
+					if ( material?.isMaterial && material.visible !== false ) materials.push( material );
+
+				}
+
+			}
+
+		} ); return [ ...new Set( materials ) ];
+
+	}
+	/**
      * Records and submits one frame.
      * @param {import('@casimir-gpu/three').Scene} scene - Scene to render.
      * @param {import('@casimir-gpu/three').Camera} camera - Active camera.
@@ -277,258 +383,377 @@ export class NativeRenderer {
      * @returns {boolean} Whether a frame was submitted.
      * @throws {Error} When the renderer is disposed, not ready, or submission fails.
      */
-  render(scene, camera, deltaSeconds = 1 / 60, options = {}) {
-    if (this._disposed) throw new Error('NativeRenderer is disposed');
-    if (!this.isNative) return false;
-    if (!this._ready) throw new Error('NativeRenderer is not ready; await renderer.ready(scene) before rendering');
-    scene.updateMatrixWorld(); camera.updateMatrixWorld();
-    const objects = []; scene.traverseVisible((object) => { if (isForwardObject(object) && materialList(object.material).every((m) => m?.visible !== false)) objects.push(object); });
-    objects.sort((a, b) => (a.renderOrder || 0) - (b.renderOrder || 0));
-    for (const declaration of this.renderGraph.passes) {
-      if (declaration.enabled && declaration.pass?.enabled !== false) {
-        declaration.pass?.beforeRender?.({ renderer: this, scene, camera, frame: this.info.render.frame,
-          deltaSeconds: Math.max(0, Number(deltaSeconds) || 0) });
-      }
-    }
-    const encoder = this.device.createCommandEncoder();
-    const videoTextures = new Set();
-    for (const material of this._materials(scene)) {
-      for (const value of Object.values(material)) {
-        if (value?.isHardwareVideoTexture) videoTextures.add(value);
-      }
-    }
-    for (const texture of videoTextures) texture.update(deltaSeconds, encoder);
-    const lights = this._createLights(scene);
-    this.info.render.calls = 0; this.info.render.triangles = 0;
-    this._currentFrame = { objects, camera, scene, lights: lights || { count: 0, srvIndex: 0 },
-      textureIndexer: (texture) => this._textureIndex(texture) };
-    this._renderState = {
-      renderer: this, camera, scene, frame: this.info.render.frame,
-      colorTarget: this._frameTarget, displayTarget: this._displayTarget,
-      gBuffer: null, previousCamera: this._previousCamera,
-      jitter: [...(this.gBufferPipeline?._jitter || [0, 0])],
-    };
-    const wantsGBuffer = this._needsGBuffer();
-    if (wantsGBuffer) {
-      if (!this.gBufferPipeline.compiled) throw new Error('GBufferPipeline is not compiled; call ready() after enabling G-Buffer');
-      this.gBuffer = this.gBufferPipeline.record(encoder, this._currentFrame);
-      this._renderState.gBuffer = this.gBuffer;
-    } else {
-      this.gBufferPipeline.disable();
-      this.gBuffer = null;
-    }
-    this.renderGraph.record(encoder, { objects, camera, scene, frameTarget: this._frameTarget,
-      displayTarget: this._displayTarget, gBuffer: this.gBuffer, lights,
-      renderState: this._renderState, previousCamera: this._previousCamera,
-      viewport: { width: this.renderWidth, height: this.renderHeight }, renderer: this });
-    this._previousCamera = {
-      view: camera.matrixWorldInverse.clone(), projection: camera.projectionMatrix.clone(),
-      position: camera.getWorldPosition(new Vector3()), time: Number(performance.now?.() ?? Date.now()),
-    };
-    this._currentFrame = null;
-    this._renderState = null;
-    if (!encoder.submit(options.deferPump === true ? 'defer' : true)) {
-      throw new Error('NativeRenderer command submission failed');
-    }
-    this.info.render.frame++; Object.assign(this.info.memory, this.cache.info, { geometries: this.cache.info.geometries, textures: this.cache.info.textures });
-    return true;
-  }
-  _createLights(scene) {
-    const lights = [];
-    scene.traverseVisible((object) => {
-      if (object.isLight !== true || lights.length >= 128) return;
-      if (object.isAmbientLight) return;
-      const color = object.color ?? { r: 1, g: 1, b: 1 }, intensity = Number(object.intensity ?? 1);
-      if (object.isDirectionalLight) {
-        object.target?.updateWorldMatrix?.(true, false); object.updateWorldMatrix?.(true, false);
-        const target = object.target?.getWorldPosition?.(new Vector3()) ?? new Vector3();
-        const origin = object.getWorldPosition?.(new Vector3()) ?? new Vector3();
-        const dx = origin.x - target.x, dy = origin.y - target.y, dz = origin.z - target.z;
-        const len = Math.hypot(dx, dy, dz) || 1;
-        lights.push({ type: 0, dir: [dx / len, dy / len, dz / len], intensity, color: [color.r, color.g, color.b] });
-      } else if (object.isPointLight || object.isSpotLight) {
-        const p = object.getWorldPosition ? object.getWorldPosition(new Vector3()) : object.position;
-        let direction = [0, -1, 0];
-        if (object.isSpotLight) {
-          object.target?.updateWorldMatrix?.(true, false);
-          const target = object.target?.getWorldPosition?.(new Vector3()) ?? new Vector3();
-          const dx = target.x - p.x, dy = target.y - p.y, dz = target.z - p.z;
-          const len = Math.hypot(dx, dy, dz) || 1;
-          direction = [dx / len, dy / len, dz / len];
-        }
-        lights.push({ type: object.isSpotLight ? 2 : 1, position: [p.x, p.y, p.z], range: object.distance || 100,
-          intensity, color: [color.r, color.g, color.b], direction, cone: [Math.cos(object.angle ?? 1), Math.cos((object.angle ?? 1) * (1 - (object.penumbra ?? 0)))] });
-      }
-    });
-    const data = new Float32Array(16 * 128);
-    lights.forEach((light, i) => {
-      const o = i * 16;
-      if (light.type === 0) { data.set([0, 0, 0, 0, ...light.dir, light.intensity, ...light.color, 0, 1, 1, 1], o); }
-      else {
-        data.set([...light.position, light.range], o); data.set([...light.direction, light.intensity], o + 4);
-        data.set([...light.color, light.type], o + 8); data.set([...light.cone, 0, 0], o + 12);
-      }
-    });
-    if (!this._lightsBuffer) {
-      this._lightsBuffer = this.device.createBuffer({ sizeBytes: data.byteLength,
-        usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, structureStride: 64,
-        bindless: true, label: 'Scene lights' });
-    }
-    if (!this.device.writeBuffer(this._lightsBuffer, 0, data)) throw new Error('Scene light upload failed');
-    return { count: lights.length, srvIndex: this.device.getDescriptorIndex(this._lightsBuffer, 'srv') };
-  }
-  _forwardPass(encoder, bucket, context = null) {
-    const frame = this._currentFrame; if (!frame) return;
-    const target = this._frameTarget;
-    const targetWidth = this.renderWidth || target?.width || this.viewport.width;
-    const targetHeight = this.renderHeight || target?.height || this.viewport.height;
-    const scaleX = targetWidth / Math.max(1, this.viewport.width);
-    const scaleY = targetHeight / Math.max(1, this.viewport.height);
-    const renderPass = { colors: [{ texture: target, loadOp: bucket === 'opaque' ? 'clear' : 'load',
-      clear: rgba(this.clearColor, this.clearAlpha) }], depth: { texture: this._depthTarget,
-      loadOp: bucket === 'opaque' ? 'clear' : 'load', clear: 1 } };
-    const shadingRate = context?.vrs || this._shadingRate;
-    if (shadingRate) {
-      renderPass.vrs = { texture: shadingRate.image || shadingRate.texture,
-        baseRate: shadingRate.baseRate, combiner: shadingRate.combiner };
-    }
-    encoder.beginRenderPass(renderPass);
-    encoder.setViewportScissor({ x: this.viewport.x * scaleX, y: this.viewport.y * scaleY,
-      width: this.viewport.width * scaleX, height: this.viewport.height * scaleY,
-      scissorLeft: this.scissor.x * scaleX, scissorTop: this.scissor.y * scaleY,
-      scissorRight: (this.scissor.x + this.scissor.width) * scaleX,
-      scissorBottom: (this.scissor.y + this.scissor.height) * scaleY });
-    for (const object of frame.objects) {
-      const transparent = materialList(object.material).some((material) => material?.transparent === true);
-      if ((bucket === 'transparent') !== transparent) continue;
-      this._drawObject(encoder, object, frame);
-    }
-    encoder.endRenderPass();
-  }
-  _textureIndex(texture) {
-    if (!texture?.isTexture) return 0;
-    const resource = this.cache.ensureTexture(texture);
-    return this.cache.getDescriptorIndex(resource, 'srv');
-  }
-  _drawObject(encoder, object, frame) {
-    if (object.isMeshletMesh) {
-      object.record(encoder, frame);
-      this.info.render.calls++;
-      this.info.render.triangles += object.asset?.triangleCount ?? 0;
-      return;
-    }
-    const material = materialList(object.material).find((entry) => entry?.isMaterial && entry.visible !== false);
-    if (!material) return;
-    const geometry = this.cache.getGeometry(object);
-    let pipeline, cbvHandles = [], vertexInputs = null;
-    if (material.isHLSLMaterial) {
-      if (!material._compiled?.pipeline) throw new Error('HLSLMaterial is not compiled; await renderer.ready(scene)');
-      pipeline = material._compiled.pipeline;
-      cbvHandles = material._uniformBuffer ? [material._uniformBuffer] : [];
-      vertexInputs = material._compiled.inputStreams;
-    } else if (material.isMeshBasicMaterial || material.isMeshStandardMaterial) {
-      const built = this.builtins.ready();
-      const kind = material.isMeshBasicMaterial ? 'basic' : material.transparent ? 'transparent' : 'standard';
-      const variant = builtinVariant(geometry);
-      pipeline = this.builtins.pipeline(variant, kind);
-      if (!pipeline) throw new Error(`Builtin pipeline variant is not ready; await renderer.ready(scene)`);
-      vertexInputs = variant.streams;
-      const camera = frame.camera; camera.updateMatrixWorld();
-      const projection = camera.projectionMatrix.clone();
-      const clip = projection.elements;
-      for (let column = 0; column < 4; column++) {
-        const yIndex = column * 4 + 1, zIndex = column * 4 + 2, wIndex = column * 4 + 3;
-        clip[yIndex] = -clip[yIndex];
-        clip[zIndex] = 0.5 * (clip[zIndex] + clip[wIndex]);
-      }
-      const jitter = this.gBufferPipeline?._jitter || [0, 0];
-      if (jitter[0] || jitter[1]) {
-        clip[12] += jitter[0] * 2 / (this.renderWidth || this.viewport.width);
-        clip[13] -= jitter[1] * 2 / (this.renderHeight || this.viewport.height);
-      }
-      const viewProj = projection.multiply(camera.matrixWorldInverse);
-      const cameraPosition = camera.getWorldPosition(new Vector3());
-      const base = material.color ?? { r: 1, g: 1, b: 1 }; const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
-      let ambient = [0.06, 0.06, 0.06]; frame.scene.traverseVisible((light) => {
-        if (light.isAmbientLight) ambient = [light.color.r * light.intensity, light.color.g * light.intensity, light.color.b * light.intensity];
-      });
-      const values = {
-        model: object.matrixWorld.elements, viewProj: viewProj.elements,
-        baseColor: [base.r, base.g, base.b, material.opacity ?? 1],
-        materialParams: [material.roughness ?? 1, material.metalness ?? 0, 0, geometry.instanceMatrix ? this.cache.getDescriptorIndex(geometry.instanceMatrix, 'srv') : 0],
-        emissive: [emissive.r, emissive.g, emissive.b, material.alphaTest ?? 0], ambient: [...ambient, 1],
-        cameraPos: [cameraPosition.x, cameraPosition.y, cameraPosition.z, 1],
-        baseMapIndex: this._textureIndex(material.map), normalMapIndex: this._textureIndex(material.normalMap),
-        roughnessMapIndex: this._textureIndex(material.roughnessMap), metalnessMapIndex: this._textureIndex(material.metalnessMap),
-        emissiveMapIndex: this._textureIndex(material.emissiveMap), lightsIndex: frame.lights.srvIndex,
-        lightCount: frame.lights.count, flags: variant.flags,
-      };
-      const bytes = this.builtins.pack(values);
-      let entry = this._uniforms.get(object)?.get(material);
-      if (!entry || entry.bytes < bytes.byteLength) {
-        if (entry?.buffer) { this.device.destroy(entry.buffer); this._uniformEntries.delete(entry.buffer); }
-        entry = { buffer: this.device.createBuffer({ sizeBytes: bytes.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${material.type} draw uniforms` }), bytes: bytes.byteLength };
-        if (!this._uniforms.has(object)) this._uniforms.set(object, new Map()); this._uniforms.get(object).set(material, entry);
-        this._uniformEntries.add(entry.buffer);
-      }
-      if (!this.device.writeBuffer(entry.buffer, 0, bytes)) throw new Error('NativeRenderer uniform upload failed');
-      cbvHandles = [entry.buffer];
-    } else {
-      throw new Error(`NativeRenderer has no pipeline for material type: ${material.type}`);
-    }
-    if (!vertexInputs) throw new Error(`No vertex input layout is available for material type: ${material.type}`);
-    let vertexBuffers;
-    if (material.isHLSLMaterial) {
-      const count = vertexInputs.reduce((highest, stream) => Math.max(highest, Number(stream.inputSlot) || 0), -1) + 1;
-      vertexBuffers = Array.from({ length: count }, () => null);
-      for (const stream of vertexInputs) {
-        const name = attributeForSemantic(stream);
-        const view = name ? geometry.attributes.get(name) : null;
-        if (!view) throw new Error(`HLSLMaterial requires geometry attribute ${name || stream.semanticName}`);
-        vertexBuffers[Number(stream.inputSlot) || 0] = { buffer: view.resource, offset: view.offset, stride: view.stride };
-      }
-    } else {
-      vertexBuffers = vertexInputs.map((stream) => {
-        const view = geometry.attributes.get(stream.attributeName);
-        if (!view) throw new Error(`Builtin vertex stream ${stream.semanticName} has no geometry attribute`);
-        return { buffer: view.resource, offset: view.offset, stride: view.stride };
-      });
-    }
-    const index = geometry.index;
-    const instanceCount = object.isInstancedMesh ? Math.max(0, Math.min(object.count ?? 0, object.geometry?.instanceCount ?? Infinity)) : 1;
-    if (!index || !instanceCount) return;
-    encoder.drawIndexed({ pipeline, vertexBuffers, indexBuffer: index.resource, indexFormat: index.format,
-      indexCount: index.count, indexOffsetBytes: index.offset || 0, instanceCount, firstIndex: 0,
-      cbvHandles, cbvOffsets: [0, 0, 0, 0, 0, 0, 0, 0] });
-    this.info.render.calls++; this.info.render.triangles += Math.floor(index.count / 3) * instanceCount;
-  }
-    /**
+	render( scene, camera, deltaSeconds = 1 / 60, options = {} ) {
+
+		if ( this._disposed ) throw new Error( 'NativeRenderer is disposed' );
+		if ( ! this.isNative ) return false;
+		if ( ! this._ready ) throw new Error( 'NativeRenderer is not ready; await renderer.ready(scene) before rendering' );
+		scene.updateMatrixWorld(); camera.updateMatrixWorld();
+		const objects = []; scene.traverseVisible( ( object ) => {
+
+			if ( isForwardObject( object ) && materialList( object.material ).every( ( m ) => m?.visible !== false ) ) objects.push( object );
+
+		} );
+		objects.sort( ( a, b ) => ( a.renderOrder || 0 ) - ( b.renderOrder || 0 ) );
+		for ( const declaration of this.renderGraph.passes ) {
+
+			if ( declaration.enabled && declaration.pass?.enabled !== false ) {
+
+				declaration.pass?.beforeRender?.( { renderer: this, scene, camera, frame: this.info.render.frame,
+					deltaSeconds: Math.max( 0, Number( deltaSeconds ) || 0 ) } );
+
+			}
+
+		}
+
+		const encoder = this.device.createCommandEncoder();
+		const videoTextures = new Set();
+		for ( const material of this._materials( scene ) ) {
+
+			for ( const value of Object.values( material ) ) {
+
+				if ( value?.isHardwareVideoTexture ) videoTextures.add( value );
+
+			}
+
+		}
+
+		for ( const texture of videoTextures ) texture.update( deltaSeconds, encoder );
+		const lights = this._createLights( scene );
+		this.info.render.calls = 0; this.info.render.triangles = 0;
+		this._currentFrame = { objects, camera, scene, lights: lights || { count: 0, srvIndex: 0 },
+			textureIndexer: ( texture ) => this._textureIndex( texture ) };
+		this._renderState = {
+			renderer: this, camera, scene, frame: this.info.render.frame,
+			colorTarget: this._frameTarget, displayTarget: this._displayTarget,
+			gBuffer: null, previousCamera: this._previousCamera,
+			jitter: [ ...( this.gBufferPipeline?._jitter || [ 0, 0 ] ) ],
+		};
+		const wantsGBuffer = this._needsGBuffer();
+		if ( wantsGBuffer ) {
+
+			if ( ! this.gBufferPipeline.compiled ) throw new Error( 'GBufferPipeline is not compiled; call ready() after enabling G-Buffer' );
+			this.gBuffer = this.gBufferPipeline.record( encoder, this._currentFrame );
+			this._renderState.gBuffer = this.gBuffer;
+
+		} else {
+
+			this.gBufferPipeline.disable();
+			this.gBuffer = null;
+
+		}
+
+		this.renderGraph.record( encoder, { objects, camera, scene, frameTarget: this._frameTarget,
+			displayTarget: this._displayTarget, gBuffer: this.gBuffer, lights,
+			renderState: this._renderState, previousCamera: this._previousCamera,
+			viewport: { width: this.renderWidth, height: this.renderHeight }, renderer: this } );
+		this._previousCamera = {
+			view: camera.matrixWorldInverse.clone(), projection: camera.projectionMatrix.clone(),
+			position: camera.getWorldPosition( new Vector3() ), time: Number( performance.now?.() ?? Date.now() ),
+		};
+		this._currentFrame = null;
+		this._renderState = null;
+		if ( ! encoder.submit( options.deferPump === true ? 'defer' : true ) ) {
+
+			throw new Error( 'NativeRenderer command submission failed' );
+
+		}
+
+		this.info.render.frame ++; Object.assign( this.info.memory, this.cache.info, { geometries: this.cache.info.geometries, textures: this.cache.info.textures } );
+		return true;
+
+	}
+	_createLights( scene ) {
+
+		const lights = [];
+		scene.traverseVisible( ( object ) => {
+
+			if ( object.isLight !== true || lights.length >= 128 ) return;
+			if ( object.isAmbientLight ) return;
+			const color = object.color ?? { r: 1, g: 1, b: 1 }, intensity = Number( object.intensity ?? 1 );
+			if ( object.isDirectionalLight ) {
+
+				object.target?.updateWorldMatrix?.( true, false ); object.updateWorldMatrix?.( true, false );
+				const target = object.target?.getWorldPosition?.( new Vector3() ) ?? new Vector3();
+				const origin = object.getWorldPosition?.( new Vector3() ) ?? new Vector3();
+				const dx = origin.x - target.x, dy = origin.y - target.y, dz = origin.z - target.z;
+				const len = Math.hypot( dx, dy, dz ) || 1;
+				lights.push( { type: 0, dir: [ dx / len, dy / len, dz / len ], intensity, color: [ color.r, color.g, color.b ] } );
+
+			} else if ( object.isPointLight || object.isSpotLight ) {
+
+				const p = object.getWorldPosition ? object.getWorldPosition( new Vector3() ) : object.position;
+				let direction = [ 0, - 1, 0 ];
+				if ( object.isSpotLight ) {
+
+					object.target?.updateWorldMatrix?.( true, false );
+					const target = object.target?.getWorldPosition?.( new Vector3() ) ?? new Vector3();
+					const dx = target.x - p.x, dy = target.y - p.y, dz = target.z - p.z;
+					const len = Math.hypot( dx, dy, dz ) || 1;
+					direction = [ dx / len, dy / len, dz / len ];
+
+				}
+
+				lights.push( { type: object.isSpotLight ? 2 : 1, position: [ p.x, p.y, p.z ], range: object.distance || 100,
+					intensity, color: [ color.r, color.g, color.b ], direction, cone: [ Math.cos( object.angle ?? 1 ), Math.cos( ( object.angle ?? 1 ) * ( 1 - ( object.penumbra ?? 0 ) ) ) ] } );
+
+			}
+
+		} );
+		const data = new Float32Array( 16 * 128 );
+		lights.forEach( ( light, i ) => {
+
+			const o = i * 16;
+			if ( light.type === 0 ) {
+
+				data.set( [ 0, 0, 0, 0, ...light.dir, light.intensity, ...light.color, 0, 1, 1, 1 ], o );
+
+			} else {
+
+				data.set( [ ...light.position, light.range ], o ); data.set( [ ...light.direction, light.intensity ], o + 4 );
+				data.set( [ ...light.color, light.type ], o + 8 ); data.set( [ ...light.cone, 0, 0 ], o + 12 );
+
+			}
+
+		} );
+		if ( ! this._lightsBuffer ) {
+
+			this._lightsBuffer = this.device.createBuffer( { sizeBytes: data.byteLength,
+				usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, structureStride: 64,
+				bindless: true, label: 'Scene lights' } );
+
+		}
+
+		if ( ! this.device.writeBuffer( this._lightsBuffer, 0, data ) ) throw new Error( 'Scene light upload failed' );
+		return { count: lights.length, srvIndex: this.device.getDescriptorIndex( this._lightsBuffer, 'srv' ) };
+
+	}
+	_forwardPass( encoder, bucket, context = null ) {
+
+		const frame = this._currentFrame; if ( ! frame ) return;
+		const target = this._frameTarget;
+		const targetWidth = this.renderWidth || target?.width || this.viewport.width;
+		const targetHeight = this.renderHeight || target?.height || this.viewport.height;
+		const scaleX = targetWidth / Math.max( 1, this.viewport.width );
+		const scaleY = targetHeight / Math.max( 1, this.viewport.height );
+		const renderPass = { colors: [ { texture: target, loadOp: bucket === 'opaque' ? 'clear' : 'load',
+			clear: rgba( this.clearColor, this.clearAlpha ) } ], depth: { texture: this._depthTarget,
+			loadOp: bucket === 'opaque' ? 'clear' : 'load', clear: 1 } };
+		const shadingRate = context?.vrs || this._shadingRate;
+		if ( shadingRate ) {
+
+			renderPass.vrs = { texture: shadingRate.image || shadingRate.texture,
+				baseRate: shadingRate.baseRate, combiner: shadingRate.combiner };
+
+		}
+
+		encoder.beginRenderPass( renderPass );
+		encoder.setViewportScissor( { x: this.viewport.x * scaleX, y: this.viewport.y * scaleY,
+			width: this.viewport.width * scaleX, height: this.viewport.height * scaleY,
+			scissorLeft: this.scissor.x * scaleX, scissorTop: this.scissor.y * scaleY,
+			scissorRight: ( this.scissor.x + this.scissor.width ) * scaleX,
+			scissorBottom: ( this.scissor.y + this.scissor.height ) * scaleY } );
+		for ( const object of frame.objects ) {
+
+			const transparent = materialList( object.material ).some( ( material ) => material?.transparent === true );
+			if ( ( bucket === 'transparent' ) !== transparent ) continue;
+			this._drawObject( encoder, object, frame );
+
+		}
+
+		encoder.endRenderPass();
+
+	}
+	_textureIndex( texture ) {
+
+		if ( ! texture?.isTexture ) return 0;
+		const resource = this.cache.ensureTexture( texture );
+		return this.cache.getDescriptorIndex( resource, 'srv' );
+
+	}
+	_drawObject( encoder, object, frame ) {
+
+		if ( object.isMeshletMesh ) {
+
+			object.record( encoder, frame );
+			this.info.render.calls ++;
+			this.info.render.triangles += object.asset?.triangleCount ?? 0;
+			return;
+
+		}
+
+		const material = materialList( object.material ).find( ( entry ) => entry?.isMaterial && entry.visible !== false );
+		if ( ! material ) return;
+		const geometry = this.cache.getGeometry( object );
+		let pipeline, cbvHandles = [], vertexInputs = null;
+		if ( material.isHLSLMaterial ) {
+
+			if ( ! material._compiled?.pipeline ) throw new Error( 'HLSLMaterial is not compiled; await renderer.ready(scene)' );
+			pipeline = material._compiled.pipeline;
+			cbvHandles = material._uniformBuffer ? [ material._uniformBuffer ] : [];
+			vertexInputs = material._compiled.inputStreams;
+
+		} else if ( material.isMeshBasicMaterial || material.isMeshStandardMaterial ) {
+
+			const built = this.builtins.ready();
+			const kind = material.isMeshBasicMaterial ? 'basic' : material.transparent ? 'transparent' : 'standard';
+			const variant = builtinVariant( geometry );
+			pipeline = this.builtins.pipeline( variant, kind );
+			if ( ! pipeline ) throw new Error( `Builtin pipeline variant is not ready; await renderer.ready(scene)` );
+			vertexInputs = variant.streams;
+			const camera = frame.camera; camera.updateMatrixWorld();
+			const projection = camera.projectionMatrix.clone();
+			const clip = projection.elements;
+			for ( let column = 0; column < 4; column ++ ) {
+
+				const yIndex = column * 4 + 1, zIndex = column * 4 + 2, wIndex = column * 4 + 3;
+				clip[ yIndex ] = - clip[ yIndex ];
+				clip[ zIndex ] = 0.5 * ( clip[ zIndex ] + clip[ wIndex ] );
+
+			}
+
+			const jitter = this.gBufferPipeline?._jitter || [ 0, 0 ];
+			if ( jitter[ 0 ] || jitter[ 1 ] ) {
+
+				clip[ 12 ] += jitter[ 0 ] * 2 / ( this.renderWidth || this.viewport.width );
+				clip[ 13 ] -= jitter[ 1 ] * 2 / ( this.renderHeight || this.viewport.height );
+
+			}
+
+			const viewProj = projection.multiply( camera.matrixWorldInverse );
+			const cameraPosition = camera.getWorldPosition( new Vector3() );
+			const base = material.color ?? { r: 1, g: 1, b: 1 }; const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
+			let ambient = [ 0.06, 0.06, 0.06 ]; frame.scene.traverseVisible( ( light ) => {
+
+				if ( light.isAmbientLight ) ambient = [ light.color.r * light.intensity, light.color.g * light.intensity, light.color.b * light.intensity ];
+
+			} );
+			const values = {
+				model: object.matrixWorld.elements, viewProj: viewProj.elements,
+				baseColor: [ base.r, base.g, base.b, material.opacity ?? 1 ],
+				materialParams: [ material.roughness ?? 1, material.metalness ?? 0, 0, geometry.instanceMatrix ? this.cache.getDescriptorIndex( geometry.instanceMatrix, 'srv' ) : 0 ],
+				emissive: [ emissive.r, emissive.g, emissive.b, material.alphaTest ?? 0 ], ambient: [ ...ambient, 1 ],
+				cameraPos: [ cameraPosition.x, cameraPosition.y, cameraPosition.z, 1 ],
+				baseMapIndex: this._textureIndex( material.map ), normalMapIndex: this._textureIndex( material.normalMap ),
+				roughnessMapIndex: this._textureIndex( material.roughnessMap ), metalnessMapIndex: this._textureIndex( material.metalnessMap ),
+				emissiveMapIndex: this._textureIndex( material.emissiveMap ), lightsIndex: frame.lights.srvIndex,
+				lightCount: frame.lights.count, flags: variant.flags,
+			};
+			const bytes = this.builtins.pack( values );
+			let entry = this._uniforms.get( object )?.get( material );
+			if ( ! entry || entry.bytes < bytes.byteLength ) {
+
+				if ( entry?.buffer ) {
+
+					this.device.destroy( entry.buffer ); this._uniformEntries.delete( entry.buffer );
+
+				}
+
+				entry = { buffer: this.device.createBuffer( { sizeBytes: bytes.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${material.type} draw uniforms` } ), bytes: bytes.byteLength };
+				if ( ! this._uniforms.has( object ) ) this._uniforms.set( object, new Map() ); this._uniforms.get( object ).set( material, entry );
+				this._uniformEntries.add( entry.buffer );
+
+			}
+
+			if ( ! this.device.writeBuffer( entry.buffer, 0, bytes ) ) throw new Error( 'NativeRenderer uniform upload failed' );
+			cbvHandles = [ entry.buffer ];
+
+		} else {
+
+			throw new Error( `NativeRenderer has no pipeline for material type: ${material.type}` );
+
+		}
+
+		if ( ! vertexInputs ) throw new Error( `No vertex input layout is available for material type: ${material.type}` );
+		let vertexBuffers;
+		if ( material.isHLSLMaterial ) {
+
+			const count = vertexInputs.reduce( ( highest, stream ) => Math.max( highest, Number( stream.inputSlot ) || 0 ), - 1 ) + 1;
+			vertexBuffers = Array.from( { length: count }, () => null );
+			for ( const stream of vertexInputs ) {
+
+				const name = attributeForSemantic( stream );
+				const view = name ? geometry.attributes.get( name ) : null;
+				if ( ! view ) throw new Error( `HLSLMaterial requires geometry attribute ${name || stream.semanticName}` );
+				vertexBuffers[ Number( stream.inputSlot ) || 0 ] = { buffer: view.resource, offset: view.offset, stride: view.stride };
+
+			}
+
+		} else {
+
+			vertexBuffers = vertexInputs.map( ( stream ) => {
+
+				const view = geometry.attributes.get( stream.attributeName );
+				if ( ! view ) throw new Error( `Builtin vertex stream ${stream.semanticName} has no geometry attribute` );
+				return { buffer: view.resource, offset: view.offset, stride: view.stride };
+
+			} );
+
+		}
+
+		const index = geometry.index;
+		const instanceCount = object.isInstancedMesh ? Math.max( 0, Math.min( object.count ?? 0, object.geometry?.instanceCount ?? Infinity ) ) : 1;
+		if ( ! index || ! instanceCount ) return;
+		encoder.drawIndexed( { pipeline, vertexBuffers, indexBuffer: index.resource, indexFormat: index.format,
+			indexCount: index.count, indexOffsetBytes: index.offset || 0, instanceCount, firstIndex: 0,
+			cbvHandles, cbvOffsets: [ 0, 0, 0, 0, 0, 0, 0, 0 ] } );
+		this.info.render.calls ++; this.info.render.triangles += Math.floor( index.count / 3 ) * instanceCount;
+
+	}
+	/**
      * Installs or removes the animation-frame callback.
      * @param {Function|null} callback - Receives time in milliseconds.
      */
-  setAnimationLoop(callback) {
-    if (this._loop) cancelAnimationFrame(this._loop);
-    this._loop = 0;
-    if (!callback) return;
-    const tick = (time) => { if (!this._disposed) { try { callback(time, null); } finally { this._loop = requestAnimationFrame(tick); } } };
-    this._loop = requestAnimationFrame(tick);
-  }
-  /** Stops animation and releases renderer-owned resources. */
-  dispose() {
-    if (this._disposed) return; this._disposed = true;
-    if (this._loop) cancelAnimationFrame(this._loop);
-    for (const declaration of this.renderGraph.passes) {
-      if (typeof declaration.pass?.dispose === 'function') {
-        declaration.pass.dispose?.();
-      }
-    }
-    this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.accelerationStructures.dispose(); this.builtins.dispose(); this.cache.dispose();
-    for (const buffer of this._uniformEntries) this.device.destroy(buffer);
-    this._uniformEntries.clear();
-    if (this._frameTarget) this.device.destroy(this._frameTarget); this._frameTarget = null;
-    if (this._displayTarget) this.device.destroy(this._displayTarget); this._displayTarget = null;
-    if (this._depthTarget) this.device.destroy(this._depthTarget); this._depthTarget = null;
-    this._lastPresentedTarget = null;
-    if (this._lightsBuffer) this.device.destroy(this._lightsBuffer); this._lightsBuffer = null;
-  }
+	setAnimationLoop( callback ) {
+
+		if ( this._loop ) cancelAnimationFrame( this._loop );
+		this._loop = 0;
+		if ( ! callback ) return;
+		const tick = ( time ) => {
+
+			if ( ! this._disposed ) {
+
+				try {
+
+					callback( time, null );
+
+				} finally {
+
+					this._loop = requestAnimationFrame( tick );
+
+				}
+
+			}
+
+		};
+
+		this._loop = requestAnimationFrame( tick );
+
+	}
+	/** Stops animation and releases renderer-owned resources. */
+	dispose() {
+
+		if ( this._disposed ) return; this._disposed = true;
+		if ( this._loop ) cancelAnimationFrame( this._loop );
+		for ( const declaration of this.renderGraph.passes ) {
+
+			if ( typeof declaration.pass?.dispose === 'function' ) {
+
+				declaration.pass.dispose?.();
+
+			}
+
+		}
+
+		this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.accelerationStructures.dispose(); this.builtins.dispose(); this.cache.dispose();
+		for ( const buffer of this._uniformEntries ) this.device.destroy( buffer );
+		this._uniformEntries.clear();
+		if ( this._frameTarget ) this.device.destroy( this._frameTarget ); this._frameTarget = null;
+		if ( this._displayTarget ) this.device.destroy( this._displayTarget ); this._displayTarget = null;
+		if ( this._depthTarget ) this.device.destroy( this._depthTarget ); this._depthTarget = null;
+		this._lastPresentedTarget = null;
+		if ( this._lightsBuffer ) this.device.destroy( this._lightsBuffer ); this._lightsBuffer = null;
+
+	}
+
 }

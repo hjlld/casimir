@@ -1,289 +1,349 @@
 import { makeHardwareRecorder, makeResource, normalizeTextureFormat, unwrap } from './helpers.mjs';
 
-function textureResource(raw, handle, descriptor) {
-  const resource = makeResource(raw, 'texture', handle);
-  const metadata = {
-    width: Math.max(0, Math.trunc(Number(descriptor.width) || 0)),
-    height: Math.max(0, Math.trunc(Number(descriptor.height) || 0)),
-    depthOrArrayLayers: Math.max(1, Math.trunc(
-      Number(descriptor.depthOrArrayLayers ?? descriptor.arrayLayers ?? 1) || 1,
-    )),
-    mipLevelCount: Math.max(1, Math.trunc(
-      Number(descriptor.mipLevelCount ?? descriptor.mipLevels ?? 1) || 1,
-    )),
-    format: descriptor.format,
-  };
-  for (const [key, value] of Object.entries(metadata)) {
-    Object.defineProperty(resource, key, {
-      get: () => value,
-      enumerable: true,
-      configurable: false,
-    });
-  }
-  return Object.freeze(resource);
+function textureResource( raw, handle, descriptor ) {
+
+	const resource = makeResource( raw, 'texture', handle );
+	const metadata = {
+		width: Math.max( 0, Math.trunc( Number( descriptor.width ) || 0 ) ),
+		height: Math.max( 0, Math.trunc( Number( descriptor.height ) || 0 ) ),
+		depthOrArrayLayers: Math.max( 1, Math.trunc(
+			Number( descriptor.depthOrArrayLayers ?? descriptor.arrayLayers ?? 1 ) || 1,
+		) ),
+		mipLevelCount: Math.max( 1, Math.trunc(
+			Number( descriptor.mipLevelCount ?? descriptor.mipLevels ?? 1 ) || 1,
+		) ),
+		format: descriptor.format,
+	};
+	for ( const [ key, value ] of Object.entries( metadata ) ) {
+
+		Object.defineProperty( resource, key, {
+			get: () => value,
+			enumerable: true,
+			configurable: false,
+		} );
+
+	}
+
+	return Object.freeze( resource );
+
 }
 
 
-export function installResourceBindings(device, context) {
-  Object.assign(device, {
+export function installResourceBindings( device, context ) {
 
-    createBuffer(desc = {}) {
-      const h = context.raw ? context.raw.createBuffer({
-        ...desc,
-        size: desc.size ?? desc.sizeBytes ?? 0,
-      }) : 0;
-      return makeResource(context.raw, 'buffer', h);
-    },
+	Object.assign( device, {
 
-        /**
-         * Uploads bytes to a native buffer.
-         * @param {BufferResource} buffer - GPU buffer.
-         * @param {number} offsetBytes - Byte offset.
-         * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
-         * @function
-         * @name writeBuffer
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {boolean} Whether the condition holds.
-         */
-    writeBuffer(buffer, offsetBytes, data) {
-      if (!context.raw) return false;
-      return !!context.raw.writeBuffer(unwrap(buffer), offsetBytes || 0, data);
-    },
+		createBuffer( desc = {} ) {
 
+			const h = context.raw ? context.raw.createBuffer( {
+				...desc,
+				size: desc.size ?? desc.sizeBytes ?? 0,
+			} ) : 0;
+			return makeResource( context.raw, 'buffer', h );
 
-    loadAssetToBuffer(assetUri, dstBuffer, options = {}) {
-      if (!context.raw || typeof context.raw.loadAssetToBuffer !== 'function') return false;
-      return !!context.raw.loadAssetToBuffer(
-        String(assetUri || ''),
-        unwrap(dstBuffer),
-        {
-          bufferOffset: options.bufferOffset || 0,
-          fileOffset: options.fileOffset || 0,
-          byteSize: options.byteSize || 0,
-          compression: options.compression || 'none',
-          uncompressedSize: options.uncompressedSize || 0,
-        },
-      );
-    },
+		},
+
+		/**
+			* Uploads bytes to a native buffer.
+			* @param {BufferResource} buffer - GPU buffer.
+			* @param {number} offsetBytes - Byte offset.
+			* @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
+			* @function
+			* @name writeBuffer
+			* @memberof NativeGpuDevice#
+			* @instance
+			* @returns {boolean} Whether the condition holds.
+			*/
+		writeBuffer( buffer, offsetBytes, data ) {
+
+			if ( ! context.raw ) return false;
+			return !! context.raw.writeBuffer( unwrap( buffer ), offsetBytes || 0, data );
+
+		},
 
 
-    loadAssetToTexture(assetUri, dstTexture, options = {}) {
-      if (!context.raw || typeof context.raw.loadAssetToTexture !== 'function') return false;
-      return !!context.raw.loadAssetToTexture(
-        String(assetUri || ''),
-        unwrap(dstTexture),
-        {
-          mipLevel: options.mipLevel || 0,
-          arrayLayer: options.arrayLayer || 0,
-          originX: options.originX || 0,
-          originY: options.originY || 0,
-          width: options.width || 0,
-          height: options.height || 0,
-          bytesPerRow: options.bytesPerRow || 0,
-          fileOffset: options.fileOffset || 0,
-          byteSize: options.byteSize || 0,
-          compression: options.compression || 'none',
-          uncompressedSize: options.uncompressedSize || 0,
-        },
-      );
-    },
+		loadAssetToBuffer( assetUri, dstBuffer, options = {} ) {
 
-        /**
-         * Creates a timeline fence.
-         * @param {number} initialValue - Initial timeline value.
-         * @function
-         * @name createFence
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {FenceResource} Created or resolved instance.
-         */
-    createFence(initialValue = 0) {
-      const h = context.raw && typeof context.raw.createFence === 'function'
-        ? context.raw.createFence(initialValue) : 0;
-      return makeResource(context.raw, 'fence', h);
-    },
+			if ( ! context.raw || typeof context.raw.loadAssetToBuffer !== 'function' ) return false;
+			return !! context.raw.loadAssetToBuffer(
+				String( assetUri || '' ),
+				unwrap( dstBuffer ),
+				{
+					bufferOffset: options.bufferOffset || 0,
+					fileOffset: options.fileOffset || 0,
+					byteSize: options.byteSize || 0,
+					compression: options.compression || 'none',
+					uncompressedSize: options.uncompressedSize || 0,
+				},
+			);
+
+		},
 
 
-    createHardwareRecorder(desc = {}) {
-      const h = context.raw && typeof context.raw.createHardwareRecorder === 'function'
-        ? context.raw.createHardwareRecorder(desc) : 0;
-      return makeHardwareRecorder(context.raw, h);
-    },
+		loadAssetToTexture( assetUri, dstTexture, options = {} ) {
+
+			if ( ! context.raw || typeof context.raw.loadAssetToTexture !== 'function' ) return false;
+			return !! context.raw.loadAssetToTexture(
+				String( assetUri || '' ),
+				unwrap( dstTexture ),
+				{
+					mipLevel: options.mipLevel || 0,
+					arrayLayer: options.arrayLayer || 0,
+					originX: options.originX || 0,
+					originY: options.originY || 0,
+					width: options.width || 0,
+					height: options.height || 0,
+					bytesPerRow: options.bytesPerRow || 0,
+					fileOffset: options.fileOffset || 0,
+					byteSize: options.byteSize || 0,
+					compression: options.compression || 'none',
+					uncompressedSize: options.uncompressedSize || 0,
+				},
+			);
+
+		},
+
+		/**
+			* Creates a timeline fence.
+			* @param {number} initialValue - Initial timeline value.
+			* @function
+			* @name createFence
+			* @memberof NativeGpuDevice#
+			* @instance
+			* @returns {FenceResource} Created or resolved instance.
+			*/
+		createFence( initialValue = 0 ) {
+
+			const h = context.raw && typeof context.raw.createFence === 'function'
+				? context.raw.createFence( initialValue ) : 0;
+			return makeResource( context.raw, 'fence', h );
+
+		},
 
 
-    addRecorderAudioTrack(recorder, desc = {}) {
-      if (recorder && typeof recorder.addAudioTrack === 'function') {
-        return recorder.addAudioTrack(desc);
-      }
-      if (!context.raw || typeof context.raw.addRecorderAudioTrack !== 'function') return false;
-      return !!context.raw.addRecorderAudioTrack(unwrap(recorder), {
-        assetUri: String(desc.assetUri ?? ''),
-        startSec: Number(desc.startSec ?? 0),
-        volume: Number(desc.volume ?? 1),
-        loop: desc.loop === true,
-      });
-    },
+		createHardwareRecorder( desc = {} ) {
 
-        /**
-         * Submits a color texture to a hardware recorder.
-         * @param {RecorderResource} recorder - Hardware recorder.
-         * @param {TextureResource|Handle} texture - GPU texture.
-         * @param {number} frameIndex - Target frame index.
-         * @function
-         * @name recordTexture
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {boolean} Whether the condition holds.
-         */
-    recordTexture(recorder, texture, frameIndex = 0) {
-      if (!context.raw || typeof context.raw.recordTexture !== 'function') return false;
-      return !!context.raw.recordTexture(
-        unwrap(recorder), unwrap(texture), frameIndex || 0,
-      );
-    },
+			const h = context.raw && typeof context.raw.createHardwareRecorder === 'function'
+				? context.raw.createHardwareRecorder( desc ) : 0;
+			return makeHardwareRecorder( context.raw, h );
 
-        /**
-         * Finalizes a hardware recorder.
-         * @param {RecorderResource} recorder - Hardware recorder.
-         * @function
-         * @name finishHardwareRecorder
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {boolean} Whether the condition holds.
-         */
-    finishHardwareRecorder(recorder) {
-      if (!context.raw || typeof context.raw.finishHardwareRecorder !== 'function') return false;
-      return !!context.raw.finishHardwareRecorder(unwrap(recorder));
-    },
+		},
 
 
-    getRecorderStats(recorder) {
-      if (!context.raw || typeof context.raw.getRecorderStats !== 'function') {
-        return {
-          backend: 'unavailable',
-          zeroCopyInput: false,
-          cpuPixelReadback: false,
-          encodedFrames: 0,
-          droppedFrames: 0,
-          avgEncodeMs: 0,
-          codec: '',
-          hdr10Bit: false,
-        };
-      }
-      return context.raw.getRecorderStats(unwrap(recorder));
-    },
+		addRecorderAudioTrack( recorder, desc = {} ) {
+
+			if ( recorder && typeof recorder.addAudioTrack === 'function' ) {
+
+				return recorder.addAudioTrack( desc );
+
+			}
+
+			if ( ! context.raw || typeof context.raw.addRecorderAudioTrack !== 'function' ) return false;
+			return !! context.raw.addRecorderAudioTrack( unwrap( recorder ), {
+				assetUri: String( desc.assetUri ?? '' ),
+				startSec: Number( desc.startSec ?? 0 ),
+				volume: Number( desc.volume ?? 1 ),
+				loop: desc.loop === true,
+			} );
+
+		},
+
+		/**
+			* Submits a color texture to a hardware recorder.
+			* @param {RecorderResource} recorder - Hardware recorder.
+			* @param {TextureResource|Handle} texture - GPU texture.
+			* @param {number} frameIndex - Target frame index.
+			* @function
+			* @name recordTexture
+			* @memberof NativeGpuDevice#
+			* @instance
+			* @returns {boolean} Whether the condition holds.
+			*/
+		recordTexture( recorder, texture, frameIndex = 0 ) {
+
+			if ( ! context.raw || typeof context.raw.recordTexture !== 'function' ) return false;
+			return !! context.raw.recordTexture(
+				unwrap( recorder ), unwrap( texture ), frameIndex || 0,
+			);
+
+		},
+
+		/**
+			* Finalizes a hardware recorder.
+			* @param {RecorderResource} recorder - Hardware recorder.
+			* @function
+			* @name finishHardwareRecorder
+			* @memberof NativeGpuDevice#
+			* @instance
+			* @returns {boolean} Whether the condition holds.
+			*/
+		finishHardwareRecorder( recorder ) {
+
+			if ( ! context.raw || typeof context.raw.finishHardwareRecorder !== 'function' ) return false;
+			return !! context.raw.finishHardwareRecorder( unwrap( recorder ) );
+
+		},
 
 
-    createVideoTexture(assetUri, desc = {}) {
-      const descriptor = {
-        width: desc.width || 0,
-        height: desc.height || 0,
-        frameIndex: desc.frameIndex || 0,
-      };
-      if (desc.loop !== undefined) descriptor.loop = desc.loop === true;
-      if (desc.autoplay !== undefined) {
-        descriptor.autoplay = desc.autoplay === true;
-      }
-      if (desc.muted !== undefined) descriptor.muted = desc.muted === true;
-      if (desc.colorMetadata !== undefined) {
-        descriptor.colorMetadata = desc.colorMetadata;
-      }
-      const h = context.raw && typeof context.raw.createVideoTexture === 'function'
-        ? context.raw.createVideoTexture(String(assetUri || ''), descriptor)
-        : 0;
-      return {
-        ...makeResource(context.raw, 'texture', h),
-        width: desc.width || 0,
-        height: desc.height || 0,
-        colorMetadata: desc.colorMetadata,
-      };
-    },
+		getRecorderStats( recorder ) {
+
+			if ( ! context.raw || typeof context.raw.getRecorderStats !== 'function' ) {
+
+				return {
+					backend: 'unavailable',
+					zeroCopyInput: false,
+					cpuPixelReadback: false,
+					encodedFrames: 0,
+					droppedFrames: 0,
+					avgEncodeMs: 0,
+					codec: '',
+					hdr10Bit: false,
+				};
+
+			}
+
+			return context.raw.getRecorderStats( unwrap( recorder ) );
+
+		},
 
 
-    createRayTracingPipeline(desc = {}) {
-      const create = context.raw?.createRayTracingPipeline ?? context.raw?.createRtPipeline;
-      const normalized = {
-        ...desc,
-        rayGenShader: unwrap(desc.rayGenShader),
-        missShader: unwrap(desc.missShader),
-        closestHitShader: unwrap(desc.closestHitShader),
-        anyHitShader: unwrap(desc.anyHitShader),
-      };
-      const h = typeof create === 'function' ? create.call(context.raw, normalized) : 0;
-      return makeResource(context.raw, 'pipeline', h);
-    },
+		createVideoTexture( assetUri, desc = {} ) {
+
+			const descriptor = {
+				width: desc.width || 0,
+				height: desc.height || 0,
+				frameIndex: desc.frameIndex || 0,
+			};
+			if ( desc.loop !== undefined ) descriptor.loop = desc.loop === true;
+			if ( desc.autoplay !== undefined ) {
+
+				descriptor.autoplay = desc.autoplay === true;
+
+			}
+
+			if ( desc.muted !== undefined ) descriptor.muted = desc.muted === true;
+			if ( desc.colorMetadata !== undefined ) {
+
+				descriptor.colorMetadata = desc.colorMetadata;
+
+			}
+
+			const h = context.raw && typeof context.raw.createVideoTexture === 'function'
+				? context.raw.createVideoTexture( String( assetUri || '' ), descriptor )
+				: 0;
+			return {
+				...makeResource( context.raw, 'texture', h ),
+				width: desc.width || 0,
+				height: desc.height || 0,
+				colorMetadata: desc.colorMetadata,
+			};
+
+		},
 
 
-    createRtPipeline(desc = {}) {
-      return device.createRayTracingPipeline(desc);
-    },
+		createRayTracingPipeline( desc = {} ) {
+
+			const create = context.raw?.createRayTracingPipeline ?? context.raw?.createRtPipeline;
+			const normalized = {
+				...desc,
+				rayGenShader: unwrap( desc.rayGenShader ),
+				missShader: unwrap( desc.missShader ),
+				closestHitShader: unwrap( desc.closestHitShader ),
+				anyHitShader: unwrap( desc.anyHitShader ),
+			};
+			const h = typeof create === 'function' ? create.call( context.raw, normalized ) : 0;
+			return makeResource( context.raw, 'pipeline', h );
+
+		},
 
 
-    updateBLAS(blas, desc = {}) {
-      const encoder = device.createCommandEncoder({ binary: true });
-      encoder.updateBLAS(blas, desc);
-      return encoder.submit(true);
-    },
+		createRtPipeline( desc = {} ) {
+
+			return device.createRayTracingPipeline( desc );
+
+		},
 
 
-    createTexture(desc = {}) {
-      const normalized = desc.format === undefined
-        ? desc
-        : { ...desc, format: normalizeTextureFormat(desc.format) };
-      const h = context.raw ? context.raw.createTexture(normalized) : 0;
-      return textureResource(context.raw, h, normalized);
-    },
+		updateBLAS( blas, desc = {} ) {
+
+			const encoder = device.createCommandEncoder( { binary: true } );
+			encoder.updateBLAS( blas, desc );
+			return encoder.submit( true );
+
+		},
 
 
-    createTransientTexture(desc = {}) {
-      const normalized = desc.format === undefined
-        ? desc
-        : { ...desc, format: normalizeTextureFormat(desc.format) };
-      const h = context.raw && typeof context.raw.createTransientTexture === 'function'
-        ? context.raw.createTransientTexture(normalized) : 0;
-      return textureResource(context.raw, h, normalized);
-    },
+		createTexture( desc = {} ) {
 
-        /**
-         * Transcodes and uploads compressed texture data.
-         * @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
-         * @function
-         * @name transcodeAndUploadCompressedTexture
-         * @memberof NativeGpuDevice#
-         * @instance
-         * @returns {TextureResource} Created or resolved instance.
-         */
-    transcodeAndUploadCompressedTexture(data) {
-      const h = context.raw &&
-        typeof context.raw.transcodeAndUploadCompressedTexture === 'function'
-        ? context.raw.transcodeAndUploadCompressedTexture(data)
-        : 0;
-      return makeResource(context.raw, 'texture', h);
-    },
+			const normalized = desc.format === undefined
+				? desc
+				: { ...desc, format: normalizeTextureFormat( desc.format ) };
+			const h = context.raw ? context.raw.createTexture( normalized ) : 0;
+			return textureResource( context.raw, h, normalized );
+
+		},
 
 
-    decodeAndUploadCompressedTexture(descriptor = {}) {
-      const h = context.raw &&
-        typeof context.raw.decodeAndUploadCompressedTexture === 'function'
-        ? context.raw.decodeAndUploadCompressedTexture(descriptor)
-        : 0;
-      return makeResource(context.raw, 'texture', h);
-    },
+		createTransientTexture( desc = {} ) {
+
+			const normalized = desc.format === undefined
+				? desc
+				: { ...desc, format: normalizeTextureFormat( desc.format ) };
+			const h = context.raw && typeof context.raw.createTransientTexture === 'function'
+				? context.raw.createTransientTexture( normalized ) : 0;
+			return textureResource( context.raw, h, normalized );
+
+		},
+
+		/**
+			* Transcodes and uploads compressed texture data.
+			* @param {ArrayBuffer|ArrayBufferView} data - Source binary data.
+			* @function
+			* @name transcodeAndUploadCompressedTexture
+			* @memberof NativeGpuDevice#
+			* @instance
+			* @returns {TextureResource} Created or resolved instance.
+			*/
+		transcodeAndUploadCompressedTexture( data ) {
+
+			const h = context.raw &&
+			typeof context.raw.transcodeAndUploadCompressedTexture === 'function'
+				? context.raw.transcodeAndUploadCompressedTexture( data )
+				: 0;
+			return makeResource( context.raw, 'texture', h );
+
+		},
 
 
-    getCompressedTextureState(texture) {
-      if (!context.raw ||
-          typeof context.raw.getCompressedTextureState !== 'function') {
-        return {
-          valid: false,
-          ready: false,
-          failed: true,
-          error: 'native compressed transcoder unavailable',
-        };
-      }
-      return context.raw.getCompressedTextureState(unwrap(texture));
-    },
+		decodeAndUploadCompressedTexture( descriptor = {} ) {
 
-  });
+			const h = context.raw &&
+			typeof context.raw.decodeAndUploadCompressedTexture === 'function'
+				? context.raw.decodeAndUploadCompressedTexture( descriptor )
+				: 0;
+			return makeResource( context.raw, 'texture', h );
+
+		},
+
+
+		getCompressedTextureState( texture ) {
+
+			if ( ! context.raw ||
+			typeof context.raw.getCompressedTextureState !== 'function' ) {
+
+				return {
+					valid: false,
+					ready: false,
+					failed: true,
+					error: 'native compressed transcoder unavailable',
+				};
+
+			}
+
+			return context.raw.getCompressedTextureState( unwrap( texture ) );
+
+		},
+
+	} );
+
 }

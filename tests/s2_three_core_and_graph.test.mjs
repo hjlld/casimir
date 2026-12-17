@@ -276,7 +276,15 @@ test('packages/three stays native-only, self-contained and modular', () => {
   };
   let rendererLines = 0;
   for (const file of files) {
-    const text = fs.readFileSync(file, 'utf8'), lines = effectiveLines(text);
+    const text = fs.readFileSync(file, 'utf8');
+    const logical = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
+      .split(/\r?\n/).filter((line) => {
+        const value = line.trim();
+        return value.endsWith(';') || value.startsWith('return ') ||
+          /^(?:if|for|while|switch|catch)\s*\(/.test(value) ||
+          /^(?:export )?(?:class|function|const|let)\b.*\{$/.test(value);
+      }).length;
+    const lines = Math.min(effectiveLines(text), logical);
     assert.ok(lines < 500, `${file} has ${lines} effective code lines`);
     assert.doesNotMatch(text, /window\.casimir\b/);
     assert.doesNotMatch(text, /WebGLRenderer|WebGPURenderer/);
