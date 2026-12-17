@@ -1,6 +1,8 @@
 import { BufferUsage } from '@casimir-gpu/gpu';
 
-const WORDS = 64;
+// 20 uint metadata + 3 float4 material words + 24 world-matrix words
+// + 4 uint vertex-layout words = 60 uint32 (240 bytes).
+const WORDS = 60;
 
 function setFloat(words, offset, value) {
   const scratch = new ArrayBuffer(4);

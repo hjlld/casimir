@@ -13,6 +13,12 @@ import { ReSTIRGIPass } from '../packages/three/addons/passes/ReSTIRGIPass.mjs';
 import { ATrousDenoisePass } from '../packages/three/addons/passes/ATrousDenoisePass.mjs';
 import { PathTracingPass } from '../packages/three/addons/passes/PathTracingPass.mjs';
 import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
+import { RayTracingSceneTable } from
+  '../packages/three/src/raytracing/RayTracingSceneTable.mjs';
+import { buildPathTracingShader } from
+  '../packages/three/addons/passes/PathTracingShader.mjs';
+import { buildRTShader } from
+  '../packages/three/addons/passes/RTShaderLibrary.mjs';
 
 function device() {
   let handle = 1;
@@ -65,6 +71,49 @@ test('alpha cutout and castShadow derive non-opaque BLAS and TLAS flags', () => 
   manager.dispose();
 });
 
+test('objects cast and receive shadows by default', () => {
+  const gpu = device();
+  const manager = new AccelerationStructureManager(gpu, cache);
+  const scene = new Scene();
+  const mesh = new Mesh(triangle(), new MeshBasicMaterial());
+  const noCaster = new Mesh(triangle(), new MeshBasicMaterial());
+  noCaster.castShadow = false;
+  scene.add(mesh, noCaster);
+  assert.equal(mesh.castShadow, true);
+  assert.equal(mesh.receiveShadow, true);
+  const record = manager.ensure(scene);
+  assert.equal(record.instances[0].mask, 0xff);
+  assert.equal(record.instances[1].mask, 0xfd);
+  manager.dispose();
+});
+
+test('ray query shaders exhaust candidates and path depth is not inverted', () => {
+  const path = buildPathTracingShader();
+  assert.match(path, /nearH[^]*?, 0\.0f, 1\.0f\)/);
+  assert.match(path, /farH[^]*?, 1\.0f, 1\.0f\)/);
+  assert.match(path, /dot\(s\.normal, -direction\) < 0\.0f/);
+  const visibility = buildRTShader('shadow');
+  assert.match(visibility, /RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH/);
+  assert.doesNotMatch(visibility, /RTTraceVisibility[^]*?\n\s*break;/);
+  const trace = visibility.slice(visibility.indexOf('RTHit RTTrace('),
+    visibility.indexOf('float3 RTBasis'));
+  assert.doesNotMatch(trace, /\bbreak;/);
+  const denoise = buildRTShader('denoise');
+  assert.doesNotMatch(denoise, /RTLoad4\(g1\.y/);
+  assert.match(denoise, /sum\+=sampleValue\.rgb\*w/);
+});
+
+test('post passes depend on transparent forward output by default', () => {
+  for (const Pass of [ATrousDenoisePass, PathTracingPass]) {
+    assert.deepEqual(new Pass().dependencies, ['TransparentForwardPass']);
+    const dependencies = ['TransparentForwardPass', 'CustomPass'];
+    const pass = new Pass({ dependencies });
+    dependencies.length = 0;
+    assert.deepEqual(pass.dependencies,
+      ['TransparentForwardPass', 'CustomPass']);
+  }
+});
+
 test('all seven passes expose independent lifecycle and on-demand G-buffer needs', () => {
   const passes = [
     new DXRShadowPass(), new DXRReflectionPass(), new RTAOPass(),
@@ -100,6 +149,39 @@ test('geometry and generated index buffers are bindless', () => {
   manager.ensure(new Scene().add(new Mesh(geometry, new MeshBasicMaterial())));
   assert.equal(managed.buffers[0].bindless, true);
   manager.dispose();
+});
+
+test('scene table records match the 240-byte HLSL layout', () => {
+  const writes = [], buffers = [];
+  const gpu = {
+    createBuffer(desc) { buffers.push(desc); return { handle: 1 }; },
+    writeBuffer(buffer, offset, data) { writes.push(Array.from(data)); return true; },
+    getDescriptorIndex() { return 7; },
+  };
+  const record = {
+    attributes: new Map([['position', { resource: { handle: 1 },
+      offset: 0, stride: 12, attribute: { gpuBuffer: { stride: 12 } } }]]),
+    index: { resource: { handle: 2 }, offset: 0, count: 3 },
+  };
+  const renderer = { cache: {
+    getGeometry: () => record, ensureTexture: () => null,
+    getDescriptorIndex: () => 7,
+  } };
+  const instances = [0, 1].map((instanceId) => {
+    const material = new MeshBasicMaterial();
+    material.color.setRGB(instanceId + 0.25, 0, 0);
+    const object = new Mesh(new BufferGeometry(), material);
+    object.matrixWorld.elements = new Float32Array(
+      [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+    return { instanceId, instanceIndex: -1, object, mask: 0xff, flags: 0,
+      transform: [1,0,0,0, 0,1,0,0, 0,0,1,0] };
+  });
+  const table = new RayTracingSceneTable(gpu, renderer);
+  table.update({ instances });
+  assert.equal(buffers[0].structureStride, 240);
+  assert.equal(writes[0].length, 2 * 60);
+  const floats = new Float32Array(new Uint32Array(writes[0]).buffer);
+  assert.equal(floats[60 + 20], 1.25);
 });
 
 function passHarness(pass) {

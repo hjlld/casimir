@@ -45,23 +45,6 @@ float3 RTReconstruct(float depth, float2 uv) {
       float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, depth, 1.0f));
   return worldPoint.xyz / max(abs(worldPoint.w), 1.0e-6f);
 }
-bool RTTraceVisibility(RaytracingAccelerationStructure tlas,
-    StructuredBuffer<RTSceneRecord> table, float3 origin, float3 direction,
-    float maximum, uint mask) {
-  RayDesc ray = {origin, 0.002f, normalize(direction), maximum};
-  RayQuery<RAY_FLAG_NONE> q;
-  q.TraceRayInline(tlas, RAY_FLAG_NONE, mask, ray);
-  while (q.Proceed()) {
-    if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
-        !RTAcceptHit(table, q.CandidateInstanceID(),
-          q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics())) {
-      continue;
-    }
-    q.CommitNonOpaqueTriangleHit();
-    break;
-  }
-  return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-}
 RTHit RTTrace(RaytracingAccelerationStructure tlas,
     StructuredBuffer<RTSceneRecord> table, float3 origin, float3 direction,
     float maximum, uint mask) {
@@ -71,12 +54,10 @@ RTHit RTTrace(RaytracingAccelerationStructure tlas,
   q.TraceRayInline(tlas, RAY_FLAG_NONE, mask, ray);
   while (q.Proceed()) {
     if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
-        !RTAcceptHit(table, q.CandidateInstanceID(),
+        RTAcceptHit(table, q.CandidateInstanceID(),
           q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics())) {
-      continue;
+      q.CommitNonOpaqueTriangleHit();
     }
-    q.CommitNonOpaqueTriangleHit();
-    break;
   }
   if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
     result.hit = true;
@@ -85,6 +66,11 @@ RTHit RTTrace(RaytracingAccelerationStructure tlas,
         q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics());
   }
   return result;
+}
+bool RTTraceVisibility(RaytracingAccelerationStructure tlas,
+    StructuredBuffer<RTSceneRecord> table, float3 origin, float3 direction,
+    float maximum, uint mask) {
+  return RTTrace(tlas, table, origin, direction, maximum, mask).hit;
 }
 float3 RTBasis(float3 normal) {
   float3 helper = abs(normal.y) < 0.95f ? float3(0.0f, 1.0f, 0.0f) :
@@ -279,7 +265,7 @@ const DENOISE = `
   if(id.x>=g2.z||id.y>=g2.w)return;
   float depth=RTLoadDepth(g0.z,id.xy);
   float3 normal=normalize(RTLoad4(g0.w,id.xy).xyz*2.0f-1.0f);
-  float4 center=RTLoad4(g1.y,id.xy);
+  float4 center=RTLoad4(g1.x,id.xy);
   float lumCenter=dot(center.rgb,float3(0.2126f,0.7152f,0.0722f));
   float3 sum=0.0f; float weight=0.0f; int step=max(1,(int)config.x);
   const float kernel[5]={0.0625f,0.25f,0.375f,0.25f,0.0625f};
@@ -288,13 +274,13 @@ const DENOISE = `
     int2 p=clamp(int2(id.xy)+int2(x,y),0,int2(g2.zw)-1);
     float dn=abs(RTLoadDepth(g0.z,p)-depth);
     float3 nn=normalize(RTLoad4(g0.w,p).xyz*2.0f-1.0f);
-    float4 sampleValue=RTLoad4(g1.y,p);
+    float4 sampleValue=RTLoad4(g1.x,p);
     float lumSample=dot(sampleValue.rgb,float3(0.2126f,0.7152f,0.0722f));
     float spatial=kernel[kx]*kernel[ky];
     float w=spatial*exp(-dn*config.z/max(abs(depth),0.001f))*
         pow(saturate(dot(normal,nn)),config.w)*
         exp(-abs(lumSample-lumCenter)/0.25f);
-    sum+=RTLoad4(g1.y,p).rgb*w;weight+=w;
+    sum+=sampleValue.rgb*w;weight+=w;
   }
   sum/=max(weight,0.0001f);
   RTStore(g1.z,id.xy,float4(sum,1.0f));
@@ -308,8 +294,8 @@ float3 RTSampleBounce(RTSurface s,float3 incoming,float3 random){
 [numthreads(8,8,1)] void Main(uint3 id : SV_DispatchThreadID){
   if(id.x>=g2.z||id.y>=g2.w)return;
   float2 uv=(float2(id.xy)+0.5f)/float2(g2.z,g2.w);
-  float4 p0=mul(invViewProj,float4(uv.x*2.0f-1.0f,1.0f-uv.y*2.0f,1.0f,1.0f));
-  float4 p1=mul(invViewProj,float4(uv.x*2.0f-1.0f,1.0f-uv.y*2.0f,0.0f,1.0f));
+  float4 p0=mul(invViewProj,float4(uv.x*2.0f-1.0f,1.0f-uv.y*2.0f,0.0f,1.0f));
+  float4 p1=mul(invViewProj,float4(uv.x*2.0f-1.0f,1.0f-uv.y*2.0f,1.0f,1.0f));
   float3 origin=p0.xyz/p0.w,direction=normalize(p1.xyz/p1.w-origin);
   RaytracingAccelerationStructure tlas=ResourceDescriptorHeap[g0.x];
   StructuredBuffer<RTSceneRecord> table=ResourceDescriptorHeap[g0.y];

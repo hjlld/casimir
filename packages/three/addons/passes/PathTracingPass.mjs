@@ -9,6 +9,8 @@ export class PathTracingPass extends RTPassBase {
     this.samplesPerFrame = Math.max(1, Math.trunc(options.samplesPerFrame || 1));
     this.takeover = options.takeover !== false;
     this.outputTarget = options.outputTarget || null;
+    this.dependencies = Array.isArray(options.dependencies)
+      ? options.dependencies.slice() : ['TransparentForwardPass'];
   }
   _shaderSource() { return buildPathTracingShader(); }
 

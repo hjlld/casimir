@@ -20,8 +20,8 @@ export class Object3D extends EventDispatcher {
     this.position = new Vector3(); this.rotation = new Euler(); this.quaternion = new Quaternion(); this.scale = new Vector3(1, 1, 1);
     this.matrix = new Matrix4(); this.matrixWorld = new Matrix4(); this.matrixAutoUpdate = true;
     this.matrixWorldAutoUpdate = true; this.matrixWorldNeedsUpdate = false;
-    this.modelViewMatrix = new Matrix4(); this.normalMatrix = new Matrix4(); this.visible = true; this.castShadow = false;
-    this.receiveShadow = false; this.frustumCulled = true; this.renderOrder = 0; this.animations = []; this.userData = {};
+    this.modelViewMatrix = new Matrix4(); this.normalMatrix = new Matrix4(); this.visible = true; this.castShadow = true;
+    this.receiveShadow = true; this.frustumCulled = true; this.renderOrder = 0; this.animations = []; this.userData = {};
     this.layers = new Layers();
     let syncing = false;
     this.rotation._onChange = () => { if (syncing) return; syncing = true; this.quaternion.setFromEuler(this.rotation); syncing = false; };

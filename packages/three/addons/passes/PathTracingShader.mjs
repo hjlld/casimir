@@ -46,9 +46,9 @@ float3 TracePathSample(uint2 pixel, uint2 size, uint sampleSeed) {
   float2 uv = (float2(pixel) + float2(RTUnit(sampleSeed),
       RTUnit(sampleSeed + 17u))) / float2(size);
   float4 nearH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
-      1.0f - uv.y * 2.0f, 1.0f, 1.0f));
-  float4 farH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
       1.0f - uv.y * 2.0f, 0.0f, 1.0f));
+  float4 farH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
+      1.0f - uv.y * 2.0f, 1.0f, 1.0f));
   float3 origin = nearH.xyz / nearH.w;
   float3 direction = normalize(farH.xyz / farH.w - origin);
   RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[g0.x];
@@ -65,7 +65,7 @@ float3 TracePathSample(uint2 pixel, uint2 size, uint sampleSeed) {
     }
     RTSurface s = hit.surface;
     radiance += throughput * s.emission;
-    float3 N = s.normal;
+    float3 N = dot(s.normal, -direction) < 0.0f ? -s.normal : s.normal;
     float3 V = -direction;
     float alpha = max(s.roughness * s.roughness, 0.004f);
     float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), s.baseColor,

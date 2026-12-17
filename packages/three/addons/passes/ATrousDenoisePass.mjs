@@ -18,6 +18,8 @@ export class ATrousDenoisePass extends RTPassBase {
     this._ping = null; this._pong = null;
     this._frameSnapshot = null;
     this.compose = options.compose !== false;
+    this.dependencies = Array.isArray(options.dependencies)
+      ? options.dependencies.slice() : ['TransparentForwardPass'];
     this._auxiliary = null;
   }
 

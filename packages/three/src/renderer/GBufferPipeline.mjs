@@ -11,7 +11,7 @@ ${RT_SURFACE_STRUCT}
 ${RAY_TRACING_COMMON_HLSL}
 [numthreads(8, 8, 1)]
 void GBufferMain(uint3 id : SV_DispatchThreadID) {
-  uint2 size = gParams[0].zw;
+  uint2 size = gParams[1].zw;
   if (id.x >= size.x || id.y >= size.y) return;
   RWTexture2D<float> depthOut = ResourceDescriptorHeap[gParams[0].y];
   RWTexture2D<float4> normalOut = ResourceDescriptorHeap[gParams[0].z];
@@ -57,9 +57,16 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
   ray.Direction = direction;
   ray.TMin = 0.001f;
   ray.TMax = 10000.0f;
-  RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
-  query.TraceRayInline(tlas, RAY_FLAG_FORCE_OPAQUE, 0xFFu, ray);
-  query.Proceed();
+  RayQuery<RAY_FLAG_NONE> query;
+  query.TraceRayInline(tlas, RAY_FLAG_NONE, 0x01u, ray);
+  while (query.Proceed()) {
+    if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+        RTAcceptHit(table, query.CandidateInstanceID(),
+          query.CandidatePrimitiveIndex(),
+          query.CandidateTriangleBarycentrics())) {
+      query.CommitNonOpaqueTriangleHit();
+    }
+  }
   float4 albedo = float4(0.0f, 0.0f, 0.0f, 0.0f);
   float4 normal = float4(0.5f, 0.5f, 1.0f, 0.0f);
   float depth = 0.0f;
