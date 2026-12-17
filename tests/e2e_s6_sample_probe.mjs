@@ -100,21 +100,36 @@ try {
     try {
       await waitFor(() => evaluate(`(() => {
         const s = globalThis.__sampleState;
-        return s?.ready && s.framesExecuted >= 4 && s.device?.getLastError?.().seq === 0;
+        if (!s?.ready || s.framesExecuted < 8 || s.device?.getLastError?.().seq !== 0) return false;
+        const graph = s.renderer.inspectRenderGraph();
+        const executed = graph.passes.filter((pass) => pass.executed);
+        return graph.frame >= 8 && executed.length > 0 &&
+          executed.every((pass) => Number.isFinite(pass.gpuTimeMs) && pass.gpuTimeMs >= 0);
       })()`), Number(process.env.CASIMIR_SAMPLE_TIMEOUT_MS ?? 25000), sample);
       row.state = await evaluate(`(() => {
         const s = globalThis.__sampleState, r = s.renderer;
         return { framesExecuted: s.framesExecuted, errors: s.errors,
-          graph: r.inspectRenderGraph(), adapter: s.device.getAdapterInfo(), lastError: s.device.getLastError() };
+          graph: r.inspectRenderGraph(), adapter: s.device.getAdapterInfo(),
+          lastError: s.device.getLastError(), bindless: s.bindless ?? null,
+          vrs: s.vrs ? { ...s.vrs, texture: s.vrs.texture?.handle ?? null } : null };
       })()`);
       const dump = await callCasimirPipe({ method: 'dump_frame' }, 20000);
       if (!dump.ok) throw new Error(JSON.stringify(dump));
       const file = `${String(dump.prefix).replaceAll('\\\\', '\\')}_out.bmp`;
       await waitFor(() => fs.existsSync(file) && fs.statSync(file).size > 54, 10000, `${sample} dump`);
       row.frame = readBmp(file);
+      const executed = row.state.graph?.passes?.filter((pass) => pass.executed) ?? [];
+      const timingComplete = executed.length > 0 &&
+        executed.every((pass) => Number.isFinite(pass.gpuTimeMs) && pass.gpuTimeMs >= 0);
+      const bindlessOk = !sample.startsWith('01') ||
+        (row.state.bindless?.dispatchesExecuted >= 4 &&
+          row.state.bindless.descriptorIndices.every((value) => value > 0));
+      const vrsOk = !sample.startsWith('09') || row.state.graph?.vrs?.enabled === true;
+      const sampleSpecific = bindlessOk && vrsOk;
       row.pass = row.state.lastError.seq === 0 && row.frame.nanCount === 0 &&
         (row.frame.meanLuminance > 0.01 || row.frame.maxLuminance > 0.08) &&
-        row.state.graph?.passes?.length >= 2 && errors.length === 0 && row.state.errors.length === 0;
+        row.state.graph?.passes?.length >= 2 && timingComplete && sampleSpecific &&
+        errors.length === 0 && row.state.errors.length === 0;
       row.consoleErrors = [...errors];
     } catch (error) {
       row.pass = false; row.error = String(error?.stack ?? error); row.consoleErrors = [...errors];

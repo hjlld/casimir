@@ -123,3 +123,97 @@ export function copyProjection(camera) {
   if (!elements || typeof elements.length !== 'number') return null;
   return Array.from(elements, (value) => Number(value));
 }
+
+export function pumpDevice(device) {
+  try {
+    device?.pumpFrame?.();
+  } catch {
+    // A later poll of framesExecuted/getLastError reports the real failure.
+  }
+}
+
+export function framesExecuted(device) {
+  const value = Number(device?.getAdapterInfo?.()?.framesExecuted);
+  if (!Number.isFinite(value)) {
+    throw new Error('Native adapter info does not expose framesExecuted');
+  }
+  return value;
+}
+
+export async function waitForNativeFrame(device, previous, label,
+  timeoutMs = MAX_WAIT_MS) {
+  const deadline = nowMs() + timeoutMs;
+  await delay(16);
+  while (nowMs() < deadline) {
+    const executed = Number(device?.getAdapterInfo?.()?.framesExecuted);
+    if (Number.isFinite(executed) && executed > previous) return executed;
+    await delay(1);
+  }
+  throw new Error(`${label} did not advance the native GPU frame sequence`);
+}
+
+export function gpuErrorSequence(device) {
+  return Number(device?.getLastError?.()?.seq) || 0;
+}
+
+export function throwOnNewGpuError(device, previousSequence, label) {
+  const error = device?.getLastError?.() ?? {};
+  if (Number(error.seq || 0) > Number(previousSequence || 0)) {
+    throw Object.assign(new Error(`${label}: ${error.message || error.code ||
+      `GPU error sequence ${error.seq}`}`), { fatal: true });
+  }
+  return error;
+}
+
+export async function pollExporter(exporter, check, label, timeoutMs = MAX_WAIT_MS) {
+  const deadline = nowMs() + timeoutMs;
+  let lastError = null;
+  while (nowMs() < deadline) {
+    try {
+      const result = await check();
+      if (result) return result;
+    } catch (error) {
+      if (error?.fatal === true) throw error;
+      lastError = error;
+    }
+    if (typeof exporter._pumpHardwareFrame === 'function') exporter._pumpHardwareFrame();
+    else pumpDevice(exporter._gpu);
+    await delay(1);
+  }
+  throw lastError ?? new Error(`${label} timed out`);
+}
+
+export async function refreshRecorderStats(exporter) {
+  if (exporter._recorder) {
+    const stats = exporter._recorder.getStats?.();
+    if (stats && typeof stats === 'object') {
+      exporter._recorderStats = Object.freeze({ ...stats });
+    }
+  }
+  return exporter._recorderStats;
+}
+
+export function recorderReady(stats) {
+  return !!stats && stats.valid !== false && Boolean(stats.backend) &&
+    stats.backend !== 'unavailable';
+}
+
+export function audioLeasesReady(exporter, stats) {
+  const reported = stats.valid === undefined
+    ? exporter._recorder?.audioTrackCount
+    : stats.audioTrackCount;
+  return Number(reported ?? 0) >= exporter.audioTrackCount;
+}
+
+export function ensureRecordResolution(renderer) {
+  if (!(Number(renderer.renderScale) < 1)) return false;
+  const upscaler = (renderer.renderGraph?.passes ?? []).some((entry) => {
+    const pass = entry.pass ?? entry;
+    return entry.enabled !== false && pass.enabled !== false &&
+      (pass.isUpscalerPass === true ||
+       pass.type === 'DLSS' || pass.type === 'FSR3' || pass.type === 'MetalFX');
+  });
+  if (upscaler) return false;
+  renderer.setRenderScale?.(1);
+  return true;
+}

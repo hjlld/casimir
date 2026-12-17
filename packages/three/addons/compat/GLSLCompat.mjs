@@ -4,6 +4,7 @@ import {
 import { HLSLMaterial } from '../../src/renderer/HLSLMaterial.mjs';
 import { packUniforms, waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
 import { expandGLSLChunks } from './ShaderChunkExpander.mjs';
+import { sha256Hex } from './Sha256.mjs';
 
 const MAX_SOURCE_BYTES = 262144;
 const MAX_LOOP_DEPTH = 32;
@@ -56,12 +57,6 @@ export function normalizeShaderSecurityOptions(value = {}) {
     maxLoopDepth,
     errors: Object.freeze(errors),
   });
-}
-
-async function sha256Hex(bytes) {
-  if (!globalThis.crypto?.subtle) throw new Error('Web Crypto SHA-256 is unavailable');
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function withoutComments(source) {

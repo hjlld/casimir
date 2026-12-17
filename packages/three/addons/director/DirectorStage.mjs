@@ -131,7 +131,13 @@ export class DirectorStage {
     const entity = this._entities.get(String(entityId));
     if (!entity) throw new RangeError(`Unknown entity: ${entityId}`);
     if (entity.body) return { ok: true, reused: true, bodyType: entity.body.motionName };
-    entity.body = this.physicsWorld.addBody(entity.object, description);
+    let geometry = entity.object.isMesh ? entity.object.geometry : null;
+    if (!geometry) entity.object.traverse?.((child) => {
+      if (!geometry && child.isMesh && child.geometry) geometry = child.geometry;
+    });
+    entity.body = this.physicsWorld.addBody(entity.object, {
+      ...description, ...(geometry ? { geometry } : {}),
+    });
     return { ok: true, reused: false, bodyType: entity.body.motionName };
   }
 
@@ -200,9 +206,29 @@ export class DirectorStage {
     this._assertLive();
     if (!this.renderer) throw new Error('DirectorStage.renderOffscreen requires a native renderer');
     const { OfflineExporter } = await import('../exporters/OfflineExporter.mjs');
+    const exportOptions = {
+      ...options,
+      physicsWorld: null,
+      onStep: (frame) => {
+        if (!frame.isWarmup) {
+          this.step(frame.dt ?? 1 / frame.fps, this._time + (frame.dt ?? 1 / frame.fps));
+          this.physicsWorld.syncTransforms?.();
+        }
+      },
+    };
+    if (options.audioTracks == null && options.audioTrack == null) {
+      const audioTracks = this._audio
+        .filter((track) => typeof track.uri === 'string' &&
+          track.uri.startsWith('casimir-asset://'))
+        .map((track) => ({
+          uri: track.uri, startSec: track.startSec,
+          volume: track.volume, loop: track.loop,
+        }));
+      if (audioTracks.length) exportOptions.audioTracks = audioTracks;
+    }
     const exporter = new OfflineExporter(
       this.renderer, this.scene, this.camera,
-      { physicsWorld: this.physicsWorld, onStep: (frame) => this.step(frame.dt ?? 1 / frame.fps), ...options },
+      exportOptions,
     );
     try {
       this._lastExport = await exporter.renderRange(options);
@@ -212,13 +238,29 @@ export class DirectorStage {
     }
   }
 
-  step(deltaSeconds = 1 / 60, timeSec = this._time + deltaSeconds) {
+  step(deltaSeconds = 1 / 60, timeSec = this._time + deltaSeconds, options = {}) {
     this._assertLive();
     const dt = Math.max(0, finite(deltaSeconds, 0));
+    if (options.isWarmup === true) {
+      this._evaluateCurrentPose();
+      return { frame: this._frame, timeSec: this._time, warmup: true };
+    }
     this._time = Math.max(this._time, finite(timeSec, this._time + dt));
     this._frame++;
-    const fixed = Math.trunc(this._time * 60) - Math.trunc((this._time - dt) * 60);
-    for (let index = 0; index < Math.max(1, fixed); index++) this.physicsWorld.step(1 / 60, 1);
+    if (options.stepPhysics !== false) {
+      const fixed = Math.trunc(this._time * 60) - Math.trunc((this._time - dt) * 60);
+      for (let index = 0; index < Math.max(1, fixed); index++) {
+        this.physicsWorld.step(1 / 60, 1);
+      }
+    }
+    this._applyAudioAtCurrentTime();
+    if (this.activeShot?.name === 'orbit' || this.activeShot?.name === 'tracking') {
+      this._setShot({ ...this.activeShot, time: this._time });
+    }
+    return { frame: this._frame, timeSec: this._time };
+  }
+
+  _applyAudioAtCurrentTime() {
     for (const track of this._audio) {
       const entity = this._entities.get(track.entityId);
       if (!entity) continue;
@@ -230,10 +272,13 @@ export class DirectorStage {
         entity.object, track.sampleVisemeWeights(track.envelope, effectiveTime),
       );
     }
+  }
+
+  _evaluateCurrentPose() {
+    this._applyAudioAtCurrentTime();
     if (this.activeShot?.name === 'orbit' || this.activeShot?.name === 'tracking') {
       this._setShot({ ...this.activeShot, time: this._time });
     }
-    return { frame: this._frame, timeSec: this._time };
   }
 
   listEntityRecords() { return Array.from(this._entities.values()); }

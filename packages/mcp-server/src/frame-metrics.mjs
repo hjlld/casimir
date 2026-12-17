@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 
 function finite(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
 
@@ -42,4 +43,44 @@ export function captureInPageExpression() {
     }
     throw new Error('Page does not expose captureFrame() or a dumpFrame-capable device');
   }`;
+}
+
+export function readBmpNumericBuffer(filePath) {
+  const file = fs.readFileSync(filePath);
+  if (file.length < 54 || file.toString('ascii', 0, 2) !== 'BM') {
+    throw new Error('dump_frame returned an invalid BMP header');
+  }
+  const offset = file.readUInt32LE(10);
+  const signedWidth = file.readInt32LE(18);
+  const signedHeight = file.readInt32LE(22);
+  const width = Math.abs(signedWidth);
+  const height = Math.abs(signedHeight);
+  const bitsPerPixel = file.readUInt16LE(28);
+  const compression = file.readUInt32LE(30);
+  if (!width || !height || !(bitsPerPixel === 24 || bitsPerPixel === 32) ||
+      compression !== 0) {
+    throw new Error(`Unsupported BMP encoding: ${width}x${height} ${bitsPerPixel}bpp`);
+  }
+  const bytesPerPixel = bitsPerPixel / 8;
+  const stride = Math.ceil((width * bitsPerPixel) / 32) * 4;
+  if (offset + stride * height > file.length) {
+    throw new Error('BMP pixel data is truncated');
+  }
+  const pixels = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    const sourceRow = offset + (signedHeight > 0 ? height - 1 - y : y) * stride;
+    let target = y * width * 3;
+    for (let x = 0; x < width; x++) {
+      const source = sourceRow + x * bytesPerPixel;
+      pixels[target++] = file[source + 2];
+      pixels[target++] = file[source + 1];
+      pixels[target++] = file[source];
+    }
+  }
+  return {
+    ...analyzeFrame({ width, height, channels: 3, pixels }),
+    filePath,
+    fileSizeBytes: file.length,
+    bitsPerPixel,
+  };
 }

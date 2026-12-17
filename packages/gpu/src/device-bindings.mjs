@@ -294,8 +294,9 @@ export function installDeviceBindings(device, context) {
       const isView =
         typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView(commands);
       if (!isArrayBuffer && !isView) return false;
-      const accepted = !!context.raw.submitBinaryCommands(commands, !!active);
-      if (accepted) device.pumpFrame();
+      const deferred = active === 'defer';
+      const accepted = !!context.raw.submitBinaryCommands(commands, active !== false);
+      if (accepted && !deferred) device.pumpFrame();
       return accepted;
     },
   });

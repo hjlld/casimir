@@ -39,6 +39,7 @@ export class RenderGraph {
     const declaration = normalizePass(input, options.name || `Pass${this._nextPassId + 1}`);
     declaration.id = referenceName(declaration.id ?? declaration.pass?.id ?? declaration.pass?.name ?? declaration.name ?? `pass-${++this._nextPassId}`);
     if (this._passes.some((entry) => entry.id === declaration.id)) throw new Error(`Duplicate RenderGraph pass id: ${declaration.id}`);
+    declaration.name ||= declaration.pass?.name ?? declaration.id;
     declaration.inputs ||= declaration.pass?.inputs || []; declaration.outputs ||= declaration.pass?.outputs || [];
     declaration.dependencies ||= declaration.pass?.dependencies || []; declaration.enabled = declaration.enabled !== false;
     this._passes.splice(index, 0, declaration);
@@ -148,7 +149,8 @@ export class RenderGraph {
       }
       encoder.timestampMarker?.({ passId: index + 1, phase: 'end', name: declaration.name });
       const asyncCompute = !!(pass?.asyncCompute || declaration.asyncCompute);
-      recorded.push({ id: declaration.id, name: declaration.name, kind: pass?.isComputePass ? 'Compute' : declaration.kind || 'Raster', asyncCompute,
+      recorded.push({ id: declaration.id, name: declaration.name, markerPassId: index + 1,
+        kind: pass?.isComputePass ? 'Compute' : declaration.kind || 'Raster', asyncCompute,
         ...(asyncCompute ? { fenceValue: (pass ?? declaration).fenceValue } : {}) });
     }
     this._lastFramePasses = recorded; this._lastTransients = newlyCreated;
@@ -161,19 +163,25 @@ export class RenderGraph {
   }
   inspect() {
     const timingRoot = this._timings;
-    const findTiming = (id, name) => {
-      if (!timingRoot) return null;
-      const queue = [timingRoot]; const seen = new Set();
-      while (queue.length) { const value = queue.shift(); if (!value || typeof value !== 'object' || seen.has(value)) continue; seen.add(value);
-        if (value.id === id || value.name === name || value.passId === id || value.pass === name) return value;
-        for (const child of Object.values(value)) if (child && typeof child === 'object') queue.push(child);
+    const timingEntries = Array.isArray(timingRoot?.passes) ? timingRoot.passes
+      : Array.isArray(timingRoot) ? timingRoot : [];
+    const findTiming = (pass, recordedEntry) => {
+      if (recordedEntry?.markerPassId != null) {
+        const markerTiming = timingEntries.find((entry) =>
+          entry && typeof entry === 'object' && entry.passId === recordedEntry.markerPassId);
+        if (markerTiming) return markerTiming;
       }
-      return null;
+      return timingEntries.find((entry) => {
+        if (!entry || typeof entry !== 'object') return false;
+        return (pass.name && (entry.name === pass.name || entry.pass === pass.name)) ||
+          (pass.id && (entry.id === pass.id || entry.name === pass.id)) || null;
+      }) ?? null;
     };
     const recorded = new Map(this._lastFramePasses.map((entry) => [entry.id, entry]));
     const ordered = this._lastOrderedPasses || [];
     const passes = this._passes.map((p) => {
-      const timing = findTiming(p.id, p.name);
+      const recordedEntry = recorded.get(p.id);
+      const timing = findTiming(p, recordedEntry);
       const executed = recorded.has(p.id);
       const inactive = !p.enabled || p.pass?.enabled === false;
       const skippedReason = inactive
@@ -186,8 +194,9 @@ export class RenderGraph {
       const state = p.pass ?? p;
       const fenceValue = Number.isSafeInteger(state.fenceValue) && state.fenceValue >= 0
         ? state.fenceValue : null;
-      const gpuTimeMs = Number.isFinite(timing?.gpuTimeMs) ? timing.gpuTimeMs
-        : Number.isFinite(timing?.durationMs) ? timing.durationMs : null;
+      const gpuTimeMs = Number.isFinite(timing?.gpuMs) ? timing.gpuMs
+        : Number.isFinite(timing?.gpuTimeMs) ? timing.gpuTimeMs
+          : Number.isFinite(timing?.durationMs) ? timing.durationMs : null;
       return Object.freeze({
         id: p.id, name: p.name, enabled: p.enabled, executed, skippedReason,
         degradedReason,

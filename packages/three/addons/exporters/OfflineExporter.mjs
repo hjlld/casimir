@@ -1,9 +1,12 @@
 import { requestNativeDevice } from '@casimir-gpu/gpu';
 import { OfflineExportUi } from './OfflineExportUi.mjs';
 import {
-  DEFAULT_CODEC, DEFAULT_FPS, DEFAULT_WARMUP_FRAMES, MAX_WAIT_MS,
-  copyProjection, delay, emptyStats, nonNegativeInteger, normalizeAudioTracks,
-  normalizeCodec, normalizeOutputUri, nowMs, positiveInteger, positiveNumber,
+  DEFAULT_CODEC, DEFAULT_FPS, DEFAULT_WARMUP_FRAMES, audioLeasesReady,
+  copyProjection, emptyStats, ensureRecordResolution, framesExecuted,
+  gpuErrorSequence, nonNegativeInteger, normalizeAudioTracks, normalizeCodec,
+  normalizeOutputUri, nowMs, pollExporter, positiveInteger, positiveNumber,
+  pumpDevice, recorderReady, refreshRecorderStats, throwOnNewGpuError,
+  waitForNativeFrame,
 } from './OfflineExportValidation.mjs';
 
 /**
@@ -103,8 +106,9 @@ export class OfflineExporter {
   }
 
   _configureState() {
-    this.renderer.setPixelRatio?.(1);
+    this.renderer.setPixelRatio?.(1, false);
     this.renderer.setSize(this.width, this.height, false);
+    ensureRecordResolution(this.renderer);
     if (this.camera && 'aspect' in this.camera) {
       this.camera.aspect = this.width / this.height;
     }
@@ -114,7 +118,7 @@ export class OfflineExporter {
   _restoreState() {
     const saved = this._savedState;
     if (!saved) return;
-    this.renderer.setPixelRatio?.(saved.pixelRatio);
+    this.renderer.setPixelRatio?.(saved.pixelRatio, false);
     this.renderer.setSize(saved.width, saved.height, false);
     if (typeof this.renderer.setRenderScale === 'function' &&
         Number(this.renderer.renderScale) !== saved.renderScale) {
@@ -152,38 +156,13 @@ export class OfflineExporter {
     this.audioTrackCount = 0;
   }
 
-  _pumpDevice() {
-    try {
-      this._gpu.pumpFrame?.();
-    } catch {
-      // A later poll of framesExecuted/getLastError reports the real failure.
-    }
+  _framesExecuted() { return framesExecuted(this._gpu); }
+  _pumpHardwareFrame() {
+    if (!this._disposed) this.renderer.render(this.scene, this.camera, 0);
   }
-
-  async _waitForNativeFrame(previous, label, timeoutMs = MAX_WAIT_MS) {
-    const deadline = nowMs() + timeoutMs;
-    while (nowMs() < deadline) {
-      this._pumpDevice();
-      const executed = Number(this._gpu.getAdapterInfo?.()?.framesExecuted);
-      if (Number.isFinite(executed) && executed > previous) return executed;
-      await delay(1);
-    }
-    throw new Error(`${label} did not advance the native GPU frame sequence`);
+  _renderExportFrame(deltaSeconds = 0) {
+    return this.renderer.render(this.scene, this.camera, deltaSeconds);
   }
-
-  _framesExecuted() {
-    const value = Number(this._gpu.getAdapterInfo?.()?.framesExecuted);
-    if (!Number.isFinite(value)) {
-      throw new Error('Native adapter info does not expose framesExecuted');
-    }
-    return value;
-  }
-
-  _physicsStep() {
-    this.physicsWorld?.step(1 / this.fps);
-    this.physicsWorld?.syncTransforms?.();
-  }
-
   async start() {
     this._assertLive();
     if (this._started) return this;
@@ -201,25 +180,44 @@ export class OfflineExporter {
       if (!target?.handle) {
         throw new Error('Renderer getRecordTarget() did not return a GPU texture');
       }
+      const errorBeforeCreate = gpuErrorSequence(this._gpu);
       this._recorder = this._gpu.createHardwareRecorder({
         width: this.width, height: this.height, fps: this.fps,
         codec: this.codec, hdr10Bit: this.codec === 'hevc-10bit',
         bitrateMbps: this.bitrateMbps, outputUri: this.outputPath,
       });
       if (!this._recorder?.handle) {
+        throwOnNewGpuError(this._gpu, errorBeforeCreate, 'Hardware recorder creation');
         throw new Error('Hardware recorder creation failed: ' +
           (this._gpu.getLastError?.()?.message || 'no recorder handle'));
       }
-      for (const track of this.audioTracks) {
-        if (!this._gpu.addRecorderAudioTrack(this._recorder, track)) {
-          throw new Error('Hardware recorder rejected an audio track: ' +
-            (this._gpu.getLastError?.()?.message || track.assetUri));
+      await pollExporter(this, () => {
+        throwOnNewGpuError(this._gpu, errorBeforeCreate,
+          'Hardware recorder initialization');
+        const stats = this._recorder?.getStats?.() ?? this._recorderStats;
+        this._recorderStats = Object.freeze({ ...stats });
+        return recorderReady(stats);
+      }, 'Hardware recorder initialization');
+      if (this.audioTracks.length) {
+        const errorBeforeAudio = gpuErrorSequence(this._gpu);
+        for (const track of this.audioTracks) {
+          if (!this._gpu.addRecorderAudioTrack(this._recorder, track)) {
+            throwOnNewGpuError(this._gpu, errorBeforeAudio, 'Audio track lease');
+            throw new Error('Hardware recorder rejected an audio track: ' +
+              (this._gpu.getLastError?.()?.message || track.assetUri));
+          }
+          this.audioTrackCount++;
         }
-        this.audioTrackCount++;
+        await pollExporter(this, () => {
+          throwOnNewGpuError(this._gpu, errorBeforeAudio, 'Audio track lease');
+          const stats = this._recorder?.getStats?.() ?? this._recorderStats;
+          this._recorderStats = Object.freeze({ ...stats });
+          return audioLeasesReady(this, stats);
+        }, 'Hardware recorder audio registration');
       }
       const primeFrames = this._framesExecuted();
-      this.renderer.render(this.scene, this.camera, 0);
-      await this._waitForNativeFrame(primeFrames, 'Export priming frame');
+      this._renderExportFrame(0);
+      await waitForNativeFrame(this._gpu, primeFrames, 'Export priming frame');
       this.frameIndex = -this.warmupFrames;
       this.timeSec = 0;
       for (let warmup = 0; warmup < this.warmupFrames; warmup++) {
@@ -228,8 +226,8 @@ export class OfflineExporter {
         const previous = this._framesExecuted();
         this.onStep?.({ frameIndex: this.frameIndex, timeSec: 0,
           dt: 1 / this.fps, isWarmup: true });
-        this.renderer.render(this.scene, this.camera, 0);
-        await this._waitForNativeFrame(previous, `Warmup frame ${warmup}`);
+        this._renderExportFrame(0);
+        await waitForNativeFrame(this._gpu, previous, `Warmup frame ${warmup}`);
         this.frameIndex++;
         if (this._cancelled) return this;
       }
@@ -260,8 +258,9 @@ export class OfflineExporter {
     this.onStep?.({ frameIndex: this.frameIndex, timeSec: this.timeSec,
       dt: fixedDt, isWarmup: false });
     this.renderer.setSimulationTime?.(this.timeSec);
-    this._physicsStep();
-    this.renderer.render(this.scene, this.camera, fixedDt);
+    this.physicsWorld?.step(fixedDt);
+    this.physicsWorld?.syncTransforms?.();
+    this._renderExportFrame(fixedDt);
     const target = this.renderer.getRecordTarget?.();
     if (!target?.handle) throw new Error('Renderer record target is unavailable');
     if (!this._gpu.recordTexture(this._recorder, target, this.frameIndex)) {
@@ -277,45 +276,53 @@ export class OfflineExporter {
     return step;
   }
 
-  async _refreshStats() {
-    if (this._recorder) {
-      this._recorderStats = Object.freeze({
-        ...this._recorder.getStats?.(),
-      });
-    }
-    return this._recorderStats;
-  }
-
   async _completeFinish() {
     let failure = null;
     try {
       this._assertLive();
       if (this._cancelled) throw new Error('OfflineExporter was cancelled');
       if (!this._recorder) throw new Error('No active hardware recorder');
+      const errorBeforeDrain = gpuErrorSequence(this._gpu);
+      if (this.recordedFrames > 0) {
+        const beforeDrainFrame = this._framesExecuted();
+        this._renderExportFrame(0);
+        await waitForNativeFrame(this._gpu, beforeDrainFrame, 'Recorder frame drain');
+        throwOnNewGpuError(this._gpu, errorBeforeDrain, 'Recorder frame drain');
+      }
+      let stats = await refreshRecorderStats(this);
+      if (Number(stats.encodedFrames || 0) < this.recordedFrames) {
+        await pollExporter(this, async () => {
+          throwOnNewGpuError(this._gpu, errorBeforeDrain, 'Recorder frame drain');
+          stats = await refreshRecorderStats(this);
+          return Number(stats.encodedFrames || 0) >= this.recordedFrames;
+        }, 'Recorder frame drain');
+      }
+      const beforeFinishFrame = this._framesExecuted();
+      const errorBeforeFinish = gpuErrorSequence(this._gpu);
       if (!this._gpu.finishHardwareRecorder(this._recorder)) {
+        throwOnNewGpuError(this._gpu, errorBeforeFinish, 'Hardware recorder finalize');
         throw new Error('Hardware recorder finish request was rejected');
       }
-      const deadline = nowMs() + MAX_WAIT_MS;
-      while (nowMs() < deadline) {
-        this._pumpDevice();
-        await this._refreshStats();
-        const stats = this._recorderStats;
-        if (stats.backend !== 'unavailable' &&
-            stats.encodedFrames >= this.recordedFrames &&
-            stats.zeroCopyInput === true) break;
-        await delay(8);
-      }
-      const stats = this._recorderStats;
+      this._renderExportFrame(0);
+      await waitForNativeFrame(this._gpu, beforeFinishFrame, 'Recorder finalize frame');
+      throwOnNewGpuError(this._gpu, errorBeforeFinish, 'Hardware recorder finalize');
+      stats = await refreshRecorderStats(this);
       const gpuError = this._gpu.getLastError?.() ?? { seq: 0 };
-      if (stats.encodedFrames < this.recordedFrames ||
-          stats.backend === 'unavailable') {
+      if (Number(stats.encodedFrames || 0) < this.recordedFrames ||
+          !recorderReady(stats)) {
         throw new Error(`Hardware recorder did not encode every frame (${
           stats.encodedFrames}/${this.recordedFrames})`);
       }
       if (stats.zeroCopyInput !== true) {
         throw new Error('Hardware recorder did not confirm zero-copy input');
       }
-      if (gpuError.seq !== 0) {
+      if (stats.cpuPixelReadback !== false) {
+        throw new Error('Hardware recorder did not confirm zero-copy pixel input');
+      }
+      if (stats.droppedFrames !== 0) {
+        throw new Error(`Hardware recorder dropped ${stats.droppedFrames} frames`);
+      }
+      if (Number(gpuError.seq || 0) > errorBeforeFinish) {
         throw new Error('GPU error during export: ' + gpuError.message);
       }
       return { ...stats, gpuError };
@@ -363,7 +370,7 @@ export class OfflineExporter {
         if (this._cancelled) return this._result(totalFrames, 0);
         const previous = this._framesExecuted();
         const step = this.stepFrame();
-        await this._waitForNativeFrame(previous,
+        await waitForNativeFrame(this._gpu, previous,
           `Offline frame ${step.frameIndex}`);
         this.elapsedWallMs = Math.max(0, nowMs() - this._rangeStart);
         this._ui.update({ message: `Rendering ${completed + 1} / ${totalFrames}`,

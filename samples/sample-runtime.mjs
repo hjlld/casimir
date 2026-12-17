@@ -46,6 +46,7 @@ export async function startSample(options = {}) {
     if (!state.running) return;
     try {
       options.update?.({ renderer, scene, camera, device: renderer.device, state, time });
+      state.update?.({ renderer, scene, camera, device: renderer.device, state, time });
       renderer.render(scene, camera, 1 / 60);
       state.framesExecuted = renderer.info.render.frame;
     } catch (error) {

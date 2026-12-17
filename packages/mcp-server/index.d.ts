@@ -15,9 +15,15 @@ export declare class CdpClient {
 export declare function getCdpClient(options?: McpOptions): CdpClient;
 export declare function setCdpClient(client: CdpClient | null): void;
 export declare const TOOLS: readonly McpTool[];
+export declare const DIRECTOR_TOOL_NAMES: readonly string[];
 export declare function analyzeFrame(input: { width: number; height: number; channels?: number; pixels: ArrayLike<number> }): Record<string, unknown>;
+export declare function readBmpNumericBuffer(filePath: string): Record<string, unknown>;
+export declare function callCasimirPipe(payload: Record<string, unknown>, timeoutMs?: number, pipePath?: string): Promise<Record<string, unknown>>;
+export declare const DEFAULT_PIPE_PATH: string;
+export declare function captureNumericFrame(client: CdpClient, args?: Record<string, unknown>, dependencies?: Record<string, unknown>): Promise<Record<string, unknown>>;
 export declare function invokeDirectorTool(name: string, args?: Record<string, unknown>, client?: CdpClient): Promise<McpToolResult>;
 export declare function directorToolNames(): string[];
+export declare function normalizeDirectorToolName(name: string): string;
 export declare function executeTool(name: string, args?: Record<string, unknown>, options?: ToolExecutionOptions): Promise<McpToolResult>;
 export declare function handleJsonRpcMessage(message: Record<string, unknown>, options?: ToolExecutionOptions): Promise<Record<string, unknown> | null>;
 export declare function startStdioServer(options?: ToolExecutionOptions): void;

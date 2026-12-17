@@ -98,7 +98,10 @@ export function inspectRenderGraph(renderer) {
   const vendorInfo = adapter.vendor || {};
   const physical = Array.isArray(renderer._physicalSize)
     ? renderer._physicalSize : [renderer.viewport?.width || 0, renderer.viewport?.height || 0];
-  const shadingRate = renderer._shadingRate || null;
+  const passScopedEntry = renderer._shadingRate ? null :
+    (renderer.renderGraph?.passes || []).find((entry) =>
+      entry.enabled !== false && entry.pass?.enabled !== false && entry.vrs);
+  const shadingRate = renderer._shadingRate || passScopedEntry?.vrs || null;
   const snapshot = {
     schemaVersion: '2.0.0',
     frame: numberOr(renderer.renderGraph?.frame),
@@ -114,6 +117,7 @@ export function inspectRenderGraph(renderer) {
       baseRate: shadingRate?.baseRate == null ? null : String(shadingRate.baseRate),
       combiner: shadingRate?.combiner == null ? null : String(shadingRate.combiner),
       tileSize: numberOr(adapter?.limits?.shadingRateImageTileSize),
+      passScoped: !renderer._shadingRate && Boolean(passScopedEntry),
     },
     descriptors: descriptorSnapshot(renderer, adapter),
     memory: jsonSnapshot(safeCall(device, 'getMemoryStats', {}) || {}),

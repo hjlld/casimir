@@ -1,5 +1,6 @@
 import { getCdpClient } from './cdp-client.mjs';
-import { analyzeFrame } from './frame-metrics.mjs';
+import { captureNumericFrame } from './numeric-capture.mjs';
+import { DIRECTOR_TOOL_NAMES } from './tool-schemas.mjs';
 
 function response(value, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], isError };
@@ -27,37 +28,49 @@ function argumentsFor(method, args) {
 }
 
 export function directorToolNames() {
-  return ['list_assets', 'query_anchors', 'spawn_entity', 'attach_jolt_body',
-    'set_anim_pose', 'set_look_at', 'add_audio_lipsync', 'set_camera_shot',
-    'capture_preview', 'render_offscreen', 'get_telemetry'];
+  return [...DIRECTOR_TOOL_NAMES];
 }
 
+export function normalizeDirectorToolName(name) {
+  const value = String(name || '');
+  return value.startsWith('casimir_director_')
+    ? value.slice('casimir_director_'.length) : value;
+}
+
+const DIRECTOR_METHODS = Object.freeze({
+  list_assets: 'listAssets', query_anchors: 'queryAnchors',
+  spawn_entity: 'spawnEntity', attach_jolt_body: 'attachJoltBody',
+  set_anim_pose: 'setAnimPose', set_look_at: 'setLookAt',
+  add_audio_lipsync: 'addAudioLipsync', set_camera_shot: 'setCameraShot',
+  render_offscreen: 'renderOffscreen', get_telemetry: 'getTelemetry',
+});
+
 export async function invokeDirectorTool(name, args = {}, client = getCdpClient()) {
-  if (!directorToolNames().includes(name)) throw new Error(`Unknown Director tool: ${name}`);
-  if (name === 'capture_preview') {
-    const raw = await client.evaluate(`async () => {
-      const stage = globalThis.__casimirDirectorStage;
-      if (!stage) throw new Error('DirectorStage global is unavailable');
-      if (typeof stage.capturePreview === 'function') return stage.capturePreview();
-      if (stage.renderer?.device?.dumpFrame) {
-        const frame = stage.renderer.device.dumpFrame();
-        return { width: frame.width, height: frame.height, channels: frame.channels || 4,
-          pixels: Array.from(frame.pixels) };
-      }
-      throw new Error('DirectorStage has no numeric preview capture');
-    }`, []);
-    const metrics = analyzeFrame(raw);
-    return response({ ok: metrics.nanCount === 0 && metrics.digest, ...metrics });
+  const method = normalizeDirectorToolName(name);
+  if (!DIRECTOR_TOOL_NAMES.includes(method)) throw new Error(`Unknown Director tool: ${name}`);
+  if (method === 'capture_preview') {
+    const available = await client.evaluate(
+      '() => Boolean(globalThis.__casimirDirectorStage)',
+    );
+    if (!available) throw new Error('DirectorStage global is unavailable');
+    const capture = await captureNumericFrame(client, args);
+    return response(capture, capture.ok === false);
   }
-  const callArgs = argumentsFor(name, args);
+  const callArgs = argumentsFor(method, args);
+  const apiMethod = DIRECTOR_METHODS[method];
   const value = await client.evaluate(`async (method, values) => {
     const stage = globalThis.__casimirDirectorStage;
     if (!stage) throw new Error('DirectorStage global is unavailable');
     if (typeof stage[method] !== 'function') throw new Error('DirectorStage is missing ' + method);
     const output = await stage[method](...values);
     return { ok: true, result: JSON.parse(JSON.stringify(output ?? null)) };
-  }`, [name, callArgs]);
+  }`, [apiMethod, callArgs]);
   return response(value, value?.ok === false);
 }
 
-export function isDirectorTool(name) { return name.startsWith('casimir_director_'); }
+export function isDirectorTool(name) {
+  const value = String(name || '');
+  return DIRECTOR_TOOL_NAMES.includes(value) ||
+    (value.startsWith('casimir_director_') &&
+      DIRECTOR_TOOL_NAMES.includes(normalizeDirectorToolName(value)));
+}

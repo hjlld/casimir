@@ -3,6 +3,10 @@ export {
   startStdioServer,
 } from './src/server.mjs';
 export { CdpClient, getCdpClient, setCdpClient } from './src/cdp-client.mjs';
-export { TOOLS } from './src/tool-schemas.mjs';
-export { analyzeFrame } from './src/frame-metrics.mjs';
-export { invokeDirectorTool, directorToolNames } from './src/director-tools.mjs';
+export { TOOLS, DIRECTOR_TOOL_NAMES } from './src/tool-schemas.mjs';
+export { analyzeFrame, readBmpNumericBuffer } from './src/frame-metrics.mjs';
+export { callCasimirPipe, DEFAULT_PIPE_PATH } from './src/pipe-client.mjs';
+export { captureNumericFrame } from './src/numeric-capture.mjs';
+export {
+  invokeDirectorTool, directorToolNames, normalizeDirectorToolName,
+} from './src/director-tools.mjs';

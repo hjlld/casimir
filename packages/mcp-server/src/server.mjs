@@ -20,7 +20,7 @@ export async function executeTool(name, args = {}, options = {}) {
     return textResult(value);
   }
   if (isDirectorTool(name)) {
-    return invokeDirectorTool(name.slice('casimir_director_'.length), args, options.client ?? getCdpClient(options.cdp));
+    return invokeDirectorTool(name, args, options.client ?? getCdpClient(options.cdp));
   }
   const handler = SCENE_TOOL_HANDLERS[name];
   if (!handler) throw Object.assign(new Error(`Unknown tool: ${name}`), { code: -32601 });

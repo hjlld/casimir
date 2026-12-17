@@ -53,16 +53,22 @@ export class NativeRenderer {
     this.renderGraph = new RenderGraph(this.device, { name: 'NativeRenderer' });
     this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null;
     this._displayTarget = null; this._depthTarget = null; this._lightsBuffer = null;
+    this._lastPresentedTarget = null;
     this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
     this.renderGraph.addPass({ id: 'OpaqueForwardPass', name: 'OpaqueForwardPass', callback: (encoder, context) => this._forwardPass(encoder, 'opaque', context) });
     this.renderGraph.addPass({ id: 'TransparentForwardPass', name: 'TransparentForwardPass', dependencies: ['OpaqueForwardPass'], callback: (encoder, context) => this._forwardPass(encoder, 'transparent', context) });
     this.renderGraph.addPass({ id: 'CompositePass', name: 'CompositePass', dependencies: ['TransparentForwardPass'], callback: (encoder) => {
       const source = this._renderState?.colorTarget || this._frameTarget;
+      this._lastPresentedTarget = source || null;
       if (source) encoder.compositeToCanvas({ source, mode: this.compositeMode, opacity: 1 });
     } });
     this.setSize(this.width, this.height, false);
   }
-  setPixelRatio(pixelRatio) { this.pixelRatio = Math.max(Number(pixelRatio) || 1, 0.01); this.setSize(this.width, this.height, false); return this; }
+  setPixelRatio(pixelRatio, resize = true) {
+    this.pixelRatio = Math.max(Number(pixelRatio) || 1, 0.01);
+    if (resize) this.setSize(this.width, this.height, false);
+    return this;
+  }
   setSize(width, height, updateStyle = true) {
     this.width = Math.max(1, Math.floor(Number(width) || 1)); this.height = Math.max(1, Math.floor(Number(height) || 1));
     const physicalWidth = Math.max(1, Math.floor(this.width * this.pixelRatio)), physicalHeight = Math.max(1, Math.floor(this.height * this.pixelRatio));
@@ -80,6 +86,7 @@ export class NativeRenderer {
     const width = Math.max(1, Math.round(displayWidth * this.renderScale));
     const height = Math.max(1, Math.round(displayHeight * this.renderScale));
     this.renderWidth = width; this.renderHeight = height;
+    this._lastPresentedTarget = null;
     for (const resource of [this._frameTarget, this._displayTarget, this._depthTarget]) {
       if (resource?.handle) this.device.destroy(resource);
     }
@@ -118,7 +125,10 @@ export class NativeRenderer {
     return this;
   }
   clearShadingRate() { this._shadingRate = null; return this; }
-  getRecordTarget() { return this._displayTarget ?? this._frameTarget; }
+  getRecordTarget() {
+    return this._lastPresentedTarget ??
+      (this.renderScale < 1 ? this._displayTarget : this._frameTarget);
+  }
   inspectRenderGraph() { return buildRenderGraphInspection(this); }
   _needsGBuffer() {
     return this.gBufferEnabled || this.renderGraph.passes.some((entry) =>
@@ -171,7 +181,7 @@ export class NativeRenderer {
       }
     }); return [...new Set(materials)];
   }
-  render(scene, camera, deltaSeconds = 1 / 60) {
+  render(scene, camera, deltaSeconds = 1 / 60, options = {}) {
     if (this._disposed) throw new Error('NativeRenderer is disposed');
     if (!this.isNative) return false;
     if (!this._ready) throw new Error('NativeRenderer is not ready; await renderer.ready(scene) before rendering');
@@ -221,7 +231,9 @@ export class NativeRenderer {
     };
     this._currentFrame = null;
     this._renderState = null;
-    if (!encoder.submit(true)) throw new Error('NativeRenderer command submission failed');
+    if (!encoder.submit(options.deferPump === true ? 'defer' : true)) {
+      throw new Error('NativeRenderer command submission failed');
+    }
     this.info.render.frame++; Object.assign(this.info.memory, this.cache.info, { geometries: this.cache.info.geometries, textures: this.cache.info.textures });
     return true;
   }
@@ -415,6 +427,7 @@ export class NativeRenderer {
     if (this._frameTarget) this.device.destroy(this._frameTarget); this._frameTarget = null;
     if (this._displayTarget) this.device.destroy(this._displayTarget); this._displayTarget = null;
     if (this._depthTarget) this.device.destroy(this._depthTarget); this._depthTarget = null;
+    this._lastPresentedTarget = null;
     if (this._lightsBuffer) this.device.destroy(this._lightsBuffer); this._lightsBuffer = null;
   }
 }

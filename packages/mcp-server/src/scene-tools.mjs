@@ -1,5 +1,5 @@
 import { getCdpClient } from './cdp-client.mjs';
-import { analyzeFrame, captureInPageExpression } from './frame-metrics.mjs';
+import { captureNumericFrame } from './numeric-capture.mjs';
 
 function result(value, isError = false) {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }], isError };
@@ -16,10 +16,7 @@ export async function openScene(args, client = getCdpClient()) {
 }
 
 export async function captureFrame(args = {}, client = getCdpClient()) {
-  const expression = captureInPageExpression();
-  const raw = await client.evaluate(expression, [args]);
-  const metrics = analyzeFrame(raw);
-  return result({ ...metrics, file: raw.file ?? null, metadata: raw.metadata ?? null });
+  return result(await captureNumericFrame(client, args));
 }
 
 export async function getDiagnostics(args = {}, client = getCdpClient()) {

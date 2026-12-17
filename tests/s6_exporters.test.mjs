@@ -28,23 +28,54 @@ function makeWav(durationSec = 0.2, sampleRate = 8000) {
   return bytes;
 }
 
-function makeHarness({ rejectRecord = false } = {}) {
+function makeHarness({ rejectRecord = false, rejectLease = false } = {}) {
   const events = [];
   let framesExecuted = 0;
   const stats = {
-    backend: 'nvenc', zeroCopyInput: true, cpuPixelReadback: false,
+    valid: false, backend: '', zeroCopyInput: true, cpuPixelReadback: false,
     encodedFrames: 0, droppedFrames: 0, audioTrackCount: 0,
     avgEncodeMs: 0.5, codec: 'h264', hdr10Bit: false,
   };
   let recorder = null;
+  let recorderPolls = 0;
+  let pendingAudio = 0;
+  let pendingFrames = 0;
+  let pendingFinalize = false;
+  let gpuError = { seq: 0, code: 'OK', message: '' };
   const gpu = {
-    isNative: true, pumpFrame() { framesExecuted++; },
+    isNative: true,
+    pumpFrame() {
+      framesExecuted++;
+      events.push(['pump', framesExecuted]);
+      if (!recorder) return;
+      if (stats.valid === false && ++recorderPolls >= 2) {
+        stats.valid = true;
+        stats.backend = rejectLease ? '' : 'nvenc';
+      }
+      if (pendingAudio) {
+        stats.audioTrackCount += pendingAudio;
+        recorder.audioTrackCount = stats.audioTrackCount;
+        pendingAudio = 0;
+      }
+      if (pendingFrames) {
+        stats.encodedFrames += pendingFrames;
+        pendingFrames = 0;
+      }
+      if (pendingFinalize) {
+        pendingFinalize = false;
+        recorder.finalized = true;
+        events.push(['finalized', stats.encodedFrames]);
+      }
+    },
     getAdapterInfo: () => ({ framesExecuted }),
-    getLastError: () => ({ seq: 0, code: 'OK', message: '' }),
+    getLastError: () => ({ ...gpuError }),
     createHardwareRecorder(desc) {
       events.push(['create', desc]);
+      if (rejectLease) {
+        gpuError = { seq: 1, code: 'E_MOUNT', message: 'mount write unauthorized' };
+      }
       recorder = {
-        handle: 7, desc, destroyed: false,
+        handle: 7, desc, destroyed: false, audioTrackCount: 0,
         getStats: () => ({ ...stats }),
         destroy() { this.destroyed = true; },
       };
@@ -52,7 +83,7 @@ function makeHarness({ rejectRecord = false } = {}) {
     },
     addRecorderAudioTrack(target, desc) {
       events.push(['audio', target.handle, desc]);
-      stats.audioTrackCount++;
+      pendingAudio++;
       return true;
     },
     recordTexture(target, texture, index) {
@@ -60,12 +91,14 @@ function makeHarness({ rejectRecord = false } = {}) {
       if (rejectRecord) {
         recorder.rejected = true;
         stats.interfaceRejected = 1;
+      } else {
+        pendingFrames++;
       }
       return !rejectRecord;
     },
     finishHardwareRecorder(target) {
       events.push(['finish', target.handle]);
-      stats.encodedFrames = target.desc ? 12 : 0;
+      pendingFinalize = true;
       return true;
     },
   };
@@ -97,11 +130,14 @@ function makeHarness({ rejectRecord = false } = {}) {
     setRenderScale(scale) { this.renderScale = scale; },
     getRecordTarget() { return { handle: 99, width: this.physicalSize?.[0] }; },
     async ready() { return true; },
-    render() { framesExecuted++; events.push(['render', this.width, this.height]); },
+    render() {
+      gpu.pumpFrame();
+      events.push(['render', this.width, this.height]);
+    },
   };
   const scene = {};
   return { gpu, renderer, camera, scene, events, originalProjection,
-    getRecorder: () => recorder, stats };
+    getRecorder: () => recorder, stats, getFramesExecuted: () => framesExecuted };
 }
 
 test('WAV viseme envelope is deterministic and peaks during speech', () => {
@@ -132,11 +168,22 @@ test('OfflineExporter records zero-copy frames and restores camera/renderer', as
   assert.equal(h.camera.aspect, 16 / 9);
   assert.equal(h.renderer.width, 640);
   assert.equal(h.renderer.pixelRatio, 1);
+  assert.equal(h.renderer.renderScale, 1);
   const result = await exporter.renderRange({ frames: 3 });
   assert.equal(result.recordedFrames, 3);
   assert.equal(result.zeroCopyInput, true);
   assert.equal(result.cpuPixelReadback, false);
   assert.equal(result.audioTrackCount, 1);
+  assert.equal(h.getRecorder().finalized, true);
+  const audioEvent = h.events.findIndex((event) => event[0] === 'audio');
+  const renderAfterAudio = h.events.findIndex((event, index) =>
+    index > audioEvent && event[0] === 'render');
+  assert.ok(h.events.slice(audioEvent + 1, renderAfterAudio).some((event) =>
+    event[0] === 'pump'), 'audio registration must be pumped before rendering');
+  const finishEvent = h.events.findIndex((event) => event[0] === 'finish');
+  const finalizedEvent = h.events.findIndex((event) => event[0] === 'finalized');
+  assert.ok(h.events.slice(finishEvent + 1, finalizedEvent).some((event) =>
+    event[0] === 'pump'), 'finish requires a non-recorded finalize frame');
   assert.equal(h.getRecorder().destroyed, false);
   assert.equal(h.camera.aspect, 4 / 3);
   assert.deepEqual(h.camera.projectionMatrix.elements, h.originalProjection);
@@ -148,6 +195,23 @@ test('OfflineExporter records zero-copy frames and restores camera/renderer', as
     [['record', 7, 99, 0], ['record', 7, 99, 1], ['record', 7, 99, 2]]);
   await exporter.dispose();
   assert.equal(h.getRecorder().destroyed, true);
+});
+
+test('OfflineExporter fails an unauthorized recorder lease without waiting', async () => {
+  const h = makeHarness({ rejectLease: true });
+  const exporter = new OfflineExporter(h.renderer, h.scene, h.camera, {
+    width: 640, height: 360, fps: 24, codec: 'h264', warmupFrames: 0,
+    outputPath: 'casimir-asset://s6/unauthorized.mp4', gpu: h.gpu,
+    showProgressOverlay: false, pausePageRaf: false,
+  });
+  const started = Date.now();
+  await assert.rejects(exporter.start(), /mount write unauthorized/);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(h.events.some((event) => event[0] === 'render'), false);
+  assert.equal(h.camera.aspect, 4 / 3);
+  assert.equal(h.renderer.width, 800);
+  assert.equal(h.renderer.height, 600);
+  assert.equal(h.renderer.renderScale, 0.75);
 });
 
 test('OfflineExporter unwinds renderer/camera state after record failure', async () => {
