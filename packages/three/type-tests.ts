@@ -6,6 +6,13 @@ import {
 import DirectAssetLoader from '@casimir-gpu/three/addons/loaders/DirectAssetLoader';
 import GLTFLoader from '@casimir-gpu/three/addons/loaders/GLTFLoader';
 import KTX2Loader from '@casimir-gpu/three/addons/loaders/KTX2Loader';
+import { DXRShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass';
+import { DXRReflectionPass } from '@casimir-gpu/three/addons/passes/DXRReflectionPass';
+import { RTAOPass } from '@casimir-gpu/three/addons/passes/RTAOPass';
+import { ReSTIRDIPass } from '@casimir-gpu/three/addons/passes/ReSTIRDIPass';
+import { ReSTIRGIPass } from '@casimir-gpu/three/addons/passes/ReSTIRGIPass';
+import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass';
+import { PathTracingPass } from '@casimir-gpu/three/addons/passes/PathTracingPass';
 
 const scene = new Scene();
 const group = new Group();
@@ -38,3 +45,11 @@ const directLoader = new DirectAssetLoader(renderer.device);
 const ktx2Loader = new KTX2Loader(renderer.device);
 const gltfLoader = new GLTFLoader({ device: renderer.device, ktx2Loader, useMeshlets: true });
 void [directLoader, gltfLoader, ktx2Loader];
+const shadowPass = new DXRShadowPass({ mode: 'rtpso', lightRadius: 0.02 });
+const passes = [
+  shadowPass, new DXRReflectionPass(), new RTAOPass(),
+  new ReSTIRDIPass(), new ReSTIRGIPass(),
+  new ATrousDenoisePass({ shadowPass }), new PathTracingPass(),
+];
+for (const pass of passes) graph.addPass(pass);
+void renderer.setJitter(0.25, -0.25).clearJitter();

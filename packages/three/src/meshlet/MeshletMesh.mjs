@@ -86,7 +86,7 @@ export class MeshletMesh extends Object3D {
       baseColor: [...base, this.material.opacity ?? 1],
       materialParams: [this.material.roughness ?? 1, this.material.metalness ?? 0,
         this.material.isMeshBasicMaterial ? 1 : 0, 0],
-      emissive: [...emissive, 1],
+      emissive: [...emissive, this.material.alphaTest ?? 0],
       ambient: [...ambientColor(frame.scene), 1],
       vertexDataIndex: srv.vertexData ?? srv.vertices ?? 0,
       meshletDataIndex: srv.meshlets ?? srv.meshletData ?? 0,

@@ -102,10 +102,28 @@ export interface TextureWriteDescriptor {
 export interface ShaderModuleDescriptor {
   source?: string | ArrayBuffer | ArrayBufferView; code?: string | ArrayBuffer | ArrayBufferView;
   dxil?: ArrayBuffer | ArrayBufferView; isDxil?: boolean;
-  entryPoint: string; target: string; stage?: 'vertex' | 'fragment' | 'compute' | number;
+  entryPoint: string; target: string; stage?: 'vertex' | 'fragment' | 'compute' | 'anyhit' | number;
   compileFlags?: number; hlslVersion?: 2018 | 2021; optimizationLevel?: 0 | 1 | 2 | 3;
   sourceLanguage?: number; targetLanguage?: number; securityFlags?: number;
   maxSourceBytes?: number; maxLoopDepth?: number;
+}
+export interface RayTracingPipelineDescriptor {
+  rayGenShader: ResourceRef<ShaderResource>;
+  missShader: ResourceRef<ShaderResource>;
+  closestHitShader: ResourceRef<ShaderResource>;
+  anyHitShader?: ResourceRef<ShaderResource>;
+  rayGenExport?: string; missExport?: string; closestHitExport?: string;
+  anyHitExport?: string; hitGroupName?: string;
+  maxPayloadBytes?: number; maxAttributeBytes?: number;
+  maxTraceRecursionDepth?: number;
+}
+export interface BlasDescriptor {
+  vertexBuffer: ResourceRef<BufferResource>;
+  vertexCount: number; vertexStride?: number; vertexByteOffset?: number;
+  indexBuffer?: ResourceRef<BufferResource>;
+  indexByteOffset?: number; indexCount?: number;
+  flags?: number; allowUpdate?: boolean;
+  opaque?: boolean; geometryFlags?: number;
 }
 export interface ShaderDiagnostic {
   seq: number; shaderHandle: number; ok: boolean; warningCount: number; message: string;
@@ -200,9 +218,9 @@ export interface NativeGpuDevice {
   createGraphicsPipeline(descriptor: Record<string, unknown>): PipelineResource;
   createComputePipeline(descriptor: { shader: ResourceRef<ShaderResource>; bindless?: boolean }): PipelineResource;
   createMeshPipeline(descriptor: Record<string, unknown>): PipelineResource;
-  createRayTracingPipeline(descriptor: Record<string, unknown>): PipelineResource;
-  createBLAS(descriptor: Record<string, unknown>): BlasResource;
-  updateBLAS(blas: ResourceRef<BlasResource>, descriptor: Record<string, unknown>): boolean;
+  createRayTracingPipeline(descriptor: RayTracingPipelineDescriptor): PipelineResource;
+  createBLAS(descriptor: BlasDescriptor): BlasResource;
+  updateBLAS(blas: ResourceRef<BlasResource>, descriptor: BlasDescriptor): boolean;
   createTLAS(descriptor: { instances: TlasInstance[] }): TlasResource;
   updateTLAS(tlas: ResourceRef<TlasResource>, instances: TlasInstance[]): boolean;
   createFence(initialValue?: number): FenceResource;
@@ -312,8 +330,8 @@ export class BinaryCommandEncoder {
   acquireTransientTexture(texture: ResourceRef<TextureResource>): this;
   releaseTransientTexture(texture: ResourceRef<TextureResource>): this;
   timestampMarker(descriptor: { passId: number; phase?: 'begin' | 'end'; name: string }): this;
-  createBLAS(descriptor: Record<string, unknown>): this;
-  updateBLAS(blas: ResourceRef<BlasResource>, descriptor: Record<string, unknown>): this;
+  createBLAS(descriptor: BlasDescriptor): this;
+  updateBLAS(blas: ResourceRef<BlasResource>, descriptor: BlasDescriptor): this;
   updateTLAS(tlas: ResourceRef<TlasResource>, instances?: TlasInstance[]): this;
   readbackBuffer(buffer: ResourceRef<BufferResource>, descriptor: {
     offsetBytes?: number; dataBytes: number; requestId: number;

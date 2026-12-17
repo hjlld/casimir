@@ -186,6 +186,14 @@ float4 PSMain(PixelInput input) : SV_TARGET {
         ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
     base *= baseMap.Load(int3(input.uv * float2(256.0f, 256.0f), 0)).rgb;
   }
+  float sampledAlpha = 1.0f;
+  if (baseMapIndex != 0u) {
+    Texture2D<float4> alphaMap =
+        ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
+    sampledAlpha = alphaMap.Load(int3(
+        input.uv * float2(256.0f, 256.0f), 0)).a;
+  }
+  clip(baseColor.a * input.color.a * sampledAlpha - emissive.w);
   if (materialParams.z > 0.5f) return float4(base, baseColor.a * input.color.a);
   if (roughnessMapIndex != 0u) {
     Texture2D<float4> roughnessMap =
@@ -198,7 +206,7 @@ float4 PSMain(PixelInput input) : SV_TARGET {
     metalness *= metalnessMap.Load(int3(input.uv * float2(256.0f, 256.0f), 0)).r;
   }
   float3 result = emissive.rgb + ambient.rgb * base * (1.0f - 0.65f * metalness);
-  uint count = min(lightCount, 16u);
+  uint count = min(lightCount, 128u);
   if (count > 0u && lightsIndex != 0u) {
     StructuredBuffer<LightData> lights =
         ResourceDescriptorHeap[NonUniformResourceIndex(lightsIndex)];

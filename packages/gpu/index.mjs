@@ -637,6 +637,7 @@ export function requestNativeDevice(options = {}) {
         rayGenShader: unwrap(desc.rayGenShader),
         missShader: unwrap(desc.missShader),
         closestHitShader: unwrap(desc.closestHitShader),
+        anyHitShader: unwrap(desc.anyHitShader),
       };
       const h = typeof create === 'function' ? create.call(raw, normalized) : 0;
       return makeResource(raw, 'pipeline', h);
@@ -964,6 +965,7 @@ export function requestNativeDevice(options = {}) {
             indexByteOffset: desc.indexByteOffset || 0,
             indexCount: desc.indexCount || 0,
             geometryFlags: desc.geometryFlags || 0,
+            opaque: desc.opaque !== false,
           });
           return enc;
         },

@@ -281,11 +281,13 @@ export class NativeRenderer {
   constructor(options?: NativeRendererOptions); readonly device: NativeGpuDevice; readonly backend: 'd3d12' | 'vulkan' | 'metal' | 'unsupported';
   readonly isNative: boolean; readonly domElement: HTMLCanvasElement | OffscreenCanvas | null; readonly renderGraph: RenderGraph;
   readonly accelerationStructures: AccelerationStructureManager;
+  readonly gBufferPipeline: unknown; gBuffer: unknown; gBufferEnabled: boolean;
   readonly info: { render: { frame: number; calls: number; triangles: number }; memory: { geometries: number; textures: number; buffers: number } };
   width: number; height: number; pixelRatio: number;
   ready(scene?: Scene): Promise<boolean>; setSize(width: number, height: number, updateStyle?: boolean): this; setPixelRatio(pixelRatio: number): this;
   setViewport(x: number, y: number, width: number, height: number): this; setScissor(x: number, y: number, width: number, height: number): this;
   setClearColor(color: number | string | Color, alpha?: number): this; render(scene: Scene, camera: Camera): boolean;
+  setJitter(x?: number, y?: number): this; clearJitter(): this;
   updateRayTracingScene(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   setAnimationLoop(callback: ((time: number, frame: unknown) => void) | null): void; dispose(): void;
 }

@@ -1,6 +1,8 @@
 import { BufferUsage } from '@casimir-gpu/gpu';
 
 const IDENTITY = Object.freeze([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+const sourceIds = new WeakMap();
+let nextSourceId = 1;
 
 function isRayTracingObject(object) {
   return object?.isMesh === true || object?.isMeshletMesh === true;
@@ -128,10 +130,15 @@ export class AccelerationStructureManager {
 
   _ensureBlas(object, sceneRecord) {
     const descriptor = this._geometryDescriptor(object);
-    let record = sceneRecord.blas.get(descriptor.source);
+    const alphaCutout = Number(object.material?.alphaTest) > 0 ||
+      object.userData?.opaque === false;
+    descriptor.opaque = !alphaCutout;
+    if (!sourceIds.has(descriptor.source)) sourceIds.set(descriptor.source, nextSourceId++);
+    const cacheKey = `${sourceIds.get(descriptor.source)}|${alphaCutout ? 0 : 1}`;
+    let record = sceneRecord.blas.get(cacheKey);
     if (!record) {
       record = { blas: null, descriptor: null, signature: '', generatedIndex: null };
-      sceneRecord.blas.set(descriptor.source, record);
+      sceneRecord.blas.set(cacheKey, record);
     }
     if (record.blas && record.signature === descriptor.signature) return record;
     const indexBuffer = this._ensureIndices(descriptor, record);
@@ -144,6 +151,8 @@ export class AccelerationStructureManager {
       indexByteOffset: descriptor.indexByteOffset,
       indexCount: descriptor.indexCount,
       allowUpdate: descriptor.allowUpdate,
+      opaque: !alphaCutout,
+      geometryFlags: alphaCutout ? 1 : 0,
     };
     if (!record.blas) {
       record.blas = this.device.createBLAS(build);
@@ -172,7 +181,7 @@ export class AccelerationStructureManager {
     return record;
   }
 
-  _instancesForObject(object, blas) {
+  _instancesForObject(object, blas, blasRecord = null) {
     const matrices = [];
     if (object.isInstancedMesh) {
       const count = Math.max(0, Math.min(object.count ?? 0, object.geometry?.instanceCount ?? Infinity));
@@ -192,11 +201,15 @@ export class AccelerationStructureManager {
     return matrices.map((entry) => ({
       blas,
       instanceId: 0,
-      mask: Math.max(1, Number(object.userData?.instanceMask ?? object.layers?.mask ?? 0xff)) & 0xff,
-      flags: object.userData?.opaque === false ? 0x01 : 0,
+      mask: Math.max(1, Number(object.userData?.instanceMask ??
+        (object.castShadow === false ? 0xfd : 0xff))) & 0xff,
+      flags: (Number(object.material?.alphaTest) > 0 ||
+        object.userData?.opaque === false || blasRecord?.descriptor?.opaque === false)
+        ? 0x01 : 0,
       transform: entry.transform,
       object: entry.object,
       instanceIndex: entry.instanceIndex,
+      blasRecord,
     }));
   }
 
@@ -216,7 +229,7 @@ export class AccelerationStructureManager {
     const instances = [];
     for (const object of objects) {
       const blasRecord = this._ensureBlas(object, record);
-      instances.push(...this._instancesForObject(object, blasRecord.blas));
+      instances.push(...this._instancesForObject(object, blasRecord.blas, blasRecord));
     }
     instances.forEach((instance, index) => { instance.instanceId = index; });
     record.pendingEncoder = null;
@@ -254,6 +267,8 @@ export class AccelerationStructureManager {
       object: entry.object,
       instanceIndex: entry.instanceIndex,
       blas: entry.blas,
+      descriptor: entry.blasRecord?.descriptor ?? null,
+      generatedIndex: entry.blasRecord?.generatedIndex ?? null,
     }]));
     record.srvIndex = this.device.getDescriptorIndex(record.tlas, 'srv');
     return record;

@@ -164,11 +164,17 @@ float3 loadRgb(uint index, float2 uv, float3 fallback) {
   uint2 coordinate = uv * float2(256.0f, 256.0f);
   return texture.Load(int3(coordinate, 0)).rgb;
 }
+float4 loadRgba(uint index, float2 uv, float4 fallback) {
+  if (index == 0u) return fallback;
+  Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
+  uint2 coordinate = uv * float2(256.0f, 256.0f);
+  return texture.Load(int3(coordinate, 0));
+}
 float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission) {
   float3 n = normalize(input.worldNormal);
   float3 view = normalize(cameraPos.xyz - input.worldPosition);
   float3 result = emission + ambient.rgb * base * (1.0f - metalness * 0.75f);
-  uint count = min(lightCount, 16u);
+  uint count = min(lightCount, 128u);
   if (count == 0u || lightsIndex == 0u) return result;
   StructuredBuffer<LightData> lights = ResourceDescriptorHeap[NonUniformResourceIndex(lightsIndex)];
   [loop] for (uint i = 0u; i < count; ++i) {
@@ -209,15 +215,18 @@ const BASIC_PS = `
 float4 PSMain(VertexOutput input) : SV_TARGET {
   float4 color = baseColor * input.color;
   if (baseMapIndex != 0u) {
-    Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
-    color *= texture.Load(int3(input.uv * float2(256.0f, 256.0f), 0));
+    color *= loadRgba(baseMapIndex, input.uv, float4(1.0f, 1.0f, 1.0f, 1.0f));
   }
+  clip(color.a - emissive.w);
   return color;
 }`;
 const STANDARD_PS = `
 float4 PSMain(VertexOutput input) : SV_TARGET {
   float3 base = baseColor.rgb * input.color.rgb;
   if (baseMapIndex != 0u) base *= loadRgb(baseMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
+  float sampledAlpha = baseMapIndex != 0u ? loadRgba(baseMapIndex, input.uv,
+      float4(1.0f, 1.0f, 1.0f, 1.0f)).a : 1.0f;
+  clip(baseColor.a * input.color.a * sampledAlpha - emissive.w);
   float roughness = saturate(materialParams.x);
   float metalness = saturate(materialParams.y);
   if (roughnessMapIndex != 0u) roughness *= loadRgb(roughnessMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f)).r;
@@ -227,6 +236,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
   float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission);
   return float4(color, baseColor.a * input.color.a);
 }`;
+const BASIC_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain');
 const STANDARD_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain');
 
 export class BuiltinPipelines {
@@ -260,7 +270,7 @@ export class BuiltinPipelines {
     if (this._compiled) return this._compiled;
     if (this._building) return this._building;
     this._building = (async () => {
-      const basic = await this._shader(COMMON + BASIC_PS, 'fragment', 'PSMain', 'Basic fragment');
+      const basic = await this._shader(BASIC_WITH_HELPER + BASIC_PS, 'fragment', 'PSMain', 'Basic fragment');
       const standard = await this._shader(STANDARD_WITH_HELPER + STANDARD_PS, 'fragment', 'PSMain', 'Standard fragment');
       this._compiled = { basic, standard, variants: new Map(), pipelines: new Map() };
       return this._compiled;

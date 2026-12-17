@@ -264,10 +264,12 @@ export class BinaryCommandEncoder {
   }
 
   updateBLAS(blas, desc = {}) {
+    const geometryFlags = desc.geometryFlags ??
+      (desc.opaque === false ? 1 : 0);
     return this._push(OP.UPDATE_BLAS, new Writer().u32(handle(blas))
       .u32(handle(desc.vertexBuffer)).u32(count(desc.vertexCount)).u32(count(desc.vertexStride, 12))
       .u32(handle(desc.indexBuffer)).u32(count(desc.indexCount)).u32(count(desc.vertexByteOffset))
-      .u32(count(desc.indexByteOffset)).u32(count(desc.geometryFlags)));
+      .u32(count(desc.indexByteOffset)).u32(count(geometryFlags)));
   }
 
   updateTLAS(tlas, instances = []) {

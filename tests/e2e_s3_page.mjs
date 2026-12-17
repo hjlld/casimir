@@ -330,6 +330,33 @@ try {
     blas: dynamicAfter.updateBLAS - dynamicBefore.updateBLAS,
     tlas: dynamicAfter.updateTLAS - dynamicBefore.updateTLAS,
   };
+  const s4ShaderErrors = {};
+  const s4Modules = [
+    ['DXRShadowPass', '/open_sdk/packages/three/addons/passes/DXRShadowPass.mjs'],
+    ['DXRReflectionPass', '/open_sdk/packages/three/addons/passes/DXRReflectionPass.mjs'],
+    ['RTAOPass', '/open_sdk/packages/three/addons/passes/RTAOPass.mjs'],
+    ['ReSTIRDIPass', '/open_sdk/packages/three/addons/passes/ReSTIRDIPass.mjs'],
+    ['ReSTIRGIPass', '/open_sdk/packages/three/addons/passes/ReSTIRGIPass.mjs'],
+    ['ATrousDenoisePass', '/open_sdk/packages/three/addons/passes/ATrousDenoisePass.mjs'],
+    ['PathTracingPass', '/open_sdk/packages/three/addons/passes/PathTracingPass.mjs'],
+  ];
+  try {
+    await renderer.gBufferPipeline.compile();
+  } catch (error) {
+    s4ShaderErrors.GBufferPipeline = String(error?.diagnostic?.message || error);
+  }
+  for (const [name, modulePath] of s4Modules) {
+    let pass;
+    try {
+      const module = await import(modulePath);
+      pass = new module[name]({ width: 64, height: 64 });
+      await pass.compile(device, renderer);
+    } catch (error) {
+      s4ShaderErrors[name] = String(error?.diagnostic?.message || error);
+    } finally {
+      pass?.dispose();
+    }
+  }
   window.__s3Result = {
     running: false, pass: directResults.rawByteExact && directResults.gdeflateByteExact &&
       directResults.textureCreated && directResults.errors.length === 0 && lastError.seq === 0 &&
@@ -339,7 +366,8 @@ try {
       indirectStatistics.surviving > 0 && hits.length === 3 && dynamicHit?.object === dynamicMesh &&
       cameraUpdateDelta.blas >= 1 && cameraUpdateDelta.tlas >= 1 &&
       rtBufferStats.hits > 0 && rtBufferStats.misses > 0 &&
-      rayQueryStats.hits > 0 && rayQueryStats.misses > 0,
+      rayQueryStats.hits > 0 && rayQueryStats.misses > 0 &&
+      Object.keys(s4ShaderErrors).length === 0,
     meshlets: { total: statistics.total, surviving: statistics.surviving, triangles: asset.triangleCount },
     indirectMeshlet: { ...indirectStatistics, objectName: indirectMeshlet.name,
       material: indirectMeshlet.material.type },
@@ -364,6 +392,7 @@ try {
     renderer: { backend: renderer.backend, calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles, frames: renderer.info.render.frame },
     lastError, adapter: device.getAdapterInfo(),
+    s4ShaderErrors,
   };
 } catch (error) {
   window.__s3Result = {

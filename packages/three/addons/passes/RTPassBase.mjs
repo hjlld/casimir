@@ -1,0 +1,199 @@
+import { GpuTextureFormat, TextureUsage } from '@casimir-gpu/gpu';
+import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformPacker.mjs';
+import { buildRTShader } from './RTShaderLibrary.mjs';
+
+function bindless(device, resource, view) {
+  return resource?.handle ? device.getDescriptorIndex(resource, view) : 0;
+}
+
+export class RTPassBase {
+  constructor(options = {}, mode = 'shadow') {
+    this.id = options.id || options.name || this.type;
+    this.name = options.name || this.id;
+    this.enabled = options.enabled !== false;
+    this.mode = mode;
+    this.needsGBuffer = options.needsGBuffer !== false;
+    this.isRenderPass = true;
+    this.width = Math.max(1, Math.trunc(Number(options.width) || 0));
+    this.height = Math.max(1, Math.trunc(Number(options.height) || 0));
+    this.output = options.output || null;
+    this.bias = Number(options.bias ?? 0.002);
+    this.lightRadius = Number(options.lightRadius ?? 0.02);
+    this.maxRoughness = Number(options.maxRoughness ?? 0.65);
+    this.radius = Number(options.radius ?? 1.5);
+    this.intensity = Number(options.intensity ?? 1);
+    this.temporalBlend = Number(options.temporalBlend ?? 0.72);
+    this.maxDistance = Number(options.maxDistance ?? 20);
+    this.maxBounces = Math.max(1, Math.trunc(Number(options.maxBounces) || 3));
+    this.fireflyClamp = Number(options.fireflyClamp ?? 8);
+    this.toneMap = options.toneMap !== false;
+    this._device = null;
+    this._renderer = null;
+    this._compiled = null;
+    this._output = null;
+    this._history = null;
+    this._historyValid = false;
+    this._signature = '';
+    this._frame = 0;
+    this.sampleCount = 0;
+    this.outputResource = null;
+  }
+
+  async compile(device, renderer) {
+    if (this._compiled?.device === device) return this;
+    this._device = device;
+    this._renderer = renderer;
+    this.width = this.width || renderer.viewport.width;
+    this.height = this.height || renderer.viewport.height;
+    const shader = device.createShaderModule({
+      source: buildRTShader(this.mode), stage: 'compute',
+      entryPoint: 'Main', target: 'cs_6_6',
+    });
+    await waitShaderDiagnostic(device, shader, this.name);
+    const pipeline = device.createComputePipeline({ shader, bindless: true });
+    await waitNextFrame(device);
+    if (!pipeline?.handle) throw new Error(`${this.name} pipeline creation failed`);
+    this._compiled = { device, shader, pipeline };
+    this._ensureOutputs();
+    return this;
+  }
+
+  _createTexture() {
+    return this._device.createTexture({
+      width: this.width, height: this.height,
+      format: GpuTextureFormat.RGBA16_FLOAT, bindless: true,
+      usage: TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+      label: `${this.name} output`,
+    });
+  }
+
+  _ensureOutputs() {
+    if (this.output?.handle) this._output = this.output;
+    else if (!this._output) this._output = this._createTexture();
+    if (!this._output?.handle) throw new Error(`${this.name} output allocation failed`);
+    this.outputResource = this._output;
+    if (this.mode !== 'denoise' && !this._history) this._history = this._createTexture();
+  }
+
+  _configuration() {
+    if (this.mode === 'shadow') return [this.lightRadius, this.bias, 0, 0];
+    if (this.mode === 'reflection') return [this.maxRoughness, this.bias, 0, 0];
+    if (this.mode === 'ao') return [this.radius, this.bias, this.intensity,
+      this.temporalBlend];
+    if (this.mode === 'di') return [1, this.bias, this.maxDistance,
+      this.temporalBlend];
+    if (this.mode === 'gi') return [1, this.bias, this.maxDistance,
+      this.temporalBlend];
+    if (this.mode === 'denoise') return [this.iterations ?? 1, this.bias,
+      this.depthWeight ?? 12, this.normalPower ?? 8];
+    return [this.maxBounces, this.bias, this.fireflyClamp,
+      Math.max(1, this.sampleCount)];
+  }
+
+  _sceneSignature(context, acceleration, table) {
+    const camera = context.camera?.matrixWorld?.elements || [];
+    return `${acceleration?.tlas?.handle || 0}|${table.signature}|` +
+      `${Array.from(camera).join(',')}|${context.lights?.count || 0}|` +
+      `${context.lights?.srvIndex || 0}`;
+  }
+
+  _inputIndices(context) {
+    const upstream = context.denoiseInput?.outputResource ||
+      this.inputPass?.outputResource || null;
+    const side = context.denoiseGuide?.outputResource ||
+      this.guidePass?.outputResource || null;
+    return [bindless(this._device, upstream, 'srv'),
+      bindless(this._device, side || upstream, 'srv')];
+  }
+
+  record(encoder, context = {}) {
+    if (!this._compiled) throw new Error(`${this.name} must be compiled first`);
+    const renderer = this._renderer;
+    const gBuffer = renderer.gBuffer;
+    if (!gBuffer) throw new Error(`${this.name} requires the on-demand G-Buffer`);
+    const acceleration = renderer.accelerationStructures.get(context.scene);
+    const table = renderer.gBufferPipeline.table;
+    if (!acceleration?.tlas || !table?.buffer) {
+      throw new Error(`${this.name} has no ray tracing scene table`);
+    }
+    this._ensureOutputs();
+    const signature = this._sceneSignature(context, acceleration, table);
+    const changed = signature !== this._signature;
+    if (changed) {
+      this.sampleCount = this.mode === 'path' ? 1 : 0;
+      this._historyValid = false;
+      this._signature = signature;
+    }
+    this._frame++;
+    if (this.mode === 'path') this.sampleCount = changed ? 1 :
+      this.sampleCount + 1;
+    else if (this.sampleCount === 0) this.sampleCount = 1;
+    const constants = new Uint32Array(64);
+    const floats = new Float32Array(constants.buffer);
+    const previous = this._historyValid ? this._history : null;
+    const input = this._inputIndices(context);
+    constants[0] = acceleration.srvIndex;
+    constants[1] = table.srvIndex;
+    constants[2] = bindless(this._device, gBuffer.depth, 'uav');
+    constants[3] = bindless(this._device, gBuffer.normalRoughness, 'uav');
+    constants[4] = bindless(this._device, gBuffer.albedoMetallic, 'uav');
+    constants[5] = bindless(this._device, gBuffer.motionVectors, 'uav');
+    constants[6] = bindless(this._device, this._output, 'uav');
+    constants[7] = context.lights?.srvIndex || 0;
+    constants[8] = bindless(this._device, previous, 'srv');
+    if (this.mode === 'denoise') {
+      constants[4] = input[0] || constants[4];
+      constants[5] = input[1] || constants[5];
+    } else {
+      constants[5] = bindless(this._device, previous, 'srv');
+    }
+    constants[10] = this.width;
+    constants[11] = this.height;
+    constants[12] = context.lights?.count || 0;
+    constants[13] = this.sampleCount;
+    constants[15] = this._frame;
+    floats.set(this._configuration(), 16);
+    if (this.mode === 'denoise') {
+      // The compact filter shader reads its source from g1.x (albedo slot)
+      // and its noisy/guide channel from g1.y (motion slot).
+      constants[3] = bindless(this._device, gBuffer.normalRoughness, 'uav');
+      constants[2] = bindless(this._device, gBuffer.depth, 'uav');
+    }
+    if (context.camera && renderer.gBufferPipeline) {
+      floats.set(renderer.gBufferPipeline._viewProjectionInverse ||
+        renderer.gBufferPipeline._lastInverse || new Float32Array(16), 24);
+      floats.set(context.previousViewProj || renderer.gBufferPipeline._previousViewProj ||
+        new Float32Array(16), 40);
+      if (renderer.gBufferPipeline._cameraPosition) {
+        floats.set(renderer.gBufferPipeline._cameraPosition, 56);
+      }
+    }
+    encoder.dispatchCompute({
+      pipeline: this._compiled.pipeline,
+      workgroups: [Math.ceil(this.width / 8), Math.ceil(this.height / 8), 1],
+      constants,
+    });
+    if (this.mode === 'denoise') return this;
+    if (this._history) {
+      const swap = this._output;
+      this._output = this._history;
+      this._history = swap;
+      this.outputResource = this._output;
+    }
+    this._historyValid = true;
+    this.lastRecord = { sampleCount: this.sampleCount, reset: changed };
+    return this;
+  }
+
+  dispose() {
+    if (!this._device) return;
+    if (this._compiled) {
+      this._device.destroy(this._compiled.pipeline);
+      this._device.destroy(this._compiled.shader);
+    }
+    if (!this.output?.handle) this._output?.handle && this._device.destroy(this._output);
+    this._history?.handle && this._device.destroy(this._history);
+    this._compiled = null; this._output = null; this._history = null;
+    this.outputResource = null;
+  }
+}
