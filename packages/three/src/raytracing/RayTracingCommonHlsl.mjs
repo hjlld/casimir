@@ -2,7 +2,7 @@ export const RAY_TRACING_COMMON_HLSL = `
 struct RTSceneRecord {
   uint vertexSrv, indexSrv, vertexStride, indexOffsetBytes;
   uint vertexBase, positionOffset, normalSrv, normalBase;
-  uint normalOffset, uvSrv, uvBase, uvOffset;
+  uint normalStride, uvSrv, uvBase, uvStride;
   uint packed, opaque, instanceMask, castShadow;
   uint baseMapIndex, emissiveMapIndex, alphaMapIndex, materialFlags;
   float4 baseColor;
@@ -67,8 +67,10 @@ float3 RTTransformNormal(const uint matrixRows[12], float3 value) {
       asfloat(matrixRows[6]));
   float3 row2 = float3(asfloat(matrixRows[8]), asfloat(matrixRows[9]),
       asfloat(matrixRows[10]));
-  return normalize(value.x * cross(row1, row2) +
-      value.y * cross(row2, row0) + value.z * cross(row0, row1));
+  return normalize(float3(
+      dot(cross(row1, row2), value),
+      dot(cross(row2, row0), value),
+      dot(cross(row0, row1), value)));
 }
 RTSurface RTEvaluateSurface(
     StructuredBuffer<RTSceneRecord> table, uint instanceId,
@@ -94,7 +96,7 @@ RTSurface RTEvaluateSurface(
   float3 weights = float3(1.0f - bary.x - bary.y, bary.x, bary.y);
   uint ids[3] = {i0, i1, i2};
   float3 localPosition = float3(0.0f, 0.0f, 0.0f);
-  float3 localNormal = float3(0.0f, 1.0f, 0.0f);
+  float3 localNormal = float3(0.0f, 0.0f, 0.0f);
   float2 uv = float2(0.0f, 0.0f);
   if (rec.packed != 0u) {
     StructuredBuffer<RTPackedVertex> vertices =
@@ -106,17 +108,25 @@ RTSurface RTEvaluateSurface(
       uv += weights[i] * vertex.uv.xy;
     }
   } else {
+    float3 positions[3];
     [unroll] for (uint j = 0u; j < 3u; ++j) {
       uint vertexByte = rec.vertexBase + ids[j] * rec.vertexStride;
-      localPosition += weights[j] * RTReadFloat3(
+      positions[j] = RTReadFloat3(
           rec.vertexSrv, rec.vertexStructStride,
           vertexByte + rec.positionOffset);
+      localPosition += weights[j] * positions[j];
       if (rec.normalSrv != 0u) localNormal += weights[j] * RTReadFloat3(
           rec.normalSrv, rec.normalStructStride,
-          rec.normalBase + ids[j] * rec.vertexStride + rec.normalOffset);
+          rec.normalBase + ids[j] * rec.normalStride);
       if (rec.uvSrv != 0u) uv += weights[j] * RTReadFloat2(
           rec.uvSrv, rec.uvStructStride,
-          rec.uvBase + ids[j] * rec.vertexStride + rec.uvOffset);
+          rec.uvBase + ids[j] * rec.uvStride);
+    }
+    if (rec.normalSrv == 0u) {
+      float3 face = cross(positions[1] - positions[0],
+          positions[2] - positions[0]);
+      localNormal = dot(face, face) > 1.0e-12f ?
+          normalize(face) : float3(0.0f, 0.0f, 1.0f);
     }
   }
   float3 worldNormal = RTTransformNormal(rec.world, localNormal);

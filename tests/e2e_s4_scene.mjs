@@ -114,7 +114,7 @@ export async function createS4Scene(device) {
   wall('white-back', 4.4, 3.2, [0,0,-2.2], [0,0,0], 0xe4e4e4);
   wall('white-floor', 4.4, 4.4, [0,-1.6,0], [-Math.PI/2,0,0], 0xe4e4e4);
   wall('white-ceiling', 4.4, 4.4, [0,1.6,0], [Math.PI/2,0,0], 0xe4e4e4);
-  wall('red-left', 4.4, 3.2, [-2.2,0,0], [0,-Math.PI/2,0], 0xd81820);
+  wall('red-left', 4.4, 3.2, [-2.2,0,0], [0,Math.PI/2,0], 0xd81820);
   wall('green-right', 4.4, 3.2, [2.2,0,0], [0,-Math.PI/2,0], 0x18d030);
   const add = (name, mesh, position, rotation = [0,0,0]) => {
     mesh.name = name; mesh.position.set(...position);
@@ -136,11 +136,16 @@ export async function createS4Scene(device) {
     material(0xffffff, { map: ktx, alphaTest: 0.5, roughness: 0.75 })),
   [0.1,0.65,-1.25]);
 
-  const key = new DirectionalLight(0xffffff, 2.2);
+  const key = new DirectionalLight(0xffffff, 1.2);
   key.position.set(2.4,2.6,3.6); key.target.position.set(0,0,0);
   scene.add(key,key.target);
-  for (const [x,y,z] of [[-1.3,1.0,0.8],[1.3,1.0,0.8],[0,0.9,-1.0]]) {
-    const light = new PointLight(0xffffff, 1.4);
+  const greenKey = new DirectionalLight(0xffffff, 1.9);
+  greenKey.position.set(-5.0,1.0,0.0);
+  greenKey.target.position.set(0,0,0);
+  scene.add(greenKey,greenKey.target);
+  for (const [x,y,z,intensity] of [[-1.3,1.0,0.8,1.4],
+    [1.9,0.3,-1.1,2.0], [0,0.9,-1.0,1.4]]) {
+    const light = new PointLight(0xffffff, intensity);
     light.position.set(x,y,z); scene.add(light);
   }
   camera.updateMatrixWorld();

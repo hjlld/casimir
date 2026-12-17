@@ -73,11 +73,12 @@ export class RayTracingSceneTable {
     put(6, normal?.resource
       ? this.device.getDescriptorIndex(normal.resource, 'srv') : 0);
     put(7, normal?.offset || 0);
-    put(8, packed ? 16 : 0);
+    put(8, packed ? 16 :
+      (normal?.stride || descriptor.vertexStride || 12));
     put(9, uv?.resource
       ? this.device.getDescriptorIndex(uv.resource, 'srv') : 0);
     put(10, uv?.offset || 0);
-    put(11, packed ? 32 : 0);
+    put(11, packed ? 32 : (uv?.stride || 8));
     put(12, packed ? 1 : 0);
     put(13, object.userData?.opaque === false ||
       Number(material.alphaTest) > 0 ? 0 : 1);

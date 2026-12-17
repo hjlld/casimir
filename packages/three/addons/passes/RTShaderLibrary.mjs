@@ -80,6 +80,9 @@ RTHit RTTrace(RaytracingAccelerationStructure tlas,
     result.distance = q.CommittedRayT();
     result.surface = RTEvaluateSurface(table, q.CommittedInstanceID(),
         q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics());
+    if (dot(result.surface.normal, ray.Direction) > 0.0f) {
+      result.surface.normal = -result.surface.normal;
+    }
   }
   return result;
 }
@@ -180,9 +183,38 @@ const REFLECTION = `
   StructuredBuffer<RTSceneRecord> table = ResourceDescriptorHeap[g0.y];
   RTHit hit = RTTrace(tlas,table,position + normal * config.y,direction,
       10000.0f,0x01u);
-  float3 color = hit.hit ? hit.surface.emission +
-      hit.surface.baseColor * max(dot(hit.surface.normal, -direction),0.0f)
-      / 3.14159265f + RTSky(direction) * 0.08f : RTSky(direction);
+  float3 color=RTSky(direction);
+  if(hit.hit){
+    color=hit.surface.emission;
+    if(g3.x>0u&&g1.w!=0u){
+      StructuredBuffer<LightData> lights=ResourceDescriptorHeap[g1.w];
+      uint count=min(g3.x,8u);
+      for(uint i=0u;i<count;i++){
+        LightData light=lights[i];
+        float3 L=light.directionIntensity.xyz;
+        float attenuation=1.0f;
+        float maxDist=10000.0f;
+        if(light.colorType.w>0.5f){
+          float3 delta=light.positionRange.xyz-hit.surface.position;
+          float d2=max(dot(delta,delta),1.0e-4f);
+          L=delta*rsqrt(d2);
+          attenuation=1.0f/(1.0f+d2);
+          maxDist=max(sqrt(d2)-0.01f,0.0f);
+        }
+        L=normalize(L);
+        if(!RTTraceVisibility(tlas,table,hit.surface.position+
+            hit.surface.normal*config.y,L,maxDist,0x02u)){
+          color+=hit.surface.baseColor/3.14159265f*
+              light.colorType.rgb*light.directionIntensity.w*
+              attenuation*saturate(dot(hit.surface.normal,L));
+        }
+      }
+      color+=hit.surface.baseColor*0.08f+RTSky(direction)*0.04f;
+    }else{
+      color+=hit.surface.baseColor*max(dot(hit.surface.normal,-direction),0.0f)
+          /3.14159265f+RTSky(direction)*0.08f;
+    }
+  }
   float nrDistance = hit.hit ? hit.distance : 10000.0f;
   if (depth <= 0.0f || nr.a > config.x) color = float3(0.0f,0.0f,0.0f);
   RTStore(g1.z, id.xy, float4(color, nrDistance));

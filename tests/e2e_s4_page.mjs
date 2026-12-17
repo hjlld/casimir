@@ -47,6 +47,12 @@ try {
   renderer.renderGraph.insertPassBefore('CompositePass', probe);
   window.__s4Stage = 'compile';
   await renderer.ready(scene);
+  renderer.render(scene, camera);
+  await settle(device, 3);
+  for (const pass of [ao, di, gi, atrous]) {
+    pass._frame = 0; pass._signature = ''; pass._historyValid = false;
+    pass.sampleCount = 0; pass._reservoirIndex = 0;
+  }
 
   async function frame(specs = []) {
     const registered = specs.map((spec, slot) => ({ ...spec, slot }));
@@ -68,9 +74,25 @@ try {
     spec.scalar ? 1 : 3);
 
   window.__s4Stage = 'restir-first';
+  const locator = await frame([
+    view(() => gi.outputResource, [0,0,WIDTH,HEIGHT], 'gi'),
+    view(renderer.gBuffer.albedoMetallic, [0,0,WIDTH,HEIGHT], 'material'),
+  ]);
+  let giCell = { x: 1, y: 1 }, giValue = -1;
+  for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) {
+    const at = (y * 32 + x) * 4, value = locator.gi[at];
+    if (locator.material[at] < 0.8 || locator.material[at+1] < 0.8 ||
+        locator.material[at+2] < 0.8 || value <= giValue) continue;
+    giCell = { x, y }; giValue = value;
+  }
+  regions.giStable = [giCell.x * 20 + 2, giCell.y * 15 + 1, 16, 13];
+  for (const pass of [di, gi]) {
+    pass._frame = 0; pass._signature = ''; pass._historyValid = false;
+    pass.sampleCount = 0; pass._reservoirIndex = 0;
+  }
   const firstSpecs = [
     view(() => di.outputResource, regions.direct, 'di'),
-    view(() => gi.outputResource, regions.direct, 'gi'),
+    view(() => gi.outputResource, regions.giStable, 'gi'),
   ];
   const firstRaw = await frame(firstSpecs);
   const diFirst = summarize(firstRaw.di), giFirst = summarize(firstRaw.gi);
@@ -93,6 +115,8 @@ try {
     view(() => ao.outputResource, regions.aoFlat, 'aoFlat'),
     view(() => gi.outputResource, regions.redBleed, 'redBleed'),
     view(() => gi.outputResource, regions.greenBleed, 'greenBleed'),
+    view(renderer.gBuffer.albedoMetallic, regions.greenBleed,
+      'greenMaterial'),
     view(() => atrous.outputResource, regions.redBleed, 'denoised'),
     view(renderer._frameTarget, regions.mirror, 'initialFrame'),
     view(renderer.gBuffer.albedoMetallic, regions.direct, 'albedoDirect'),
@@ -112,6 +136,8 @@ try {
     view(() => gi.outputResource, [0,0,WIDTH,HEIGHT], 'giGrid'),
     view(renderer.gBuffer.albedoMetallic, [0,0,WIDTH,HEIGHT],
       'materialGrid'),
+    view(renderer.gBuffer.normalRoughness, [0,0,WIDTH,HEIGHT],
+      'normalGrid'),
   ];
   const eighthRaw = await frame(eightSpecs);
   const diEighth = summarize(eighthRaw.di), giEighth = summarize(eighthRaw.gi);
@@ -161,7 +187,7 @@ try {
     }
   regions.aoFlat = region(flatPoint, 17);
   regions.aoCorner = region(cornerPoint, 17);
-  let redPoint, redScore = -Infinity, greenPoint, greenScore = -Infinity;
+  let redPoint, redScore = -Infinity;
   for (let z = -1.9; z <= -0.5; z += 0.2) {
     for (let x = -2.05; x <= -1.2; x += 0.15) {
       const point = [x,-1.6,z], albedo = cellAt(eighthRaw.materialGrid,
@@ -170,24 +196,35 @@ try {
       const score = color[0] / Math.max(color[1] + color[2], 0.001);
       if (score > redScore) { redScore = score; redPoint = point; }
     }
-    for (let x = 1.2; x <= 2.05; x += 0.15) {
-      const point = [x,-1.6,z], albedo = cellAt(eighthRaw.materialGrid,
-        point), color = cellAt(eighthRaw.giGrid, point);
-      if (albedo[0] < 0.8 || albedo[1] < 0.8 || albedo[2] < 0.8) continue;
-      const score = color[1] / Math.max(color[0] + color[2], 0.001);
-      if (score > greenScore) { greenScore = score; greenPoint = point; }
-    }
   }
   regions.redBleed = region(redPoint, 18);
-  regions.greenBleed = region(greenPoint, 18);
-  let mirrorCell = null, mirrorScore = -1;
+  let greenCell = { x: 1, y: 1 }, greenScore = -1;
+  for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) {
+    const at = (y * 32 + x) * 4, material = eighthRaw.materialGrid,
+      color = eighthRaw.giGrid, normal = eighthRaw.normalGrid;
+    if (material[at] < 0.8 || material[at+1] < 0.8 ||
+        material[at+2] < 0.8 || material[at+3] > 0.2 ||
+        normal[at] < 0.35 || normal[at] > 0.65 ||
+        normal[at+1] < 0.8 ||
+        normal[at+2] < 0.35 || normal[at+2] > 0.65) continue;
+    const score = x * 100 + color[at+1] /
+      Math.max(color[at], color[at+2], 0.001);
+    if (score > greenScore) {
+      greenScore = score; greenCell = { x, y };
+    }
+  }
+  regions.greenBleed = [greenCell.x * 20 + 1, greenCell.y * 15 + 1,
+    18, 13];
+  let mirrorCell = null, mirrorScore = Infinity, mirrorSignal = false;
   for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) {
     const at = (y * 32 + x) * 4, albedo = eighthRaw.materialGrid,
       reflected = eighthRaw.reflectionGrid;
     if (albedo[at] < 0.8 || albedo[at+3] < 0.7) continue;
-    const distance = (x - 25) ** 2 + (y - 12) ** 2;
-    if (mirrorCell === null || distance < mirrorScore) {
-      mirrorScore = distance; mirrorCell = { x, y };
+    const distance = (x - 24) ** 2 + (y - 13) ** 2;
+    const signal = reflected[at] > 0.03;
+    if ((signal && !mirrorSignal) ||
+        (signal === mirrorSignal && distance < mirrorScore)) {
+      mirrorSignal = signal; mirrorScore = distance; mirrorCell = { x, y };
     }
   }
   regions.mirror = [mirrorCell.x * 20, mirrorCell.y * 15, 16, 14];
@@ -196,28 +233,38 @@ try {
     view(() => ao.outputResource, regions.aoFlat, 'flat'),
     view(() => gi.outputResource, regions.redBleed, 'redBleed'),
     view(() => gi.outputResource, regions.greenBleed, 'greenBleed'),
+    view(renderer.gBuffer.albedoMetallic, regions.greenBleed,
+      'greenMaterial'),
     view(() => atrous.outputResource, regions.redBleed, 'denoised'),
     view(() => reflection.outputResource, regions.mirror, 'reflection'),
-    view(renderer._frameTarget, regions.mirror, 'initialFrame'),
   ]);
   metrics.aoCorner = summarize(refined.corner);
   metrics.aoFlat = summarize(refined.flat);
   metrics.redBleed = rawGi = summarize(refined.redBleed);
   metrics.greenBleed = summarize(refined.greenBleed);
+  metrics.greenMaterial = summarize(refined.greenMaterial);
   metrics.denoised = summarize(refined.denoised);
   metrics.reflection = summarize(refined.reflection);
 
   window.__s4Stage = 'reflection-toggle';
-  reflection.enabled = false; await advances(1);
+  const savedLightRadius = shadowRayquery.lightRadius;
+  ao.enabled = false; di.enabled = false; gi.enabled = false;
+  shadowRayquery.lightRadius = 0;
+  const toggleBase = await frame([view(renderer._frameTarget,
+    regions.mirror, 'frame')]);
+  reflection.enabled = false;
   const offRaw = await frame([view(renderer._frameTarget,
     regions.mirror, 'frame')]);
-  reflection.enabled = true; await advances(1);
+  reflection.enabled = true;
   const restoredRaw = await frame([view(renderer._frameTarget,
     regions.mirror, 'frame')]);
   const reflectionDelta = {
-    off: meanAbsolute(refined.initialFrame, offRaw.frame),
-    restored: meanAbsolute(refined.initialFrame, restoredRaw.frame),
+    off: meanAbsolute(toggleBase.frame, offRaw.frame),
+    restored: meanAbsolute(toggleBase.frame, restoredRaw.frame),
   };
+  ao.enabled = true; di.enabled = true; gi.enabled = true;
+  shadowRayquery.lightRadius = savedLightRadius;
+  await advances(2);
   const acceleration = renderer.accelerationStructures.get(scene)?.instances || [];
   const flags = {};
   for (const entry of acceleration)

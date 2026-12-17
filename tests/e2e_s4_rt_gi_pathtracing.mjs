@@ -294,7 +294,7 @@ try {
   if (result.remainingOwnedProcesses !== 0) result.pass = false;
   result.completedAt = new Date().toISOString();
   fs.mkdirSync(path.join(CORE, 'captures'), { recursive: true });
-  const output = path.join(CORE, 'captures/TASK_OPENSDK_V2_S4_6_RESULTS.json');
+  const output = path.join(CORE, 'captures/TASK_OPENSDK_V2_S4_8_RESULTS.json');
   fs.writeFileSync(output, JSON.stringify(result, null, 2));
   console.log(JSON.stringify({ pass: result.pass, error: result.error || null,
     output }, null, 2));

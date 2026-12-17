@@ -19,6 +19,8 @@ import { buildPathTracingShader } from
   '../packages/three/addons/passes/PathTracingShader.mjs';
 import { buildRTShader } from
   '../packages/three/addons/passes/RTShaderLibrary.mjs';
+import { RAY_TRACING_COMMON_HLSL } from
+  '../packages/three/src/raytracing/RayTracingCommonHlsl.mjs';
 
 function device() {
   let handle = 1;
@@ -110,6 +112,12 @@ test('RT passes keep auto size and distinguish kind from shadow mode', () => {
 });
 
 test('ray query shaders exhaust candidates and path depth is not inverted', () => {
+  assert.match(RAY_TRACING_COMMON_HLSL,
+    /float3 localNormal = float3\(0\.0f, 0\.0f, 0\.0f\)/);
+  assert.match(RAY_TRACING_COMMON_HLSL,
+    /dot\(cross\(row1, row2\), value\)/);
+  assert.match(RAY_TRACING_COMMON_HLSL, /ids\[j\] \* rec\.normalStride/);
+  assert.match(RAY_TRACING_COMMON_HLSL, /ids\[j\] \* rec\.uvStride/);
   const path = buildPathTracingShader();
   assert.match(path, /nearH[^]*?, 0\.0f, 1\.0f\)/);
   assert.match(path, /farH[^]*?, 1\.0f, 1\.0f\)/);
@@ -120,6 +128,10 @@ test('ray query shaders exhaust candidates and path depth is not inverted', () =
   const trace = visibility.slice(visibility.indexOf('RTHit RTTrace('),
     visibility.indexOf('float3 RTBasis'));
   assert.doesNotMatch(trace, /\bbreak;/);
+  assert.match(trace, /dot\(result\.surface\.normal, ray\.Direction\) > 0/);
+  const reflection = buildRTShader('reflection');
+  assert.match(reflection, /StructuredBuffer<LightData> lights/);
+  assert.match(reflection, /RTTraceVisibility\(tlas,table,hit\.surface\.position/);
   const denoise = buildRTShader('denoise');
   assert.doesNotMatch(denoise, /RTLoad4\(g1\.y/);
   assert.match(denoise, /sum\+=sampleValue\.rgb\*w/);
@@ -182,7 +194,11 @@ test('scene table records match the 240-byte HLSL layout', () => {
   };
   const record = {
     attributes: new Map([['position', { resource: { handle: 1 },
-      offset: 0, stride: 12, attribute: { gpuBuffer: { stride: 12 } } }]]),
+      offset: 0, stride: 12, attribute: { gpuBuffer: { stride: 12 } } }],
+    ['normal', { resource: { handle: 3 }, offset: 0, stride: 12,
+      attribute: { gpuBuffer: { stride: 12 } } }],
+    ['uv', { resource: { handle: 4 }, offset: 0, stride: 8,
+      attribute: { gpuBuffer: { stride: 8 } } }]]),
     index: { resource: { handle: 2 }, offset: 0, count: 3 },
   };
   const renderer = { cache: {
@@ -207,6 +223,8 @@ test('scene table records match the 240-byte HLSL layout', () => {
   assert.equal(floats[60 + 20], 1.25);
   assert.equal(floats[60 + 56], 2);
   assert.equal(writes[0][60 + 57], 12);
+  assert.equal(writes[0][60 + 8], 12);
+  assert.equal(writes[0][60 + 11], 8);
   assert.equal(writes[0].length, 120);
 });
 
