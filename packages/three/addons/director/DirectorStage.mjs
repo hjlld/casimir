@@ -18,7 +18,9 @@ import {
 
 function finite(value, fallback) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
 
+/** Staged scene controller for camera shots, entities, physics, and lipsync. */
 export class DirectorStage {
+  /** Creates a stage. @param {object} [options] - Scene, camera, renderer, physics world, and lighting settings. */
   constructor(options = {}) {
     this.scene = options.scene ?? new Scene();
     this.camera = options.camera ?? new PerspectiveCamera(42, 16 / 9, 0.05, 2000);
@@ -57,15 +59,23 @@ export class DirectorStage {
   }
 
   _assertLive() { if (this._disposed) throw new Error('DirectorStage is disposed'); }
+  /** Whether the stage has been disposed. @type {boolean} */
   get disposed() { return this._disposed; }
+  /** Current timeline position in seconds. @type {number} */
   get timeSec() { return this._time; }
+  /** Number of timeline frames advanced. @type {number} */
   get frame() { return this._frame; }
+  /** Number of live entities. @type {number} */
   get entityCount() { return this._entities.size; }
+  /** Snapshot of audio and lipsync tracks. @type {object[]} */
   get audioTracks() { return this._audio.map((track) => ({ ...track })); }
 
+  /** Registers an asset description. @param {object} asset - Asset definition. @returns {object} Registered asset. */
   registerAsset(asset) { this._assertLive(); return this._assets.registerAsset(asset); }
+  /** Lists registered assets. @returns {object[]} Asset definitions. */
   listAssets() { this._assertLive(); return this._assets.listAssets(); }
 
+  /** Registers a named scene anchor. @param {object} anchor - Anchor definition. @returns {object} Normalized anchor. @throws {Error} When the identifier already exists. */
   registerAnchor(anchor) {
     this._assertLive();
     const normalized = normalizeAnchor(anchor);
@@ -74,11 +84,13 @@ export class DirectorStage {
     return normalized;
   }
 
+  /** Finds anchors matching optional filters. @param {object} [filter] - Identifier, kind, tag, or position filters. @returns {object[]} Matching anchors. */
   queryAnchors(filter = {}) {
     this._assertLive();
     return queryAnchors(Array.from(this._anchors.values()), filter);
   }
 
+  /** Adds a renderable entity to the scene. @param {object} [spec] - Asset, identifier, transform, color, and metadata. @returns {object} Created entity identity. @throws {Error} When the identifier already exists. */
   spawnEntity(spec = {}) {
     this._assertLive();
     const assetId = String(spec.asset ?? spec.assetId ?? spec.kind ?? 'cube');
@@ -104,6 +116,7 @@ export class DirectorStage {
     return { id, entityId: id, asset: entity.asset, kind: entity.kind };
   }
 
+  /** Removes an entity and its attached body. @param {string} id - Entity identifier. @returns {boolean} Whether an entity was removed. */
   removeEntity(id) {
     this._assertLive();
     const entity = this._entities.get(String(id));
@@ -114,6 +127,7 @@ export class DirectorStage {
     return true;
   }
 
+  /** Reads a public entity snapshot. @param {string} id - Entity identifier. @returns {object|null} Entity state or null. */
   getEntity(id) {
     this._assertLive();
     const entity = this._entities.get(String(id));
@@ -126,6 +140,7 @@ export class DirectorStage {
     };
   }
 
+  /** Attaches or reuses a physics body for an entity. @param {string} entityId - Target entity. @param {object} [description] - Body type, mass, and motion settings. @returns {object} Body attachment result. @throws {RangeError} When the entity is unknown. */
   attachJoltBody(entityId, description = {}) {
     this._assertLive();
     const entity = this._entities.get(String(entityId));
@@ -141,6 +156,7 @@ export class DirectorStage {
     return { ok: true, reused: false, bodyType: entity.body.motionName };
   }
 
+  /** Sets a character pose. @param {string} entityId - Target entity. @param {object} [spec] - Pose rotation and blendshape values. @returns {object} Applied pose. @throws {RangeError} When the entity is unknown. */
   setAnimPose(entityId, spec = {}) {
     this._assertLive();
     const entity = this._entities.get(String(entityId));
@@ -150,6 +166,7 @@ export class DirectorStage {
     return entity.pose;
   }
 
+  /** Aims a character toward a point. @param {string} entityId - Target entity. @param {number[]|null} target - World-space target or null. @param {object} [options] - Aim limits and smoothing. @returns {object} Applied look-at state. @throws {RangeError} When the entity is unknown. */
   setLookAt(entityId, target, options = {}) {
     this._assertLive();
     const entity = this._entities.get(String(entityId));
@@ -159,6 +176,7 @@ export class DirectorStage {
     return setCharacterLookAt(entity.object, target, options);
   }
 
+  /** Adds an audio track that drives character visemes. @param {object} [spec] - Target entity, WAV data or URI, envelope, timing, volume, and loop settings. @returns {Promise<object>} Track identity. @throws {RangeError} When the target is unknown. @throws {TypeError} When no phrase source is supplied. @throws {Error} When a WAV request fails. */
   async addAudioLipsync(spec = {}) {
     this._assertLive();
     const target = this._entities.get(String(spec.entityId ?? spec.targetEntityId ?? ''));
@@ -197,11 +215,13 @@ export class DirectorStage {
     return this.activeShot;
   }
 
+  /** Selects a camera composition. @param {object} [spec] - Preset, subject, distance, angle, and lens settings. @returns {object} Active shot description. */
   setCameraShot(spec = {}) {
     this._assertLive();
     return this._setShot(spec);
   }
 
+  /** Renders the stage to video with the offline exporter. @param {object} [options] - Range, codec, resolution, and output options. @returns {Promise<object>} Export statistics. @throws {Error} When no renderer is attached. */
   async renderOffscreen(options = {}) {
     this._assertLive();
     if (!this.renderer) throw new Error('DirectorStage.renderOffscreen requires a native renderer');
@@ -238,6 +258,7 @@ export class DirectorStage {
     }
   }
 
+  /** Advances speech, physics, and animated shots. @param {number} [deltaSeconds] - Timeline increment. @param {number} [timeSec] - Absolute timeline time. @param {object} [options] - Warmup and physics toggles. @returns {object} Frame and timeline state. */
   step(deltaSeconds = 1 / 60, timeSec = this._time + deltaSeconds, options = {}) {
     this._assertLive();
     const dt = Math.max(0, finite(deltaSeconds, 0));
@@ -281,8 +302,10 @@ export class DirectorStage {
     }
   }
 
+  /** Lists internal entity records for export and telemetry. @returns {object[]} Live entity records. */
   listEntityRecords() { return Array.from(this._entities.values()); }
 
+  /** Returns structured stage, physics, render-graph, and export telemetry. @returns {object} Telemetry snapshot. */
   getTelemetry() {
     this._assertLive();
     return {
@@ -295,8 +318,10 @@ export class DirectorStage {
     };
   }
 
+  /** Computes a deterministic hash of the public stage state. @returns {string} State hash. */
   computeStateHash() { return hashDirectorState(serializeDirectorState(this)); }
 
+  /** Releases entities, tracks, and owned physics resources. */
   dispose() {
     if (this._disposed) return;
     for (const entity of this._entities.values()) {

@@ -1,4 +1,6 @@
+/** Chrome DevTools Protocol client for browser automation and page evaluation. */
 export class CdpClient {
+  /** Creates a client. @param {object} [options] - Host, port, page URL match, and request timeout. */
   constructor(options = {}) {
     this.port = Number(options.port ?? process.env.CASIMIR_CDP_PORT ?? 9222);
     this.host = String(options.host ?? '127.0.0.1');
@@ -9,6 +11,7 @@ export class CdpClient {
     this._timeoutMs = Math.max(500, Number(options.timeoutMs ?? 15000));
   }
 
+  /** Opens the page WebSocket connection when needed. @returns {Promise<CdpClient>} Connected client. @throws {Error} When no page target or connection is available. */
   async connect() {
     if (this._socket?.readyState === WebSocket.OPEN) return this;
     const targets = await (await fetch(`http://${this.host}:${this.port}/json/list`)).json();
@@ -43,6 +46,7 @@ export class CdpClient {
     return this;
   }
 
+  /** Sends a protocol command. @param {string} method - CDP method name. @param {object} [params] - Method parameters. @returns {Promise<object>} Command result. @throws {Error} When disconnected, timed out, or rejected by the page. */
   send(method, params = {}) {
     if (!this._socket || this._socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('CDP client is not connected'));
@@ -58,6 +62,7 @@ export class CdpClient {
     });
   }
 
+  /** Evaluates an async-capable function in the page. @param {string} expression - Function source. @param {Array} [args] - Serializable call arguments. @returns {Promise<*>} Evaluated value. @throws {Error} When page evaluation fails. */
   async evaluate(expression, args = []) {
     await this.connect();
     const serialized = JSON.stringify(args);
@@ -72,6 +77,7 @@ export class CdpClient {
     return result.result?.value;
   }
 
+  /** Navigates to a URL and waits for document completion. @param {string} url - Destination URL. @returns {Promise<boolean>} True after the document completes. @throws {Error} When loading times out. */
   async navigate(url) {
     await this.connect();
     await this.send('Page.enable');
@@ -86,6 +92,7 @@ export class CdpClient {
     throw new Error(`Timed out opening ${url}`);
   }
 
+  /** Closes the page connection. */
   close() {
     this._socket?.close();
     this._socket = null;
@@ -93,8 +100,10 @@ export class CdpClient {
 }
 
 let defaultClient = null;
+/** Returns the shared client, replacing it when options are supplied. @param {object} [options] - Client connection options. @returns {CdpClient} Active client. */
 export function getCdpClient(options = {}) {
   if (!defaultClient || Object.keys(options).length) defaultClient = new CdpClient(options);
   return defaultClient;
 }
+/** Replaces the shared client. @param {CdpClient|null} client - Client instance or null to clear it. */
 export function setCdpClient(client) { defaultClient = client; }

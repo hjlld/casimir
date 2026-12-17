@@ -6,7 +6,9 @@ function bindless(device, resource, view) {
   return resource?.handle ? device.getDescriptorIndex(resource, view) : 0;
 }
 
+/** Shared base for DXR 1.1 ray-generation passes with history, reservoirs, and configurable filters. */
 export class RTPassBase {
+  /** Creates a ray-tracing pass. @param {object} [options] - Dimensions, output, bias, radii, sampling, history, and tone-mapping settings. @param {string} [mode='shadow'] - Pass behavior such as shadow, reflection, AO, ReSTIR, GI, or denoise. */
   constructor(options = {}, mode = 'shadow') {
     this.id = options.id || options.name || this.type;
     this.name = options.name || this.id;
@@ -45,6 +47,7 @@ export class RTPassBase {
     this._reservoirIndex = 0;
   }
 
+  /** Compiles the ray-tracing compute shader and allocates output textures. @param {object} device - Native graphics device. @param {object} renderer - Active renderer. @returns {Promise<this>} Compiled pass. @throws {Error} When pipeline creation fails. */
   async compile(device, renderer) {
     if (this._compiled?.device === device) return this;
     this._device = device;
@@ -144,6 +147,7 @@ export class RTPassBase {
       bindless(this._device, side || upstream, 'srv')];
   }
 
+  /** Records a ray-tracing or denoising dispatch. @param {object} encoder - Command encoder. @param {object} [context] - Frame scene, lights, camera, and guide resources. @returns {this|undefined} This pass when enabled. @throws {Error} When compilation or the G-buffer is unavailable. */
   record(encoder, context = {}) {
     if (this.enabled === false) return this;
     if (!this._compiled) throw new Error(`${this.name} must be compiled first`);
@@ -265,6 +269,7 @@ export class RTPassBase {
     return this;
   }
 
+  /** Releases compiled shaders, pipelines, textures, history, and reservoirs. */
   dispose() {
     if (!this._device) return;
     if (this._compiled) {

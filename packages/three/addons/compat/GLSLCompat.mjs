@@ -10,6 +10,7 @@ const MAX_SOURCE_BYTES = 262144;
 const MAX_LOOP_DEPTH = 32;
 const encoder = new TextEncoder();
 
+/** Security limits enforced for supported GLSL and WGSL shader translation. @type {Readonly<object>} */
 export const SHADER_TRANSPILER_SECURITY = Object.freeze({
   validateSyntaxAndTypes: true,
   enforceRobustBoundsClamping: true,
@@ -30,6 +31,7 @@ function normalizeSourceLanguage(value) {
   throw new TypeError(`Unsupported shader source language: ${value}`);
 }
 
+/** Normalizes and validates shader-translation security limits. @param {object} [value] - Optional limits. @returns {object} Frozen settings and validation errors. */
 export function normalizeShaderSecurityOptions(value = {}) {
   if (value == null) value = {};
   if (typeof value !== 'object' || Array.isArray(value)) {
@@ -189,7 +191,9 @@ class CompatMaterial extends HLSLMaterial {
   }
 }
 
+/** Translates supported GLSL or WGSL shaders into native HLSL materials. */
 export class GLSLCompat {
+  /** Creates a translator for a native device. @param {object} device - Native graphics device. @param {object} [options] - Translation and security settings. @throws {TypeError} When the device is unsuitable. */
   constructor(device, options = {}) {
     if (!device?.isNative || typeof device.createShaderModule !== 'function') {
       throw new TypeError('GLSLCompat requires a native GPU device');
@@ -199,9 +203,12 @@ export class GLSLCompat {
     this._cache = new Map();
   }
 
+  /** Number of cached translation results. @type {number} */
   get cacheSize() { return this._cache.size; }
+  /** Clears translated-shader results. @returns {this} This translator. */
   clearCache() { this._cache.clear(); return this; }
 
+  /** Validates and translates one shader stage. @param {object} [request] - Source language, stage, entry point, and shader source. @returns {Promise<object>} Native shader, reflection, diagnostic, and cache status. */
   async transpileShader(request = {}) {
     if (typeof request.source !== 'string' || !request.source.trim()) {
       return rejection('invalid-argument', 'shader source is empty');
@@ -303,6 +310,7 @@ export class GLSLCompat {
     return result;
   }
 
+  /** Creates a material from GLSL vertex and fragment sources. @param {object} [options] - Material settings and shader sources. @returns {Promise<object>} Material with native compiled shader state. @throws {TypeError} When a required shader source is missing. */
   async createMaterial(options = {}) {
     for (const stage of ['vertexShader', 'fragmentShader']) {
       if (typeof options[stage] !== 'string' || !options[stage].trim()) {

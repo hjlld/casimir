@@ -26,6 +26,7 @@ function addPart(root, geometry, material, name, position = [0, 0, 0]) {
   return mesh;
 }
 
+/** Builds a procedural scene object from an asset descriptor. @param {object} asset - Geometry, bounds, color, and material settings. @param {object} [options] - Name, color, and user-data overrides. @returns {object} Group containing the generated asset. */
 export function createProceduralAsset(asset, options = {}) {
   const root = new Group();
   root.name = String(options.name ?? asset.id ?? 'asset');
@@ -55,7 +56,9 @@ export function createProceduralAsset(asset, options = {}) {
   return root;
 }
 
+/** Registry of built-in and custom procedural scene assets. */
 export class DirectorAssets {
+  /** Creates a registry containing cube, sphere, cylinder, and character presets. */
   constructor() {
     this._assets = new Map();
     for (const [id, descriptor] of Object.entries(DEFAULTS)) {
@@ -63,6 +66,7 @@ export class DirectorAssets {
     }
   }
 
+  /** Registers a custom asset descriptor. @param {object} input - Unique identifier, kind, geometry, bounds, and material settings. @returns {object} Frozen asset descriptor. @throws {TypeError} When input is not an object. @throws {Error} When the identifier is missing or duplicated. */
   registerAsset(input) {
     if (!input || typeof input !== 'object') throw new TypeError('asset must be an object');
     const id = String(input.id ?? input.name ?? '').trim();
@@ -77,11 +81,15 @@ export class DirectorAssets {
     return normalized;
   }
 
+  /** Lists registered assets. @returns {object[]} Asset descriptor copies. */
   listAssets() { return Array.from(this._assets.values(), (asset) => ({ ...asset, bounds: [...asset.bounds] })); }
+  /** Finds a registered asset. @param {string} id - Asset identifier. @returns {object|null} Asset descriptor or null. */
   getAsset(id) { return this._assets.get(String(id)) ?? null; }
+  /** Instantiates a registered asset. @param {string} id - Asset identifier. @param {object} [options] - Instance overrides. @returns {object} Generated scene object. @throws {RangeError} When the asset is unknown. */
   create(id, options) { const asset = this._assets.get(String(id)); if (!asset) throw new RangeError(`Unknown asset: ${id}`); return createProceduralAsset(asset, options); }
 }
 
+/** Normalizes a named scene anchor. @param {object} input - Identifier, position, rotation, tags, and group. @returns {object} Frozen normalized anchor. @throws {TypeError} When input or its identifier is invalid. */
 export function normalizeAnchor(input) {
   if (!input || typeof input !== 'object') throw new TypeError('anchor must be an object');
   const id = String(input.id ?? input.name ?? '').trim();
@@ -93,12 +101,14 @@ export function normalizeAnchor(input) {
   });
 }
 
+/** Tests anchor group and tag requirements. @param {object} anchor - Normalized anchor. @param {object} [filter] - Group and required tags. @returns {boolean} Whether the anchor matches. */
 export function matchAnchor(anchor, filter = {}) {
   if (filter.group != null && anchor.group !== String(filter.group)) return false;
   const tags = Array.from(filter.tags ?? [], String);
   return tags.every((tag) => anchor.tags.includes(tag));
 }
 
+/** Finds anchors matching group, tag, and proximity filters. @param {object[]} anchors - Candidate anchors. @param {object} [filter] - Group, tags, center, and radius. @returns {object[]} Matching anchor copies. */
 export function queryAnchors(anchors, filter = {}) {
   const min = Array.isArray(filter.near) ? filter.near.map(Number) : null;
   const radius = Number(filter.radius ?? Infinity);

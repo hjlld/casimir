@@ -15,7 +15,9 @@ function sourcePair(options) {
   if (!source) throw new TypeError('HLSLMaterial requires vertexSource/fragmentSource or hlslSource');
   return { vertex: source, fragment: source };
 }
+/** Material compiled from HLSL vertex and pixel entry points with reflected uniform packing. */
 export class HLSLMaterial extends Material {
+  /** Creates an HLSL material. @param {object} [options] - Shader sources, entry points, defines, uniforms, and input layout. @throws {TypeError} When shader source is missing. */
   constructor(options = {}) {
     super(options);
     this.isHLSLMaterial = true; this.type = 'HLSLMaterial';
@@ -34,8 +36,11 @@ export class HLSLMaterial extends Material {
     ];
     this._compiled = null; this._pipeline = null; this._uniformBuffer = null; this._device = null;
   }
+  /** Sets a shader uniform and requests recompilation. @param {string} name - Uniform name. @param {*} value - Uniform value or resource. @returns {this} This material. */
   setUniform(name, value) { this.uniforms[name] = value; this.needsUpdate = true; return this; }
+  /** Reads a shader uniform. @param {string} name - Uniform name. @returns {*} Stored value. */
   getUniform(name) { return this.uniforms[name]; }
+  /** Compiles shaders, packs uniforms, and creates the graphics pipeline. @param {object} device - Native graphics device. @param {object|null} [cache=null] - Resource cache. @returns {Promise<object>} Compiled shader, reflection, pipeline, and uniform resources. @throws {Error} When compilation or pipeline creation fails. */
   async compile(device, cache = null) {
     if (!device?.isNative) throw new Error('HLSLMaterial.compile requires a native GPU device');
     if (this._compiled?.device === device && !this.needsUpdate) return this._compiled;
@@ -84,12 +89,15 @@ export class HLSLMaterial extends Material {
       inputStreams: activeInputStreams.map((stream) => ({ ...stream })) };
     return this._compiled;
   }
+  /** Returns pipeline binding state. @param {Array} cbvHandles - Fallback constant-buffer handles; defaults to an empty array. @returns {object} Pipeline and constant-buffer handles. */
   bind(cbvHandles = []) { return { pipeline: this._pipeline, cbvHandles: this._uniformBuffer ? [this._uniformBuffer] : cbvHandles }; }
+  /** Destroys compiled GPU resources without disposing material state. */
   disposeGPU() {
     for (const resource of [this._pipeline, this._uniformBuffer, this._compiled?.fragmentShader, this._compiled?.vertexShader]) {
       if (resource) this._device?.destroy(resource);
     }
     this._pipeline = this._uniformBuffer = null; this._compiled = null;
   }
+  /** Destroys GPU resources and emits the material disposal event. */
   dispose() { this.disposeGPU(); super.dispose(); }
 }

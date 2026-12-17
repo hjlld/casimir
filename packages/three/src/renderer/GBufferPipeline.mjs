@@ -172,7 +172,9 @@ function invert(matrix) {
   return out;
 }
 
+/** On-demand DXR G-buffer pipeline producing depth, normals, roughness, albedo, metalness, and motion. */
 export class GBufferPipeline {
+  /** Creates a G-buffer pipeline. @param {object} device - Native graphics device. @param {object} renderer - Owning NativeRenderer. */
   constructor(device, renderer) {
     this.device = device;
     this.renderer = renderer;
@@ -184,6 +186,7 @@ export class GBufferPipeline {
     this.active = false;
   }
 
+  /** Compiles the ray-query compute shader and pipeline. @returns {Promise<void>} Promise resolved when ready. @throws {Error} When shader or pipeline creation fails. */
   async compile() {
     if (this.compiled) return;
     const shader = this.device.createShaderModule({
@@ -197,10 +200,12 @@ export class GBufferPipeline {
     this.compiled = { shader, pipeline };
   }
 
+  /** Sets projection jitter for the traced sample. @param {number} x - Horizontal offset. @param {number} y - Vertical offset. */
   setJitter(x, y) {
     this._jitter = [Number(x) || 0, Number(y) || 0];
   }
 
+  /** Allocates or resizes G-buffer textures. @returns {object} Current G-buffer targets. */
   ensureTargets() {
     const target = this.renderer._frameTarget;
     const width = this.renderer.renderWidth || target?.width || this.renderer.viewport.width;
@@ -237,6 +242,7 @@ export class GBufferPipeline {
     return multiply(projection.elements, camera.matrixWorldInverse.elements);
   }
 
+  /** Updates scene tables and records ray-query G-buffer generation. @param {object} encoder - Command encoder. @param {object} context - Camera, scene, and render resources. @returns {object|null} G-buffer targets, or null without acceleration data. @throws {Error} When the pipeline is not compiled. */
   record(encoder, context) {
     if (!this.compiled) throw new Error('GBufferPipeline is not compiled');
     const acceleration = this.renderer.accelerationStructures.ensure(context.scene,
@@ -297,10 +303,12 @@ export class GBufferPipeline {
     return target;
   }
 
+  /** Marks the G-buffer inactive without releasing its resources. */
   disable() {
     this.active = false;
   }
 
+  /** Destroys pipeline, target textures, and scene-table resources. */
   dispose() {
     if (this.compiled) {
       this.device.destroy(this.compiled.pipeline);

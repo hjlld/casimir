@@ -10,6 +10,7 @@ function vertexInputElement(semantic, slot, format, view, stepRate = 0) {
   return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0,
     stride: view.stride, stepRate, attributeName: view.name };
 }
+/** Creates a shader variant key and input layout from cached geometry. @param {object} record - Cached geometry attributes. @returns {object} Variant layout, feature flags, and key. @throws {Error} When position data is incompatible. */
 export function builtinVariant(record) {
   const streams = [], features = { positionFloat4: false, colorFloat3: false };
   let flags = 0, slot = 0;
@@ -243,7 +244,9 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
 const BASIC_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain');
 const STANDARD_WITH_HELPER = COMMON.replace('VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain');
 
+/** Compiler and cache for built-in basic, PBR, and transparent pipelines. */
 export class BuiltinPipelines {
+  /** Creates a compiler. @param {object} device - Native graphics device. @param {object} cache - Resource cache. */
   constructor(device, cache) {
     this.device = device; this.cache = cache; this._compiled = null;
     this._building = null;
@@ -270,6 +273,7 @@ export class BuiltinPipelines {
     }
     return pipeline;
   }
+  /** Compiles shared built-in shaders and initializes variant storage. @param {object[]} [variants] - Reserved variant list. @returns {Promise<object>} Compiled built-in state. */
   async compile(variants = []) {
     if (this._compiled) return this._compiled;
     if (this._building) return this._building;
@@ -306,14 +310,18 @@ export class BuiltinPipelines {
     this._variantPromises.set(variant.key, promise);
     try { return await promise; } finally { this._variantPromises.delete(variant.key); }
   }
+  /** Compiles every unique geometry variant. @param {object[]} [variants] - Variant descriptors. @returns {Promise<object>} Compiled built-in state. */
   async prepare(variants = []) {
     await this.compile();
     const unique = new Map(variants.map((variant) => [variant.key, variant]));
     for (const variant of unique.values()) await this._ensureVariant(variant);
     return this._compiled;
   }
+  /** Returns a compiled pipeline for a variant and material kind. @param {object} variant - Variant descriptor. @param {string} kind - Basic, standard, or transparent. @returns {object|null} Pipeline resource or null. */
   pipeline(variant, kind) { return this._compiled?.pipelines.get(`${variant.key}:${kind}`) ?? null; }
+  /** Returns compiled shared state. @returns {object|null} Compiled state or null before compilation. */
   ready() { return this._compiled; }
+  /** Packs draw constants using reflected HLSL layout. @param {object} values - Named shader constants. @param {object} [shaderReflection] - Reflection data for DrawUniforms. @returns {Uint8Array} Packed constant data. @throws {Error} When reflection is unavailable. */
   pack(values, shaderReflection = this._compiled?.variants?.values().next().value?.vs?.reflection) {
     const cbuffer = shaderReflection?.cbuffers?.find((entry) => entry.name === 'DrawUniforms');
     if (!cbuffer) throw new Error('Builtin DrawUniforms reflection is unavailable');
@@ -321,6 +329,7 @@ export class BuiltinPipelines {
     for (const [name, value] of Object.entries(values)) packer.set(name, value);
     return packer.toUint8Array();
   }
+  /** Destroys compiled shaders and pipelines. */
   dispose() {
     if (!this._compiled) return;
     for (const p of this._compiled.pipelines.values()) this.device.destroy(p);

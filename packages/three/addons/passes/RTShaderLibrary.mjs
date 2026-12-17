@@ -2,6 +2,7 @@ import {
   RAY_TRACING_COMMON_HLSL, RT_SURFACE_STRUCT,
 } from '../../src/raytracing/RayTracingCommonHlsl.mjs';
 
+/** Shared HLSL declarations for ray-tracing passes. @type {string} */
 export const RT_COMMON_HEADER = `
 cbuffer Params : register(b0) {
   uint4 g0; uint4 g1; uint4 g2; uint4 g3;
@@ -369,6 +370,7 @@ float3 RTSampleBounce(RTSurface s,float3 incoming,float3 random){
   }
 }`;
 
+/** Builds the HLSL source for a ray-tracing pass mode. @param {string} mode - Shadow, reflection, AO, ReSTIR, GI, path, or denoise mode. @returns {string} Complete compute-shader source. */
 export function buildRTShader(mode) {
   const definitions = {
     shadow: ['RT_MODE_SHADOW', SHADOWS], reflection: ['RT_MODE_REFLECTION', REFLECTION],

@@ -14,6 +14,14 @@ import {
  * native GPU texture from NativeRenderer.getRecordTarget() to NVENC.
  */
 export class OfflineExporter {
+  /**
+   * Creates a recording session.
+   * @param {object} renderer - Native renderer with a recordable color target.
+   * @param {object} scene - Scene to render.
+   * @param {object} camera - Active camera.
+   * @param {object} [options] - Dimensions, frame rate, codec, bitrate, destination, warmup, audio, and callbacks.
+   * @throws {TypeError} When required objects or numeric options are invalid.
+   */
   constructor(renderer, scene, camera, options = {}) {
     if (!renderer || typeof renderer.render !== 'function') {
       throw new TypeError('OfflineExporter requires a renderer');
@@ -66,18 +74,22 @@ export class OfflineExporter {
     this._rangeStart = 0;
   }
 
+  /** Whether renderer and recorder use native GPU execution. @type {boolean} */
   get isNative() {
     return this.renderer?.isNative === true && this._gpu?.isNative === true;
   }
 
+  /** Snapshot of hardware recorder statistics. @type {object} */
   get recorderStats() {
     return Object.freeze({ ...this._recorderStats });
   }
 
+  /** Whether export was cancelled. @type {boolean} */
   get cancelled() {
     return this._cancelled;
   }
 
+  /** Number of page animation callbacks held while recording. @type {number} */
   get rafCallbacksSuppressed() {
     return this._ui.rafCallbacksSuppressed;
   }
@@ -163,6 +175,7 @@ export class OfflineExporter {
   _renderExportFrame(deltaSeconds = 0) {
     return this.renderer.render(this.scene, this.camera, deltaSeconds);
   }
+  /** Initializes the hardware encoder, audio leases, and warmup frames. @returns {Promise<this>} Started exporter. @throws {Error} When initialization or capability checks fail. */
   async start() {
     this._assertLive();
     if (this._started) return this;
@@ -245,6 +258,7 @@ export class OfflineExporter {
     }
   }
 
+  /** Renders and records one frame at the exporter frame rate. @param {number} [dt] - Positive time increment. @returns {object} Recorded frame index, time, and count. @throws {Error} When the session is not ready or recording fails. @throws {TypeError} When dt is invalid. */
   stepFrame(dt = 1 / this.fps) {
     this._assertLive();
     if (!this._started) throw new Error('Call start() before stepFrame()');
@@ -338,6 +352,7 @@ export class OfflineExporter {
     }
   }
 
+  /** Drains, finalizes, and verifies the encoded output. @returns {Promise<object>} Final recorder statistics. @throws {Error} When encoding is incomplete or invalid. */
   async finish() {
     this._assertLive();
     if (this._finished) return { ...this._recorderStats };
@@ -350,6 +365,7 @@ export class OfflineExporter {
     }
   }
 
+  /** Records a requested number of frames and finalizes the video. @param {object} [options] - Frame count, duration, and progress callback. @returns {Promise<object>} Export result and statistics. @throws {Error} When recording or finalization fails. */
   async renderRange(options = {}) {
     this._assertLive();
     const hasFrames = options.frames != null || options.totalFrames != null;
@@ -414,6 +430,7 @@ export class OfflineExporter {
     });
   }
 
+  /** Cancels recording and restores renderer and UI state. @returns {Promise<void>} Promise resolved after cleanup. */
   async cancel() {
     if (this._finished || this._cancelled) return;
     if (this._finishing) {
@@ -429,6 +446,7 @@ export class OfflineExporter {
     }
   }
 
+  /** Finishes an active export when possible, then releases recorder and overlay state. @returns {Promise<void>} Promise resolved after cleanup. */
   async dispose() {
     if (this._disposed) return;
     let failure = null;

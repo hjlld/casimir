@@ -1,3 +1,4 @@
+/** Helpers for decoding text, finding base URLs, and resolving resource paths. @type {Readonly<object>} */
 export const LoaderUtils = Object.freeze({
   decodeText(array) {
     if (typeof TextDecoder === 'function') return new TextDecoder().decode(array instanceof ArrayBuffer ? new Uint8Array(array) : array);

@@ -3,6 +3,7 @@ const string = { type: 'string' };
 const number = { type: 'number' };
 const bool = { type: 'boolean' };
 
+/** Normalized Director tool names. @type {ReadonlyArray<string>} */
 export const DIRECTOR_TOOL_NAMES = Object.freeze([
   'list_assets', 'query_anchors', 'spawn_entity', 'attach_jolt_body',
   'set_anim_pose', 'set_look_at', 'add_audio_lipsync', 'set_camera_shot',
@@ -20,6 +21,7 @@ const directorSchemas = DIRECTOR_TOOL_NAMES.flatMap((name) => [
     inputSchema: directorSchema },
 ]);
 
+/** MCP tool schemas advertised by the server. @type {ReadonlyArray<object>} */
 export const TOOLS = Object.freeze([
   { name: 'casimir_open_scene', description: 'Open an OpenSDK v2 page in the owned Casimir CDP target.', inputSchema: object({ url: string }, ['url']) },
   { name: 'casimir_capture_frame', description: 'Capture and numerically analyze a frame.', inputSchema: object({ mode: { enum: ['frame', 'preview'] }, uri: string }) },

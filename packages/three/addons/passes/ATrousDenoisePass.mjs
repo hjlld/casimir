@@ -2,7 +2,9 @@ import { RTPassBase } from './RTPassBase.mjs';
 import { ATROUS_COMPOSE_SHADER, ATROUS_COPY_SHADER } from './ATrousDenoiseShader.mjs';
 import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformPacker.mjs';
 
+/** Edge-aware à-trous denoiser for ray-traced shadows, reflections, ReSTIR, and path-traced signals. */
 export class ATrousDenoisePass extends RTPassBase {
+  /** Creates a denoising pass. @param {object} [options] - Iterations, input and guide passes, composition, and inherited options. */
   constructor(options = {}) {
     super(options, 'denoise');
     this.type = 'ATrousDenoisePass'; this.id = options.id || this.type;
@@ -23,6 +25,7 @@ export class ATrousDenoisePass extends RTPassBase {
     this._auxiliary = null;
   }
 
+  /** Compiles filter, copy, and composition pipelines. @param {object} device - Native graphics device. @param {object} renderer - Active renderer. @returns {Promise<this>} Compiled pass. */
   async compile(device, renderer) {
     await super.compile(device, renderer);
     const make = async (source, entry) => {
@@ -76,6 +79,7 @@ export class ATrousDenoisePass extends RTPassBase {
     return active;
   }
 
+  /** Records multi-iteration filtering and optional frame composition. @param {object} encoder - Command encoder. @param {object} [context] - Graph, frame targets, and renderer state. @returns {this} This pass. */
   record(encoder, context = {}) {
     if (this.enabled === false) return this;
     const renderer = this._renderer;
@@ -147,6 +151,7 @@ export class ATrousDenoisePass extends RTPassBase {
     return this;
   }
 
+  /** Releases denoiser pipelines and temporary textures. */
   dispose() {
     this._output = null;
     super.dispose();

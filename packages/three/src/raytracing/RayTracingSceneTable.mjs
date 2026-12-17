@@ -37,7 +37,9 @@ function meshSignature(entry, index) {
     entry.transform.map((value) => Number(value).toFixed(5)).join(',');
 }
 
+/** GPU-resident scene records for ray-tracing instance transforms, geometry, and materials. */
 export class RayTracingSceneTable {
+  /** Creates a table. @param {object} device - Native graphics device. @param {object} renderer - Owning renderer and resource cache. */
   constructor(device, renderer) {
     this.device = device;
     this.renderer = renderer;
@@ -129,6 +131,7 @@ export class RayTracingSceneTable {
     return parts.join('|');
   }
 
+  /** Updates packed instance records when their signature changes. @param {object} acceleration - Scene acceleration record. @param {object|null} [encoder=null] - Optional command encoder. @returns {this} This table. */
   update(acceleration, encoder = null) {
     if (!acceleration?.instances?.length) {
       this.instances = [];
@@ -166,6 +169,7 @@ export class RayTracingSceneTable {
   // Call only after the table has been consumed by the current frame. Keeping
   // the prior transform until then makes motion vectors reference the actual
   // previous presented camera/object state.
+  /** Saves current transforms as history after the frame consumes the table. */
   commitHistory() {
     for (const entry of this.instances) {
       const object = entry.object;
@@ -175,6 +179,7 @@ export class RayTracingSceneTable {
     }
   }
 
+  /** Destroys the packed instance buffer and clears history state. */
   dispose() {
     if (this.buffer) this.device.destroy(this.buffer);
     this.buffer = null;

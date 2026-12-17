@@ -34,7 +34,9 @@ function convertToMeshlet(object, MeshletAsset, MeshletMesh) {
   return replacement;
 }
 
+/** Asynchronous loader for binary glTF, JSON glTF, external buffers, and optional meshlet conversion. */
 export class GLTFLoader {
+  /** Creates a loader. @param {object} [options] - Device, KTX2 loader, base URL, and meshlet conversion settings. */
   constructor(options = {}) {
     this.options = {
       useMeshlets: options.useMeshlets === true,
@@ -46,18 +48,21 @@ export class GLTFLoader {
     this.isGLTFLoader = true;
   }
 
+  /** Sets the native device used for texture decoding. @param {object} device - Native graphics device. @returns {this} This loader. */
   setDevice(device) {
     this.device = device;
     this.options.device = device;
     return this;
   }
 
+  /** Sets the KTX2 texture loader. @param {object} loader - Configured KTX2 loader. @returns {this} This loader. */
   setKTX2Loader(loader) {
     this.ktx2Loader = loader;
     this.options.ktx2Loader = loader;
     return this;
   }
 
+  /** Configures automatic meshlet conversion. @param {object} [options] - Use flag and triangle-count threshold. @returns {this} This loader. */
   setMeshletOptions(options = {}) {
     if (options.useMeshlets !== undefined) this.options.useMeshlets = options.useMeshlets === true;
     if (options.meshletThreshold !== undefined) {
@@ -66,6 +71,7 @@ export class GLTFLoader {
     return this;
   }
 
+  /** Fetches and parses a glTF resource. @param {string} url - GLB, JSON, or glTF file URL. @returns {Promise<object>} Parsed scenes, nodes, materials, and metadata. @throws {Error} When fetch is unavailable, the request fails, or parsing fails. */
   async loadAsync(url) {
     if (typeof fetch !== 'function') throw new Error('GLTFLoader.loadAsync requires fetch');
     const response = await fetch(url);
@@ -74,6 +80,7 @@ export class GLTFLoader {
     return this.parseAsync(bytes, new URL('.', url).href);
   }
 
+  /** Parses inline JSON, GLB bytes, or UTF-8 glTF data. @param {object|ArrayBuffer|ArrayBufferView} input - Document or encoded glTF. @param {string} [path=''] - Base path for external resources. @returns {Promise<object>} Parsed scenes, nodes, materials, and metadata. */
   async parseAsync(input, path = '') {
     let parsed;
     if (input && typeof input === 'object' && !ArrayBuffer.isView(input) && !(input instanceof ArrayBuffer)) {

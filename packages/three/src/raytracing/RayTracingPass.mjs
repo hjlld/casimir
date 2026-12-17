@@ -131,7 +131,9 @@ function isBufferOutput(value) {
   return value?.isStorageBuffer === true || value?.kind === 'buffer';
 }
 
+/** DXR 1.1 ray-tracing pass using ray-tracing pipeline state objects or inline RayQuery. */
 export class RayTracingPass {
+  /** Creates a ray-tracing pass. @param {object} [options] - Mode, dimensions, shader entries, output, constants, and acceleration-structure manager. */
   constructor(options = {}) {
     this.isRayTracingPass = true;
     this.isRenderPass = true;
@@ -156,6 +158,7 @@ export class RayTracingPass {
     this._compiled = null;
   }
 
+  /** Compiles ray-tracing or RayQuery pipelines and optional output storage. @param {object} device - Native graphics device. @param {object|null} [rendererOrCache=null] - Renderer or resource cache. @returns {Promise<object>} Compiled pipeline state. @throws {Error} When pipeline creation fails. */
   async compile(device, rendererOrCache = null) {
     if (this._compiled?.device === device) return this._compiled;
     if (!device?.isNative) throw new Error('RayTracingPass.compile requires a native GPU device');
@@ -220,10 +223,12 @@ export class RayTracingPass {
     return resourceOf(this.output, this._device) || this._ownedOutput;
   }
 
+  /** Native output texture or buffer. @type {object|null} */
   get outputResource() {
     return this._outputResource();
   }
 
+  /** Records ray dispatch against the scene acceleration structure. @param {object} encoder - Command encoder. @param {object} [context] - Scene and acceleration resources. @returns {this} This pass. @throws {Error} When compilation, TLAS, or output is unavailable. */
   record(encoder, context = {}) {
     if (!this._compiled) throw new Error('RayTracingPass must be compiled before recording');
     const acceleration = this.accelerationStructures?.ensure(context.scene, { encoder });
@@ -251,6 +256,7 @@ export class RayTracingPass {
     return this;
   }
 
+  /** Destroys pipelines, shaders, and owned output resources. */
   dispose() {
     if (!this._compiled) return;
     this._device?.destroy(this._compiled.pipeline);

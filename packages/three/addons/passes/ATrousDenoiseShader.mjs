@@ -1,3 +1,4 @@
+/** HLSL source for copying a frame before denoised composition. @type {string} */
 export const ATROUS_COPY_SHADER = `
 cbuffer Copy : register(b0) { uint4 p; };
 [numthreads(8,8,1)] void CopyMain(uint3 id : SV_DispatchThreadID) {
@@ -7,6 +8,7 @@ cbuffer Copy : register(b0) { uint4 p; };
   target[id.xy] = source.Load(int3(id.xy, 0));
 }`;
 
+/** HLSL source for composing denoised ray-traced signals. @type {string} */
 export const ATROUS_COMPOSE_SHADER = `
 cbuffer Compose : register(b0) {
   uint4 p; uint4 q; uint4 r; float4 camera;

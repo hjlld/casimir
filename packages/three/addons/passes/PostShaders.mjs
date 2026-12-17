@@ -1,5 +1,6 @@
 import { POST_PRELUDE } from './PostPassBase.mjs';
 
+/** HLSL source for spatial FXAA. @type {string} */
 export const FXAA_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -30,6 +31,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   OutputTexture[id.xy] = float4(max(m, 0.0), 1.0);
 }`;
 
+/** HLSL source for temporal antialiasing. @type {string} */
 export const TAA_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 float3 ToYCoCg(float3 c) {
@@ -70,6 +72,7 @@ float3 FromYCoCg(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y
   HistoryOut[id.xy] = float4(result, 1.0);
 }`;
 
+/** HLSL source for histogram-based exposure adaptation. @type {string} */
 export const AUTO_EXPOSURE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 groupshared uint sHistogram[256];
@@ -124,6 +127,7 @@ groupshared float sLog[256];
   OutputTexture[id.xy] = float4(InputTexture.Load(int3(id.xy,0)).rgb * ExposureBuffer[0], 1.0);
 }`;
 
+/** HLSL source for bloom downsampling. @type {string} */
 export const DOWNSAMPLE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -143,6 +147,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   OutputTexture[id.xy] = float4(sum / 4.0, 1.0);
 }`;
 
+/** HLSL source for bloom upsampling. @type {string} */
 export const UPSAMPLE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -165,6 +170,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   OutputTexture[id.xy] = float4(c / (16.0 * radius), 1.0);
 }`;
 
+/** HLSL source for combining bloom with scene color. @type {string} */
 export const BLOOM_COMBINE_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -178,6 +184,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   OutputTexture[id.xy] = float4(source + glow * max(asfloat(gParams[4].x),0.0), 1.0);
 }`;
 
+/** HLSL source for depth-of-field filtering. @type {string} */
 export const DOF_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -206,6 +213,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   OutputTexture[id.xy]=float4(sum/weight,1.0);
 }`;
 
+/** HLSL source for velocity-based motion blur. @type {string} */
 export const MOTION_BLUR_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -230,6 +238,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   OutputTexture[id.xy]=float4(sum/max(weight,1e-5),1.0);
 }`;
 
+/** HLSL source for HDR tone mapping. @type {string} */
 export const TONE_MAPPING_SOURCE = `${POST_PRELUDE}
 cbuffer Params : register(b0) { uint4 gParams[16]; };
 float3 MapAces(float3 x) {

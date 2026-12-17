@@ -13,6 +13,7 @@ function stable(value) {
   return value;
 }
 
+/** Serializes deterministic public stage state. @param {object} stage - Director stage. @returns {object} Stable entity, camera, audio, and timeline snapshot. */
 export function serializeDirectorState(stage) {
   const entities = stage.listEntityRecords().map((entity) => ({
     id: entity.id, asset: entity.asset, kind: entity.kind, position: array(entity.object.position),
@@ -25,6 +26,7 @@ export function serializeDirectorState(stage) {
   });
 }
 
+/** Computes an FNV-1a hash of serialized stage state. @param {object} state - Stage state object. @returns {string} Prefixed 32-bit hexadecimal hash. */
 export function hashDirectorState(state) {
   const text = JSON.stringify(stable(state));
   let hash = 2166136261;

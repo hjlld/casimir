@@ -2,17 +2,22 @@ import { PostPassBase, constantFloat } from './PostPassBase.mjs';
 import { TONE_MAPPING_SOURCE } from './PostShaders.mjs';
 
 const MODES = Object.freeze({ aces: 0, agx: 1, neutral: 2, reinhard: 3, linear: 4 });
+/** HDR tone-mapping pass supporting ACES, AgX, neutral, Reinhard, and linear transforms. */
 export class ToneMappingPass extends PostPassBase {
+  /** Creates a tone-mapping pass. @param {object} [options] - Mode, exposure, saturation, and gamma. */
   constructor(options = {}) {
     super({ ...options }, 'ToneMappingPass', TONE_MAPPING_SOURCE);
     this.mode = options.mode || 'aces'; this.exposure = options.exposure ?? 1;
     this.saturation = Number(options.saturation ?? 1); this.gamma = Number(options.gamma ?? 1);
   }
+  /** Selects a tone-mapping curve. @param {string} mode - Curve name. @returns {this} This pass. @throws {RangeError} When the mode is unknown. */
   setMode(mode) {
     if (MODES[mode] === undefined) throw new RangeError(`Unknown tone mapping mode: ${mode}`);
     this.mode = mode; return this;
   }
+  /** Sets a scalar, buffer, or auto-exposure source. @param {number|object} value - Exposure source. @returns {this} This pass. */
   setExposure(value) { this.exposure = value; return this; }
+  /** Adds mode, exposure, saturation, and gamma constants. @param {Uint32Array} constants - Destination constant words. @returns {Uint32Array} Updated constants. @throws {RangeError} When the current mode is unknown. */
   pack(constants) {
     const mode = MODES[this.mode];
     if (mode === undefined) throw new RangeError(`Unknown tone mapping mode: ${this.mode}`);

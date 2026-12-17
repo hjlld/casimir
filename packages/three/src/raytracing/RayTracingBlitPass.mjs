@@ -27,7 +27,9 @@ float4 PSMain(Input input) : SV_TARGET {
   return source.Load(int3(coordinate, 0));
 }`;
 
+/** Displays a ray-tracing pass output in an inset viewport of a frame target. */
 export class RayTracingBlitPass {
+  /** Creates a blit pass. @param {object} tracingPass - Pass that supplies the source texture. @param {object} frameTarget - Destination color target. @param {object} [options] - Identifier, target dimensions, and margin. */
   constructor(tracingPass, frameTarget, options = {}) {
     this.isRayTracingBlitPass = true;
     this.isRenderPass = true;
@@ -41,6 +43,7 @@ export class RayTracingBlitPass {
     this._compiled = null;
   }
 
+  /** Compiles fullscreen vertex and pixel shaders and allocates draw resources. @param {object} device - Native graphics device. @returns {Promise<object>} Compiled pipeline and buffers. @throws {Error} When creation fails. */
   async compile(device) {
     if (this._compiled?.device === device) return this._compiled;
     const vertexShader = device.createShaderModule({
@@ -82,6 +85,7 @@ export class RayTracingBlitPass {
     return this._compiled;
   }
 
+  /** Records the inset blit into the destination target. @param {object} encoder - Command encoder. @param {object} [context] - Optional fallback frame target. @returns {this} This pass. @throws {Error} When compilation or source output is unavailable. */
   record(encoder, context = {}) {
     if (!this._compiled) throw new Error('RayTracingBlitPass must be compiled first');
     const source = this.tracingPass.outputResource || this.tracingPass._outputResource?.();
@@ -109,6 +113,7 @@ export class RayTracingBlitPass {
     return this;
   }
 
+  /** Destroys pipeline, buffers, and shader resources. */
   dispose() {
     if (!this._compiled) return;
     const device = this._compiled.device;

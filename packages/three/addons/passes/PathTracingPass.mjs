@@ -1,7 +1,9 @@
 import { RTPassBase } from './RTPassBase.mjs';
 import { buildPathTracingShader } from './PathTracingShader.mjs';
 
+/** Progressive path-tracing pass using DXR 1.1 ray generation and accumulated samples. */
 export class PathTracingPass extends RTPassBase {
+  /** Creates a path-tracing pass. @param {object} [options] - Samples per frame, takeover, output target, dependencies, and inherited tracing options. */
   constructor(options = {}) {
     super({ ...options, needsGBuffer: true }, 'path');
     this.type = 'PathTracingPass'; this.id = options.id || this.type;
@@ -14,6 +16,7 @@ export class PathTracingPass extends RTPassBase {
   }
   _shaderSource() { return buildPathTracingShader(); }
 
+  /** Records progressive path-tracing samples. @param {object} encoder - Command encoder. @param {object} [context] - Scene, camera, lights, and G-buffer resources. @returns {this} This pass. */
   record(encoder, context = {}) {
     super.record(encoder, context);
     return this;

@@ -113,7 +113,12 @@ function command(op, payload) {
   return out;
 }
 
+/** Encodes GPU work into a compact binary command stream. */
 export class BinaryCommandEncoder {
+  /**
+   * Creates an encoder whose completed stream is sent to a submit callback.
+   * @param {Function} submit - Receives encoded bytes and the active submission flag.
+   */
   constructor(submit) {
     this._submit = submit;
     this._commands = [];
@@ -126,6 +131,7 @@ export class BinaryCommandEncoder {
     return this;
   }
 
+  /** Encodes a compute dispatch. @param {object} [desc] - Pipeline, descriptor handles, workgroups, and constants. @returns {this} This encoder. */
   dispatchCompute(desc = {}) {
     const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
     const payload = new Writer().u32(handle(desc.pipeline));
@@ -138,6 +144,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.DISPATCH_COMPUTE, payload);
   }
 
+  /** Begins a render pass and configures attachments. @param {object} [desc] - Color, depth, stencil, and optional shading-rate state. @returns {this} This encoder. */
   beginRenderPass(desc = {}) {
     const colors = desc.colors || desc.colorAttachments || [];
     const payload = new Writer().u32(count(colors.length, 0, 4));
@@ -158,8 +165,10 @@ export class BinaryCommandEncoder {
     return this._push(OP.BEGIN_RENDER_PASS, payload);
   }
 
+  /** Ends the active render pass. @returns {this} This encoder. */
   endRenderPass() { return this._push(OP.END_RENDER_PASS, new Writer()); }
 
+  /** Sets viewport, depth range, and scissor rectangle. @param {object} [desc] - Viewport and scissor bounds. @returns {this} This encoder. */
   setViewportScissor(desc = {}) {
     const x = Number(desc.x ?? 0);
     const y = Number(desc.y ?? 0);
@@ -171,6 +180,7 @@ export class BinaryCommandEncoder {
       .i32(desc.scissorRight ?? x + width).i32(desc.scissorBottom ?? y + height));
   }
 
+  /** Encodes an indexed draw with vertex, index, constants, and shader resources. @param {object} [desc] - Draw state and resource handles. @returns {this} This encoder. */
   drawIndexed(desc = {}) {
     const vertices = desc.vertexBuffers || [];
     const vHandles = desc.vertexBufferHandles || vertices.map((entry) => entry?.buffer ?? entry);
@@ -200,6 +210,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.DRAW_INDEXED, payload);
   }
 
+  /** Encodes a mesh-shader dispatch. @param {object} [desc] - Pipeline, thread groups, and constants. @returns {this} This encoder. */
   dispatchMesh(desc = {}) {
     const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
     const payload = new Writer().u32(handle(desc.pipeline))
@@ -208,6 +219,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.DISPATCH_MESH, payload);
   }
 
+  /** Encodes compute work for asynchronous queue submission. @param {object} [desc] - Pipeline, thread groups, and constants. @returns {this} This encoder. */
   dispatchAsyncCompute(desc = {}) {
     const workgroups = desc.workgroups || [desc.x ?? 1, desc.y ?? 1, desc.z ?? 1];
     const payload = new Writer().u32(handle(desc.pipeline))
@@ -216,6 +228,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.DISPATCH_ASYNC_COMPUTE, payload);
   }
 
+  /** Encodes a ray-tracing dispatch. @param {object} [desc] - Pipeline, output, dimensions, and constants. @returns {this} This encoder. */
   dispatchRays(desc = {}) {
     const output = desc.outputTexture ?? desc.output;
     const outputHandle = output?.kind === 'buffer' || output?.isStorageBuffer ? 0 : handle(output);
@@ -225,6 +238,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.DISPATCH_RAYS, payload);
   }
 
+  /** Encodes an indirect draw or mesh dispatch. @param {object} [desc] - Pipeline, argument buffer, and count buffer. @returns {this} This encoder. */
   executeIndirect(desc = {}) {
     const kind = desc.kind === 'mesh' || desc.kind === 1 ? 1 : 0;
     const payload = new Writer().u32(kind).u32(handle(desc.pipeline))
@@ -235,29 +249,35 @@ export class BinaryCommandEncoder {
     return this._push(OP.EXECUTE_INDIRECT, payload);
   }
 
+  /** Signals a fence from a queue. @param {string|number} queue - Queue name or index. @param {object|number} fence - Fence resource or handle. @param {number} [value=0] - Timeline value. @returns {this} This encoder. */
   queueSignal(queue, fence, value = 0) {
     return this._push(OP.QUEUE_SIGNAL, new Writer()
       .u32(QUEUES[String(queue).toLowerCase()] ?? count(queue)).u32(handle(fence)).u64(value));
   }
 
+  /** Makes a queue wait for a fence value. @param {string|number} queue - Queue name or index. @param {object|number} fence - Fence resource or handle. @param {number} [value=0] - Timeline value. @returns {this} This encoder. */
   queueWait(queue, fence, value = 0) {
     return this._push(OP.QUEUE_WAIT, new Writer()
       .u32(QUEUES[String(queue).toLowerCase()] ?? count(queue)).u32(handle(fence)).u64(value));
   }
 
+  /** Acquires a pooled transient texture for a pass. @param {object|number} texture - Texture resource or handle. @returns {this} This encoder. */
   acquireTransientTexture(texture) {
     return this._push(OP.ACQUIRE_TRANSIENT_TEXTURE, new Writer().u32(handle(texture)).u32(0));
   }
 
+  /** Releases a transient texture back to its pool. @param {object|number} texture - Texture resource or handle. @returns {this} This encoder. */
   releaseTransientTexture(texture) {
     return this._push(OP.RELEASE_TRANSIENT_TEXTURE, new Writer().u32(handle(texture)).u32(0));
   }
 
+  /** Adds a named GPU timestamp marker. @param {object} [desc] - Pass identifier, phase, and marker name. @returns {this} This encoder. */
   timestampMarker(desc = {}) {
     return this._push(OP.TIMESTAMP_MARKER, new Writer().u32(desc.passId).u32(desc.phase === 'end' ? 1 : 0)
       .bytes(fixedBytes(desc.name, 32)));
   }
 
+  /** Encodes creation of a bottom-level acceleration structure. @param {object} [desc] - Geometry buffers, counts, offsets, and flags. @returns {this} This encoder. */
   createBLAS(desc = {}) {
     return this._push(OP.CREATE_BLAS, new Writer().u32(handle(desc.handle || desc.blas))
       .u32(handle(desc.vertexBuffer)).u32(count(desc.vertexCount)).u32(count(desc.vertexStride, 12))
@@ -265,6 +285,7 @@ export class BinaryCommandEncoder {
       .u32(count(desc.vertexByteOffset)).u32(count(desc.indexByteOffset)).u32(count(desc.geometryFlags)));
   }
 
+  /** Updates an existing bottom-level acceleration structure. @param {object|number} blas - Acceleration structure or handle. @param {object} [desc] - Replacement geometry data. @returns {this} This encoder. */
   updateBLAS(blas, desc = {}) {
     const geometryFlags = desc.geometryFlags ??
       (desc.opaque === false ? 1 : 0);
@@ -274,6 +295,7 @@ export class BinaryCommandEncoder {
       .u32(count(desc.indexByteOffset)).u32(count(geometryFlags)));
   }
 
+  /** Updates top-level instances from bottom-level acceleration structures. @param {object|number} tlas - Top-level structure or handle. @param {object[]} [instances] - Instance transforms and descriptors. @returns {this} This encoder. */
   updateTLAS(tlas, instances = []) {
     const payload = new Writer().u32(handle(tlas)).u32(instances.length).u32(0);
     for (const instance of instances) {
@@ -283,11 +305,13 @@ export class BinaryCommandEncoder {
     return this._push(OP.UPDATE_TLAS, payload);
   }
 
+  /** Requests a buffer readback. @param {object|number} buffer - Source buffer. @param {object} [desc] - Byte range and request identifier. @returns {this} This encoder. */
   readbackBuffer(buffer, desc = {}) {
     return this._push(OP.READBACK_BUFFER, new Writer().u32(handle(buffer)).u32(count(desc.offsetBytes))
       .u32(count(desc.dataBytes)).u32(desc.requestId ?? 0));
   }
 
+  /** Encodes a temporal or vendor denoising pass. @param {object} [desc] - Inputs, outputs, history reset, and camera state. @returns {this} This encoder. */
   runDenoiserPass(desc = {}) {
     const p = new Writer().u32(DENOISERS[desc.backend || 'temporal'] ?? 0)
       .u32(handle(desc.colorIn)).u32(handle(desc.depth)).u32(handle(desc.mvec))
@@ -302,6 +326,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.RUN_DENOISER, p);
   }
 
+  /** Encodes ReSTIR direct illumination. @param {object} [desc] - Scene, light, output, camera, and sampling settings. @returns {this} This encoder. */
   runRestirDiPass(desc = {}) {
     const p = new Writer().u32(handle(desc.tlas)).u32(handle(desc.lightsBuffer)).u32(handle(desc.colorOut))
       .u32(count(desc.lightCount, 1)).u32((desc.useCanvasDepth ? 1 : 0) | (desc.resetHistory ? 2 : 0) |
@@ -311,6 +336,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.RUN_RESTIR_DI, p);
   }
 
+  /** Encodes ReSTIR indirect illumination. @param {object} [desc] - Scene, output, camera, and sampling settings. @returns {this} This encoder. */
   runRestirGiPass(desc = {}) {
     const p = new Writer().u32(handle(desc.tlas)).u32(handle(desc.colorOut))
       .u32((desc.useCanvasDepth ? 1 : 0) | (desc.resetHistory ? 2 : 0) | (desc.splitCompare ? 4 : 0)).u32(0)
@@ -320,6 +346,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.RUN_RESTIR_GI, p);
   }
 
+  /** Composites a source texture with a blend mode. @param {object} [desc] - Source, mode, opacity, and alpha policy. @returns {this} This encoder. @throws {TypeError} When the blend mode is unknown. */
   compositeToCanvas(desc = {}) {
     const base = COMPOSITE_MODES[desc.mode || 'replace'];
     if (base === undefined) throw new TypeError(`Unknown composite mode: ${desc.mode}`);
@@ -328,6 +355,7 @@ export class BinaryCommandEncoder {
       .u32(mode).f32(desc.opacity ?? 1).u32(0));
   }
 
+  /** Encodes preallocation of a pooled transient texture. @param {object} [desc] - Size, format, usage, and lifetime bounds. @returns {this} This encoder. */
   createTransientTexture(desc = {}) {
     return this._push(OP.CREATE_TRANSIENT_TEXTURE, new Writer().u32(handle(desc.handle || desc.texture))
       .u32(count(desc.width)).u32(count(desc.height)).u32(desc.format).u32(desc.usage)
@@ -335,6 +363,7 @@ export class BinaryCommandEncoder {
       .u32(desc.aliasGroup ?? 0).u32(count(desc.lifetimeStartPass)).u32(count(desc.lifetimeEndPass)));
   }
 
+  /** Sets the Reflex latency mode. @param {string|number} mode - Off, on, boost, or numeric mode. @returns {this} This encoder. @throws {TypeError} When the mode is invalid. */
   setReflexMode(mode) {
     const numeric = typeof mode === 'string'
       ? Object.freeze({ off: 0, on: 1, boost: 2 })[mode.toLowerCase()]
@@ -345,6 +374,7 @@ export class BinaryCommandEncoder {
     return this._push(OP.SET_REFLEX_MODE, new Writer().u32(numeric).u32(0));
   }
 
+  /** Advances a hardware video texture. @param {object|number} texture - Video texture or handle. @param {object} [options] - Frame index, loop, and playback time. @returns {this} This encoder. */
   stepVideoTexture(texture, options = {}) {
     const loop = options.loop === true ? 1 : 0;
     return this._push(OP.STEP_VIDEO_TEXTURE, new Writer()
@@ -353,6 +383,7 @@ export class BinaryCommandEncoder {
         ? Number(options.playbackTimeSec) : 0));
   }
 
+  /** Closes the encoder and returns all recorded commands. @returns {Uint8Array} Encoded command bytes. */
   finish() {
     this._closed = true;
     const length = this._commands.reduce((sum, bytes) => sum + bytes.byteLength, 0);
@@ -362,6 +393,7 @@ export class BinaryCommandEncoder {
     return out;
   }
 
+  /** Finishes and submits the command stream. @param {boolean} [active=true] - Whether to mark the submission active. @returns {*} Result returned by the submit callback. */
   submit(active = true) {
     const bytes = this.finish();
     return this._submit(bytes, active);

@@ -32,6 +32,7 @@ function numericDumpPaths(prefix) {
   };
 }
 
+/** Captures frame bytes through the page hook or native control pipe. @param {CdpClient} client - Browser automation client. @param {object} [args] - Timeout and dump-retention options. @param {object} [dependencies] - Injectable pipe, clock, delay, and BMP reader. @returns {Promise<object>} Numeric image and frame metrics. @throws {Error} When capture or analysis fails. */
 export async function captureNumericFrame(
   client, args = {}, dependencies = {},
 ) {

@@ -1,5 +1,5 @@
 import {
-  Mesh, MeshStandardMaterial, PlaneGeometry,
+  Mesh, MeshStandardMaterial, PlaneGeometry, SphereGeometry,
 } from '@casimir-gpu/three';
 import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 import { HLSLMaterial } from '@casimir-gpu/three';
@@ -12,6 +12,18 @@ const state = await startSample({
     }));
     pbr.position.set(-0.8, 0, -0.2);
     scene.add(pbr);
+    const finishes = [
+      [0.18, 0.0, 0x7fd7ff], [0.32, 0.35, 0xe7a05a], [0.48, 0.7, 0xb8c4d4],
+      [0.7, 0.9, 0xe8eef5], [0.9, 0.1, 0x6ac488],
+    ];
+    finishes.forEach(([roughness, metalness, color], index) => {
+      const sphere = new Mesh(new SphereGeometry(0.28, 28, 18), new MeshStandardMaterial({
+        color, roughness, metalness,
+      }));
+      sphere.position.set(-1.5 + index * 0.75, 0.84, -0.45 + (index % 2) * 0.35);
+      sphere.name = `PBRRoughness${index + 1}`;
+      scene.add(sphere);
+    });
     const material = new HLSLMaterial({
       name: 'Sample02HLSL',
       vertexSource: `struct VSIn { float3 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
@@ -32,3 +44,4 @@ const state = await startSample({
     await material.compile(device, renderer.cache);
   },
 });
+state.update = ({ state: sample }) => sample.controls?.update?.(1 / 60);

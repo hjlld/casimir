@@ -174,8 +174,10 @@ function deriveChannels(raw, gain, frameCount) {
 }
 
 /**
- * Build a deterministic, frame-aligned viseme envelope from integer PCM or
- * 32-bit IEEE-float RIFF/WAVE data without a platform audio decoder.
+ * Builds a deterministic viseme envelope from integer PCM or 32-bit float WAV data.
+ * @param {ArrayBuffer|ArrayBufferView} input - RIFF/WAVE bytes.
+ * @param {object} [options] - Analysis and playback settings.
+ * @returns {object} Frame-aligned viseme envelope.
  */
 export function buildVisemeEnvelopeFromWav(input, options = {}) {
   const bytes = asBytes(input);
@@ -210,7 +212,7 @@ export function buildVisemeEnvelopeFromWav(input, options = {}) {
   });
 }
 
-/** Sample one deterministic, linearly interpolated viseme pose. */
+/** Samples a linearly interpolated viseme pose. @param {object} envelope - Viseme envelope. @param {number} timeSec - Playback time in seconds. @returns {object} Named viseme weights. */
 export function sampleVisemeWeights(envelope, timeSec) {
   const empty = Object.fromEntries(VISEME_CHANNELS.map((name) => [name, 0]));
   if (!envelope || !Number.isFinite(envelope.frameCount) ||

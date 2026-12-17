@@ -40,7 +40,9 @@ function validateKtx2(bytes) {
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+/** KTX2 texture loader backed by native Basis Universal transcoding and GPU upload. */
 export class KTX2Loader {
+  /** Creates a KTX2 loader. @param {object|null} [device=null] - Native graphics device. @param {object} [options] - Polling and texture naming settings. */
   constructor(device = null, options = {}) {
     this.device = device;
     this.options = { ...options };
@@ -49,23 +51,28 @@ export class KTX2Loader {
     this.pollIntervalMs = Math.max(0, Number(options.pollIntervalMs ?? 0) || 0);
   }
 
+  /** Sets the native device used for transcoding. @param {object} device - Native graphics device. @returns {this} This loader. */
   setDevice(device) {
     this.device = device;
     return this;
   }
 
+  /** Rejects external transcoder paths because transcoding uses the native host. @throws {Error} Always. */
   setTranscoderPath() {
     throw new Error('KTX2Loader uses the host native BasisU transcoder and has no WASM transcoder path');
   }
 
+  /** Clears the device reference. */
   dispose() {
     this.device = null;
   }
 
+  /** Loads KTX2 bytes from a URL, data URI, or binary input. @param {string|ArrayBuffer|ArrayBufferView} urlOrBytes - KTX2 source. @returns {Promise<object>} Uploaded compressed texture. @throws {Error} When loading or transcoding fails. */
   async loadAsync(urlOrBytes) {
     return this.transcodeBufferAsync(await readInput(urlOrBytes));
   }
 
+  /** Validates, transcodes, uploads, and wraps a KTX2 buffer. @param {ArrayBuffer|ArrayBufferView} bufferOrView - Encoded KTX2 bytes. @returns {Promise<object>} CompressedTexture with native GPU resource. @throws {Error} When the device, input, transcode, or upload fails. */
   async transcodeBufferAsync(bufferOrView) {
     if (!this.device?.isNative ||
         typeof this.device.transcodeAndUploadCompressedTexture !== 'function') {

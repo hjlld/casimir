@@ -18,18 +18,18 @@ const pages = [
   ['jolt-physics/world-and-factory', 'Jolt world and factory', 'Native physics worlds, bodies, constraints, and queries.', ['packages/jolt-physics/index.mjs']],
   ['jolt-physics/handles-and-enums', 'Physics handles and enums', 'Physics handle types and simulation enumerations.', ['packages/jolt-physics/index.mjs']],
   ['three-core/native-renderer', 'Native renderer', 'Three-compatible native renderer and frame execution.', ['packages/three/src/NativeRenderer.mjs', 'packages/three/src/renderer/**/*.mjs']],
-  ['three-core/render-graph', 'Render graph', 'Explicit pass composition, resources, fences, and inspection.', ['packages/three/src/RenderGraph.mjs', 'packages/three/src/render-graph/**/*.mjs']],
+  ['three-core/render-graph', 'Render graph', 'Explicit pass composition, resources, fences, and inspection.', ['packages/three/src/renderer/RenderGraph.mjs', 'packages/three/src/renderer/RenderGraphInspector.mjs']],
   ['three-core/materials-and-shaders', 'Materials and shaders', 'HLSL materials, shader modules, and pipeline state.', ['packages/three/src/materials.mjs', 'packages/three/src/materials/**/*.mjs', 'packages/three/src/shaders/**/*.mjs']],
-  ['three-core/compute-and-buffers', 'Compute and buffers', 'Compute passes, storage buffers, and dispatch helpers.', ['packages/three/src/compute/**/*.mjs', 'packages/three/src/buffers/**/*.mjs', 'packages/three/src/ComputePass.mjs', 'packages/three/src/StorageBuffer.mjs']],
+  ['three-core/compute-and-buffers', 'Compute and buffers', 'Compute passes, storage buffers, and dispatch helpers.', ['packages/three/src/renderer/ComputePass.mjs', 'packages/three/src/renderer/StorageBuffer.mjs', 'packages/three/src/renderer/UniformPacker.mjs']],
   ['three-core/meshlets', 'Meshlets', 'Cluster meshes, meshlet assets, and cluster culling.', ['packages/three/src/meshlet/**/*.mjs']],
   ['three-core/ray-tracing', 'Ray tracing', 'Acceleration structures, tracing passes, and GPU ray queries.', ['packages/three/src/raytracing/**/*.mjs', 'packages/three/src/AccelerationStructureManager.mjs', 'packages/three/src/RayTracingPass.mjs', 'packages/three/src/GpuRaycaster.mjs']],
   ['three-core/video-textures', 'Video textures', 'Zero-copy hardware video textures and frame updates.', ['packages/three/src/textures/**/*.mjs']],
   ['three-core/scene-and-cameras', 'Scene and cameras', 'Scene graph nodes, cameras, and transforms.', ['packages/three/src/scene/**/*.mjs', 'packages/three/src/scene.mjs']],
-  ['three-core/lights-and-objects', 'Lights and objects', 'Lights, meshes, materials, and renderable objects.', ['packages/three/src/objects/**/*.mjs', 'packages/three/src/lights/**/*.mjs']],
+  ['three-core/lights-and-objects', 'Lights and objects', 'Lights, meshes, materials, and renderable objects.', ['packages/three/src/scene.mjs', 'packages/three/src/materials.mjs']],
   ['three-core/geometries', 'Geometries', 'CPU geometry authoring and attribute layout.', ['packages/three/src/geometry/**/*.mjs', 'packages/three/src/geometry.mjs']],
   ['three-core/math', 'Math', 'Vectors, matrices, quaternions, colors, and bounds.', ['packages/three/src/math/**/*.mjs', 'packages/three/src/math.mjs']],
-  ['three-core/animation-and-loaders', 'Animation and loaders', 'Animation tracks, clips, and asset loaders.', ['packages/three/src/animation/**/*.mjs', 'packages/three/src/loaders/**/*.mjs']],
-  ['three-addons/rt-and-gi-passes', 'Ray tracing and global illumination passes', 'Shadows, reflections, ambient occlusion, ReSTIR, and denoising.', ['packages/three/addons/**/{DXR*,RT*,ReSTIR*,ATrous*}.mjs']],
+  ['three-core/animation-and-loaders', 'Animation and loaders', 'Animation tracks, clips, and asset loaders.', ['packages/three/src/animation.mjs', 'packages/three/src/loaders.mjs']],
+  ['three-addons/rt-and-gi-passes', 'Ray tracing and global illumination passes', 'Shadows, reflections, ambient occlusion, ReSTIR, and denoising.', ['packages/three/addons/passes/DXRShadowPass.mjs', 'packages/three/addons/passes/DXRReflectionPass.mjs', 'packages/three/addons/passes/RTAOPass.mjs', 'packages/three/addons/passes/RTPassBase.mjs', 'packages/three/addons/passes/ReSTIRDIPass.mjs', 'packages/three/addons/passes/ReSTIRGIPass.mjs', 'packages/three/addons/passes/ATrousDenoisePass.mjs']],
   ['three-addons/pathtracing-and-denoise', 'Path tracing and denoise', 'Progressive path tracing and temporal filtering.', ['packages/three/addons/**/{PathTracing*,TransientTexturePool,ATrous*}.mjs']],
   ['three-addons/vendor-upscalers-and-reflex', 'Upscalers and Reflex', 'DLSS, FSR, MetalFX, Reflex, and upscaler passes.', ['packages/three/addons/**/{DLSS,FSR3,MetalFX,Reflex,Upscaler*}*.mjs']],
   ['three-addons/post-processing-and-aa', 'Post processing and antialiasing', 'Temporal, spatial, HDR, and camera post effects.', ['packages/three/addons/**/{TAA,FXAA,AutoExposure,Bloom,DepthOfField,MotionBlur,ToneMapping,HLSLPost}*.mjs']],
@@ -102,13 +102,20 @@ for (const [relative, title, description, patterns] of pages) {
   const files = repositoryFiles.filter((file) => matchers.some((match) => match.test(file)));
   let rendered = '';
   if (files.length > 0) {
+    const templateData = await jsdoc2md.getTemplateData({ files, configure });
+    for (const entry of templateData) {
+      if (entry.kind === 'class' && entry.memberof === entry.longname) {
+        delete entry.memberof;
+        entry.scope = 'global';
+      }
+    }
     rendered = await jsdoc2md.render({
-      files,
-      configure,
+      data: templateData,
       'no-cache': true,
       'no-source': true,
       'module-index-format': 'none',
     });
+    rendered = rendered.replace(/[ \t]+$/gm, '');
   }
   const body = rendered.trim()
     ? rendered

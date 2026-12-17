@@ -3,13 +3,16 @@ import { invokeDirectorTool, isDirectorTool } from './director-tools.mjs';
 import { getCdpClient } from './cdp-client.mjs';
 import { TOOLS } from './tool-schemas.mjs';
 
+/** MCP server identity reported during initialization. @type {Readonly<object>} */
 export const SERVER_INFO = Object.freeze({ name: '@casimir-gpu/mcp', version: '0.2.0' });
+/** JSON-RPC protocol version used by the server. @type {string} */
 export const PROTOCOL_VERSION = '2025-03-26';
 
 function textResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
 }
 
+/** Executes a scene, Director, or runtime-health tool. @param {string} name - Tool name. @param {object} [args] - Tool arguments. @param {object} [options] - Browser client and connection settings. @returns {Promise<object>} MCP text-content result. @throws {Error} When the tool is unknown or execution fails. */
 export async function executeTool(name, args = {}, options = {}) {
   if (name === 'casimir_get_runtime_health') {
     const client = options.client ?? getCdpClient(options.cdp);
@@ -27,6 +30,7 @@ export async function executeTool(name, args = {}, options = {}) {
   return handler(args, options.client ?? getCdpClient(options.cdp));
 }
 
+/** Handles one JSON-RPC message for the MCP server. @param {object} message - JSON-RPC request or notification. @param {object} [options] - Tool execution settings. @returns {Promise<object|null>} JSON-RPC response, or null for notifications. */
 export async function handleJsonRpcMessage(message, options = {}) {
   if (!message || message.jsonrpc !== '2.0' || !message.method) {
     return { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request' } };
@@ -53,6 +57,7 @@ export async function handleJsonRpcMessage(message, options = {}) {
   }
 }
 
+/** Starts line-delimited JSON-RPC handling on standard input and output. @param {object} [options] - Browser client and tool settings. */
 export function startStdioServer(options = {}) {
   let buffer = ''; let queue = Promise.resolve();
   process.stdin.setEncoding('utf8');

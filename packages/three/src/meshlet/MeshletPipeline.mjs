@@ -14,7 +14,9 @@ function constantsFromReflection(reflection, values) {
   return Array.from(words);
 }
 
+/** Mesh-shader pipeline for meshlet amplification, culling, rasterization, and shading. */
 export class MeshletPipeline {
+  /** Creates a pipeline holder. @param {object} device - Native graphics device with mesh-shader support. @param {object} asset - Meshlet asset. @param {object} material - Basic, standard, or HLSL material. */
   constructor(device, asset, material) {
     this.device = device;
     this.asset = asset;
@@ -25,6 +27,7 @@ export class MeshletPipeline {
     this._compiling = null;
   }
 
+  /** Compiles amplification, mesh, and pixel shaders and creates the mesh pipeline. @returns {Promise<this>} Compiled pipeline. @throws {Error} When mesh shaders or pipeline creation are unavailable. */
   async compile() {
     if (this.pipeline) return this;
     if (this._compiling) return this._compiling;
@@ -74,10 +77,12 @@ export class MeshletPipeline {
     }
   }
 
+  /** Packs reflected MeshUniforms constants. @param {object} values - Named shader constants. @returns {number[]} Packed 32-bit constant words. @throws {Error} When reflection lacks MeshUniforms. */
   pack(values) {
     return constantsFromReflection(this.reflection, values);
   }
 
+  /** Destroys the mesh pipeline and its shaders. */
   dispose() {
     if (!this.device) return;
     this.device.destroy(this.pipeline);

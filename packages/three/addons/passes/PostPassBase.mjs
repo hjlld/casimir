@@ -2,6 +2,7 @@ import { TextureUsage } from '@casimir-gpu/gpu';
 import { ComputePass } from '../../src/renderer/ComputePass.mjs';
 import { waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
 
+/** Shared HLSL declarations for texture access, coordinates, and luminance. @type {string} */
 export const POST_PRELUDE = `
 #define InputTexture ResolvedInputTexture
 #define OutputTexture ResolvedOutputTexture
@@ -12,12 +13,15 @@ float Luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float4 PackTone(float3 c) { return float4(max(c, 0.0), 1.0); }
 `;
 
+/** Reinterprets a JavaScript number as 32-bit shader constant data. @param {number} value - Numeric value. @returns {number} Unsigned 32-bit representation. */
 export function constantFloat(value) {
   const bytes = new Float32Array([Number(value) || 0]);
   return new Uint32Array(bytes.buffer)[0];
 }
 
+/** Base render-graph pass for full-screen compute post-processing. */
 export class PostPassBase {
+  /** Creates a post-processing pass. @param {object} [options] - Identifier, dependencies, HLSL source, and entry point. @param {string} [type='PostPassBase'] - Pass type name. @param {string} [source] - Optional HLSL source. */
   constructor(options = {}, type = 'PostPassBase', source = '') {
     this.type = type; this.id = options.id || type; this.name = options.name || this.id;
     this.renderer = null; this.device = null; this.enabled = options.enabled !== false;
@@ -28,6 +32,7 @@ export class PostPassBase {
     this._registered = false; this._output = null; this._width = 0; this._height = 0;
     this._disposed = false;
   }
+  /** Returns HLSL that copies the input texture. @returns {string} Minimal compute-shader source. */
   static minimalSource() {
     return `${POST_PRELUDE}
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
@@ -35,6 +40,7 @@ export class PostPassBase {
   OutputTexture[id.xy] = InputTexture.Load(int3(id.xy, 0));
 }`;
   }
+  /** Registers the post pass with a renderer. @param {object} renderer - NativeRenderer instance. @param {object} [options] - Optional pass inserted before this one. @returns {this} This pass. @throws {TypeError} When the renderer is invalid. */
   attach(renderer, options = {}) {
     if (!renderer?.renderGraph || !renderer.device) throw new TypeError('attach requires a NativeRenderer');
     this.renderer = renderer; this.device = renderer.device;
@@ -49,6 +55,7 @@ export class PostPassBase {
     }
     return this;
   }
+  /** Compiles the compute shader for a device. @param {object} device - Native graphics device. @param {object|null} [renderer=null] - Optional attached renderer. @returns {Promise<void>} Promise resolved after compilation. */
   async compile(device, renderer = null) {
     this.device = device; this.renderer = renderer || this.renderer;
     await this._compute.compile(device);
@@ -69,9 +76,13 @@ export class PostPassBase {
     constants[2] = width; constants[3] = height;
     return constants;
   }
+  /** Creates shader constants for a custom post effect. @returns {Uint32Array} Up to 64 constant words. */
   pack() { return new Uint32Array(64); }
+  /** Decides whether the current dispatch runs. @returns {boolean} False to skip the dispatch. */
   beforeDispatch() { return true; }
+  /** Runs after the compute dispatch is recorded. */
   afterDispatch() {}
+  /** Records the full-screen post-processing dispatch. @param {object} encoder - Command encoder. @param {object} context - Frame targets, viewport, and render state. @throws {Error} When the pass has not been compiled. */
   record(encoder, context) {
     if (!this.enabled) return;
     if (!this.device) this.device = context.device || context.renderer?.device;
@@ -92,11 +103,13 @@ export class PostPassBase {
     this.afterDispatch(context, input, output);
     this.frame++;
   }
+  /** Enables or disables the pass. @param {boolean} enabled - Desired state. @returns {this} This pass. */
   setEnabled(enabled) {
     this.enabled = enabled !== false;
     if (!this.enabled) this.onDisabled?.();
     return this;
   }
+  /** Releases shader, texture, and graph registration state. */
   dispose() {
     if (this._disposed) return; this._disposed = true;
     this.onDisabled?.(); this._compute.dispose();

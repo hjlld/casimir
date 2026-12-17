@@ -108,13 +108,19 @@ function auditClass(source, node, issues) {
       auditFunction(jsdocBefore(source, member), member, name, 'method', issues);
       continue;
     }
-    if ((ts.isGetAccessorDeclaration(member) || ts.isSetAccessorDeclaration(member)) &&
-        member.name && ts.isIdentifier(member.name) && !member.name.text.startsWith('_')) {
+    if (ts.isGetAccessorDeclaration(member) && member.name &&
+        ts.isIdentifier(member.name) && !member.name.text.startsWith('_')) {
       const name = `${className}.${member.name.text}`;
       const memberDoc = jsdocBefore(source, member);
       if (description(memberDoc).length < 12 || !tagType(memberDoc, 'type')) {
         issues.push(`${name}: missing accessor description or @type`);
       }
+      continue;
+    }
+    if (ts.isSetAccessorDeclaration(member) && member.name &&
+        ts.isIdentifier(member.name) && !member.name.text.startsWith('_')) {
+      const name = `${className}.${member.name.text}`;
+      auditFunction(jsdocBefore(source, member), member, name, 'setter', issues);
     }
   }
 }
@@ -124,10 +130,13 @@ test('S7 source JSDoc covers public API with English, typed documentation', asyn
   const issues = [];
   let classCount = 0;
   let functionCount = 0;
+  let constantCount = 0;
+  const byFile = [];
 
   for (const file of files) {
     const text = await readFile(path.join(root, file), 'utf8');
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const issueStart = issues.length;
     for (const statement of source.statements) {
       if ((ts.isClassDeclaration(statement) || ts.isFunctionDeclaration(statement)) &&
           statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword)) {
@@ -149,14 +158,25 @@ test('S7 source JSDoc covers public API with English, typed documentation', asyn
             functionCount += 1;
             auditFunction(jsdocBefore(source, statement), declaration.initializer,
               `${file}:${declaration.name.text}`, 'function', issues);
+          } else {
+            constantCount += 1;
+            const name = declaration.name.getText(source);
+            const doc = jsdocBefore(source, statement);
+            if (description(doc).length < 12 || (!tagType(doc, 'type') && !tagType(doc, 'enum'))) {
+              issues.push(`${file}:${name}: missing constant description or @type`);
+            }
           }
         }
       }
     }
+    if (issues.length > issueStart) byFile.push([file, issues.length - issueStart]);
   }
 
   assert.equal(classCount > 0 && functionCount > 0, true, 'audit must discover public API');
-  assert.deepEqual(issues, [], `S7 JSDoc coverage has ${issues.length} issue(s)`);
+  assert.equal(constantCount > 0, true, 'audit must discover exported constants');
+  const detail = byFile.sort((a, b) => b[1] - a[1]).slice(0, 12)
+    .map(([file, count]) => `${count} ${file}`).join('; ');
+  assert.deepEqual(issues, [], `S7 JSDoc coverage has ${issues.length} issue(s): ${detail}\n${issues.slice(0, 30).join('\n')}`);
 });
 
 test('S7 JSDoc is English-only and free of forbidden public links', async () => {
@@ -178,4 +198,17 @@ test('S7 JSDoc is English-only and free of forbidden public links', async () => 
     };
     visit(source);
   }
+});
+
+test('S7 JavaScript modules stay below 500 effective source lines', async () => {
+  const roots = ['packages', 'tools', 'samples', 'scripts', 'tests'];
+  const files = (await Promise.all(roots.map(filesBelow))).flat();
+  const violations = [];
+  for (const file of files) {
+    const source = await readFile(path.join(root, file), 'utf8');
+    const effective = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '');
+    const lines = effective.split(/\r?\n/).filter((line) => line.trim()).length;
+    if (lines >= 500) violations.push(`${file}: ${lines} effective lines`);
+  }
+  assert.deepEqual(violations, []);
 });

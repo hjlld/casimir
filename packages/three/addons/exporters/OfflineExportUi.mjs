@@ -12,6 +12,7 @@ function formatElapsed(milliseconds) {
  * The original animation-frame functions are restored exactly on close().
  */
 export class OfflineExportUi {
+  /** Creates the progress UI. @param {object} [options] - Title, overlay, and animation-frame suppression settings. */
   constructor(options = {}) {
     this.title = String(options.title || DEFAULT_TITLE);
     this.showOverlay = options.showOverlay !== false &&
@@ -26,6 +27,7 @@ export class OfflineExportUi {
     this._guard = null;
   }
 
+  /** Opens the progress overlay and pauses page animation callbacks. @param {string} [message='Preparing'] - Initial status. */
   open(message = 'Preparing') {
     this._installRafGuard();
     if (!this.showOverlay || this._overlay) return;
@@ -65,6 +67,7 @@ export class OfflineExportUi {
     this.update({ message });
   }
 
+  /** Updates status, progress, and elapsed time. @param {string} [message] - Status text. @param {number} [current=0] - Completed units. @param {number} [total=0] - Total units. @param {boolean} [indeterminate=false] - Whether progress is indeterminate. @param {number} [elapsedMs=0] - Elapsed milliseconds. */
   update({ message, current = 0, total = 0, indeterminate = false,
     elapsedMs = 0 } = {}) {
     if (!this._overlay) return;
@@ -145,6 +148,7 @@ export class OfflineExportUi {
     this.rafCallbacksSuppressed = 0;
   }
 
+  /** Removes the overlay and restores animation-frame functions. */
   close() {
     try {
       this._overlay?.remove();

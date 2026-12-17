@@ -1,3 +1,4 @@
+/** Shared HLSL for ray generation, material lookup, and surface evaluation. @type {string} */
 export const RAY_TRACING_COMMON_HLSL = `
 struct RTSceneRecord {
   uint vertexSrv, indexSrv, vertexStride, indexOffsetBytes;
@@ -173,6 +174,7 @@ bool RTAcceptHit(StructuredBuffer<RTSceneRecord> table, uint instanceId,
 }
 `;
 
+/** HLSL surface record shared by ray-tracing passes. @type {string} */
 export const RT_SURFACE_STRUCT = `
 struct RTSurface {
   float3 position;

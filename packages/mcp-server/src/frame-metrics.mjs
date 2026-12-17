@@ -3,6 +3,7 @@ import fs from 'node:fs';
 
 function finite(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
 
+/** Computes numeric luminance, channel means, non-black coverage, and a digest for pixel data. @param {object} [input] - Width, height, channel count, and bytes. @returns {object} Frame metrics. @throws {Error} When no pixels are available. */
 export function analyzeFrame(input = {}) {
   const width = Math.max(0, Math.trunc(finite(input.width)));
   const height = Math.max(0, Math.trunc(finite(input.height)));
@@ -30,6 +31,7 @@ export function analyzeFrame(input = {}) {
   };
 }
 
+/** Returns an in-page function source that captures the current numeric frame. @returns {string} Function expression for browser evaluation. */
 export function captureInPageExpression() {
   return `() => {
     const state = globalThis.__sampleState || globalThis.__casimirDirectorStage || {};
@@ -45,6 +47,7 @@ export function captureInPageExpression() {
   }`;
 }
 
+/** Reads an uncompressed 24-bit or 32-bit BMP and computes frame metrics. @param {string} filePath - BMP file path. @returns {object} Frame metrics and file metadata. @throws {Error} When the header, encoding, or pixel data is invalid. */
 export function readBmpNumericBuffer(filePath) {
   const file = fs.readFileSync(filePath);
   if (file.length < 54 || file.toString('ascii', 0, 2) !== 'BM') {

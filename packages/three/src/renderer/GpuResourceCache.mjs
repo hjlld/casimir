@@ -24,7 +24,9 @@ function rawBytes(attribute) {
   if (attribute.isInterleavedBufferAttribute) return bytesOf(attribute.data.array);
   return bytesOf(attribute.array);
 }
+/** Cache of uploaded geometry, textures, pipelines, and descriptor indices for one device. */
 export class GpuResourceCache {
+  /** Creates an empty cache. @param {object} device - Native graphics device. */
   constructor(device) {
     this.device = device; this._geometries = new Map(); this._textures = new Map(); this._derived = new Map();
     this._pipelines = new Map(); this._descriptors = new Map(); this._disposed = false;
@@ -47,6 +49,7 @@ export class GpuResourceCache {
     }
     return resource;
   }
+  /** Uploads or reuses geometry buffers and instance data. @param {object} owner - BufferGeometry or render object that owns it. @returns {object} Cached attribute, index, and instance resource views. @throws {Error} When disposed or allocation fails. @throws {TypeError} When owner has no BufferGeometry. */
   getGeometry(owner) {
     if (this._disposed) throw new Error('GpuResourceCache is disposed');
     const object = owner?.isMesh || owner?.isPoints || owner?.isLine ? owner : null;
@@ -91,6 +94,7 @@ export class GpuResourceCache {
     }
     this._geometries.set(key, record); this.info.geometries = this._geometries.size; return record;
   }
+  /** Uploads or reuses a texture resource. @param {object} texture - Texture definition or a texture with a native resource. @returns {object} Native texture resource. @throws {Error} When disposed, dimensions are missing, or upload fails. @throws {TypeError} When input is not a Texture. */
   ensureTexture(texture) {
     if (this._disposed) throw new Error('GpuResourceCache is disposed');
     if (texture?.isTexture !== true) throw new TypeError('ensureTexture requires a Texture');
@@ -109,25 +113,31 @@ export class GpuResourceCache {
     }
     texture.gpuResource = resource; this._textures.set(texture, resource); this.info.textures = this._textures.size; return resource;
   }
+  /** Returns and caches a bindless descriptor index. @param {object} resource - GPU resource. @param {string} [viewType='srv'] - Descriptor view type. @returns {number} Descriptor index. */
   getDescriptorIndex(resource, viewType = 'srv') {
     const key = `${resource?.handle}:${viewType}`; if (!this._descriptors.has(key)) this._descriptors.set(key, this.device.getDescriptorIndex(resource, viewType)); return this._descriptors.get(key);
   }
+  /** Finds a cached pipeline. @param {string} key - Pipeline cache key. @returns {object|null} Pipeline resource or null. */
   getPipeline(key) { return this._pipelines.get(key) ?? null; }
+  /** Stores a pipeline when its key is new. @param {string} key - Pipeline cache key. @param {object} pipeline - Pipeline resource. @returns {object} Stored pipeline. */
   setPipeline(key, pipeline) {
     if (this._pipelines.has(key)) return this._pipelines.get(key);
     this._pipelines.set(key, pipeline); this.info.pipelines = this._pipelines.size; return pipeline;
   }
+  /** Destroys all native buffers owned by a geometry cache entry. @param {object} geometry - Error message says geometry or owner. */
   releaseGeometry(geometry) {
     const key = geometry?.isMesh || geometry?.isPoints || geometry?.isLine ? geometry : geometry;
     const record = this._geometries.get(key); if (!record) return;
     for (const resource of record.resources) { this.device.destroy(resource); this.info.buffers--; }
     this._geometries.delete(key); this.info.geometries = this._geometries.size;
   }
+  /** Destroys the native texture owned by a cache entry. @param {object} texture - Texture to release. */
   releaseTexture(texture) {
     const resource = this._textures.get(texture); if (!resource) return;
     if (!texture.gpuResource || texture.gpuResource === resource) this.device.destroy(resource);
     this._textures.delete(texture); this.info.textures = this._textures.size;
   }
+  /** Releases all cached resources and descriptor indices. */
   dispose() {
     if (this._disposed) return; this._disposed = true;
     for (const geometry of [...this._geometries.keys()]) this.releaseGeometry(geometry);

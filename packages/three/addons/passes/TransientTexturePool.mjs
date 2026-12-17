@@ -3,13 +3,16 @@ function keyOf(handle) {
   return String(handle ?? '');
 }
 
+/** Named pool for temporary textures with explicit acquire and release tracking. */
 export class TransientTexturePool {
+  /** Creates a pool. @param {object} device - GPU device that allocates transient textures. @param {object} [options] - Default texture descriptor fields. @throws {TypeError} When the device cannot create transient textures. */
   constructor(device, options = {}) {
     if (!device?.createTransientTexture) throw new TypeError('TransientTexturePool requires a GPU device');
     this.device = device; this.options = { ...options }; this.textures = new Map();
     this.active = new Map(); this.allocations = 0; this.acquisitions = 0; this.releases = 0;
     this._disposed = false;
   }
+  /** Allocates a named transient texture. @param {string} name - Unique texture name. @param {object} [descriptor] - Size, format, usage, and lifetime overrides. @returns {object} Transient texture resource. @throws {Error} When disposed, duplicated, or allocation fails. @throws {RangeError} When descriptor dimensions are invalid. */
   create(name, descriptor = {}) {
     if (this._disposed) throw new Error('TransientTexturePool is disposed');
     const key = String(name || `transient-${this.textures.size + 1}`);
@@ -29,7 +32,9 @@ export class TransientTexturePool {
     this.textures.set(key, entry); this.allocations++;
     return resource;
   }
+  /** Registers and allocates a transient texture. @param {string} name - Unique texture name. @param {object} descriptor - Texture descriptor. @returns {object} Transient texture resource. */
   register(name, descriptor) { return this.create(name, descriptor); }
+  /** Resolves a name or handle to a texture resource. @param {string|object} handle - Texture name or resource. @returns {object} Texture resource. @throws {RangeError} When the texture is unknown. */
   resolve(handle) {
     if (handle?.handle && this.textures.has(String(handle.name || ''))) return handle;
     const entry = this.textures.get(keyOf(handle));
@@ -37,7 +42,9 @@ export class TransientTexturePool {
     if (handle && typeof handle === 'object' && handle.handle) return handle;
     throw new RangeError(`Unknown transient texture: ${keyOf(handle)}`);
   }
+  /** Returns a pool entry. @param {string|object} name - Texture reference. @returns {object|null} Pool entry or null. */
   get(name) { return this.textures.get(keyOf(name)) || null; }
+  /** Acquires a texture for a command stream. @param {object} encoder - Command encoder. @param {string|object} handle - Texture reference. @returns {object} Acquired texture resource. @throws {RangeError} When the texture is unknown. @throws {Error} When it is already acquired. */
   acquire(encoder, handle) {
     const entry = this.textures.get(keyOf(handle));
     if (!entry) throw new RangeError(`Unknown transient texture: ${keyOf(handle)}`);
@@ -47,6 +54,7 @@ export class TransientTexturePool {
     this.acquisitions++; this.active.set(entry.name, entry.resource);
     return entry.resource;
   }
+  /** Releases an acquired texture. @param {object} encoder - Command encoder. @param {string|object} handle - Texture reference. @returns {object} Released texture resource. @throws {Error} When the texture is not acquired. */
   release(encoder, handle) {
     const key = keyOf(handle); const entry = this.textures.get(key);
     if (!entry || !this.active.has(entry.name)) {
@@ -56,6 +64,7 @@ export class TransientTexturePool {
     this.active.delete(entry.name); this.releases++;
     return entry.resource;
   }
+  /** Returns allocation, reuse, memory, and active-resource statistics. @returns {object} Pool statistics. */
   getStats() {
     const memory = this.device.getMemoryStats?.() || {};
     let reuses = 0; for (const entry of this.textures.values()) reuses += entry.reuseCount;
@@ -64,6 +73,7 @@ export class TransientTexturePool {
       textureCount: this.textures.size, reuseCount: reuses, allocations: this.allocations,
       acquisitions: this.acquisitions, releases: this.releases, activeCount: this.active.size };
   }
+  /** Destroys pooled textures and clears all tracking state. */
   dispose() {
     if (this._disposed) return;
     for (const entry of this.textures.values()) this.device.destroy?.(entry.resource);

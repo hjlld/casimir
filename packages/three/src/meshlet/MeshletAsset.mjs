@@ -71,7 +71,9 @@ function expandTriangleIndices(meshlets, vertexIndices, triangles, triangleCount
   return expanded;
 }
 
+/** CPU meshlet partition and native GPU buffers for mesh-shader rendering or ray tracing. */
 export class MeshletAsset {
+  /** Creates an empty meshlet asset. */
   constructor() {
     this.isMeshletAsset = true;
     this.type = 'MeshletAsset';
@@ -92,6 +94,7 @@ export class MeshletAsset {
     this._device = null;
   }
 
+  /** Partitions indexed triangle geometry into bounded meshlet clusters. @param {object} geometry - BufferGeometry with positions. @param {object} [options] - Vertex, triangle, and update limits. @returns {MeshletAsset} Packed meshlet asset. @throws {Error} When geometry data is unsuitable. */
   static fromGeometry(geometry, options = {}) {
     if (geometry?.isBufferGeometry !== true) throw new TypeError('MeshletAsset.fromGeometry requires a BufferGeometry');
     const maxVertices = Math.max(3, Math.min(64, Math.trunc(Number(options.maxVertices) || 64)));
@@ -251,6 +254,7 @@ export class MeshletAsset {
     return asset;
   }
 
+  /** Creates an asset from CPU or GPU packed buffers. @param {object} [packed] - Packed arrays, counts, options, and resources. @returns {MeshletAsset} Restored asset. */
   static fromPacked(packed = {}) {
     const asset = new MeshletAsset();
     const cpu = packed.cpuBuffers ?? packed;
@@ -290,6 +294,7 @@ export class MeshletAsset {
     return asset;
   }
 
+  /** Uploads packed arrays to native storage and index buffers. @param {object} device - Native graphics device. @returns {this} This asset. @throws {TypeError} When no device is supplied. @throws {Error} When required data is missing or upload fails. */
   upload(device) {
     if (!device) throw new TypeError('MeshletAsset.upload requires a native GPU device');
     this._device = device;
@@ -320,6 +325,7 @@ export class MeshletAsset {
     return this;
   }
 
+  /** Destroys native buffers owned by this asset. */
   dispose() {
     for (const name of this._owned) {
       const resource = this.gpuBuffers[name];
@@ -332,4 +338,5 @@ export class MeshletAsset {
   }
 }
 
+/** Byte stride of one packed meshlet descriptor. @type {number} */
 export const MESHLET_DESCRIPTOR_BYTES = MESHLET_STRIDE;

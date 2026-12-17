@@ -103,6 +103,7 @@ function meshShape(vertices, indices) {
   return { shapeType: 'static_mesh', vertices, indices };
 }
 
+/** Selects a collision shape from explicit options or geometry data. @param {object} source - Geometry or object with geometry. @param {object} [options] - Explicit shape type and dimensions. @param {string} [motionName='dynamic'] - Motion type used for defaults. @returns {object} Native collision-shape descriptor. @throws {TypeError} When geometry is invalid. @throws {Error} When no supported shape can be created. */
 export function extractCollisionShape(source, options = {}, motionName = 'dynamic') {
   const geometry = source?.isBufferGeometry ? source : source?.geometry;
   const attribute = geometry?.attributes?.position ?? geometry?.getAttribute?.('position');

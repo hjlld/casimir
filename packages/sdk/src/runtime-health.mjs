@@ -68,6 +68,7 @@ function publishGlobal(health) {
   return health;
 }
 
+/** Publishes immutable runtime health metadata and an optional bound renderer. @param {object} [input] - Health fields and optional renderer. @param {object|null} [host=null] - Native host bridge. @returns {object} Frozen runtime-health snapshot. @throws {TypeError} When input is not an object. */
 export function publishRuntimeHealth(input = {}, host = null) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new TypeError('publishRuntimeHealth requires a descriptor object');
@@ -82,6 +83,7 @@ export function publishRuntimeHealth(input = {}, host = null) {
   return publishGlobal(build(host));
 }
 
+/** Builds and publishes a fresh runtime-health snapshot. @param {object|null} [host=null] - Native host bridge. @returns {object} Frozen runtime-health snapshot. */
 export function getRuntimeHealth(host = null) {
   return publishGlobal(build(host));
 }

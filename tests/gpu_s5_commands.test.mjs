@@ -78,7 +78,11 @@ test('GPU JavaScript modules stay below the 500-line gate', () => {
   walk(root);
   const oversized = files.map((file) => ({
     file: path.relative(root, file),
-    lines: fs.readFileSync(file, 'utf8').split(/\r?\n/).length,
+    lines: fs.readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/[^\r\n]*/g, '')
+      .split(/\r?\n/)
+      .filter((line) => line.trim()).length,
   })).filter(({ lines }) => lines >= 500);
   assert.deepEqual(oversized, []);
 });

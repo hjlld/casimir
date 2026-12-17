@@ -1,11 +1,13 @@
 import { CBufferPacker } from '@casimir-gpu/gpu';
 
+/** Waits for the next animation frame and pumps pending device work. @param {object} device - Native graphics device. @returns {Promise<void>} Promise resolved on the next turn. */
 export function waitNextFrame(device) {
   device?.pumpFrame?.();
   return new Promise((resolve) => typeof requestAnimationFrame === 'function'
     ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0));
 }
 
+/** Waits for and validates shader compilation diagnostics. @param {object} device - Native graphics device. @param {object} shader - Compiled shader resource. @param {string} [label='shader'] - Diagnostic label. @returns {Promise<object>} Successful compilation diagnostic. @throws {Error} When compilation fails or times out. */
 export async function waitShaderDiagnostic(device, shader, label = 'shader') {
   if (typeof device?.waitForShader === 'function') {
     const result = await device.waitForShader(shader, { label });
@@ -24,6 +26,7 @@ export async function waitShaderDiagnostic(device, shader, label = 'shader') {
   }
   const error = new Error(`${label} compilation diagnostic timed out`); error.name = 'ShaderCompilationError'; throw error;
 }
+/** Produces HLSL preprocessor definitions. @param {object} [defines] - Macro names and values. @returns {string} HLSL prelude. @throws {TypeError} When a macro name is invalid. */
 export function macroPrelude(defines = {}) {
   const lines = [];
   for (const [name, value] of Object.entries(defines)) {
@@ -32,11 +35,13 @@ export function macroPrelude(defines = {}) {
   }
   return lines.length ? `${lines.join('\n')}\n` : '';
 }
+/** Selects a material, draw, or frame constant buffer from reflection data. @param {object} reflection - Shader reflection. @param {string|null} preferred - Preferred constant-buffer name. @returns {object|null} Selected constant-buffer description. */
 export function selectMaterialCBuffer(reflection, preferred) {
   const cbuffers = reflection?.cbuffers || [];
   return (preferred && cbuffers.find((entry) => entry.name === preferred))
     ?? cbuffers.find((entry) => /param|uniform|material|draw|frame/i.test(entry.name)) ?? cbuffers[0] ?? null;
 }
+/** Converts resource uniforms to bindless descriptor indices. @param {*} value - Scalar, texture, or storage buffer. @param {object} device - Native graphics device. @param {object|null} cache - GPU resource cache. @param {string} [view='srv'] - Requested view type. @returns {*} Descriptor index or unchanged scalar value. @throws {Error} When a texture resource is unavailable. */
 export function resolveUniformValue(value, device, cache, view = 'srv') {
   if (value?.isStorageBuffer) {
     value.ensure(device);
@@ -51,6 +56,7 @@ export function resolveUniformValue(value, device, cache, view = 'srv') {
   }
   return value;
 }
+/** Packs named material uniforms according to reflected HLSL layout. @param {object} reflection - Shader reflection. @param {object} uniforms - Named values or resources. @param {object} device - Native graphics device. @param {object|null} cache - GPU resource cache. @param {string|null} preferred - Preferred constant-buffer name. @returns {object} Selected buffer, packer, bytes, and resolved values. */
 export function packUniforms(reflection, uniforms, device, cache, preferred) {
   const cbuffer = selectMaterialCBuffer(reflection, preferred);
   if (!cbuffer) return { cbuffer: null, packer: null, bytes: new Uint8Array(0), uniforms: {} };

@@ -1,8 +1,10 @@
 import net from 'node:net';
 
+/** Default path for the local Casimir control pipe. @type {string} */
 export const DEFAULT_PIPE_PATH =
   process.env.CASIMIR_PIPE_PATH || '\\\\.\\pipe\\casimir_control_v1';
 
+/** Sends one JSON request to the Casimir control pipe. @param {object} payload - Request object. @param {number} [timeoutMs=15000] - Timeout in milliseconds. @param {string} [pipePath] - Named-pipe path. @returns {Promise<object>} Parsed response. @throws {Error} When connecting, parsing, or waiting fails. */
 export function callCasimirPipe(
   payload,
   timeoutMs = 15000,

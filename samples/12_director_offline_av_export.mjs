@@ -1,4 +1,4 @@
-import { Mesh, MeshStandardMaterial, SphereGeometry } from '@casimir-gpu/three';
+import { Mesh, MeshStandardMaterial, PlaneGeometry, SphereGeometry } from '@casimir-gpu/three';
 import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage.mjs';
 import { GLSLCompat } from '@casimir-gpu/three/addons/compat/GLSLCompat.mjs';
 import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter.mjs';
@@ -28,6 +28,11 @@ const state = await startSample({
     const stage = new DirectorStage({ renderer, scene, camera });
     globalThis.__casimirDirectorStage = stage;
     stage.spawnEntity({ id: 'speaker', asset: 'character', position: [0, -0.8, 0], color: 0x4bb7cf });
+    const floor = new Mesh(new PlaneGeometry(8, 8), new MeshStandardMaterial({ color: 0x273947, roughness: 0.62 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -1.25;
+    scene.add(floor);
+    stage.physicsWorld.addBody(floor, { motionType: 'static', shape: 'box', halfExtents: [4, 0.08, 4] });
     await stage.addAudioLipsync({ entityId: 'speaker', wav: wavFixture(), startSec: 0, loop: true });
     stage.setAnimPose('speaker', { pose: 'talk', amount: 0.8 });
     stage.setCameraShot({ name: 'medium', subject: [0, 0, 0] });
@@ -45,7 +50,11 @@ const state = await startSample({
     const prop = new Mesh(new SphereGeometry(0.23, 16, 12), material ?? new MeshStandardMaterial({ color: 0x4fd18b }));
     prop.position.set(0.75, -0.4, 0.4);
     scene.add(prop);
+    stage.physicsWorld.addBody(prop, {
+      motionType: 'dynamic', shape: 'sphere', radius: 0.23, mass: 1.2, restitution: 0.35,
+    });
     state.stage = stage;
+    state.dynamicProp = prop;
     state.glslMaterial = material;
     state.renderVideo = async (options = {}) => {
       const exporter = new OfflineExporter(renderer, scene, camera, {

@@ -1,5 +1,6 @@
 import { RT_COMMON_HEADER } from './RTShaderLibrary.mjs';
 
+/** Builds the progressive path-tracing compute shader. @returns {string} HLSL source. */
 export function buildPathTracingShader() {
   return `${RT_COMMON_HEADER}
 float PathLum(float3 value) {

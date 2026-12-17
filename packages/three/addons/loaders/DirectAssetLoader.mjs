@@ -28,7 +28,9 @@ function transferOptions(options = {}) {
   };
 }
 
+/** Authorized asset loader using the device's native direct-transfer path, including optional GDeflate. */
 export class DirectAssetLoader {
+  /** Creates a direct asset loader. @param {object} device - Native graphics device with asset-transfer methods. @param {object} [options] - Default transfer and compression options. @throws {TypeError} When the device lacks direct asset loading. */
   constructor(device, options = {}) {
     if (!device?.isNative || typeof device.loadAssetToBuffer !== 'function' ||
         typeof device.loadAssetToTexture !== 'function') {
@@ -39,6 +41,7 @@ export class DirectAssetLoader {
     this.isDirectAssetLoader = true;
   }
 
+  /** Loads an authorized asset into an existing GPU buffer. @param {string} uri - Asset URI. @param {object} destination - Native buffer resource. @param {object} [options] - Offset, size, compression, and buffer-offset settings. @returns {object} Destination buffer. @throws {TypeError} When the destination or compression settings are invalid. @throws {Error} When transfer fails. */
   loadAssetToBuffer(uri, destination, options = {}) {
     if (!destination?.handle) throw new TypeError('loadAssetToBuffer requires a GPU buffer');
     const merged = { ...this.options, ...options };
@@ -50,6 +53,7 @@ export class DirectAssetLoader {
     return destination;
   }
 
+  /** Loads an authorized asset into an existing GPU texture. @param {string} uri - Asset URI. @param {object} destination - Native texture resource. @param {object} [options] - Transfer range and texture-subresource settings. @param {object} [textureDescriptor] - Native texture metadata. @returns {object} Destination texture. @throws {TypeError} When the destination or compression settings are invalid. @throws {Error} When transfer fails. */
   loadAssetToTexture(uri, destination, options = {}, textureDescriptor = {}) {
     if (!destination?.handle) throw new TypeError('loadAssetToTexture requires a GPU texture');
     const merged = { ...this.options, ...options };
@@ -68,6 +72,7 @@ export class DirectAssetLoader {
     return destination;
   }
 
+  /** Allocates a buffer and loads an asset into it. @param {string} uri - Asset URI. @param {object} [options] - Buffer descriptor and transfer settings. @returns {object} Loaded buffer. @throws {Error} When allocation or transfer fails. */
   loadToStorageBuffer(uri, options = {}) {
     const merged = { ...this.options, ...options };
     const transfer = transferOptions(merged);
@@ -91,6 +96,7 @@ export class DirectAssetLoader {
     }
   }
 
+  /** Allocates a texture and loads an asset into it. @param {string} uri - Asset URI. @param {object} [descriptor] - Texture descriptor. @param {object} [options] - Transfer settings. @returns {object} Loaded texture. @throws {Error} When allocation or transfer fails. */
   loadToTexture(uri, descriptor = {}, options = {}) {
     const merged = { ...this.options, ...options };
     const width = Math.max(1, Math.trunc(Number(descriptor.width) || 0));

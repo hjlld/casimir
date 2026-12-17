@@ -15,12 +15,15 @@ import { installAdapterBindings } from './src/adapter-bindings.mjs';
 import { installResourceBindings } from './src/resource-bindings.mjs';
 import { installDeviceBindings } from './src/device-bindings.mjs';
 
+/** Reports whether the current host provides a native GPU implementation. @returns {boolean} Whether native GPU execution is available. */
 export function isNativeGpuSupported() {
   return !!getRawGpu();
 }
 
+/** Native GPU device with resource, pipeline, command, and synchronization methods installed at runtime. */
 export class NativeGpuDevice {}
 
+/** Creates a native GPU device or a safe fallback facade when native execution is unavailable. @param {object} [options] - Canvas and device creation options. @returns {NativeGpuDevice|object} Device facade. */
 export function requestNativeDevice(options = {}) {
   const raw = getRawGpu();
   const isNative = !!raw;
