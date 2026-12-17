@@ -53,6 +53,20 @@ class ShadowPass extends RTPassBase {
     if (!g || !acceleration?.tlas || !table?.buffer) {
       throw new Error(`${this.name} requires G-Buffer and TLAS`);
     }
+    if (this._autoSize && renderer?.viewport &&
+        (this.width !== renderer.viewport.width ||
+         this.height !== renderer.viewport.height)) {
+      this.width = renderer.viewport.width;
+      this.height = renderer.viewport.height;
+      if (!this.output?.handle) {
+        this._output?.handle && this._device.destroy(this._output);
+        this._output = null;
+      }
+      this._history?.handle && this._device.destroy(this._history);
+      this._history = null;
+      this._historyValid = false;
+      this.outputResource = null;
+    }
     this._ensureOutputs();
     const signature = this._sceneSignature(context, acceleration, table);
     const changed = signature !== this._signature;
@@ -68,7 +82,8 @@ class ShadowPass extends RTPassBase {
     constants[6] = index(this._output, 'uav'); constants[7] = context.lights?.srvIndex || 0;
     constants[10] = this.width; constants[11] = this.height;
     constants[12] = context.lights?.count || 0;
-    constants[13] = this.samplesPerPixel; constants[14] = this.lightIndex;
+    constants[13] = this.samplesPerPixel;
+    constants[14] = this.lightIndex >= 0 ? this.lightIndex : 0xffffffff;
     constants[15] = this.sampleCount;
     floats[16] = this.lightRadius; floats[17] = this.bias;
     floats.set(renderer.gBufferPipeline._viewProjectionInverse || new Float32Array(16), 24);
@@ -78,6 +93,7 @@ class ShadowPass extends RTPassBase {
       pipeline: this._compiled.pipeline, width: this.width, height: this.height,
       depth: 1, constants, output: this._output,
     });
+    this.lastConstants = constants;
     this.outputResource = this._output;
     return this;
   }

@@ -45,6 +45,22 @@ float3 RTReconstruct(float depth, float2 uv) {
       float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, depth, 1.0f));
   return worldPoint.xyz / max(abs(worldPoint.w), 1.0e-6f);
 }
+bool RTTraceVisibility(RaytracingAccelerationStructure tlas,
+    StructuredBuffer<RTSceneRecord> table, float3 origin, float3 direction,
+    float maximum, uint mask) {
+  RayDesc ray = {origin, 0.002f, normalize(direction), maximum};
+  RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+  q.TraceRayInline(tlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH,
+      mask, ray);
+  while (q.Proceed()) {
+    if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+        RTAcceptHit(table, q.CandidateInstanceID(),
+          q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics())) {
+      q.CommitNonOpaqueTriangleHit();
+    }
+  }
+  return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+}
 RTHit RTTrace(RaytracingAccelerationStructure tlas,
     StructuredBuffer<RTSceneRecord> table, float3 origin, float3 direction,
     float maximum, uint mask) {
@@ -66,11 +82,6 @@ RTHit RTTrace(RaytracingAccelerationStructure tlas,
         q.CommittedPrimitiveIndex(), q.CommittedTriangleBarycentrics());
   }
   return result;
-}
-bool RTTraceVisibility(RaytracingAccelerationStructure tlas,
-    StructuredBuffer<RTSceneRecord> table, float3 origin, float3 direction,
-    float maximum, uint mask) {
-  return RTTrace(tlas, table, origin, direction, maximum, mask).hit;
 }
 float3 RTBasis(float3 normal) {
   float3 helper = abs(normal.y) < 0.95f ? float3(0.0f, 1.0f, 0.0f) :

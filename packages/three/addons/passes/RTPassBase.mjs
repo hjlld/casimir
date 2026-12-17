@@ -12,11 +12,14 @@ export class RTPassBase {
     this.name = options.name || this.id;
     this.enabled = options.enabled !== false;
     this.mode = mode;
+    this._passKind = mode;
     this.needsGBuffer = options.needsGBuffer !== false;
     this.isRenderPass = true;
-    this.width = Math.max(1, Math.trunc(Number(options.width) || 0));
-    this.height = Math.max(1, Math.trunc(Number(options.height) || 0));
-    this._autoSize = !options.width || !options.height;
+    this.width = options.width ?
+      Math.max(1, Math.trunc(Number(options.width))) : 0;
+    this.height = options.height ?
+      Math.max(1, Math.trunc(Number(options.height))) : 0;
+    this._autoSize = !this.width || !this.height;
     this.output = options.output || null;
     this.bias = Number(options.bias ?? 0.002);
     this.lightRadius = Number(options.lightRadius ?? 0.02);
@@ -49,7 +52,8 @@ export class RTPassBase {
     this.width = this.width || renderer.viewport.width;
     this.height = this.height || renderer.viewport.height;
     const shader = device.createShaderModule({
-      source: this._shaderSource?.() || buildRTShader(this.mode), stage: 'compute',
+      source: this._shaderSource?.() || buildRTShader(this._passKind),
+      stage: 'compute',
       entryPoint: 'Main', target: 'cs_6_6',
     });
     await waitShaderDiagnostic(device, shader, this.name);
@@ -75,7 +79,8 @@ export class RTPassBase {
     else if (!this._output) this._output = this._createTexture();
     if (!this._output?.handle) throw new Error(`${this.name} output allocation failed`);
     this.outputResource = this._output;
-    if (this.mode !== 'denoise' && !this._history) this._history = this._createTexture();
+    if (this._passKind !== 'denoise' && !this._history)
+      this._history = this._createTexture();
   }
 
   _ensureReservoirs(stride) {
@@ -104,15 +109,18 @@ export class RTPassBase {
   }
 
   _configuration() {
-    if (this.mode === 'shadow') return [this.lightRadius, this.bias, 0, 0];
-    if (this.mode === 'reflection') return [this.maxRoughness, this.bias, 0, 0];
-    if (this.mode === 'ao') return [this.radius, this.bias, this.intensity,
+    if (this._passKind === 'shadow')
+      return [this.lightRadius, this.bias, 0, 0];
+    if (this._passKind === 'reflection')
+      return [this.maxRoughness, this.bias, 0, 0];
+    if (this._passKind === 'ao')
+      return [this.radius, this.bias, this.intensity,
       this.temporalBlend];
-    if (this.mode === 'di') return [1, this.bias, this.maxDistance,
+    if (this._passKind === 'di') return [1, this.bias, this.maxDistance,
       this.temporalBlend];
-    if (this.mode === 'gi') return [1, this.bias, this.maxDistance,
+    if (this._passKind === 'gi') return [1, this.bias, this.maxDistance,
       this.temporalBlend];
-    if (this.mode === 'denoise') return [this.filterStep ?? 1, this.bias,
+    if (this._passKind === 'denoise') return [this.filterStep ?? 1, this.bias,
       this.depthWeight ?? 12, this.normalPower ?? 8];
     return [this.maxBounces, this.bias, this.fireflyClamp,
       Math.max(1, this.sampleCount)];
@@ -167,12 +175,12 @@ export class RTPassBase {
     const signature = this._sceneSignature(context, acceleration, table);
     const changed = signature !== this._signature;
     if (changed) {
-      this.sampleCount = this.mode === 'path' ? 1 : 0;
+      this.sampleCount = this._passKind === 'path' ? 1 : 0;
       this._historyValid = false;
       this._signature = signature;
     }
     this._frame++;
-    if (this.mode === 'path') this.sampleCount = changed ? 1 :
+    if (this._passKind === 'path') this.sampleCount = changed ? 1 :
       this.sampleCount + 1;
     else if (this.sampleCount === 0) this.sampleCount = 1;
     const constants = new Uint32Array(64);
@@ -195,13 +203,13 @@ export class RTPassBase {
     constants[8] = reservoirs
       ? bindless(this._device, reservoirPrevious, 'srv')
       : bindless(this._device, previous, 'srv');
-    if (this.mode === 'denoise') {
+    if (this._passKind === 'denoise') {
       constants[4] = input[0] || constants[4];
       constants[5] = input[1] || constants[5];
     } else if (reservoirs) {
       constants[9] = bindless(this._device, reservoirCurrent, 'uav');
     } else {
-      if (this.mode === 'path' && this.takeover !== false) {
+      if (this._passKind === 'path' && this.takeover !== false) {
         constants[9] = bindless(this._device,
           this.outputTarget || context.frameTarget, 'uav');
       }
@@ -210,19 +218,19 @@ export class RTPassBase {
     constants[10] = this.width;
     constants[11] = this.height;
     constants[12] = context.lights?.count || 0;
-    constants[13] = this.mode === 'shadow'
+    constants[13] = this._passKind === 'shadow'
       ? Math.max(1, Math.min(8, this.samplesPerPixel || 1))
       : this.sampleCount;
     constants[14] = reservoirs
       ? (this._historyValid ? 1 : 0)
-      : (this.mode === 'path'
+      : (this._passKind === 'path'
         ? Math.max(1, Math.min(8, this.samplesPerFrame || 1)) |
           (this.toneMap !== false ? 8 : 0)
         : (Number.isInteger(this.lightIndex) && this.lightIndex >= 0
           ? this.lightIndex : 0xffffffff));
     constants[15] = this._frame;
     floats.set(this._configuration(), 16);
-    if (this.mode === 'denoise') {
+    if (this._passKind === 'denoise') {
       // The compact filter shader reads its source from g1.x (albedo slot)
       // and its noisy/guide channel from g1.y (motion slot).
       constants[3] = bindless(this._device, gBuffer.normalRoughness, 'srv');
@@ -244,7 +252,7 @@ export class RTPassBase {
     });
     this.lastConstants = constants;
     if (reservoirs) this._reservoirIndex = 1 - this._reservoirIndex;
-    if (this.mode === 'denoise') return this;
+    if (this._passKind === 'denoise') return this;
     const written = this._output;
     if (this._history) {
       const swap = written;

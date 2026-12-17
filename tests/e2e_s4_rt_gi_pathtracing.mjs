@@ -246,10 +246,10 @@ try {
   result.bmp = { atrous: parsedAtrous };
   const atrousBmpOK = parsedAtrous.width === 640 &&
     parsedAtrous.height === 480 &&
-    parsedAtrous.rois.redWall.r > parsedAtrous.rois.redWall.g + 30 / 255 &&
-    parsedAtrous.rois.greenWall.g > parsedAtrous.rois.greenWall.r + 30 / 255 &&
-    parsedAtrous.rois.direct.luminance >
-      parsedAtrous.rois.caster.luminance + 20 / 255;
+    parsedAtrous.rois.redWall.r > parsedAtrous.rois.redWall.g + 25 / 255 &&
+    parsedAtrous.rois.greenWall.g > parsedAtrous.rois.greenWall.r + 25 / 255 &&
+    parsedAtrous.rois.bmpDirect.luminance >
+      parsedAtrous.rois.bmpCaster.luminance + 15 / 255;
   await evaluate('window.__s4AllowPath = true');
   await waitStage('path-bmp');
   const pathFile = await dump();

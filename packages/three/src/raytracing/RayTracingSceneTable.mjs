@@ -102,13 +102,13 @@ export class RayTracingSceneTable {
       if (!this._previous.has(object)) this._previous.set(object, new Map());
       this._previous.get(object).set(entry.instanceIndex, previous);
     }
-    writeMatrix(words, mapBase + 48, previous);
-    setFloat(words, mapBase + 60, object.userData?.motionScale ?? 1);
-    put(61, packed ? 48 :
+    writeMatrix(words, mapBase + 44, previous);
+    setFloat(words, mapBase + 56, object.userData?.motionScale ?? 1);
+    put(57, packed ? 48 :
       (position?.attribute?.gpuBuffer?.stride || 0));
-    put(62, packed ? 48 :
+    put(58, packed ? 48 :
       (normal?.attribute?.gpuBuffer?.stride || 0));
-    put(63, packed ? 48 :
+    put(59, packed ? 48 :
       (uv?.attribute?.gpuBuffer?.stride || 0));
   }
 

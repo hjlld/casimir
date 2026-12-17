@@ -261,7 +261,8 @@ export class Matrix4 {
 }
 
 export class Color {
-  constructor(r=1,g=r,b=r) { this.isColor=true; this.r=1;this.g=1;this.b=1; this.set(r,g,b); }
+  constructor(r,g,b) { this.isColor=true; this.r=1;this.g=1;this.b=1;
+    if(r!==undefined) this.set(r,g,b); }
   set(r,g,b) { if(g===undefined && typeof r==='number') return this.setHex(r); if(g===undefined && typeof r==='string') return this.setStyle(r); return this.setRGB(r,g,b); }
   setRGB(r,g,b) { this.r=r;this.g=g;this.b=b;return this; }
   setHex(hex) { hex=Math.floor(hex); return this.setRGB(((hex>>16)&255)/255,((hex>>8)&255)/255,(hex&255)/255); }

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AccelerationStructureManager } from '../packages/three/src/raytracing/AccelerationStructureManager.mjs';
 import {
-  BufferGeometry, Float32BufferAttribute, Mesh, MeshBasicMaterial, Scene,
-  RenderGraph,
+  BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Mesh,
+  MeshBasicMaterial, Scene, RenderGraph,
 } from '../packages/three/index.mjs';
 import { DXRShadowPass } from '../packages/three/addons/passes/DXRShadowPass.mjs';
 import { DXRReflectionPass } from '../packages/three/addons/passes/DXRReflectionPass.mjs';
@@ -85,6 +85,28 @@ test('objects cast and receive shadows by default', () => {
   assert.equal(record.instances[0].mask, 0xff);
   assert.equal(record.instances[1].mask, 0xfd);
   manager.dispose();
+});
+
+test('Color hex and light colors remain normalized', () => {
+  const red = new Color(0xd81820);
+  const light = new DirectionalLight(0xffffff, 2).color;
+  for (const color of [red, light])
+    for (const channel of [color.r, color.g, color.b])
+      assert.equal(channel >= 0 && channel <= 1, true);
+  assert.equal(red.r > 0.8 && red.g < 0.15 && red.b < 0.2, true);
+});
+
+test('RT passes keep auto size and distinguish kind from shadow mode', () => {
+  const shadow = new DXRShadowPass({ mode: 'rayquery' });
+  const rtpso = new DXRShadowPass({ mode: 'rtpso' });
+  assert.equal(shadow.width, 0);
+  assert.equal(shadow.height, 0);
+  assert.equal(shadow.mode, 'rayquery');
+  assert.equal(shadow._passKind, 'shadow');
+  assert.deepEqual(shadow._configuration(),
+    [shadow.lightRadius, shadow.bias, 0, 0]);
+  assert.equal(rtpso.mode, 'rtpso');
+  assert.equal(rtpso._passKind, 'shadow');
 });
 
 test('ray query shaders exhaust candidates and path depth is not inverted', () => {
@@ -173,6 +195,7 @@ test('scene table records match the 240-byte HLSL layout', () => {
     const object = new Mesh(new BufferGeometry(), material);
     object.matrixWorld.elements = new Float32Array(
       [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+    object.userData.motionScale = instanceId + 1;
     return { instanceId, instanceIndex: -1, object, mask: 0xff, flags: 0,
       transform: [1,0,0,0, 0,1,0,0, 0,0,1,0] };
   });
@@ -182,6 +205,9 @@ test('scene table records match the 240-byte HLSL layout', () => {
   assert.equal(writes[0].length, 2 * 60);
   const floats = new Float32Array(new Uint32Array(writes[0]).buffer);
   assert.equal(floats[60 + 20], 1.25);
+  assert.equal(floats[60 + 56], 2);
+  assert.equal(writes[0][60 + 57], 12);
+  assert.equal(writes[0].length, 120);
 });
 
 function passHarness(pass) {
