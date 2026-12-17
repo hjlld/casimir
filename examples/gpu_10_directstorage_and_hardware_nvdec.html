@@ -1,166 +1,183 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>GPU 10 — DirectStorage and Hardware Video Decode</title>
-    <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
-      canvas { display: block; width: 100%; height: 100%; }
-      output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <output id="status">Requesting authorized hardware media</output>
-    <script type="importmap">
-      {
-        "imports": {
-          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
-          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
-          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
-        }
-      }
-    </script>
-    <script type="module">
-      import { BufferUsage, TextureUsage, VertexFormat, requestNativeDevice } from '@casimir-gpu/gpu';
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU 10 — DirectStorage and Hardware Video Decode</title>
+		<style>
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Requesting authorized hardware media</output>
+		<script type="importmap">
+			{
+			  "imports": {
+			    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+			    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+			    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+			  }
+			}
+		</script>
+		<script type="module">
 
-      const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
-      const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
-      const example = {
-        ready: false, frames: 0, backend: 'unavailable', errorSeq: 0, lastError: '',
-        metrics: {
-          videoTextureHandle: 0, assetLoaded: false, videoSteps: 0,
-          assetBytes: 0, directStorageBackend: 'unavailable',
-        },
-      };
-      Object.assign( window, { __casimirExample: example } );
-      const device = requestNativeDevice( { canvas } );
+			import { BufferUsage, TextureUsage, VertexFormat, requestNativeDevice } from '@casimir-gpu/gpu';
 
-      if ( ! device.isNative ) {
+			const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
+			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
+			const example = {
+				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0, lastError: '',
+				metrics: {
+					videoTextureHandle: 0, assetLoaded: false, videoSteps: 0,
+					assetBytes: 0, directStorageBackend: 'unavailable',
+				},
+			};
+			Object.assign( window, { __casimirExample: example } );
+			const device = requestNativeDevice( { canvas } );
 
-        status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
+			if ( ! device.isNative ) {
 
-      } else {
+				status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
 
-        const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-        const renderWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-        const renderHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
-        canvas.width = renderWidth;
-        canvas.height = renderHeight;
-        device.setTargetCanvasSize( renderWidth, renderHeight );
-        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-        const resources = [];
-        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-        const keep = ( resource ) => {
-          resources.push( resource );
-          return resource;
-        };
-        const uri = 'casimir-asset://video-demo/gate.mp4';
-        const adapter = device.getAdapterInfo();
-        example.metrics.directStorageBackend = adapter.directStorageBackend;
+			} else {
 
-        // The grant belongs to this page origin. The native service reads the mounted file.
-        const asset = keep( device.createBuffer( {
-          sizeBytes: 16384, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
-          label: 'Streamed media asset bytes',
-        } ) );
-        example.metrics.assetLoaded = device.loadAssetToBuffer( uri, asset, {
-          bufferOffset: 0, fileOffset: 0, byteSize: 9760, compression: 'none', uncompressedSize: 9760,
-        } );
-        example.metrics.assetBytes = example.metrics.assetLoaded ? 9760 : 0;
-        if ( ! example.metrics.assetLoaded ) throw new Error( 'Authorized DirectStorage asset load failed' );
+				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+				const renderWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				const renderHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				canvas.width = renderWidth;
+				canvas.height = renderHeight;
+				device.setTargetCanvasSize( renderWidth, renderHeight );
+				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+				const resources = [];
+				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+				const keep = ( resource ) => {
 
-        // createVideoTexture owns the decoder surface; stepVideoTexture advances it on the GPU timeline.
-        const video = keep( device.createVideoTexture( uri, {
-          width: 640, height: 360, frameIndex: 0, loop: true, autoplay: true, muted: true,
-        } ) );
-        // The decoder lease needs a few native frame pumps before stepping is valid.
-        for ( let warmup = 0; warmup < 3; warmup ++ ) {
-          device.pumpFrame();
-          await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
-        }
-        example.metrics.videoTextureHandle = video.handle;
-        const vertices = keep( device.createBuffer( {
-          sizeBytes: 48, usage: BufferUsage.VERTEX,
-          data: new Float32Array( [ -1, -1, 0, 1,  3, -1, 2, 1,  -1, 3, 0, -1 ] ),
-        } ) );
-        const indices = keep( device.createBuffer( {
-          sizeBytes: 12, usage: BufferUsage.INDEX, data: new Uint32Array( [ 0, 1, 2 ] ),
-        } ) );
-        const videoSlot = device.getDescriptorIndex( video, 'srv' );
-        const videoSlotBuffer = keep( device.createBuffer( {
-          sizeBytes: 256, usage: BufferUsage.STORAGE, data: new Uint32Array( [ videoSlot ] ),
-        } ) );
-        const vertexShader = keep( device.createShaderModule( {
-          stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
-          source: `
-            struct VIn { float2 position : POSITION; float2 uv : TEXCOORD; };
-            struct VOut { float4 position : SV_POSITION; float2 uv : TEXCOORD; };
-            VOut VSMain( VIn input ) { VOut output; output.position = float4( input.position, 0, 1 ); output.uv = input.uv; return output; }`,
-        } ) );
-        const pixelShader = keep( device.createShaderModule( {
-          stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
-          source: `
-            cbuffer Media : register( b0 ) { uint videoSlot; };
-            struct PixelInput { float4 position : SV_POSITION; float2 uv : TEXCOORD; };
-            float4 PSMain( PixelInput input ) : SV_TARGET {
-              Texture2D<float4> frame = ResourceDescriptorHeap[ NonUniformResourceIndex( videoSlot ) ];
-              int2 pixel = min( int2( input.uv * float2( 640.0, 360.0 ) ), int2( 639, 359 ) );
-              return float4( frame.Load( int3( pixel, 0 ) ).rgb, 1.0 );
-            }`,
-        } ) );
-        await device.waitForShader( vertexShader );
-        await device.waitForShader( pixelShader );
-        const pipeline = keep( device.createGraphicsPipeline( {
-          vertexShader, fragmentShader: pixelShader,
-          inputStreams: [
-            { semanticName: 'POSITION', format: VertexFormat.FLOAT2, alignedByteOffset: 0, stride: 16 },
-            { semanticName: 'TEXCOORD', format: VertexFormat.FLOAT2, alignedByteOffset: 8, stride: 16 },
-          ],
-          rootSignature: { bindless: true },
-        } ) );
-        const presentTarget = keep( device.createTexture( {
-          width: renderWidth, height: renderHeight, format: 'rgba8unorm', bindless: true,
-          usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
-          label: 'Hardware video presentation surface',
-        } ) );
+					resources.push( resource );
+					return resource;
 
-        let stopped = false;
-        const frame = () => {
-          if ( stopped ) return;
-          const step = example.frames;
-          const accepted = device.createCommandEncoder()
-            .stepVideoTexture( video, { frameIndex: step, loop: true, playbackTimeSec: step / 30 } )
-            .beginRenderPass( { colors: [ { texture: presentTarget, loadOp: 'clear', clear: [ 0.02, 0.03, 0.05, 1 ] } ] } )
-            .setViewportScissor( { x: 0, y: 0, width: renderWidth, height: renderHeight } )
-            .drawIndexed( {
-              pipeline, vertexBuffers: [ { buffer: vertices, stride: 16 } ], indexBuffer: indices,
-              indexFormat: 'uint32', indexCount: 3, cbvHandles: [ videoSlotBuffer ], cbvOffsets: [ 0 ],
-            } )
-            .endRenderPass()
-            .compositeToCanvas( { source: presentTarget, mode: 'replace' } )
-            .submit( true );
-          if ( accepted ) {
-            example.frames ++;
-            example.metrics.videoSteps ++;
-          }
-          example.backend = String( device.backend );
-          const lastError = device.getLastError();
-          example.errorSeq = lastError.seq;
-          example.lastError = lastError.message;
-          example.ready = example.frames >= 1;
-          status.textContent = `${example.backend} · ${example.metrics.directStorageBackend} · ${example.metrics.assetBytes} asset bytes · video steps ${example.metrics.videoSteps}`;
-          requestAnimationFrame( frame );
-        };
-        const dispose = () => {
-          stopped = true;
-          for ( const resource of resources.reverse() ) resource.destroy();
-          device.reset();
-        };
-        addEventListener( 'pagehide', dispose, { once: true } );
-        requestAnimationFrame( frame );
-      }
-    </script>
-  </body>
+				};
+
+				const uri = 'casimir-asset://video-demo/gate.mp4';
+				const adapter = device.getAdapterInfo();
+				example.metrics.directStorageBackend = adapter.directStorageBackend;
+
+				// The grant belongs to this page origin. The native service reads the mounted file.
+				const asset = keep( device.createBuffer( {
+					sizeBytes: 16384, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+					label: 'Streamed media asset bytes',
+				} ) );
+				example.metrics.assetLoaded = device.loadAssetToBuffer( uri, asset, {
+					bufferOffset: 0, fileOffset: 0, byteSize: 9760, compression: 'none', uncompressedSize: 9760,
+				} );
+				example.metrics.assetBytes = example.metrics.assetLoaded ? 9760 : 0;
+				if ( ! example.metrics.assetLoaded ) throw new Error( 'Authorized DirectStorage asset load failed' );
+
+				// createVideoTexture owns the decoder surface; stepVideoTexture advances it on the GPU timeline.
+				const video = keep( device.createVideoTexture( uri, {
+					width: 640, height: 360, frameIndex: 0, loop: true, autoplay: true, muted: true,
+				} ) );
+				// The decoder lease needs a few native frame pumps before stepping is valid.
+				for ( let warmup = 0; warmup < 3; warmup ++ ) {
+
+					device.pumpFrame();
+					await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+
+				}
+
+				example.metrics.videoTextureHandle = video.handle;
+				const vertices = keep( device.createBuffer( {
+					sizeBytes: 48, usage: BufferUsage.VERTEX,
+					data: new Float32Array( [ - 1, - 1, 0, 1, 3, - 1, 2, 1, - 1, 3, 0, - 1 ] ),
+				} ) );
+				const indices = keep( device.createBuffer( {
+					sizeBytes: 12, usage: BufferUsage.INDEX, data: new Uint32Array( [ 0, 1, 2 ] ),
+				} ) );
+				const videoSlot = device.getDescriptorIndex( video, 'srv' );
+				const videoSlotBuffer = keep( device.createBuffer( {
+					sizeBytes: 256, usage: BufferUsage.STORAGE, data: new Uint32Array( [ videoSlot ] ),
+				} ) );
+				const vertexShader = keep( device.createShaderModule( {
+					stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
+					source: `
+			            struct VIn { float2 position : POSITION; float2 uv : TEXCOORD; };
+			            struct VOut { float4 position : SV_POSITION; float2 uv : TEXCOORD; };
+			            VOut VSMain( VIn input ) { VOut output; output.position = float4( input.position, 0, 1 ); output.uv = input.uv; return output; }`,
+				} ) );
+				const pixelShader = keep( device.createShaderModule( {
+					stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
+					source: `
+			            cbuffer Media : register( b0 ) { uint videoSlot; };
+			            struct PixelInput { float4 position : SV_POSITION; float2 uv : TEXCOORD; };
+			            float4 PSMain( PixelInput input ) : SV_TARGET {
+			              Texture2D<float4> frame = ResourceDescriptorHeap[ NonUniformResourceIndex( videoSlot ) ];
+			              int2 pixel = min( int2( input.uv * float2( 640.0, 360.0 ) ), int2( 639, 359 ) );
+			              return float4( frame.Load( int3( pixel, 0 ) ).rgb, 1.0 );
+			            }`,
+				} ) );
+				await device.waitForShader( vertexShader );
+				await device.waitForShader( pixelShader );
+				const pipeline = keep( device.createGraphicsPipeline( {
+					vertexShader, fragmentShader: pixelShader,
+					inputStreams: [
+						{ semanticName: 'POSITION', format: VertexFormat.FLOAT2, alignedByteOffset: 0, stride: 16 },
+						{ semanticName: 'TEXCOORD', format: VertexFormat.FLOAT2, alignedByteOffset: 8, stride: 16 },
+					],
+					rootSignature: { bindless: true },
+				} ) );
+				const presentTarget = keep( device.createTexture( {
+					width: renderWidth, height: renderHeight, format: 'rgba8unorm', bindless: true,
+					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+					label: 'Hardware video presentation surface',
+				} ) );
+
+				let stopped = false;
+				const frame = () => {
+
+					if ( stopped ) return;
+					const step = example.frames;
+					const accepted = device.createCommandEncoder()
+						.stepVideoTexture( video, { frameIndex: step, loop: true, playbackTimeSec: step / 30 } )
+						.beginRenderPass( { colors: [ { texture: presentTarget, loadOp: 'clear', clear: [ 0.02, 0.03, 0.05, 1 ] } ] } )
+						.setViewportScissor( { x: 0, y: 0, width: renderWidth, height: renderHeight } )
+						.drawIndexed( {
+							pipeline, vertexBuffers: [ { buffer: vertices, stride: 16 } ], indexBuffer: indices,
+							indexFormat: 'uint32', indexCount: 3, cbvHandles: [ videoSlotBuffer ], cbvOffsets: [ 0 ],
+						} )
+						.endRenderPass()
+						.compositeToCanvas( { source: presentTarget, mode: 'replace' } )
+						.submit( true );
+					if ( accepted ) {
+
+						example.frames ++;
+						example.metrics.videoSteps ++;
+
+					}
+
+					example.backend = String( device.backend );
+					const lastError = device.getLastError();
+					example.errorSeq = lastError.seq;
+					example.lastError = lastError.message;
+					example.ready = example.frames >= 1;
+					status.textContent = `${example.backend} · ${example.metrics.directStorageBackend} · ${example.metrics.assetBytes} asset bytes · video steps ${example.metrics.videoSteps}`;
+					requestAnimationFrame( frame );
+
+				};
+
+				const dispose = () => {
+
+					stopped = true;
+					for ( const resource of resources.reverse() ) resource.destroy();
+					device.reset();
+
+				};
+
+				addEventListener( 'pagehide', dispose, { once: true } );
+				requestAnimationFrame( frame );
+
+			}
+		</script>
+	</body>
 </html>

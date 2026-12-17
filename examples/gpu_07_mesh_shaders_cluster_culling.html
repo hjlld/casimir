@@ -1,134 +1,147 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>GPU 07 — Mesh Shader Clusters</title>
-    <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
-      canvas { display: block; width: 100%; height: 100%; }
-      output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <output id="status">Compiling amplification and mesh shaders</output>
-    <script type="importmap">
-      {
-        "imports": {
-          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
-          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
-          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
-        }
-      }
-    </script>
-    <script type="module">
-      import { TextureUsage, requestNativeDevice } from '@casimir-gpu/gpu';
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU 07 — Mesh Shader Clusters</title>
+		<style>
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Compiling amplification and mesh shaders</output>
+		<script type="importmap">
+			{
+			  "imports": {
+			    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+			    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+			    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+			  }
+			}
+		</script>
+		<script type="module">
 
-      const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
-      const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
-      const example = {
-        ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
-        metrics: { meshDispatches: 0, meshPipelineHandle: 0, clustersPerDispatch: 8 },
-      };
-      Object.assign( window, { __casimirExample: example } );
-      const device = requestNativeDevice( { canvas } );
+			import { TextureUsage, requestNativeDevice } from '@casimir-gpu/gpu';
 
-      if ( ! device.isNative ) {
+			const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
+			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
+			const example = {
+				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
+				metrics: { meshDispatches: 0, meshPipelineHandle: 0, clustersPerDispatch: 8 },
+			};
+			Object.assign( window, { __casimirExample: example } );
+			const device = requestNativeDevice( { canvas } );
 
-        status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
+			if ( ! device.isNative ) {
 
-      } else if ( ! device.getAdapterInfo().features.meshShader ) {
+				status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
 
-        status.textContent = 'This adapter does not support D3D12 Ultimate mesh shaders.';
+			} else if ( ! device.getAdapterInfo().features.meshShader ) {
 
-      } else {
+				status.textContent = 'This adapter does not support D3D12 Ultimate mesh shaders.';
 
-        const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-        const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-        const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
-        canvas.width = width;
-        canvas.height = height;
-        device.setTargetCanvasSize( width, height );
-        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-        const resources = [];
-        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-        const keep = ( resource ) => {
-          resources.push( resource );
-          return resource;
-        };
+			} else {
 
-        // There are deliberately no vertex buffers and no index buffers in this example.
-        const meshShader = keep( device.createShaderModule( {
-          stage: 'mesh', entryPoint: 'MSMain', target: 'ms_6_6',
-          source: `
-            struct VertexOutput { float4 position : SV_POSITION; float3 color : COLOR; };
-            [outputtopology( "triangle" )]
-            [numthreads( 8, 1, 1 )]
-            void MSMain(
-              uint group : SV_GroupID,
-              uint thread : SV_GroupThreadID,
-              out vertices VertexOutput vertices[ 3 ],
-              out indices uint3 triangles[ 1 ]
-            ) {
-              SetMeshOutputCounts( 3, 1 );
-              if ( thread < 3 ) {
-                float2 local[ 3 ] = { float2( -0.35, -0.30 ), float2( 0.35, -0.30 ), float2( 0.0, 0.38 ) };
-                float2 center = float2( ( group % 4 ) * 0.5 - 0.75, ( group / 4 ) * 1.0 - 0.5 );
-                VertexOutput output;
-                output.position = float4( center + local[ thread ], 0.0, 1.0 );
-                output.color = lerp( float3( 0.12, 0.82, 0.94 ), float3( 0.98, 0.42, 0.20 ), thread * 0.5 );
-                vertices[ thread ] = output;
-              }
-              if ( thread == 0 ) triangles[ 0 ] = uint3( 0, 1, 2 );
-            }`,
-        } ) );
-        const pixelShader = keep( device.createShaderModule( {
-          stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
-          source: `
-            struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
-            float4 PSMain( PixelInput input ) : SV_TARGET { return float4( input.color, 1.0 ); }`,
-        } ) );
-        await device.waitForShader( meshShader );
-        await device.waitForShader( pixelShader );
-        const pipeline = keep( device.createMeshPipeline( {
-          meshShader,
-          pixelShader,
-          colorFormats: [ 'rgba8unorm' ],
-        } ) );
-        example.metrics.meshPipelineHandle = pipeline.handle;
-        const target = keep( device.createTexture( {
-          width, height, format: 'rgba8unorm', bindless: true,
-          usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
-        } ) );
+				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				canvas.width = width;
+				canvas.height = height;
+				device.setTargetCanvasSize( width, height );
+				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+				const resources = [];
+				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+				const keep = ( resource ) => {
 
-        let stopped = false;
-        const frame = () => {
-          if ( stopped ) return;
-          // dispatchMesh runs inside the render pass and bypasses the input assembler.
-          const accepted = device.createCommandEncoder()
-            .beginRenderPass( { colors: [ { texture: target, loadOp: 'clear', clear: [ 0.025, 0.035, 0.06, 1 ] } ] } )
-            .setViewportScissor( { x: 0, y: 0, width, height } )
-            .dispatchMesh( { pipeline, workgroups: [ 8, 1, 1 ] } )
-            .endRenderPass().compositeToCanvas( { source: target, mode: 'replace' } ).submit( true );
-          if ( accepted ) {
-            example.frames ++;
-            example.metrics.meshDispatches ++;
-          }
-          example.backend = String( device.backend );
-          example.errorSeq = device.getLastError().seq;
-          example.ready = example.frames >= 1;
-          status.textContent = `${example.backend} · ms_6_6 · ${example.metrics.meshDispatches} dispatches · no vertex buffers`;
-          requestAnimationFrame( frame );
-        };
-        const dispose = () => {
-          stopped = true;
-          for ( const resource of resources.reverse() ) resource.destroy();
-          device.reset();
-        };
-        addEventListener( 'pagehide', dispose, { once: true } );
-        requestAnimationFrame( frame );
-      }
-    </script>
-  </body>
+					resources.push( resource );
+					return resource;
+
+				};
+
+				// There are deliberately no vertex buffers and no index buffers in this example.
+				const meshShader = keep( device.createShaderModule( {
+					stage: 'mesh', entryPoint: 'MSMain', target: 'ms_6_6',
+					source: `
+			            struct VertexOutput { float4 position : SV_POSITION; float3 color : COLOR; };
+			            [outputtopology( "triangle" )]
+			            [numthreads( 8, 1, 1 )]
+			            void MSMain(
+			              uint group : SV_GroupID,
+			              uint thread : SV_GroupThreadID,
+			              out vertices VertexOutput vertices[ 3 ],
+			              out indices uint3 triangles[ 1 ]
+			            ) {
+			              SetMeshOutputCounts( 3, 1 );
+			              if ( thread < 3 ) {
+			                float2 local[ 3 ] = { float2( -0.35, -0.30 ), float2( 0.35, -0.30 ), float2( 0.0, 0.38 ) };
+			                float2 center = float2( ( group % 4 ) * 0.5 - 0.75, ( group / 4 ) * 1.0 - 0.5 );
+			                VertexOutput output;
+			                output.position = float4( center + local[ thread ], 0.0, 1.0 );
+			                output.color = lerp( float3( 0.12, 0.82, 0.94 ), float3( 0.98, 0.42, 0.20 ), thread * 0.5 );
+			                vertices[ thread ] = output;
+			              }
+			              if ( thread == 0 ) triangles[ 0 ] = uint3( 0, 1, 2 );
+			            }`,
+				} ) );
+				const pixelShader = keep( device.createShaderModule( {
+					stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
+					source: `
+			            struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
+			            float4 PSMain( PixelInput input ) : SV_TARGET { return float4( input.color, 1.0 ); }`,
+				} ) );
+				await device.waitForShader( meshShader );
+				await device.waitForShader( pixelShader );
+				const pipeline = keep( device.createMeshPipeline( {
+					meshShader,
+					pixelShader,
+					colorFormats: [ 'rgba8unorm' ],
+				} ) );
+				example.metrics.meshPipelineHandle = pipeline.handle;
+				const target = keep( device.createTexture( {
+					width, height, format: 'rgba8unorm', bindless: true,
+					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+				} ) );
+
+				let stopped = false;
+				const frame = () => {
+
+					if ( stopped ) return;
+					// dispatchMesh runs inside the render pass and bypasses the input assembler.
+					const accepted = device.createCommandEncoder()
+						.beginRenderPass( { colors: [ { texture: target, loadOp: 'clear', clear: [ 0.025, 0.035, 0.06, 1 ] } ] } )
+						.setViewportScissor( { x: 0, y: 0, width, height } )
+						.dispatchMesh( { pipeline, workgroups: [ 8, 1, 1 ] } )
+						.endRenderPass().compositeToCanvas( { source: target, mode: 'replace' } ).submit( true );
+					if ( accepted ) {
+
+						example.frames ++;
+						example.metrics.meshDispatches ++;
+
+					}
+
+					example.backend = String( device.backend );
+					example.errorSeq = device.getLastError().seq;
+					example.ready = example.frames >= 1;
+					status.textContent = `${example.backend} · ms_6_6 · ${example.metrics.meshDispatches} dispatches · no vertex buffers`;
+					requestAnimationFrame( frame );
+
+				};
+
+				const dispose = () => {
+
+					stopped = true;
+					for ( const resource of resources.reverse() ) resource.destroy();
+					device.reset();
+
+				};
+
+				addEventListener( 'pagehide', dispose, { once: true } );
+				requestAnimationFrame( frame );
+
+			}
+		</script>
+	</body>
 </html>

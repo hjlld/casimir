@@ -12,7 +12,8 @@
     "test": "node --test tests/**/*.test.mjs packages/sdk/test/*.test.mjs",
     "check:types": "tsc -p packages/gpu/tsconfig.json && tsc -p packages/jolt-physics/tsconfig.json && tsc -p packages/sdk/tsconfig.json && tsc -p packages/three/tsconfig.json && tsc -p packages/mcp-server/tsconfig.json && node scripts/check_jsdoc_types.mjs && node --test tests/ide_types_consumer.test.mjs",
     "format:md-cs": "eslint --fix \"packages/**/*.mjs\"",
-    "check:md-cs": "eslint \"packages/**/*.mjs\""
+    "check:md-cs": "eslint \"packages/**/*.mjs\"",
+    "check:md-cs:examples": "node scripts/check_mdcs_examples.mjs"
   },
   "devDependencies": {
     "eslint": "^8.57.1",

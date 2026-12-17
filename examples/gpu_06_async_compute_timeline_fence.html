@@ -1,120 +1,134 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>GPU 06 — Async Compute and Timeline Fence</title>
-    <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
-      canvas { display: block; width: 100%; height: 100%; }
-      output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <output id="status">Creating timeline fence</output>
-    <script type="importmap">
-      {
-        "imports": {
-          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
-          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
-          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
-        }
-      }
-    </script>
-    <script type="module">
-      import { TextureUsage, requestNativeDevice } from '@casimir-gpu/gpu';
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU 06 — Async Compute and Timeline Fence</title>
+		<style>
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Creating timeline fence</output>
+		<script type="importmap">
+			{
+			  "imports": {
+			    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+			    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+			    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+			  }
+			}
+		</script>
+		<script type="module">
 
-      const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
-      const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
-      const example = {
-        ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
-        metrics: { asyncFenceValue: 0, fenceHandle: 0, asyncDispatches: 0, directComposites: 0 },
-      };
-      Object.assign( window, { __casimirExample: example } );
-      const device = requestNativeDevice( { canvas } );
+			import { TextureUsage, requestNativeDevice } from '@casimir-gpu/gpu';
 
-      if ( ! device.isNative ) {
+			const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
+			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
+			const example = {
+				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
+				metrics: { asyncFenceValue: 0, fenceHandle: 0, asyncDispatches: 0, directComposites: 0 },
+			};
+			Object.assign( window, { __casimirExample: example } );
+			const device = requestNativeDevice( { canvas } );
 
-        status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
+			if ( ! device.isNative ) {
 
-      } else {
+				status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
 
-        const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-        const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-        const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
-        canvas.width = width;
-        canvas.height = height;
-        device.setTargetCanvasSize( width, height );
-        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-        const resources = [];
-        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-        const keep = ( resource ) => {
-          resources.push( resource );
-          return resource;
-        };
-        const shader = keep( device.createShaderModule( {
-          stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6',
-          source: `
-            cbuffer TimelineStep : register( b0 ) { uint destinationSlot; uint width; uint height; uint step; };
-            [numthreads( 8, 8, 1 )]
-            void CSMain( uint3 id : SV_DispatchThreadID ) {
-              if ( id.x >= width || id.y >= height ) return;
-              float2 uv = ( id.xy + 0.5 ) / float2( width, height );
-              float radius = length( uv - 0.5 );
-              float phase = step * 0.08;
-              float rings = 0.5 + 0.5 * sin( radius * 96.0 - phase * 5.0 );
-              float cross = 0.5 + 0.5 * sin( ( uv.x - uv.y ) * 62.0 + phase );
-              float3 color = lerp( float3( 0.14, 0.08, 0.62 ), float3( 0.15, 0.95, 0.86 ), rings );
-              color += float3( 0.85, 0.24, 0.42 ) * cross * 0.32;
-              RWTexture2D<float4> result = ResourceDescriptorHeap[ NonUniformResourceIndex( destinationSlot ) ];
-              result[ id.xy ] = float4( color, 1.0 );
-            }`,
-        } ) );
-        await device.waitForShader( shader );
-        const pipeline = keep( device.createComputePipeline( { shader, bindless: true } ) );
-        const surface = keep( device.createTexture( {
-          width, height, format: 'rgba16float', bindless: true,
-          usage: TextureUsage.STORAGE | TextureUsage.SAMPLED, label: 'Async-compute wavefield',
-        } ) );
-        const fence = keep( device.createFence( 0 ) );
-        example.metrics.fenceHandle = fence.handle;
-        const destinationSlot = device.getDescriptorIndex( surface, 'uav' );
+			} else {
 
-        let stopped = false;
-        const frame = () => {
-          if ( stopped ) return;
-          const step = example.frames + 1;
-          const constants = [ destinationSlot, width, height, step ];
-          // Compute writes on one queue; the direct queue waits for this exact value.
-          const accepted = device.createCommandEncoder()
-            .dispatchAsyncCompute( {
-              pipeline, workgroups: [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ], constants,
-            } )
-            .queueSignal( 'compute', fence, step )
-            .queueWait( 'direct', fence, step )
-            .compositeToCanvas( { source: surface, mode: 'replace' } )
-            .submit( true );
-          if ( accepted ) {
-            example.frames ++;
-            example.metrics.asyncFenceValue = step;
-            example.metrics.asyncDispatches ++;
-            example.metrics.directComposites ++;
-          }
-          example.backend = String( device.backend );
-          example.errorSeq = device.getLastError().seq;
-          example.ready = example.frames >= 1;
-          status.textContent = `${example.backend} · compute → direct · fence ${example.metrics.asyncFenceValue}`;
-          requestAnimationFrame( frame );
-        };
-        const dispose = () => {
-          stopped = true;
-          for ( const resource of resources.reverse() ) resource.destroy();
-          device.reset();
-        };
-        addEventListener( 'pagehide', dispose, { once: true } );
-        requestAnimationFrame( frame );
-      }
-    </script>
-  </body>
+				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				canvas.width = width;
+				canvas.height = height;
+				device.setTargetCanvasSize( width, height );
+				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+				const resources = [];
+				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+				const keep = ( resource ) => {
+
+					resources.push( resource );
+					return resource;
+
+				};
+
+				const shader = keep( device.createShaderModule( {
+					stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6',
+					source: `
+			            cbuffer TimelineStep : register( b0 ) { uint destinationSlot; uint width; uint height; uint step; };
+			            [numthreads( 8, 8, 1 )]
+			            void CSMain( uint3 id : SV_DispatchThreadID ) {
+			              if ( id.x >= width || id.y >= height ) return;
+			              float2 uv = ( id.xy + 0.5 ) / float2( width, height );
+			              float radius = length( uv - 0.5 );
+			              float phase = step * 0.08;
+			              float rings = 0.5 + 0.5 * sin( radius * 96.0 - phase * 5.0 );
+			              float cross = 0.5 + 0.5 * sin( ( uv.x - uv.y ) * 62.0 + phase );
+			              float3 color = lerp( float3( 0.14, 0.08, 0.62 ), float3( 0.15, 0.95, 0.86 ), rings );
+			              color += float3( 0.85, 0.24, 0.42 ) * cross * 0.32;
+			              RWTexture2D<float4> result = ResourceDescriptorHeap[ NonUniformResourceIndex( destinationSlot ) ];
+			              result[ id.xy ] = float4( color, 1.0 );
+			            }`,
+				} ) );
+				await device.waitForShader( shader );
+				const pipeline = keep( device.createComputePipeline( { shader, bindless: true } ) );
+				const surface = keep( device.createTexture( {
+					width, height, format: 'rgba16float', bindless: true,
+					usage: TextureUsage.STORAGE | TextureUsage.SAMPLED, label: 'Async-compute wavefield',
+				} ) );
+				const fence = keep( device.createFence( 0 ) );
+				example.metrics.fenceHandle = fence.handle;
+				const destinationSlot = device.getDescriptorIndex( surface, 'uav' );
+
+				let stopped = false;
+				const frame = () => {
+
+					if ( stopped ) return;
+					const step = example.frames + 1;
+					const constants = [ destinationSlot, width, height, step ];
+					// Compute writes on one queue; the direct queue waits for this exact value.
+					const accepted = device.createCommandEncoder()
+						.dispatchAsyncCompute( {
+							pipeline, workgroups: [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ], constants,
+						} )
+						.queueSignal( 'compute', fence, step )
+						.queueWait( 'direct', fence, step )
+						.compositeToCanvas( { source: surface, mode: 'replace' } )
+						.submit( true );
+					if ( accepted ) {
+
+						example.frames ++;
+						example.metrics.asyncFenceValue = step;
+						example.metrics.asyncDispatches ++;
+						example.metrics.directComposites ++;
+
+					}
+
+					example.backend = String( device.backend );
+					example.errorSeq = device.getLastError().seq;
+					example.ready = example.frames >= 1;
+					status.textContent = `${example.backend} · compute → direct · fence ${example.metrics.asyncFenceValue}`;
+					requestAnimationFrame( frame );
+
+				};
+
+				const dispose = () => {
+
+					stopped = true;
+					for ( const resource of resources.reverse() ) resource.destroy();
+					device.reset();
+
+				};
+
+				addEventListener( 'pagehide', dispose, { once: true } );
+				requestAnimationFrame( frame );
+
+			}
+		</script>
+	</body>
 </html>

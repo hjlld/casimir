@@ -1,172 +1,182 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>GPU 01 — Hello Triangle</title>
-    <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090b12; }
-      canvas { display: block; width: 100%; height: 100%; }
-      output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <output id="status">Initializing D3D12</output>
-    <script type="importmap">
-      {
-        "imports": {
-          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
-          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
-          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
-        }
-      }
-    </script>
-    <script type="module">
-      import {
-        BufferUsage,
-        TextureUsage,
-        VertexFormat,
-        requestNativeDevice,
-      } from '@casimir-gpu/gpu';
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU 01 — Hello Triangle</title>
+		<style>
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090b12; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Initializing D3D12</output>
+		<script type="importmap">
+			{
+			  "imports": {
+			    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+			    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+			    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+			  }
+			}
+		</script>
+		<script type="module">
 
-      const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
-      const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
-      const example = {
-        ready: false,
-        frames: 0,
-        backend: 'unavailable',
-        errorSeq: 0,
-        metrics: { pipelineKind: 'graphics-minimal', vertices: 3 },
-      };
-      Object.assign( window, { __casimirExample: example } );
+			import {
+				BufferUsage,
+				TextureUsage,
+				VertexFormat,
+				requestNativeDevice,
+			} from '@casimir-gpu/gpu';
 
-      // Step 1: create the native device. A stock browser takes the explicit fallback branch.
-      const device = requestNativeDevice( { canvas } );
+			const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
+			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
+			const example = {
+				ready: false,
+				frames: 0,
+				backend: 'unavailable',
+				errorSeq: 0,
+				metrics: { pipelineKind: 'graphics-minimal', vertices: 3 },
+			};
+			Object.assign( window, { __casimirExample: example } );
 
-      if ( ! device.isNative ) {
+			// Step 1: create the native device. A stock browser takes the explicit fallback branch.
+			const device = requestNativeDevice( { canvas } );
 
-        status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
+			if ( ! device.isNative ) {
 
-      } else {
+				status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
 
-        // Step 2: make the physical canvas, swap-chain target and render target agree.
-        const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-        const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-        const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
-        canvas.width = width;
-        canvas.height = height;
-        device.setTargetCanvasSize( width, height );
+			} else {
 
-        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-        const resources = [];
-        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-        const keep = ( resource ) => {
-          resources.push( resource );
-          return resource;
-        };
+				// Step 2: make the physical canvas, swap-chain target and render target agree.
+				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				canvas.width = width;
+				canvas.height = height;
+				device.setTargetCanvasSize( width, height );
 
-        // Each vertex contains POSITION x/y followed by COLOR r/g/b (five floats).
-        const vertices = keep( device.createBuffer( {
-          sizeBytes: 60,
-          usage: BufferUsage.VERTEX,
-          data: new Float32Array( [
-             0.00,  0.74, 0.15, 0.88, 0.96,
-            -0.68, -0.58, 0.98, 0.68, 0.22,
-             0.68, -0.58, 0.95, 0.28, 0.52,
-          ] ),
-          label: 'Three interleaved position/color vertices',
-        } ) );
-        const indices = keep( device.createBuffer( {
-          sizeBytes: 12,
-          usage: BufferUsage.INDEX,
-          data: new Uint32Array( [ 0, 1, 2 ] ),
-          label: 'Three vertex indices',
-        } ) );
+				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+				const resources = [];
+				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+				const keep = ( resource ) => {
 
-        // Step 3: compile native SM 6.6 vertex and pixel shaders.
-        const vertexShader = keep( device.createShaderModule( {
-          stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
-          source: `
-            struct VertexInput {
-              float2 position : POSITION;
-              float3 color : COLOR;
-            };
-            struct VertexOutput {
-              float4 position : SV_POSITION;
-              float3 color : COLOR;
-            };
-            VertexOutput VSMain( VertexInput input ) {
-              VertexOutput output;
-              output.position = float4( input.position, 0.0, 1.0 );
-              output.color = input.color;
-              return output;
-            }`,
-        } ) );
-        const pixelShader = keep( device.createShaderModule( {
-          stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
-          source: `
-            struct PixelInput {
-              float4 position : SV_POSITION;
-              float3 color : COLOR;
-            };
-            float4 PSMain( PixelInput input ) : SV_TARGET {
-              return float4( input.color, 1.0 );
-            }`,
-        } ) );
-        await device.waitForShader( vertexShader );
-        await device.waitForShader( pixelShader );
+					resources.push( resource );
+					return resource;
 
-        // Step 4: the input layout describes the interleaved 20-byte vertex.
-        const pipeline = keep( device.createGraphicsPipeline( {
-          vertexShader,
-          fragmentShader: pixelShader,
-          inputStreams: [
-            { semanticName: 'POSITION', format: VertexFormat.FLOAT2, alignedByteOffset: 0, stride: 20 },
-            { semanticName: 'COLOR', format: VertexFormat.FLOAT3, alignedByteOffset: 8, stride: 20 },
-          ],
-        } ) );
+				};
 
-        // Step 5: allocate an RGBA8 target that can also be sampled by the compositor.
-        const target = keep( device.createTexture( {
-          width, height, format: 'rgba8unorm', bindless: true,
-          usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
-          label: 'Tutorial color target',
-        } ) );
+				// Each vertex contains POSITION x/y followed by COLOR r/g/b (five floats).
+				const vertices = keep( device.createBuffer( {
+					sizeBytes: 60,
+					usage: BufferUsage.VERTEX,
+					data: new Float32Array( [
+						0.00, 0.74, 0.15, 0.88, 0.96,
+						- 0.68, - 0.58, 0.98, 0.68, 0.22,
+						0.68, - 0.58, 0.95, 0.28, 0.52,
+					] ),
+					label: 'Three interleaved position/color vertices',
+				} ) );
+				const indices = keep( device.createBuffer( {
+					sizeBytes: 12,
+					usage: BufferUsage.INDEX,
+					data: new Uint32Array( [ 0, 1, 2 ] ),
+					label: 'Three vertex indices',
+				} ) );
 
-        // Step 6 and 7: record the complete pass, composite it, then submit once.
-        let stopped = false;
-        const frame = () => {
-          if ( stopped ) return;
-          const accepted = device.createCommandEncoder()
-            .beginRenderPass( { colors: [ { texture: target, loadOp: 'clear', clear: [ 0.03, 0.04, 0.06, 1 ] } ] } )
-            .setViewportScissor( { x: 0, y: 0, width, height, scissorLeft: 0, scissorTop: 0, scissorRight: width, scissorBottom: height } )
-            .drawIndexed( {
-              pipeline,
-              vertexBuffers: [ { buffer: vertices, offset: 0, stride: 20 } ],
-              indexBuffer: indices,
-              indexFormat: 'uint32',
-              indexCount: 3,
-              instanceCount: 1,
-            } )
-            .endRenderPass()
-            .compositeToCanvas( { source: target, mode: 'replace' } )
-            .submit( true );
-          if ( accepted ) example.frames ++;
-          example.backend = String( device.backend );
-          example.errorSeq = device.getLastError().seq;
-          example.ready = example.frames >= 1;
-          status.textContent = `${example.backend} · ${example.frames} frames · error ${example.errorSeq}`;
-          requestAnimationFrame( frame );
-        };
-        const dispose = () => {
-          stopped = true;
-          for ( const resource of resources.reverse() ) resource.destroy();
-          device.reset();
-        };
-        addEventListener( 'pagehide', dispose, { once: true } );
-        requestAnimationFrame( frame );
-      }
-    </script>
-  </body>
+				// Step 3: compile native SM 6.6 vertex and pixel shaders.
+				const vertexShader = keep( device.createShaderModule( {
+					stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
+					source: `
+			            struct VertexInput {
+			              float2 position : POSITION;
+			              float3 color : COLOR;
+			            };
+			            struct VertexOutput {
+			              float4 position : SV_POSITION;
+			              float3 color : COLOR;
+			            };
+			            VertexOutput VSMain( VertexInput input ) {
+			              VertexOutput output;
+			              output.position = float4( input.position, 0.0, 1.0 );
+			              output.color = input.color;
+			              return output;
+			            }`,
+				} ) );
+				const pixelShader = keep( device.createShaderModule( {
+					stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
+					source: `
+			            struct PixelInput {
+			              float4 position : SV_POSITION;
+			              float3 color : COLOR;
+			            };
+			            float4 PSMain( PixelInput input ) : SV_TARGET {
+			              return float4( input.color, 1.0 );
+			            }`,
+				} ) );
+				await device.waitForShader( vertexShader );
+				await device.waitForShader( pixelShader );
+
+				// Step 4: the input layout describes the interleaved 20-byte vertex.
+				const pipeline = keep( device.createGraphicsPipeline( {
+					vertexShader,
+					fragmentShader: pixelShader,
+					inputStreams: [
+						{ semanticName: 'POSITION', format: VertexFormat.FLOAT2, alignedByteOffset: 0, stride: 20 },
+						{ semanticName: 'COLOR', format: VertexFormat.FLOAT3, alignedByteOffset: 8, stride: 20 },
+					],
+				} ) );
+
+				// Step 5: allocate an RGBA8 target that can also be sampled by the compositor.
+				const target = keep( device.createTexture( {
+					width, height, format: 'rgba8unorm', bindless: true,
+					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+					label: 'Tutorial color target',
+				} ) );
+
+				// Step 6 and 7: record the complete pass, composite it, then submit once.
+				let stopped = false;
+				const frame = () => {
+
+					if ( stopped ) return;
+					const accepted = device.createCommandEncoder()
+						.beginRenderPass( { colors: [ { texture: target, loadOp: 'clear', clear: [ 0.03, 0.04, 0.06, 1 ] } ] } )
+						.setViewportScissor( { x: 0, y: 0, width, height, scissorLeft: 0, scissorTop: 0, scissorRight: width, scissorBottom: height } )
+						.drawIndexed( {
+							pipeline,
+							vertexBuffers: [ { buffer: vertices, offset: 0, stride: 20 } ],
+							indexBuffer: indices,
+							indexFormat: 'uint32',
+							indexCount: 3,
+							instanceCount: 1,
+						} )
+						.endRenderPass()
+						.compositeToCanvas( { source: target, mode: 'replace' } )
+						.submit( true );
+					if ( accepted ) example.frames ++;
+					example.backend = String( device.backend );
+					example.errorSeq = device.getLastError().seq;
+					example.ready = example.frames >= 1;
+					status.textContent = `${example.backend} · ${example.frames} frames · error ${example.errorSeq}`;
+					requestAnimationFrame( frame );
+
+				};
+
+				const dispose = () => {
+
+					stopped = true;
+					for ( const resource of resources.reverse() ) resource.destroy();
+					device.reset();
+
+				};
+
+				addEventListener( 'pagehide', dispose, { once: true } );
+				requestAnimationFrame( frame );
+
+			}
+		</script>
+	</body>
 </html>

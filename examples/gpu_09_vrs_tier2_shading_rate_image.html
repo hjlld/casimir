@@ -1,154 +1,172 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>GPU 09 — Variable-Rate Shading Tier 2</title>
-    <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
-      canvas { display: block; width: 100%; height: 100%; }
-      output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <output id="status">Writing VRS tile map</output>
-    <script type="importmap">
-      {
-        "imports": {
-          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
-          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
-          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
-        }
-      }
-    </script>
-    <script type="module">
-      import {
-        BufferUsage, ShadingRate, ShadingRateCombiner, TextureUsage, VertexFormat, requestNativeDevice,
-      } from '@casimir-gpu/gpu';
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU 09 — Variable-Rate Shading Tier 2</title>
+		<style>
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Writing VRS tile map</output>
+		<script type="importmap">
+			{
+			  "imports": {
+			    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+			    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+			    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+			  }
+			}
+		</script>
+		<script type="module">
 
-      const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
-      const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
-      const example = {
-        ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
-        metrics: { vrsTextureHandle: 0, distinctRates: 0, tileWidth: 0, tileHeight: 0, vrsPasses: 0 },
-      };
-      Object.assign( window, { __casimirExample: example } );
-      const device = requestNativeDevice( { canvas } );
+			import {
+				BufferUsage, ShadingRate, ShadingRateCombiner, TextureUsage, VertexFormat, requestNativeDevice,
+			} from '@casimir-gpu/gpu';
 
-      if ( ! device.isNative ) {
+			const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
+			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
+			const example = {
+				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
+				metrics: { vrsTextureHandle: 0, distinctRates: 0, tileWidth: 0, tileHeight: 0, vrsPasses: 0 },
+			};
+			Object.assign( window, { __casimirExample: example } );
+			const device = requestNativeDevice( { canvas } );
 
-        status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
+			if ( ! device.isNative ) {
 
-      } else {
+				status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
 
-        const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-        const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-        const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
-        canvas.width = width;
-        canvas.height = height;
-        device.setTargetCanvasSize( width, height );
-        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-        const resources = [];
-        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-        const keep = ( resource ) => {
-          resources.push( resource );
-          return resource;
-        };
+			} else {
 
-        // The tile image uses one byte per hardware shading-rate tile.
-        const tileSize = 16;
-        const tileWidth = Math.ceil( width / tileSize ), tileHeight = Math.ceil( height / tileSize );
-        const vrsImage = keep( device.createTexture( {
-          width: tileWidth, height: tileHeight, format: 'r8uint', bindless: true,
-          usage: TextureUsage.SHADING_RATE | TextureUsage.COPY_DST | TextureUsage.SAMPLED,
-          label: 'Nonuniform VRS Tier 2 screen-space tile image',
-        } ) );
-        const rates = new Uint8Array( tileWidth * tileHeight );
-        for ( let y = 0; y < tileHeight; y ++ ) {
-          for ( let x = 0; x < tileWidth; x ++ ) {
-            const center = Math.hypot( x / ( tileWidth - 1 ) - 0.5, y / ( tileHeight - 1 ) - 0.5 );
-            rates[ y * tileWidth + x ] = center < 0.14 ? ShadingRate.RATE_1X1
-              : center < 0.32 ? ShadingRate.RATE_2X2 : ShadingRate.RATE_4X4;
-          }
-        }
-        device.writeTexture( vrsImage, { width: tileWidth, height: tileHeight, bytesPerRow: tileWidth }, rates );
-        example.metrics.vrsTextureHandle = vrsImage.handle;
-        example.metrics.distinctRates = new Set( rates ).size;
-        example.metrics.tileWidth = tileWidth;
-        example.metrics.tileHeight = tileHeight;
+				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				canvas.width = width;
+				canvas.height = height;
+				device.setTargetCanvasSize( width, height );
+				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+				const resources = [];
+				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+				const keep = ( resource ) => {
 
-        const vertices = keep( device.createBuffer( {
-          sizeBytes: 3 * 8, usage: BufferUsage.VERTEX,
-          data: new Float32Array( [ -1, -1,  3, -1,  -1, 3 ] ),
-        } ) );
-        const indices = keep( device.createBuffer( {
-          sizeBytes: 12, usage: BufferUsage.INDEX, data: new Uint32Array( [ 0, 1, 2 ] ),
-        } ) );
-        const vertexShader = keep( device.createShaderModule( {
-          stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
-          source: `
-            struct VIn { float2 position : POSITION; };
-            float4 VSMain( VIn input ) : SV_POSITION { return float4( input.position, 0, 1 ); }`,
-        } ) );
-        const pixelShader = keep( device.createShaderModule( {
-          stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
-          source: `
-            float4 PSMain( float4 position : SV_POSITION ) : SV_TARGET {
-              float2 uv = position.xy / float2( ${width}.0, ${height}.0 );
-              float fine = abs( sin( uv.x * 510.0 ) * sin( uv.y * 490.0 ) );
-              float band = 0.5 + 0.5 * sin( length( uv - 0.5 ) * 88.0 );
-              float3 color = lerp( float3( 0.06, 0.3, 0.65 ), float3( 0.96, 0.52, 0.12 ), band );
-              return float4( color * ( 0.45 + fine * 0.8 ), 1.0 );
-            }`,
-        } ) );
-        await device.waitForShader( vertexShader );
-        await device.waitForShader( pixelShader );
-        const pipeline = keep( device.createGraphicsPipeline( {
-          vertexShader, fragmentShader: pixelShader,
-          inputStreams: [ { semanticName: 'POSITION', format: VertexFormat.FLOAT2, stride: 8 } ],
-        } ) );
-        const target = keep( device.createTexture( {
-          width, height, format: 'rgba8unorm', bindless: true,
-          usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
-        } ) );
+					resources.push( resource );
+					return resource;
 
-        let stopped = false;
-        const frame = () => {
-          if ( stopped ) return;
-          const accepted = device.createCommandEncoder()
-            .beginRenderPass( {
-              colors: [ { texture: target, loadOp: 'clear', clear: [ 0.02, 0.03, 0.05, 1 ] } ],
-              vrs: {
-                shadingRateImage: vrsImage,
-                baseShadingRate: ShadingRate.RATE_1X1,
-                shadingRateCombiner: ShadingRateCombiner.MAX,
-              },
-            } )
-            .setViewportScissor( { x: 0, y: 0, width, height } )
-            .drawIndexed( {
-              pipeline, vertexBuffers: [ { buffer: vertices, stride: 8 } ], indexBuffer: indices,
-              indexFormat: 'uint32', indexCount: 3,
-            } )
-            .endRenderPass().compositeToCanvas( { source: target, mode: 'replace' } ).submit( true );
-          if ( accepted ) {
-            example.frames ++;
-            example.metrics.vrsPasses ++;
-          }
-          example.backend = String( device.backend );
-          example.errorSeq = device.getLastError().seq;
-          example.ready = example.frames >= 1;
-          status.textContent = `${example.backend} · VRS ${example.metrics.distinctRates} rates · ${tileWidth}×${tileHeight} tiles`;
-          requestAnimationFrame( frame );
-        };
-        const dispose = () => {
-          stopped = true;
-          for ( const resource of resources.reverse() ) resource.destroy();
-          device.reset();
-        };
-        addEventListener( 'pagehide', dispose, { once: true } );
-        requestAnimationFrame( frame );
-      }
-    </script>
-  </body>
+				};
+
+				// The tile image uses one byte per hardware shading-rate tile.
+				const tileSize = 16;
+				const tileWidth = Math.ceil( width / tileSize ), tileHeight = Math.ceil( height / tileSize );
+				const vrsImage = keep( device.createTexture( {
+					width: tileWidth, height: tileHeight, format: 'r8uint', bindless: true,
+					usage: TextureUsage.SHADING_RATE | TextureUsage.COPY_DST | TextureUsage.SAMPLED,
+					label: 'Nonuniform VRS Tier 2 screen-space tile image',
+				} ) );
+				const rates = new Uint8Array( tileWidth * tileHeight );
+				for ( let y = 0; y < tileHeight; y ++ ) {
+
+					for ( let x = 0; x < tileWidth; x ++ ) {
+
+						const center = Math.hypot( x / ( tileWidth - 1 ) - 0.5, y / ( tileHeight - 1 ) - 0.5 );
+						rates[ y * tileWidth + x ] = center < 0.14 ? ShadingRate.RATE_1X1
+							: center < 0.32 ? ShadingRate.RATE_2X2 : ShadingRate.RATE_4X4;
+
+					}
+
+				}
+
+				device.writeTexture( vrsImage, { width: tileWidth, height: tileHeight, bytesPerRow: tileWidth }, rates );
+				example.metrics.vrsTextureHandle = vrsImage.handle;
+				example.metrics.distinctRates = new Set( rates ).size;
+				example.metrics.tileWidth = tileWidth;
+				example.metrics.tileHeight = tileHeight;
+
+				const vertices = keep( device.createBuffer( {
+					sizeBytes: 3 * 8, usage: BufferUsage.VERTEX,
+					data: new Float32Array( [ - 1, - 1, 3, - 1, - 1, 3 ] ),
+				} ) );
+				const indices = keep( device.createBuffer( {
+					sizeBytes: 12, usage: BufferUsage.INDEX, data: new Uint32Array( [ 0, 1, 2 ] ),
+				} ) );
+				const vertexShader = keep( device.createShaderModule( {
+					stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
+					source: `
+			            struct VIn { float2 position : POSITION; };
+			            float4 VSMain( VIn input ) : SV_POSITION { return float4( input.position, 0, 1 ); }`,
+				} ) );
+				const pixelShader = keep( device.createShaderModule( {
+					stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
+					source: `
+			            float4 PSMain( float4 position : SV_POSITION ) : SV_TARGET {
+			              float2 uv = position.xy / float2( ${width}.0, ${height}.0 );
+			              float fine = abs( sin( uv.x * 510.0 ) * sin( uv.y * 490.0 ) );
+			              float band = 0.5 + 0.5 * sin( length( uv - 0.5 ) * 88.0 );
+			              float3 color = lerp( float3( 0.06, 0.3, 0.65 ), float3( 0.96, 0.52, 0.12 ), band );
+			              return float4( color * ( 0.45 + fine * 0.8 ), 1.0 );
+			            }`,
+				} ) );
+				await device.waitForShader( vertexShader );
+				await device.waitForShader( pixelShader );
+				const pipeline = keep( device.createGraphicsPipeline( {
+					vertexShader, fragmentShader: pixelShader,
+					inputStreams: [ { semanticName: 'POSITION', format: VertexFormat.FLOAT2, stride: 8 } ],
+				} ) );
+				const target = keep( device.createTexture( {
+					width, height, format: 'rgba8unorm', bindless: true,
+					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+				} ) );
+
+				let stopped = false;
+				const frame = () => {
+
+					if ( stopped ) return;
+					const accepted = device.createCommandEncoder()
+						.beginRenderPass( {
+							colors: [ { texture: target, loadOp: 'clear', clear: [ 0.02, 0.03, 0.05, 1 ] } ],
+							vrs: {
+								shadingRateImage: vrsImage,
+								baseShadingRate: ShadingRate.RATE_1X1,
+								shadingRateCombiner: ShadingRateCombiner.MAX,
+							},
+						} )
+						.setViewportScissor( { x: 0, y: 0, width, height } )
+						.drawIndexed( {
+							pipeline, vertexBuffers: [ { buffer: vertices, stride: 8 } ], indexBuffer: indices,
+							indexFormat: 'uint32', indexCount: 3,
+						} )
+						.endRenderPass().compositeToCanvas( { source: target, mode: 'replace' } ).submit( true );
+					if ( accepted ) {
+
+						example.frames ++;
+						example.metrics.vrsPasses ++;
+
+					}
+
+					example.backend = String( device.backend );
+					example.errorSeq = device.getLastError().seq;
+					example.ready = example.frames >= 1;
+					status.textContent = `${example.backend} · VRS ${example.metrics.distinctRates} rates · ${tileWidth}×${tileHeight} tiles`;
+					requestAnimationFrame( frame );
+
+				};
+
+				const dispose = () => {
+
+					stopped = true;
+					for ( const resource of resources.reverse() ) resource.destroy();
+					device.reset();
+
+				};
+
+				addEventListener( 'pagehide', dispose, { once: true } );
+				requestAnimationFrame( frame );
+
+			}
+		</script>
+	</body>
 </html>

@@ -1,169 +1,190 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>GPU 03 — DXC Reflection and CBufferPacker</title>
-    <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
-      canvas { display: block; width: 100%; height: 100%; }
-      output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
-    </style>
-  </head>
-  <body>
-    <canvas id="canvas"></canvas>
-    <output id="status">Compiling reflected shaders</output>
-    <script type="importmap">
-      {
-        "imports": {
-          "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
-          "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
-          "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
-        }
-      }
-    </script>
-    <script type="module">
-      import {
-        BufferUsage, CBufferPacker, TextureUsage, VertexFormat, requestNativeDevice,
-      } from '@casimir-gpu/gpu';
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU 03 — DXC Reflection and CBufferPacker</title>
+		<style>
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b12; }
+			canvas { display: block; width: 100%; height: 100%; }
+			output { position: fixed; top: 16px; left: 16px; color: #dce7ef; font: 12px "JetBrains Mono", monospace; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Compiling reflected shaders</output>
+		<script type="importmap">
+			{
+			  "imports": {
+			    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+			    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+			    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+			  }
+			}
+		</script>
+		<script type="module">
 
-      const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
-      const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
-      const example = {
-        ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
-        metrics: { reflectedVarCount: 0, cbufferSizeBytes: 0, packedFrames: 0 },
-      };
-      Object.assign( window, { __casimirExample: example } );
-      const device = requestNativeDevice( { canvas } );
+			import {
+				BufferUsage, CBufferPacker, TextureUsage, VertexFormat, requestNativeDevice,
+			} from '@casimir-gpu/gpu';
 
-      if ( ! device.isNative ) {
+			const canvas = /** @type {HTMLCanvasElement} */ ( document.getElementById( 'canvas' ) );
+			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
+			const example = {
+				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
+				metrics: { reflectedVarCount: 0, cbufferSizeBytes: 0, packedFrames: 0 },
+			};
+			Object.assign( window, { __casimirExample: example } );
+			const device = requestNativeDevice( { canvas } );
 
-        status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
+			if ( ! device.isNative ) {
 
-      } else {
+				status.textContent = 'Open this tutorial in Casimir Browser on a D3D12 device.';
 
-        const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-        const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-        const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
-        canvas.width = width;
-        canvas.height = height;
-        device.setTargetCanvasSize( width, height );
-        /** @type {import('@casimir-gpu/gpu').GpuResource[]} */
-        const resources = [];
-        /** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
-        const keep = ( resource ) => {
-          resources.push( resource );
-          return resource;
-        };
-        /** @param {Float32Array} left @param {Float32Array} right */
-        const multiply = ( left, right ) => {
-          const result = new Float32Array( 16 );
-          for ( let column = 0; column < 4; column ++ ) {
-            for ( let row = 0; row < 4; row ++ ) {
-              for ( let inner = 0; inner < 4; inner ++ ) result[ column * 4 + row ] += left[ inner * 4 + row ] * right[ column * 4 + inner ];
-            }
-          }
-          return result;
-        };
+			} else {
 
-        const vertices = keep( device.createBuffer( {
-          sizeBytes: 3 * 28, usage: BufferUsage.VERTEX,
-          data: new Float32Array( [
-            -0.82, -0.68, 0, 0.1, 0.3, 0.8, 1,  0.82, -0.68, 0, 0.8, 0.15, 0.1, 1,
-             0, 0.82, 0, 0.1, 0.7, 0.3, 1,
-          ] ), label: 'Lit triangle vertices',
-        } ) );
-        const indices = keep( device.createBuffer( {
-          sizeBytes: 12, usage: BufferUsage.INDEX, data: new Uint32Array( [ 0, 1, 2 ] ),
-        } ) );
-        const common = `
-          cbuffer LightingParams : register( b0 ) {
-            float roughness;
-            float3 albedo;
-            uint frameCount;
-            float4x4 modelViewProjection;
-          };`;
-        const vertexShader = keep( device.createShaderModule( {
-          stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
-          source: `${common}
-            struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
-            struct VertexOutput { float4 position : SV_POSITION; float3 color : COLOR; };
-            VertexOutput VSMain( VertexInput input ) {
-              VertexOutput output;
-              output.position = mul( modelViewProjection, float4( input.position, 1.0 ) );
-              output.color = input.color * albedo * ( roughness + 0.5 ) + frameCount * 0.001;
-              return output;
-            }`,
-        } ) );
-        const pixelShader = keep( device.createShaderModule( {
-          stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
-          source: `${common}
-            struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
-            float4 PSMain( PixelInput input ) : SV_TARGET {
-              float rim = saturate( 1.0 - abs( input.position.y ) * 0.0015 );
-              return float4( input.color * ( 0.65 + rim * 0.55 ), 1.0 );
-            }`,
-        } ) );
-        await device.waitForShader( vertexShader );
-        await device.waitForShader( pixelShader );
-        const reflection = device.getShaderReflection( vertexShader );
-        if ( ! reflection?.ok ) throw new Error( 'DXC reflection was not returned for LightingParams' );
-        // CBufferPacker asks DXC where float, float3, uint and float4x4 actually live.
-        const packer = new CBufferPacker( reflection, { cbuffer: 'LightingParams' } );
-        example.metrics.reflectedVarCount = packer.variables.length;
-        example.metrics.cbufferSizeBytes = packer.logicalSizeBytes;
-        const pipeline = keep( device.createGraphicsPipeline( {
-          vertexShader, fragmentShader: pixelShader,
-          inputStreams: [
-            { semanticName: 'POSITION', format: VertexFormat.FLOAT3, alignedByteOffset: 0, stride: 28 },
-            { semanticName: 'COLOR', format: VertexFormat.FLOAT3, alignedByteOffset: 12, stride: 28 },
-          ],
-        } ) );
-        const target = keep( device.createTexture( {
-          width, height, format: 'rgba8unorm', bindless: true,
-          usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
-        } ) );
-        const constants = keep( device.createBuffer( {
-          sizeBytes: 256, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, data: new Float32Array( 64 ),
-        } ) );
+				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				canvas.width = width;
+				canvas.height = height;
+				device.setTargetCanvasSize( width, height );
+				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
+				const resources = [];
+				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
+				const keep = ( resource ) => {
 
-        let stopped = false;
-        /** @param {number} time */
-        const frame = ( time ) => {
-          if ( stopped ) return;
-          const angle = time * 0.0009, cosine = Math.cos( angle ), sine = Math.sin( angle );
-          const rotation = new Float32Array( [ cosine, sine, 0, 0,  -sine, cosine, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 ] );
-          packer.set( 'roughness', 0.35 );
-          packer.set( 'albedo', [ 0.92, 0.78, 0.56 ] );
-          packer.set( 'frameCount', example.frames );
-          packer.set( 'modelViewProjection', rotation );
-          if ( ! packer.writeToBuffer( device, constants ) ) throw new Error( 'CBufferPacker upload failed' );
-          const accepted = device.createCommandEncoder()
-            .beginRenderPass( { colors: [ { texture: target, loadOp: 'clear', clear: [ 0.025, 0.035, 0.06, 1 ] } ] } )
-            .setViewportScissor( { x: 0, y: 0, width, height } )
-            .drawIndexed( {
-              pipeline, vertexBuffers: [ { buffer: vertices, stride: 28 } ], indexBuffer: indices,
-              indexFormat: 'uint32', indexCount: 3, cbvHandles: [ constants ], cbvOffsets: [ 0 ],
-            } )
-            .endRenderPass().compositeToCanvas( { source: target, mode: 'replace' } ).submit( true );
-          if ( accepted ) {
-            example.frames ++;
-            example.metrics.packedFrames ++;
-          }
-          example.backend = String( device.backend );
-          example.errorSeq = device.getLastError().seq;
-          example.ready = example.frames >= 1;
-          status.textContent = `${example.backend} · ${example.metrics.reflectedVarCount} reflected fields · ${example.metrics.cbufferSizeBytes} bytes`;
-          requestAnimationFrame( frame );
-        };
-        const dispose = () => {
-          stopped = true;
-          for ( const resource of resources.reverse() ) resource.destroy();
-          device.reset();
-        };
-        addEventListener( 'pagehide', dispose, { once: true } );
-        requestAnimationFrame( frame );
-      }
-    </script>
-  </body>
+					resources.push( resource );
+					return resource;
+
+				};
+
+				/** @param {Float32Array} left @param {Float32Array} right */
+				const multiply = ( left, right ) => {
+
+					const result = new Float32Array( 16 );
+					for ( let column = 0; column < 4; column ++ ) {
+
+						for ( let row = 0; row < 4; row ++ ) {
+
+							for ( let inner = 0; inner < 4; inner ++ ) result[ column * 4 + row ] += left[ inner * 4 + row ] * right[ column * 4 + inner ];
+
+						}
+
+					}
+
+					return result;
+
+				};
+
+				const vertices = keep( device.createBuffer( {
+					sizeBytes: 3 * 28, usage: BufferUsage.VERTEX,
+					data: new Float32Array( [
+						- 0.82, - 0.68, 0, 0.1, 0.3, 0.8, 1, 0.82, - 0.68, 0, 0.8, 0.15, 0.1, 1,
+						0, 0.82, 0, 0.1, 0.7, 0.3, 1,
+					] ), label: 'Lit triangle vertices',
+				} ) );
+				const indices = keep( device.createBuffer( {
+					sizeBytes: 12, usage: BufferUsage.INDEX, data: new Uint32Array( [ 0, 1, 2 ] ),
+				} ) );
+				const common = `
+			          cbuffer LightingParams : register( b0 ) {
+			            float roughness;
+			            float3 albedo;
+			            uint frameCount;
+			            float4x4 modelViewProjection;
+			          };`;
+				const vertexShader = keep( device.createShaderModule( {
+					stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
+					source: `${common}
+			            struct VertexInput { float3 position : POSITION; float3 color : COLOR; };
+			            struct VertexOutput { float4 position : SV_POSITION; float3 color : COLOR; };
+			            VertexOutput VSMain( VertexInput input ) {
+			              VertexOutput output;
+			              output.position = mul( modelViewProjection, float4( input.position, 1.0 ) );
+			              output.color = input.color * albedo * ( roughness + 0.5 ) + frameCount * 0.001;
+			              return output;
+			            }`,
+				} ) );
+				const pixelShader = keep( device.createShaderModule( {
+					stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
+					source: `${common}
+			            struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
+			            float4 PSMain( PixelInput input ) : SV_TARGET {
+			              float rim = saturate( 1.0 - abs( input.position.y ) * 0.0015 );
+			              return float4( input.color * ( 0.65 + rim * 0.55 ), 1.0 );
+			            }`,
+				} ) );
+				await device.waitForShader( vertexShader );
+				await device.waitForShader( pixelShader );
+				const reflection = device.getShaderReflection( vertexShader );
+				if ( ! reflection?.ok ) throw new Error( 'DXC reflection was not returned for LightingParams' );
+				// CBufferPacker asks DXC where float, float3, uint and float4x4 actually live.
+				const packer = new CBufferPacker( reflection, { cbuffer: 'LightingParams' } );
+				example.metrics.reflectedVarCount = packer.variables.length;
+				example.metrics.cbufferSizeBytes = packer.logicalSizeBytes;
+				const pipeline = keep( device.createGraphicsPipeline( {
+					vertexShader, fragmentShader: pixelShader,
+					inputStreams: [
+						{ semanticName: 'POSITION', format: VertexFormat.FLOAT3, alignedByteOffset: 0, stride: 28 },
+						{ semanticName: 'COLOR', format: VertexFormat.FLOAT3, alignedByteOffset: 12, stride: 28 },
+					],
+				} ) );
+				const target = keep( device.createTexture( {
+					width, height, format: 'rgba8unorm', bindless: true,
+					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+				} ) );
+				const constants = keep( device.createBuffer( {
+					sizeBytes: 256, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, data: new Float32Array( 64 ),
+				} ) );
+
+				let stopped = false;
+				/** @param {number} time */
+				const frame = ( time ) => {
+
+					if ( stopped ) return;
+					const angle = time * 0.0009, cosine = Math.cos( angle ), sine = Math.sin( angle );
+					const rotation = new Float32Array( [ cosine, sine, 0, 0, - sine, cosine, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
+					packer.set( 'roughness', 0.35 );
+					packer.set( 'albedo', [ 0.92, 0.78, 0.56 ] );
+					packer.set( 'frameCount', example.frames );
+					packer.set( 'modelViewProjection', rotation );
+					if ( ! packer.writeToBuffer( device, constants ) ) throw new Error( 'CBufferPacker upload failed' );
+					const accepted = device.createCommandEncoder()
+						.beginRenderPass( { colors: [ { texture: target, loadOp: 'clear', clear: [ 0.025, 0.035, 0.06, 1 ] } ] } )
+						.setViewportScissor( { x: 0, y: 0, width, height } )
+						.drawIndexed( {
+							pipeline, vertexBuffers: [ { buffer: vertices, stride: 28 } ], indexBuffer: indices,
+							indexFormat: 'uint32', indexCount: 3, cbvHandles: [ constants ], cbvOffsets: [ 0 ],
+						} )
+						.endRenderPass().compositeToCanvas( { source: target, mode: 'replace' } ).submit( true );
+					if ( accepted ) {
+
+						example.frames ++;
+						example.metrics.packedFrames ++;
+
+					}
+
+					example.backend = String( device.backend );
+					example.errorSeq = device.getLastError().seq;
+					example.ready = example.frames >= 1;
+					status.textContent = `${example.backend} · ${example.metrics.reflectedVarCount} reflected fields · ${example.metrics.cbufferSizeBytes} bytes`;
+					requestAnimationFrame( frame );
+
+				};
+
+				const dispose = () => {
+
+					stopped = true;
+					for ( const resource of resources.reverse() ) resource.destroy();
+					device.reset();
+
+				};
+
+				addEventListener( 'pagehide', dispose, { once: true } );
+				requestAnimationFrame( frame );
+
+			}
+		</script>
+	</body>
 </html>
