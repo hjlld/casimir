@@ -47,7 +47,7 @@ export class Reflex {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates a Reflex; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {{ id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; mode?: ReflexMode | 0 | 1 | 2 });
@@ -58,13 +58,13 @@ export class Reflex {
    */
   static isSupported(device: NativeGpuDevice): boolean;
   /**
-   * Invokes the mode value operation on Reflex.
+   * Performs the operation declared by this signature.
    * @param {ReflexMode | 0 | 1 | 2} mode - Mode selected for this operation. supplied to this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   static modeValue(mode: ReflexMode | 0 | 1 | 2): number;
   /**
-   * Invokes the attach operation on Reflex.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */

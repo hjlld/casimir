@@ -26,17 +26,17 @@ export interface PathTracingPassOptions {
 
   maxBounces?: number;
   /**
-   * Numeric samples per frame parameter retained by PathTracingPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   samplesPerFrame?: number;
   /**
-   * Numeric firefly clamp parameter retained by PathTracingPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   fireflyClamp?: number;
   /**
-   * Whether tone map is enabled for PathTracingPassOptions.
+   * Boolean option for the owning declaration.
    */
 
   toneMap?: boolean;
@@ -56,7 +56,7 @@ export interface PathTracingPassOptions {
 
   output?: TextureResource;
   /**
-   * Whether takeover is enabled for PathTracingPassOptions.
+   * Boolean option for the owning declaration.
    */
 
   takeover?: boolean;
@@ -92,7 +92,7 @@ export declare class PathTracingPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by PathTracingPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -107,12 +107,12 @@ export declare class PathTracingPass {
 
   maxBounces: number;
   /**
-   * Numeric samples per frame parameter retained by PathTracingPass.
+   * Numeric value stored by the owning declaration.
    */
 
   samplesPerFrame: number;
   /**
-   * Whether takeover is enabled for PathTracingPass.
+   * Boolean option for the owning declaration.
    */
 
   takeover: boolean;
@@ -122,7 +122,7 @@ export declare class PathTracingPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates a PathTracingPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {PathTracingPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: PathTracingPassOptions);
@@ -136,7 +136,7 @@ export declare class PathTracingPass {
   /**
    * Records the record command through PathTracingPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

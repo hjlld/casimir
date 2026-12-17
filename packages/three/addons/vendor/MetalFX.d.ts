@@ -36,7 +36,7 @@ export class MetalFX {
 
   device: NativeGpuDevice | null;
   /**
-   * Creates a MetalFX; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {{ id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; device?: NativeGpuDevice });
@@ -47,7 +47,7 @@ export class MetalFX {
    */
   static isSupported(device: NativeGpuDevice): boolean;
   /**
-   * Invokes the attach operation on MetalFX.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -61,7 +61,7 @@ export class MetalFX {
   /**
    * Records the record command through MetalFX.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

@@ -4,7 +4,7 @@
 
 export interface GLSLChunkOptions {
   /**
-   * Text identifying chunks for GLSLChunkOptions.
+   * Text associated with the owning declaration.
    */
 
   chunks?: Readonly<Record<string, string>>;
@@ -16,7 +16,7 @@ export interface GLSLChunkOptions {
 }
 
 /**
- * Constant value exported as GLSL_BUILTIN_CHUNKS.
+ * Exported package constant.
  */
 
 export const GLSL_BUILTIN_CHUNKS: Readonly<Record<

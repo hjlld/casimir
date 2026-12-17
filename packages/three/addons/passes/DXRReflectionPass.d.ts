@@ -72,7 +72,7 @@ export declare class DXRReflectionPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by DXRReflectionPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -87,7 +87,7 @@ export declare class DXRReflectionPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates a DXRReflectionPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {DXRReflectionPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: DXRReflectionPassOptions);
@@ -101,7 +101,7 @@ export declare class DXRReflectionPass {
   /**
    * Records the record command through DXRReflectionPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

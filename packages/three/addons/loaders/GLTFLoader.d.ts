@@ -16,68 +16,68 @@ export interface GLTFLoaderOptions {
 
   device?: NativeGpuDevice;
   /**
-   * Structured ktx2 loader value retained by GLTFLoaderOptions.
+   * Value stored by the owning declaration.
    */
 
   ktx2Loader?: KTX2Loader;
   /**
-   * Controls whether GLTFLoaderOptions uses meshlets.
+   * Boolean option for the owning declaration.
    */
 
   useMeshlets?: boolean;
   /**
-   * Numeric meshlet threshold parameter retained by GLTFLoaderOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   meshletThreshold?: number;
   /**
-   * Numeric scene parameter retained by GLTFLoaderOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   scene?: number;
   /**
-   * Text identifying base url for GLTFLoaderOptions.
+   * Text associated with the owning declaration.
    */
 
   baseUrl?: string;
 }
 /**
- * Reports gltfresult values returned by the operation.
+ * Result returned by this operation.
  */
 
 export interface GLTFResult {
   /**
-   * Structured scene value retained by GLTFResult.
+   * Value stored by the owning declaration.
    */
 
   scene: Scene;
   /**
-   * Ordered scenes values consumed by GLTFResult.
+   * Ordered values used by the owning declaration.
    */
 
   scenes: Scene[];
   /**
-   * Ordered animations values consumed by GLTFResult.
+   * Ordered values used by the owning declaration.
    */
 
   animations: AnimationClip[];
   /**
-   * Structured asset value retained by GLTFResult.
+   * Value stored by the owning declaration.
    */
 
   asset: Readonly<GltfAssetInfo>;
   /**
-   * Ordered nodes values consumed by GLTFResult.
+   * Ordered values used by the owning declaration.
    */
 
   nodes: Object3D[];
   /**
-   * Ordered meshlets values consumed by GLTFResult.
+   * Ordered values used by the owning declaration.
    */
 
   meshlets?: MeshletMesh[];
   /**
-   * Structured json value retained by GLTFResult.
+   * Value stored by the owning declaration.
    */
 
   json: GltfDocument;
@@ -88,12 +88,12 @@ export interface GLTFResult {
 
 export class GLTFLoader {
   /**
-   * Creates a GLTFLoader; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {GLTFLoaderOptions} [options] - Options controlling this operation.
    */
   constructor(options?: GLTFLoaderOptions);
   /**
-   * Controls whether GLTFLoader uses gltfloader.
+   * Boolean option for the owning declaration.
    */
 
   readonly isGLTFLoader: true;
@@ -103,7 +103,7 @@ export class GLTFLoader {
 
   device: NativeGpuDevice | null;
   /**
-   * Selection for ktx2 loader accepted by GLTFLoader.
+   * Selected value carried by the owning declaration.
    */
 
   ktx2Loader: KTX2Loader | null;
@@ -115,7 +115,7 @@ export class GLTFLoader {
   setDevice(device: NativeGpuDevice): this;
   /**
    * Sets the ktx2 loader represented by this GLTFLoader.
-   * @param {KTX2Loader} loader - Structured loader value retained by this operation.
+   * @param {KTX2Loader} loader - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setKTX2Loader(loader: KTX2Loader): this;
@@ -127,14 +127,14 @@ export class GLTFLoader {
   setMeshletOptions(options: { useMeshlets?: boolean; meshletThreshold?: number }): this;
   /**
    * Loads and resolves the requested resource for GLTFLoader.
-   * @param {string} url - Text identifying url for this operation.
+   * @param {string} url - Text input accepted by this operation.
    * @returns {Promise<GLTFResult>} Resolves with the GLTFResult result.
    */
   loadAsync(url: string): Promise<GLTFResult>;
   /**
    * Parses the supplied document and resolves the GLTFLoader result.
-   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Selection for input accepted by this operation.
-   * @param {string} [path] - Text identifying path for this operation.
+   * @param {ArrayBuffer | ArrayBufferView | GltfDocument} input - Selected input accepted by this operation.
+   * @param {string} [path] - Text input accepted by this operation.
    * @returns {Promise<GLTFResult>} Resolves with the GLTFResult result.
    */
   parseAsync(input: ArrayBuffer | ArrayBufferView | GltfDocument, path?: string): Promise<GLTFResult>;

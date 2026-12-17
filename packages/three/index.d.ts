@@ -441,72 +441,72 @@ export type NumberArray = number[] | Float32Array | Uint16Array | Uint32Array | 
 
 export type VectorLike = Vector2 | Vector3 | Vector4 | Color;
 /**
- * Constant value exported as REVISION.
+ * Exported package constant.
  */
 
 export const REVISION: string;
 /**
- * Constant value exported as FrontSide.
+ * Exported package constant.
  */
 
 export const FrontSide: 0, BackSide: 1, DoubleSide: 2;
 /**
- * Constant value exported as NoBlending.
+ * Exported package constant.
  */
 
 export const NoBlending: 0, NormalBlending: 1, AdditiveBlending: 2, SubtractBlending: 3, MultiplyBlending: 4;
 /**
- * Constant value exported as CullFaceNone.
+ * Exported package constant.
  */
 
 export const CullFaceNone: 0, CullFaceBack: 1, CullFaceFront: 2, CullFaceFrontBack: 3;
 /**
- * Constant value exported as NeverDepth.
+ * Exported package constant.
  */
 
 export const NeverDepth: 0, AlwaysDepth: 1, LessDepth: 2, LessEqualDepth: 3, EqualDepth: 4,
   GreaterEqualDepth: 5, GreaterDepth: 6, NotEqualDepth: 7;
 /**
- * Constant value exported as RepeatWrapping.
+ * Exported package constant.
  */
 
 export const RepeatWrapping: 1000, ClampToEdgeWrapping: 1001, MirroredRepeatWrapping: 1002;
 /**
- * Constant value exported as NearestFilter.
+ * Exported package constant.
  */
 
 export const NearestFilter: 1003, NearestMipmapNearestFilter: 1004, NearestMipmapLinearFilter: 1005,
   LinearFilter: 1006, LinearMipmapNearestFilter: 1007, LinearMipmapLinearFilter: 1008;
 /**
- * Constant value exported as UnsignedByteType.
+ * Exported package constant.
  */
 
 export const UnsignedByteType: 1009, ByteType: 1010, ShortType: 1011, UnsignedShortType: 1012,
   IntType: 1013, UnsignedIntType: 1014, FloatType: 1015, HalfFloatType: 1016;
 /**
- * Constant value exported as RGBAFormat.
+ * Exported package constant.
  */
 
 export const RGBAFormat: 1023, RGBFormat: 1022, AlphaFormat: 1021, RedFormat: 1028,
   RGFormat: 1030, DepthFormat: 1026, DepthStencilFormat: 1027;
 /**
- * Constant value exported as NoColorSpace.
+ * Exported package constant.
  */
 
 export const NoColorSpace: '', SRGBColorSpace: 'srgb', LinearSRGBColorSpace: 'srgb-linear';
 /**
- * Constant value exported as NoToneMapping.
+ * Exported package constant.
  */
 
 export const NoToneMapping: 0, LinearToneMapping: 1, ReinhardToneMapping: 2, CineonToneMapping: 3,
   ACESFilmicToneMapping: 4, AgXToneMapping: 6, NeutralToneMapping: 7;
 /**
- * Constant value exported as LoopOnce.
+ * Exported package constant.
  */
 
 export const LoopOnce: 2200, LoopRepeat: 2201, LoopPingPong: 2202;
 /**
- * Constant value exported as StaticDrawUsage.
+ * Exported package constant.
  */
 
 export const StaticDrawUsage: 35044, DynamicDrawUsage: 35048, StreamDrawUsage: 35040;
@@ -526,7 +526,7 @@ export const MathUtils: Readonly<{
 
 export class Vector2 {
   /**
-   * Creates a Vector2; supplied values configure x, y.
+   * Initializes a new instance with the supplied configuration.
    * @param {number} [x] - X component of the value represented by this operation. supplied to this operation.
    * @param {number} [y] - Y component of the value represented by this operation. supplied to this operation.
    */
@@ -542,7 +542,7 @@ export class Vector2 {
 
   y: number;
   /**
-   * Controls whether Vector2 uses vector2.
+   * Boolean option for the owning declaration.
    */
 
   readonly isVector2: true;
@@ -555,7 +555,7 @@ export class Vector2 {
   set(x: number, y: number): this;
   /**
    * Copies the supplied values into Vector2.
-   * @param {Vector2} v - Structured v value retained by this operation.
+   * @param {Vector2} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(v: Vector2): this;
@@ -566,19 +566,19 @@ export class Vector2 {
   clone(): Vector2;
   /**
    * Adds the supplied input to this Vector2.
-   * @param {Vector2} v - Structured v value retained by this operation.
+   * @param {Vector2} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   add(v: Vector2): this;
   /**
    * Subtracts the supplied value from Vector2.
-   * @param {Vector2} v - Structured v value retained by this operation.
+   * @param {Vector2} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   sub(v: Vector2): this;
   /**
    * Multiplies each component of Vector2 by the supplied scalar.
-   * @param {number} s - Numeric s parameter retained by this operation.
+   * @param {number} s - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   multiplyScalar(s: number): this;
@@ -594,20 +594,20 @@ export class Vector2 {
   normalize(): this;
   /**
    * Returns the dot product of Vector2 and the supplied operand.
-   * @param {Vector2} v - Structured v value retained by this operation.
+   * @param {Vector2} v - Input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   dot(v: Vector2): number;
   /**
    * Returns the distance from Vector2 to the supplied point.
-   * @param {Vector2} v - Structured v value retained by this operation.
+   * @param {Vector2} v - Input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   distanceTo(v: Vector2): number;
   /**
    * Copies the components of Vector2 into an array.
-   * @param {number[]} [a] - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {number[]} [a] - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {number[]} Returns the number[] value produced by the member.
    */
   toArray(a?: number[], o?: number): number[];
@@ -618,7 +618,7 @@ export class Vector2 {
 
 export class Vector3 {
   /**
-   * Creates a Vector3; supplied values configure x, y, z.
+   * Initializes a new instance with the supplied configuration.
    * @param {number} [x] - X component of the value represented by this operation. supplied to this operation.
    * @param {number} [y] - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} [z] - Z component of the value represented by this operation. supplied to this operation.
@@ -640,7 +640,7 @@ export class Vector3 {
 
   z: number;
   /**
-   * Controls whether Vector3 uses vector3.
+   * Boolean option for the owning declaration.
    */
 
   readonly isVector3: true;
@@ -654,13 +654,13 @@ export class Vector3 {
   set(x: number, y: number, z: number): this;
   /**
    * Sets the scalar represented by this Vector3.
-   * @param {number} s - Numeric s parameter retained by this operation.
+   * @param {number} s - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setScalar(s: number): this;
   /**
    * Copies the supplied values into Vector3.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(v: Vector3): this;
@@ -671,31 +671,31 @@ export class Vector3 {
   clone(): Vector3;
   /**
    * Adds the supplied input to this Vector3.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   add(v: Vector3): this;
   /**
    * Subtracts the supplied value from Vector3.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   sub(v: Vector3): this;
   /**
    * Multiplies each component of Vector3 by the supplied scalar.
-   * @param {number} s - Numeric s parameter retained by this operation.
+   * @param {number} s - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   multiplyScalar(s: number): this;
   /**
    * Returns the dot product of Vector3 and the supplied operand.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   dot(v: Vector3): number;
   /**
    * Replaces Vector3 with the cross product of its components and the supplied vector.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   cross(v: Vector3): this;
@@ -711,39 +711,39 @@ export class Vector3 {
   normalize(): this;
   /**
    * Returns the distance from Vector3 to the supplied point.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   distanceTo(v: Vector3): number;
   /**
    * Applies matrix4 to the values held by Vector3.
-   * @param {Matrix4} m - Structured m value retained by this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   applyMatrix4(m: Matrix4): this;
   /**
    * Applies quaternion to the values held by Vector3.
-   * @param {Quaternion} q - Structured q value retained by this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   applyQuaternion(q: Quaternion): this;
   /**
    * Reads components from the supplied array into Vector3.
-   * @param {ArrayLike<number>} a - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {ArrayLike<number>} a - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   fromArray(a: ArrayLike<number>, o?: number): this;
   /**
    * Copies the components of Vector3 into an array.
-   * @param {number[]} [a] - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {number[]} [a] - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {number[]} Returns the number[] value produced by the member.
    */
   toArray(a?: number[], o?: number): number[];
   /**
    * Tests component-wise equality between Vector3 and the supplied value.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   equals(v: Vector3): boolean;
@@ -754,7 +754,7 @@ export class Vector3 {
 
 export class Vector4 {
   /**
-   * Creates a Vector4; supplied values configure x, y, z, w.
+   * Initializes a new instance with the supplied configuration.
    * @param {number} [x] - X component of the value represented by this operation. supplied to this operation.
    * @param {number} [y] - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} [z] - Z component of the value represented by this operation. supplied to this operation.
@@ -792,7 +792,7 @@ export class Vector4 {
   set(x: number, y: number, z: number, w: number): this;
   /**
    * Copies the supplied values into Vector4.
-   * @param {Vector4} v - Structured v value retained by this operation.
+   * @param {Vector4} v - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(v: Vector4): this;
@@ -803,7 +803,7 @@ export class Vector4 {
   clone(): Vector4;
   /**
    * Multiplies each component of Vector4 by the supplied scalar.
-   * @param {number} s - Numeric s parameter retained by this operation.
+   * @param {number} s - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   multiplyScalar(s: number): this;
@@ -814,8 +814,8 @@ export class Vector4 {
   normalize(): this;
   /**
    * Copies the components of Vector4 into an array.
-   * @param {number[]} [a] - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {number[]} [a] - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {number[]} Returns the number[] value produced by the member.
    */
   toArray(a?: number[], o?: number): number[];
@@ -826,7 +826,7 @@ export class Vector4 {
 
 export class Quaternion {
   /**
-   * Creates a Quaternion; supplied values configure x, y, z, w.
+   * Initializes a new instance with the supplied configuration.
    * @param {number} [x] - X component of the value represented by this operation. supplied to this operation.
    * @param {number} [y] - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} [z] - Z component of the value represented by this operation. supplied to this operation.
@@ -864,7 +864,7 @@ export class Quaternion {
   set(x: number, y: number, z: number, w: number): this;
   /**
    * Copies the supplied values into Quaternion.
-   * @param {Quaternion} q - Structured q value retained by this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(q: Quaternion): this;
@@ -874,7 +874,7 @@ export class Quaternion {
    */
   clone(): Quaternion;
   /**
-   * Invokes the identity operation on Quaternion.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   identity(): this;
@@ -885,52 +885,52 @@ export class Quaternion {
   normalize(): this;
   /**
    * Applies  to the values held by Quaternion.
-   * @param {Quaternion} q - Structured q value retained by this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   multiply(q: Quaternion): this;
   /**
    * Applies  to the values held by Quaternion.
-   * @param {Quaternion} q - Structured q value retained by this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   premultiply(q: Quaternion): this;
   /**
    * Sets the from axis angle represented by this Quaternion.
-   * @param {Vector3} axis - Structured axis value retained by this operation.
-   * @param {number} angle - Numeric angle parameter retained by this operation.
+   * @param {Vector3} axis - Input accepted by this operation.
+   * @param {number} angle - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromAxisAngle(axis: Vector3, angle: number): this;
   /**
    * Sets the from euler represented by this Quaternion.
-   * @param {Euler} e - Structured e value retained by this operation.
+   * @param {Euler} e - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromEuler(e: Euler): this;
   /**
    * Sets the from rotation matrix represented by this Quaternion.
-   * @param {Matrix4} m - Structured m value retained by this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromRotationMatrix(m: Matrix4): this;
   /**
-   * Invokes the slerp operation on Quaternion.
-   * @param {Quaternion} q - Structured q value retained by this operation.
-   * @param {number} t - Numeric t parameter retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Quaternion} q - Input accepted by this operation.
+   * @param {number} t - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   slerp(q: Quaternion, t: number): this;
   /**
-   * Invokes the angle to operation on Quaternion.
-   * @param {Quaternion} q - Structured q value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Quaternion} q - Input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   angleTo(q: Quaternion): number;
   /**
    * Copies the components of Quaternion into an array.
-   * @param {number[]} [a] - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {number[]} [a] - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {number[]} Returns the number[] value produced by the member.
    */
   toArray(a?: number[], o?: number): number[];
@@ -941,11 +941,11 @@ export class Quaternion {
 
 export class Euler {
   /**
-   * Creates an Euler; supplied values configure x, y, z, order.
+   * Initializes a new instance with the supplied configuration.
    * @param {number} [x] - X component of the value represented by this operation. supplied to this operation.
    * @param {number} [y] - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} [z] - Z component of the value represented by this operation. supplied to this operation.
-   * @param {string} [order] - Text identifying order for this operation.
+   * @param {string} [order] - Text input accepted by this operation.
    */
   constructor(x?: number, y?: number, z?: number, order?: string);
   /**
@@ -964,7 +964,7 @@ export class Euler {
 
   z: number;
   /**
-   * Text identifying order for Euler.
+   * Text associated with the owning declaration.
    */
 
   order: string;
@@ -973,27 +973,27 @@ export class Euler {
    * @param {number} x - X component of the value represented by this operation. supplied to this operation.
    * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} z - Z component of the value represented by this operation. supplied to this operation.
-   * @param {string} [order] - Text identifying order for this operation.
+   * @param {string} [order] - Text input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   set(x: number, y: number, z: number, order?: string): this;
   /**
    * Copies the supplied values into Euler.
-   * @param {Euler} e - Structured e value retained by this operation.
+   * @param {Euler} e - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(e: Euler): this;
   /**
    * Sets the from quaternion represented by this Euler.
-   * @param {Quaternion} q - Structured q value retained by this operation.
-   * @param {string} [order] - Text identifying order for this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
+   * @param {string} [order] - Text input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromQuaternion(q: Quaternion, order?: string): this;
   /**
    * Sets the from rotation matrix represented by this Euler.
-   * @param {Matrix4} m - Structured m value retained by this operation.
-   * @param {string} [order] - Text identifying order for this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
+   * @param {string} [order] - Text input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromRotationMatrix(m: Matrix4, order?: string): this;
@@ -1009,28 +1009,28 @@ export class Euler {
 
 export class Matrix3 {
   /**
-   * Creates a Matrix3; supplied values configure values.
-   * @param {number[]} values - Numeric values parameter retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {number[]} values - Numeric input accepted by this operation.
    */
   constructor(...values: number[]);
   /**
-   * Numeric elements parameter retained by Matrix3.
+   * Numeric value stored by the owning declaration.
    */
 
   elements: number[];
   /**
-   * Controls whether Matrix3 uses matrix3.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMatrix3: true;
   /**
-   * Invokes the identity operation on Matrix3.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   identity(): this;
   /**
    * Copies the supplied values into Matrix3.
-   * @param {Matrix3} m - Structured m value retained by this operation.
+   * @param {Matrix3} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(m: Matrix3): this;
@@ -1040,7 +1040,7 @@ export class Matrix3 {
    */
   clone(): Matrix3;
   /**
-   * Invokes the transpose operation on Matrix3.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   transpose(): this;
@@ -1051,28 +1051,28 @@ export class Matrix3 {
 
 export class Matrix4 {
   /**
-   * Creates a Matrix4; supplied values configure values.
-   * @param {number[]} values - Numeric values parameter retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {number[]} values - Numeric input accepted by this operation.
    */
   constructor(...values: number[]);
   /**
-   * Numeric elements parameter retained by Matrix4.
+   * Numeric value stored by the owning declaration.
    */
 
   elements: number[];
   /**
-   * Controls whether Matrix4 uses matrix4.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMatrix4: true;
   /**
-   * Invokes the identity operation on Matrix4.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   identity(): this;
   /**
    * Copies the supplied values into Matrix4.
-   * @param {Matrix4} m - Structured m value retained by this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(m: Matrix4): this;
@@ -1083,92 +1083,92 @@ export class Matrix4 {
   clone(): Matrix4;
   /**
    * Applies  to the values held by Matrix4.
-   * @param {Matrix4} m - Structured m value retained by this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   multiply(m: Matrix4): this;
   /**
    * Applies  to the values held by Matrix4.
-   * @param {Matrix4} m - Structured m value retained by this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   premultiply(m: Matrix4): this;
   /**
    * Applies  to the values held by Matrix4.
-   * @param {Vector3} p - Structured p value retained by this operation.
-   * @param {Quaternion} q - Structured q value retained by this operation.
-   * @param {Vector3} s - Structured s value retained by this operation.
+   * @param {Vector3} p - Input accepted by this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
+   * @param {Vector3} s - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   compose(p: Vector3, q: Quaternion, s: Vector3): this;
   /**
    * Applies  to the values held by Matrix4.
-   * @param {Vector3} p - Structured p value retained by this operation.
-   * @param {Quaternion} q - Structured q value retained by this operation.
-   * @param {Vector3} s - Structured s value retained by this operation.
+   * @param {Vector3} p - Input accepted by this operation.
+   * @param {Quaternion} q - Input accepted by this operation.
+   * @param {Vector3} s - Input accepted by this operation.
    * @returns {Quaternion} Returns the Quaternion value produced by the member.
    */
   decompose(p: Vector3, q: Quaternion, s: Vector3): Quaternion;
   /**
    * Creates a perspective for Matrix4.
-   * @param {number} fov - Numeric FOV parameter retained by this operation.
-   * @param {number} aspect - Numeric aspect parameter retained by this operation.
-   * @param {number} near - Numeric near parameter retained by this operation.
-   * @param {number} far - Numeric far parameter retained by this operation.
+   * @param {number} fov - Numeric input accepted by this operation.
+   * @param {number} aspect - Numeric input accepted by this operation.
+   * @param {number} near - Numeric input accepted by this operation.
+   * @param {number} far - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   makePerspective(fov: number, aspect: number, near: number, far: number): this;
   /**
    * Creates a orthographic for Matrix4.
-   * @param {number} l - Numeric l parameter retained by this operation.
-   * @param {number} r - Numeric r parameter retained by this operation.
-   * @param {number} t - Numeric t parameter retained by this operation.
-   * @param {number} b - Numeric b parameter retained by this operation.
-   * @param {number} n - Numeric n parameter retained by this operation.
-   * @param {number} f - Numeric f parameter retained by this operation.
+   * @param {number} l - Numeric input accepted by this operation.
+   * @param {number} r - Numeric input accepted by this operation.
+   * @param {number} t - Numeric input accepted by this operation.
+   * @param {number} b - Numeric input accepted by this operation.
+   * @param {number} n - Numeric input accepted by this operation.
+   * @param {number} f - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   makeOrthographic(l: number, r: number, t: number, b: number, n: number, f: number): this;
   /**
-   * Invokes the look at operation on Matrix4.
-   * @param {Vector3} eye - Structured eye value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Vector3} eye - Input accepted by this operation.
    * @param {Vector3} target - Operand consumed by this operation.
-   * @param {Vector3} up - Structured up value retained by this operation.
+   * @param {Vector3} up - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   lookAt(eye: Vector3, target: Vector3, up: Vector3): this;
   /**
-   * Invokes the determinant operation on Matrix4.
+   * Performs the operation declared by this signature.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   determinant(): number;
   /**
-   * Invokes the invert operation on Matrix4.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   invert(): this;
   /**
-   * Invokes the transpose operation on Matrix4.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   transpose(): this;
   /**
    * Sets the position represented by this Matrix4.
-   * @param {Vector3} p - Structured p value retained by this operation.
+   * @param {Vector3} p - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setPosition(p: Vector3): this;
   /**
    * Reads components from the supplied array into Matrix4.
-   * @param {ArrayLike<number>} a - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {ArrayLike<number>} a - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   fromArray(a: ArrayLike<number>, o?: number): this;
   /**
    * Copies the components of Matrix4 into an array.
-   * @param {number[]} [a] - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {number[]} [a] - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {number[]} Returns the number[] value produced by the member.
    */
   toArray(a?: number[], o?: number): number[];
@@ -1179,52 +1179,52 @@ export class Matrix4 {
 
 export class Color {
   /**
-   * Creates a Color; supplied values configure r, g, b.
-   * @param {number | string} [r] - Numeric r parameter retained by this operation.
-   * @param {number} [g] - Numeric g parameter retained by this operation.
-   * @param {number} [b] - Numeric b parameter retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {number | string} [r] - Numeric input accepted by this operation.
+   * @param {number} [g] - Numeric input accepted by this operation.
+   * @param {number} [b] - Numeric input accepted by this operation.
    */
   constructor(r?: number | string, g?: number, b?: number);
   /**
-   * Numeric r parameter retained by Color.
+   * Numeric value stored by the owning declaration.
    */
 
   r: number;
   /**
-   * Numeric g parameter retained by Color.
+   * Numeric value stored by the owning declaration.
    */
 
   g: number;
   /**
-   * Numeric b parameter retained by Color.
+   * Numeric value stored by the owning declaration.
    */
 
   b: number;
   /**
    * Sets the value represented by Color.
-   * @param {number | string} r - Numeric r parameter retained by this operation.
-   * @param {number} [g] - Numeric g parameter retained by this operation.
-   * @param {number} [b] - Numeric b parameter retained by this operation.
+   * @param {number | string} r - Numeric input accepted by this operation.
+   * @param {number} [g] - Numeric input accepted by this operation.
+   * @param {number} [b] - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   set(r: number | string, g?: number, b?: number): this;
   /**
    * Sets the hex represented by this Color.
-   * @param {number} hex - Numeric hex parameter retained by this operation.
+   * @param {number} hex - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setHex(hex: number): this;
   /**
    * Sets the rgb represented by this Color.
-   * @param {number} r - Numeric r parameter retained by this operation.
-   * @param {number} g - Numeric g parameter retained by this operation.
-   * @param {number} b - Numeric b parameter retained by this operation.
+   * @param {number} r - Numeric input accepted by this operation.
+   * @param {number} g - Numeric input accepted by this operation.
+   * @param {number} b - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setRGB(r: number, g: number, b: number): this;
   /**
    * Copies the supplied values into Color.
-   * @param {Color} c - Structured c value retained by this operation.
+   * @param {Color} c - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   copy(c: Color): this;
@@ -1234,16 +1234,16 @@ export class Color {
    */
   clone(): Color;
   /**
-   * Invokes the lerp operation on Color.
-   * @param {Color} c - Structured c value retained by this operation.
-   * @param {number} t - Numeric t parameter retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Color} c - Input accepted by this operation.
+   * @param {number} t - Numeric input accepted by this operation.
    * @returns {Color} Returns the Color value produced by the member.
    */
   lerp(c: Color, t: number): Color;
   /**
    * Copies the components of Color into an array.
-   * @param {number[]} [a] - Numeric a parameter retained by this operation.
-   * @param {number} [o] - Numeric o parameter retained by this operation.
+   * @param {number[]} [a] - Numeric input accepted by this operation.
+   * @param {number} [o] - Numeric input accepted by this operation.
    * @returns {number[]} Returns the number[] value produced by the member.
    */
   toArray(a?: number[], o?: number): number[];
@@ -1269,14 +1269,14 @@ max: Vector2;
  */
 makeEmpty(): this;
 /**
- * Invokes the expand by point operation on Box2.
- * @param {Vector2} p - Structured p value retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {Vector2} p - Input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 expandByPoint(p: Vector2): this;
 /**
- * Tests whether contains point holds for Box2.
- * @param {Vector2} p - Structured p value retained by this operation.
+ * Returns the boolean result of this operation.
+ * @param {Vector2} p - Input accepted by this operation.
  * @returns {boolean} Reports whether the condition or operation succeeded.
  */
 containsPoint(p: Vector2): boolean; }
@@ -1307,38 +1307,38 @@ export class Box3 {
    */
   setFromPoints(points: Vector3[]): this;
   /**
-   * Invokes the expand by point operation on Box3.
-   * @param {Vector3} p - Structured p value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Vector3} p - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   expandByPoint(p: Vector3): this;
   /**
-   * Invokes the union operation on Box3.
-   * @param {Box3} b - Structured b value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Box3} b - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   union(b: Box3): this;
   /**
    * Applies matrix4 to the values held by Box3.
-   * @param {Matrix4} m - Structured m value retained by this operation.
+   * @param {Matrix4} m - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   applyMatrix4(m: Matrix4): this;
   /**
    * Returns the center represented by this Box3.
-   * @param {Vector3} [v] - Structured v value retained by this operation.
+   * @param {Vector3} [v] - Input accepted by this operation.
    * @returns {Vector3} Returns the Vector3 value produced by the member.
    */
   getCenter(v?: Vector3): Vector3;
   /**
    * Returns the size represented by this Box3.
-   * @param {Vector3} [v] - Structured v value retained by this operation.
+   * @param {Vector3} [v] - Input accepted by this operation.
    * @returns {Vector3} Returns the Vector3 value produced by the member.
    */
   getSize(v?: Vector3): Vector3;
   /**
-   * Tests whether contains point holds for Box3.
-   * @param {Vector3} p - Structured p value retained by this operation.
+   * Returns the boolean result of this operation.
+   * @param {Vector3} p - Input accepted by this operation.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   containsPoint(p: Vector3): boolean;
@@ -1349,7 +1349,7 @@ export class Box3 {
 
 export class Sphere {
 /**
- * Structured center value retained by Sphere.
+ * Value stored by the owning declaration.
  */
 
 center: Vector3;
@@ -1360,20 +1360,20 @@ center: Vector3;
 radius: number;
 /**
  * Sets the value represented by Sphere.
- * @param {Vector3} c - Structured c value retained by this operation.
- * @param {number} r - Numeric r parameter retained by this operation.
+ * @param {Vector3} c - Input accepted by this operation.
+ * @param {number} r - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 set(c: Vector3, r: number): this;
 /**
- * Tests whether contains point holds for Sphere.
- * @param {Vector3} p - Structured p value retained by this operation.
+ * Returns the boolean result of this operation.
+ * @param {Vector3} p - Input accepted by this operation.
  * @returns {boolean} Reports whether the condition or operation succeeded.
  */
 containsPoint(p: Vector3): boolean;
 /**
  * Applies matrix4 to the values held by Sphere.
- * @param {Matrix4} m - Structured m value retained by this operation.
+ * @param {Matrix4} m - Input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 applyMatrix4(m: Matrix4): this;
@@ -1388,12 +1388,12 @@ clone(): Sphere; }
 
 export class Plane {
 /**
- * Structured normal value retained by Plane.
+ * Value stored by the owning declaration.
  */
 
 normal: Vector3;
 /**
- * Numeric constant parameter retained by Plane.
+ * Numeric value stored by the owning declaration.
  */
 
 constant: number;
@@ -1402,13 +1402,13 @@ constant: number;
  * @param {number} x - X component of the value represented by this operation. supplied to this operation.
  * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
  * @param {number} z - Z component of the value represented by this operation. supplied to this operation.
- * @param {number} c - Numeric c parameter retained by this operation.
+ * @param {number} c - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 setComponents(x: number, y: number, z: number, c: number): this;
 /**
- * Invokes the distance to point operation on Plane.
- * @param {Vector3} p - Structured p value retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {Vector3} p - Input accepted by this operation.
  * @returns {number} Returns the numeric result in the unit documented by the member.
  */
 distanceToPoint(p: Vector3): number;
@@ -1423,25 +1423,25 @@ clone(): Plane; }
 
 export class Ray {
 /**
- * Structured origin value retained by Ray.
+ * Value stored by the owning declaration.
  */
 
 origin: Vector3;
 /**
- * Structured direction value retained by Ray.
+ * Value stored by the owning declaration.
  */
 
 direction: Vector3;
 /**
- * Invokes the at operation on Ray.
- * @param {number} t - Numeric t parameter retained by this operation.
- * @param {Vector3} [v] - Structured v value retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {number} t - Numeric input accepted by this operation.
+ * @param {Vector3} [v] - Input accepted by this operation.
  * @returns {Vector3} Returns the Vector3 value produced by the member.
  */
 at(t: number, v?: Vector3): Vector3;
 /**
  * Copies the supplied values into Ray.
- * @param {Ray} r - Structured r value retained by this operation.
+ * @param {Ray} r - Input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 copy(r: Ray): this; }
@@ -1451,25 +1451,25 @@ copy(r: Ray): this; }
 
 export class Frustum {
 /**
- * Ordered planes values consumed by Frustum.
+ * Ordered values used by the owning declaration.
  */
 
 planes: Plane[];
 /**
  * Sets the from projection matrix represented by this Frustum.
- * @param {Matrix4} m - Structured m value retained by this operation.
+ * @param {Matrix4} m - Input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 setFromProjectionMatrix(m: Matrix4): this;
 /**
  * Computes intersects sphere results for Frustum.
- * @param {Sphere} s - Structured s value retained by this operation.
+ * @param {Sphere} s - Input accepted by this operation.
  * @returns {boolean} Reports whether the condition or operation succeeded.
  */
 intersectsSphere(s: Sphere): boolean;
 /**
  * Computes intersects box results for Frustum.
- * @param {Box3} b - Structured b value retained by this operation.
+ * @param {Box3} b - Input accepted by this operation.
  * @returns {boolean} Reports whether the condition or operation succeeded.
  */
 intersectsBox(b: Box3): boolean; }
@@ -1484,26 +1484,26 @@ export class Spherical {
 
 radius: number;
 /**
- * Numeric phi parameter retained by Spherical.
+ * Numeric value stored by the owning declaration.
  */
 
 phi: number;
 /**
- * Numeric theta parameter retained by Spherical.
+ * Numeric value stored by the owning declaration.
  */
 
 theta: number;
 /**
  * Sets the value represented by Spherical.
- * @param {number} r - Numeric r parameter retained by this operation.
- * @param {number} p - Numeric p parameter retained by this operation.
- * @param {number} t - Numeric t parameter retained by this operation.
+ * @param {number} r - Numeric input accepted by this operation.
+ * @param {number} p - Numeric input accepted by this operation.
+ * @param {number} t - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 set(r: number, p: number, t: number): this;
 /**
  * Sets the from vector3 represented by this Spherical.
- * @param {Vector3} v - Structured v value retained by this operation.
+ * @param {Vector3} v - Input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 setFromVector3(v: Vector3): this; }
@@ -1518,7 +1518,7 @@ export class Cylindrical {
 
 radius: number;
 /**
- * Numeric theta parameter retained by Cylindrical.
+ * Numeric value stored by the owning declaration.
  */
 
 theta: number;
@@ -1529,21 +1529,21 @@ theta: number;
 y: number;
 /**
  * Sets the value represented by Cylindrical.
- * @param {number} r - Numeric r parameter retained by this operation.
- * @param {number} t - Numeric t parameter retained by this operation.
+ * @param {number} r - Numeric input accepted by this operation.
+ * @param {number} t - Numeric input accepted by this operation.
  * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 set(r: number, t: number, y: number): this;
 /**
  * Sets the from vector3 represented by this Cylindrical.
- * @param {Vector3} v - Structured v value retained by this operation.
+ * @param {Vector3} v - Input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 setFromVector3(v: Vector3): this; }
 
 /**
- * Describes event like data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface EventLike {
@@ -1570,7 +1570,7 @@ export class EventDispatcher {
    */
   addEventListener(type: string, listener: (event: EventLike) => void): void;
   /**
-   * Tests whether has event listener holds for EventDispatcher.
+   * Returns the boolean result of this operation.
    * @param {string} type - Kind or type selected for this value.
    * @param {(event: EventLike) => void} listener - Callback that handles listener for this operation.
    * @returns {boolean} Reports whether the condition or operation succeeded.
@@ -1585,7 +1585,7 @@ export class EventDispatcher {
   removeEventListener(type: string, listener: (event: EventLike) => void): void;
   /**
    * Records the dispatch event command through EventDispatcher.
-   * @param {EventLike} event - Structured event value retained by this operation.
+   * @param {EventLike} event - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   dispatchEvent(event: EventLike): void;
@@ -1602,31 +1602,31 @@ export class Layers {
 mask: number;
 /**
  * Sets the value represented by Layers.
- * @param {number} channel - Numeric channel parameter retained by this operation.
+ * @param {number} channel - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 set(channel: number): this;
 /**
- * Invokes the enable operation on Layers.
- * @param {number} channel - Numeric channel parameter retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {number} channel - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 enable(channel: number): this;
 /**
- * Invokes the toggle operation on Layers.
- * @param {number} channel - Numeric channel parameter retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {number} channel - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 toggle(channel: number): this;
 /**
- * Invokes the disable operation on Layers.
- * @param {number} channel - Numeric channel parameter retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {number} channel - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 disable(channel: number): this;
 /**
- * Invokes the test operation on Layers.
- * @param {Layers} layers - Structured layers value retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {Layers} layers - Input accepted by this operation.
  * @returns {boolean} Reports whether the condition or operation succeeded.
  */
 test(layers: Layers): boolean; }
@@ -1636,7 +1636,7 @@ test(layers: Layers): boolean; }
 
 export class Object3D extends EventDispatcher {
   /**
-   * Controls whether Object3D uses object3 d.
+   * Boolean option for the owning declaration.
    */
 
   isObject3D: true;
@@ -1651,7 +1651,7 @@ export class Object3D extends EventDispatcher {
 
   id: number;
   /**
-   * Text identifying uuid for Object3D.
+   * Text associated with the owning declaration.
    */
 
   uuid: string;
@@ -1661,12 +1661,12 @@ export class Object3D extends EventDispatcher {
 
   name: string;
   /**
-   * Selection for parent accepted by Object3D.
+   * Selected value carried by the owning declaration.
    */
 
   parent: Object3D | null;
   /**
-   * Ordered children values consumed by Object3D.
+   * Ordered values used by the owning declaration.
    */
 
   children: Object3D[];
@@ -1681,7 +1681,7 @@ export class Object3D extends EventDispatcher {
 
   rotation: Euler;
   /**
-   * Structured quaternion value retained by Object3D.
+   * Value stored by the owning declaration.
    */
 
   quaternion: Quaternion;
@@ -1691,7 +1691,7 @@ export class Object3D extends EventDispatcher {
 
   scale: Vector3;
   /**
-   * Structured up value retained by Object3D.
+   * Value stored by the owning declaration.
    */
 
   up: Vector3;
@@ -1701,12 +1701,12 @@ export class Object3D extends EventDispatcher {
 
   matrix: Matrix4;
   /**
-   * Structured matrix world value retained by Object3D.
+   * Value stored by the owning declaration.
    */
 
   matrixWorld: Matrix4;
   /**
-   * Whether matrix auto update is enabled for Object3D.
+   * Boolean option for the owning declaration.
    */
 
   matrixAutoUpdate: boolean;
@@ -1716,32 +1716,32 @@ export class Object3D extends EventDispatcher {
 
   visible: boolean;
   /**
-   * Numeric render order parameter retained by Object3D.
+   * Numeric value stored by the owning declaration.
    */
 
   renderOrder: number;
   /**
-   * Whether cast shadow is enabled for Object3D.
+   * Boolean option for the owning declaration.
    */
 
   castShadow: boolean;
   /**
-   * Whether receive shadow is enabled for Object3D.
+   * Boolean option for the owning declaration.
    */
 
   receiveShadow: boolean;
   /**
-   * Whether frustum culled is enabled for Object3D.
+   * Boolean option for the owning declaration.
    */
 
   frustumCulled: boolean;
   /**
-   * Structured layers value retained by Object3D.
+   * Value stored by the owning declaration.
    */
 
   layers: Layers;
   /**
-   * Controls whether Object3D uses r data.
+   * Boolean option for the owning declaration.
    */
 
   userData: JsonObject;
@@ -1758,7 +1758,7 @@ export class Object3D extends EventDispatcher {
    */
   remove(...objects: Object3D[]): this;
   /**
-   * Releases or resets resources controlled by Object3D.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   clear(): this;
@@ -1768,13 +1768,13 @@ export class Object3D extends EventDispatcher {
    */
   removeFromParent(): this;
   /**
-   * Invokes the traverse operation on Object3D.
+   * Performs the operation declared by this signature.
    * @param {(object: Object3D) => void} callback - Callback that handles callback for this operation.
    * @returns {void} Completes without returning a value.
    */
   traverse(callback: (object: Object3D) => void): void;
   /**
-   * Invokes the traverse visible operation on Object3D.
+   * Performs the operation declared by this signature.
    * @param {(object: Object3D) => void} callback - Callback that handles callback for this operation.
    * @returns {void} Completes without returning a value.
    */
@@ -1822,13 +1822,13 @@ export class Object3D extends EventDispatcher {
    */
   getWorldDirection(target?: Vector3): Vector3;
   /**
-   * Invokes the look at operation on Object3D.
+   * Performs the operation declared by this signature.
    * @param {Vector3} target - Operand consumed by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   lookAt(target: Vector3): this;
   /**
-   * Invokes the look at operation on Object3D.
+   * Performs the operation declared by this signature.
    * @param {number} x - X component of the value represented by this operation. supplied to this operation.
    * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} z - Z component of the value represented by this operation. supplied to this operation.
@@ -1836,14 +1836,14 @@ export class Object3D extends EventDispatcher {
    */
   lookAt(x: number, y: number, z: number): this;
   /**
-   * Invokes the local to world operation on Object3D.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {Vector3} Returns the Vector3 value produced by the member.
    */
   localToWorld(v: Vector3): Vector3;
   /**
-   * Invokes the world to local operation on Object3D.
-   * @param {Vector3} v - Structured v value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Vector3} v - Input accepted by this operation.
    * @returns {Vector3} Returns the Vector3 value produced by the member.
    */
   worldToLocal(v: Vector3): Vector3;
@@ -1860,22 +1860,22 @@ export class Object3D extends EventDispatcher {
 
 export class Scene extends Object3D {
 /**
- * Controls whether Scene uses scene.
+ * Boolean option for the owning declaration.
  */
 
 readonly isScene: true;
 /**
- * Selection for background accepted by Scene.
+ * Selected value carried by the owning declaration.
  */
 
 background: Color | Texture | null;
 /**
- * Selection for environment accepted by Scene.
+ * Selected value carried by the owning declaration.
  */
 
 environment: Texture | null;
 /**
- * Selection for fog accepted by Scene.
+ * Selected value carried by the owning declaration.
  */
 
 fog: Fog | FogExp2 | null; }
@@ -1885,7 +1885,7 @@ fog: Fog | FogExp2 | null; }
 
 export class Group extends Object3D {
 /**
- * Controls whether Group uses group.
+ * Boolean option for the owning declaration.
  */
 
 readonly isGroup: true; }
@@ -1895,19 +1895,19 @@ readonly isGroup: true; }
 
 export class BufferAttribute {
   /**
-   * Creates a BufferAttribute; supplied values configure array, itemSize, normalized.
-   * @param {NumberArray} array - Numeric array parameter retained by this operation.
-   * @param {number} itemSize - Numeric item size parameter retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {NumberArray} array - Numeric input accepted by this operation.
+   * @param {number} itemSize - Numeric input accepted by this operation.
    * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
    */
   constructor(array: NumberArray, itemSize: number, normalized?: boolean);
   /**
-   * Numeric array parameter retained by BufferAttribute.
+   * Numeric value stored by the owning declaration.
    */
 
   array: NumberArray;
   /**
-   * Numeric item size parameter retained by BufferAttribute.
+   * Numeric value stored by the owning declaration.
    */
 
   itemSize: number;
@@ -1917,7 +1917,7 @@ export class BufferAttribute {
 
   count: number;
   /**
-   * Whether normalized is enabled for BufferAttribute.
+   * Boolean option for the owning declaration.
    */
 
   normalized: boolean;
@@ -1932,12 +1932,12 @@ export class BufferAttribute {
 
   version: number;
   /**
-   * Whether needs update is enabled for BufferAttribute.
+   * Boolean option for the owning declaration.
    */
 
   needsUpdate: boolean;
   /**
-   * Structured GPU buffer value retained by BufferAttribute.
+   * Value stored by the owning declaration.
    */
 
   gpuBuffer?: StorageBuffer;
@@ -1953,52 +1953,52 @@ export class BufferAttribute {
   byteStride?: number;
   /**
    * Returns the x represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getX(i: number): number;
   /**
    * Returns the y represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getY(i: number): number;
   /**
    * Returns the z represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getZ(i: number): number;
   /**
    * Returns the w represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getW(i: number): number;
   /**
    * Sets the x represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
-   * @param {number} v - Numeric v parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
+   * @param {number} v - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setX(i: number, v: number): this;
   /**
    * Sets the y represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
-   * @param {number} v - Numeric v parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
+   * @param {number} v - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setY(i: number, v: number): this;
   /**
    * Sets the z represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
-   * @param {number} v - Numeric v parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
+   * @param {number} v - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setZ(i: number, v: number): this;
   /**
    * Sets the xyz represented by this BufferAttribute.
-   * @param {number} i - Numeric i parameter retained by this operation.
+   * @param {number} i - Numeric input accepted by this operation.
    * @param {number} x - X component of the value represented by this operation. supplied to this operation.
    * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} z - Z component of the value represented by this operation. supplied to this operation.
@@ -2023,9 +2023,9 @@ export class BufferAttribute {
 
 export class Float32BufferAttribute extends BufferAttribute {
 /**
- * Creates a Float32BufferAttribute; supplied values configure array, itemSize, normalized.
- * @param {NumberArray} array - Numeric array parameter retained by this operation.
- * @param {number} itemSize - Numeric item size parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {NumberArray} array - Numeric input accepted by this operation.
+ * @param {number} itemSize - Numeric input accepted by this operation.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
  */
 constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
@@ -2035,9 +2035,9 @@ constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
 
 export class Uint16BufferAttribute extends BufferAttribute {
 /**
- * Creates an Uint16BufferAttribute; supplied values configure array, itemSize, normalized.
- * @param {NumberArray} array - Numeric array parameter retained by this operation.
- * @param {number} itemSize - Numeric item size parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {NumberArray} array - Numeric input accepted by this operation.
+ * @param {number} itemSize - Numeric input accepted by this operation.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
  */
 constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
@@ -2047,9 +2047,9 @@ constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
 
 export class Uint32BufferAttribute extends BufferAttribute {
 /**
- * Creates an Uint32BufferAttribute; supplied values configure array, itemSize, normalized.
- * @param {NumberArray} array - Numeric array parameter retained by this operation.
- * @param {number} itemSize - Numeric item size parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {NumberArray} array - Numeric input accepted by this operation.
+ * @param {number} itemSize - Numeric input accepted by this operation.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
  */
 constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
@@ -2059,7 +2059,7 @@ constructor(array: NumberArray, itemSize: number, normalized?: boolean); }
 
 export class InterleavedBuffer {
 /**
- * Numeric array parameter retained by InterleavedBuffer.
+ * Numeric value stored by the owning declaration.
  */
 
 array: NumberArray;
@@ -2074,7 +2074,7 @@ stride: number;
 
 count: number;
 /**
- * Whether needs update is enabled for InterleavedBuffer.
+ * Boolean option for the owning declaration.
  */
 
 needsUpdate: boolean;
@@ -2095,7 +2095,7 @@ export class InterleavedBufferAttribute {
 
 data: InterleavedBuffer;
 /**
- * Numeric item size parameter retained by InterleavedBufferAttribute.
+ * Numeric value stored by the owning declaration.
  */
 
 itemSize: number;
@@ -2111,7 +2111,7 @@ offset: number;
 count: number;
 /**
  * Returns the x represented by this InterleavedBufferAttribute.
- * @param {number} i - Numeric i parameter retained by this operation.
+ * @param {number} i - Numeric input accepted by this operation.
  * @returns {number} Returns the numeric result in the unit documented by the member.
  */
 getX(i: number): number; }
@@ -2121,15 +2121,15 @@ getX(i: number): number; }
 
 export class InstancedBufferAttribute extends BufferAttribute {
 /**
- * Creates an InstancedBufferAttribute; supplied values configure array, itemSize, normalized, meshPerAttribute.
- * @param {NumberArray} array - Numeric array parameter retained by this operation.
- * @param {number} itemSize - Numeric item size parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {NumberArray} array - Numeric input accepted by this operation.
+ * @param {number} itemSize - Numeric input accepted by this operation.
  * @param {boolean} [normalized] - Whether normalized is enabled for this operation.
- * @param {number} [meshPerAttribute] - Numeric mesh per attribute parameter retained by this operation.
+ * @param {number} [meshPerAttribute] - Numeric input accepted by this operation.
  */
 constructor(array: NumberArray, itemSize: number, normalized?: boolean, meshPerAttribute?: number);
 /**
- * Numeric mesh per attribute parameter retained by InstancedBufferAttribute.
+ * Numeric value stored by the owning declaration.
  */
 
 meshPerAttribute: number; }
@@ -2139,10 +2139,10 @@ meshPerAttribute: number; }
 
 export class InstancedInterleavedBuffer extends InterleavedBuffer {
 /**
- * Creates an InstancedInterleavedBuffer; supplied values configure array, stride, meshPerAttribute.
- * @param {NumberArray} array - Numeric array parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {NumberArray} array - Numeric input accepted by this operation.
  * @param {number} stride - Distance between adjacent elements in the units defined by the owning declaration.
- * @param {number} [meshPerAttribute] - Numeric mesh per attribute parameter retained by this operation.
+ * @param {number} [meshPerAttribute] - Numeric input accepted by this operation.
  */
 constructor(array: NumberArray, stride: number, meshPerAttribute?: number); }
 /**
@@ -2151,12 +2151,12 @@ constructor(array: NumberArray, stride: number, meshPerAttribute?: number); }
 
 export class BufferGeometry extends EventDispatcher {
   /**
-   * Controls whether BufferGeometry uses buffer geometry.
+   * Boolean option for the owning declaration.
    */
 
   readonly isBufferGeometry: true;
   /**
-   * Text identifying attributes for BufferGeometry.
+   * Text associated with the owning declaration.
    */
 
   attributes: Record<string, BufferAttribute>;
@@ -2166,29 +2166,29 @@ export class BufferGeometry extends EventDispatcher {
 
   index: BufferAttribute | null;
   /**
-   * Numeric groups parameter retained by BufferGeometry.
+   * Numeric value stored by the owning declaration.
    */
 
   groups: { start: number; count: number; materialIndex: number }[];
   /**
-   * Selection for bounding box accepted by BufferGeometry.
+   * Selected value carried by the owning declaration.
    */
 
   boundingBox: Box3 | null;
   /**
-   * Selection for bounding sphere accepted by BufferGeometry.
+   * Selected value carried by the owning declaration.
    */
 
   boundingSphere: Sphere | null;
   /**
-   * Numeric draw range parameter retained by BufferGeometry.
+   * Numeric value stored by the owning declaration.
    */
 
   drawRange: { start: number; count: number };
   /**
    * Sets the attribute represented by this BufferGeometry.
    * @param {string} name - Name used to identify this object in diagnostics.
-   * @param {BufferAttribute} attribute - Structured attribute value retained by this operation.
+   * @param {BufferAttribute} attribute - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setAttribute(name: string, attribute: BufferAttribute): this;
@@ -2206,28 +2206,28 @@ export class BufferGeometry extends EventDispatcher {
   setIndex(index: BufferAttribute | number[] | number | null): this;
   /**
    * Sets the draw range represented by this BufferGeometry.
-   * @param {number} start - Numeric start parameter retained by this operation.
+   * @param {number} start - Numeric input accepted by this operation.
    * @param {number} count - Number of represented items. supplied to this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setDrawRange(start: number, count: number): this;
   /**
-   * Invokes the compute bounding box operation on BufferGeometry.
+   * Performs the operation declared by this signature.
    * @returns {void} Completes without returning a value.
    */
   computeBoundingBox(): void;
   /**
-   * Invokes the compute bounding sphere operation on BufferGeometry.
+   * Performs the operation declared by this signature.
    * @returns {void} Completes without returning a value.
    */
   computeBoundingSphere(): void;
   /**
-   * Invokes the compute vertex normals operation on BufferGeometry.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   computeVertexNormals(): this;
   /**
-   * Invokes the translate operation on BufferGeometry.
+   * Performs the operation declared by this signature.
    * @param {number} x - X component of the value represented by this operation. supplied to this operation.
    * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} z - Z component of the value represented by this operation. supplied to this operation.
@@ -2235,7 +2235,7 @@ export class BufferGeometry extends EventDispatcher {
    */
   translate(x: number, y: number, z: number): this;
   /**
-   * Invokes the scale operation on BufferGeometry.
+   * Performs the operation declared by this signature.
    * @param {number} x - X component of the value represented by this operation. supplied to this operation.
    * @param {number} y - Y component of the value represented by this operation. supplied to this operation.
    * @param {number} z - Z component of the value represented by this operation. supplied to this operation.
@@ -2275,11 +2275,11 @@ setInstanceCount(count: number): this; }
 
 export class PlaneGeometry extends BufferGeometry {
 /**
- * Creates a PlaneGeometry; supplied values configure width, height, widthSegments, heightSegments.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} [width] - Width in the coordinate space used by the owning declaration.
  * @param {number} [height] - Height in the coordinate space used by the owning declaration.
- * @param {number} [widthSegments] - Numeric width segments parameter retained by this operation.
- * @param {number} [heightSegments] - Numeric height segments parameter retained by this operation.
+ * @param {number} [widthSegments] - Numeric input accepted by this operation.
+ * @param {number} [heightSegments] - Numeric input accepted by this operation.
  */
 constructor(width?: number, height?: number, widthSegments?: number, heightSegments?: number); }
 /**
@@ -2288,13 +2288,13 @@ constructor(width?: number, height?: number, widthSegments?: number, heightSegme
 
 export class BoxGeometry extends BufferGeometry {
 /**
- * Creates a BoxGeometry; supplied values configure width, height, depth, widthSegments, heightSegments, depthSegments.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} [width] - Width in the coordinate space used by the owning declaration.
  * @param {number} [height] - Height in the coordinate space used by the owning declaration.
  * @param {number} [depth] - Depth in pixels or scene units, as defined by the operation.
- * @param {number} [widthSegments] - Numeric width segments parameter retained by this operation.
- * @param {number} [heightSegments] - Numeric height segments parameter retained by this operation.
- * @param {number} [depthSegments] - Numeric depth segments parameter retained by this operation.
+ * @param {number} [widthSegments] - Numeric input accepted by this operation.
+ * @param {number} [heightSegments] - Numeric input accepted by this operation.
+ * @param {number} [depthSegments] - Numeric input accepted by this operation.
  */
 constructor(width?: number, height?: number, depth?: number, widthSegments?: number, heightSegments?: number, depthSegments?: number); }
 /**
@@ -2303,14 +2303,14 @@ constructor(width?: number, height?: number, depth?: number, widthSegments?: num
 
 export class SphereGeometry extends BufferGeometry {
 /**
- * Creates a SphereGeometry; supplied values configure radius, widthSegments, heightSegments, phiStart, phiLength, thetaStart, thetaLength.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} [radius] - Radius in scene units. supplied to this operation.
- * @param {number} [widthSegments] - Numeric width segments parameter retained by this operation.
- * @param {number} [heightSegments] - Numeric height segments parameter retained by this operation.
- * @param {number} [phiStart] - Numeric phi start parameter retained by this operation.
- * @param {number} [phiLength] - Numeric phi length parameter retained by this operation.
- * @param {number} [thetaStart] - Numeric theta start parameter retained by this operation.
- * @param {number} [thetaLength] - Numeric theta length parameter retained by this operation.
+ * @param {number} [widthSegments] - Numeric input accepted by this operation.
+ * @param {number} [heightSegments] - Numeric input accepted by this operation.
+ * @param {number} [phiStart] - Numeric input accepted by this operation.
+ * @param {number} [phiLength] - Numeric input accepted by this operation.
+ * @param {number} [thetaStart] - Numeric input accepted by this operation.
+ * @param {number} [thetaLength] - Numeric input accepted by this operation.
  */
 constructor(radius?: number, widthSegments?: number, heightSegments?: number, phiStart?: number, phiLength?: number, thetaStart?: number, thetaLength?: number); }
 /**
@@ -2319,12 +2319,12 @@ constructor(radius?: number, widthSegments?: number, heightSegments?: number, ph
 
 export class CylinderGeometry extends BufferGeometry {
 /**
- * Creates a CylinderGeometry; supplied values configure radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded.
- * @param {number} [radiusTop] - Numeric radius top parameter retained by this operation.
- * @param {number} [radiusBottom] - Numeric radius bottom parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {number} [radiusTop] - Numeric input accepted by this operation.
+ * @param {number} [radiusBottom] - Numeric input accepted by this operation.
  * @param {number} [height] - Height in the coordinate space used by the owning declaration.
- * @param {number} [radialSegments] - Numeric radial segments parameter retained by this operation.
- * @param {number} [heightSegments] - Numeric height segments parameter retained by this operation.
+ * @param {number} [radialSegments] - Numeric input accepted by this operation.
+ * @param {number} [heightSegments] - Numeric input accepted by this operation.
  * @param {boolean} [openEnded] - Whether open ended is enabled for this operation.
  */
 constructor(radiusTop?: number, radiusBottom?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean); }
@@ -2334,11 +2334,11 @@ constructor(radiusTop?: number, radiusBottom?: number, height?: number, radialSe
 
 export class ConeGeometry extends CylinderGeometry {
 /**
- * Creates a ConeGeometry; supplied values configure radius, height, radialSegments, heightSegments, openEnded.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} [radius] - Radius in scene units. supplied to this operation.
  * @param {number} [height] - Height in the coordinate space used by the owning declaration.
- * @param {number} [radialSegments] - Numeric radial segments parameter retained by this operation.
- * @param {number} [heightSegments] - Numeric height segments parameter retained by this operation.
+ * @param {number} [radialSegments] - Numeric input accepted by this operation.
+ * @param {number} [heightSegments] - Numeric input accepted by this operation.
  * @param {boolean} [openEnded] - Whether open ended is enabled for this operation.
  */
 constructor(radius?: number, height?: number, radialSegments?: number, heightSegments?: number, openEnded?: boolean); }
@@ -2348,11 +2348,11 @@ constructor(radius?: number, height?: number, radialSegments?: number, heightSeg
 
 export class TorusGeometry extends BufferGeometry {
 /**
- * Creates a TorusGeometry; supplied values configure radius, tube, radialSegments, tubularSegments.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} [radius] - Radius in scene units. supplied to this operation.
- * @param {number} [tube] - Numeric tube parameter retained by this operation.
- * @param {number} [radialSegments] - Numeric radial segments parameter retained by this operation.
- * @param {number} [tubularSegments] - Numeric tubular segments parameter retained by this operation.
+ * @param {number} [tube] - Numeric input accepted by this operation.
+ * @param {number} [radialSegments] - Numeric input accepted by this operation.
+ * @param {number} [tubularSegments] - Numeric input accepted by this operation.
  */
 constructor(radius?: number, tube?: number, radialSegments?: number, tubularSegments?: number); }
 
@@ -2362,7 +2362,7 @@ constructor(radius?: number, tube?: number, radialSegments?: number, tubularSegm
 
 export class Source {
 /**
- * Creates a Source; supplied values configure data.
+ * Initializes a new instance with the supplied configuration.
  * @param {TextureDataSource} [data] - Initial contents stored in the resource or object.
  */
 constructor(data?: TextureDataSource);
@@ -2372,7 +2372,7 @@ constructor(data?: TextureDataSource);
 
 data: TextureDataSource;
 /**
- * Whether needs update is enabled for Source.
+ * Boolean option for the owning declaration.
  */
 
 needsUpdate: boolean }
@@ -2382,17 +2382,17 @@ needsUpdate: boolean }
 
 export class Texture extends EventDispatcher {
   /**
-   * Creates a Texture; supplied values configure image.
-   * @param {TextureDataSource} [image] - Structured image value retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {TextureDataSource} [image] - Input accepted by this operation.
    */
   constructor(image?: TextureDataSource);
   /**
-   * Controls whether Texture uses texture.
+   * Boolean option for the owning declaration.
    */
 
   isTexture: true;
   /**
-   * Structured image value retained by Texture.
+   * Value stored by the owning declaration.
    */
 
   image: TextureDataSource;
@@ -2412,12 +2412,12 @@ export class Texture extends EventDispatcher {
 
   name: string;
   /**
-   * Numeric wrap s parameter retained by Texture.
+   * Numeric value stored by the owning declaration.
    */
 
   wrapS: number;
   /**
-   * Numeric wrap t parameter retained by Texture.
+   * Numeric value stored by the owning declaration.
    */
 
   wrapT: number;
@@ -2427,7 +2427,7 @@ export class Texture extends EventDispatcher {
 
   minFilter: number;
   /**
-   * Numeric mag filter parameter retained by Texture.
+   * Numeric value stored by the owning declaration.
    */
 
   magFilter: number;
@@ -2442,27 +2442,27 @@ export class Texture extends EventDispatcher {
 
   type: number;
   /**
-   * Text identifying color space for Texture.
+   * Text associated with the owning declaration.
    */
 
   colorSpace: string;
   /**
-   * Whether flip y is enabled for Texture.
+   * Boolean option for the owning declaration.
    */
 
   flipY: boolean;
   /**
-   * Whether generate mipmaps is enabled for Texture.
+   * Boolean option for the owning declaration.
    */
 
   generateMipmaps: boolean;
   /**
-   * Whether needs update is enabled for Texture.
+   * Boolean option for the owning declaration.
    */
 
   needsUpdate: boolean;
   /**
-   * Controls whether Texture uses r data.
+   * Boolean option for the owning declaration.
    */
 
   userData: JsonObject;
@@ -2521,7 +2521,7 @@ export interface HardwareVideoEncoderLike {
 
 export class HardwareVideoTexture extends Texture {
   /**
-   * Controls whether HardwareVideoTexture uses hardware video texture.
+   * Boolean option for the owning declaration.
    */
 
   readonly isHardwareVideoTexture: true;
@@ -2531,7 +2531,7 @@ export class HardwareVideoTexture extends Texture {
 
   readonly device: NativeGpuDevice;
   /**
-   * Text identifying asset URI for HardwareVideoTexture.
+   * Text associated with the owning declaration.
    */
 
   readonly assetUri: string;
@@ -2541,22 +2541,22 @@ export class HardwareVideoTexture extends Texture {
 
   fps: number;
   /**
-   * Whether loop is true for HardwareVideoTexture.
+   * Boolean state for the owning declaration.
    */
 
   loop: boolean;
   /**
-   * Whether playing is enabled for HardwareVideoTexture.
+   * Boolean option for the owning declaration.
    */
 
   playing: boolean;
   /**
-   * Numeric current frame parameter retained by HardwareVideoTexture.
+   * Numeric value stored by the owning declaration.
    */
 
   currentFrame: number;
   /**
-   * Numeric current time parameter retained by HardwareVideoTexture.
+   * Numeric value stored by the owning declaration.
    */
 
   currentTime: number;
@@ -2571,36 +2571,36 @@ export class HardwareVideoTexture extends Texture {
 
   gpuResource: TextureResource | undefined;
   /**
-   * Structured handle value retained by HardwareVideoTexture.
+   * Value stored by the owning declaration.
    */
 
   readonly handle: Handle;
   /**
-   * Creates a HardwareVideoTexture; supplied values configure device, assetUri, options.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {string} assetUri - Text identifying asset URI for this operation.
+   * @param {string} assetUri - Text input accepted by this operation.
    * @param {HardwareVideoTextureOptions} [options] - Options controlling this operation.
    */
   constructor(device: NativeGpuDevice, assetUri: string, options?: HardwareVideoTextureOptions);
   /**
-   * Creates a HardwareVideoTexture; supplied values configure assetUri, options.
-   * @param {string} assetUri - Text identifying asset URI for this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {string} assetUri - Text input accepted by this operation.
    * @param {HardwareVideoTextureOptions & { device: NativeGpuDevice }} options - Options controlling this operation.
    */
   constructor(assetUri: string, options: HardwareVideoTextureOptions & { device: NativeGpuDevice });
   /**
-   * Invokes the play operation on HardwareVideoTexture.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   play(): this;
   /**
-   * Invokes the pause operation on HardwareVideoTexture.
+   * Performs the operation declared by this signature.
    * @returns {this} Returns this instance for method chaining.
    */
   pause(): this;
   /**
-   * Invokes the seek operation on HardwareVideoTexture.
-   * @param {number | string} frameOrTimeSec - Numeric frame or time sec parameter retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {number | string} frameOrTimeSec - Numeric input accepted by this operation.
    * @param {{ unit?: 'frames' | 'seconds'; frame?: number; timeSec?: number }} [options] - Options controlling this operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -2631,7 +2631,7 @@ export class HardwareVideoTexture extends Texture {
 
 export class DataTexture extends Texture {
 /**
- * Creates a DataTexture; supplied values configure data, width, height, format, type.
+ * Initializes a new instance with the supplied configuration.
  * @param {ArrayBufferView} data - Initial contents stored in the resource or object.
  * @param {number} width - Width in the coordinate space used by the owning declaration.
  * @param {number} height - Height in the coordinate space used by the owning declaration.
@@ -2655,7 +2655,7 @@ height: number; }
 
 export class CompressedTexture extends Texture {
 /**
- * Creates a CompressedTexture; supplied values configure mipmaps, width, height, format, type.
+ * Initializes a new instance with the supplied configuration.
  * @param {CompressedMipmap[]} mipmaps - Ordered mipmaps values consumed by this operation.
  * @param {number} width - Width in the coordinate space used by the owning declaration.
  * @param {number} height - Height in the coordinate space used by the owning declaration.
@@ -2664,7 +2664,7 @@ export class CompressedTexture extends Texture {
  */
 constructor(mipmaps: CompressedMipmap[], width: number, height: number, format: number, type?: number);
 /**
- * Ordered mipmaps values consumed by CompressedTexture.
+ * Ordered values used by the owning declaration.
  */
 
 mipmaps: CompressedMipmap[]; }
@@ -2674,17 +2674,17 @@ mipmaps: CompressedMipmap[]; }
 
 export class CubeTexture extends Texture {
 /**
- * Creates a CubeTexture; supplied values configure images.
- * @param {Array<TextureDataSource | ImageBitmap>} [images] - Selection for images accepted by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {Array<TextureDataSource | ImageBitmap>} [images] - Selected input accepted by this operation.
  */
 constructor(images?: Array<TextureDataSource | ImageBitmap>);
 /**
- * Controls whether CubeTexture uses cube texture.
+ * Boolean option for the owning declaration.
  */
 
 isCubeTexture: true;
 /**
- * Selection for images accepted by CubeTexture.
+ * Selected value carried by the owning declaration.
  */
 
 images: Array<TextureDataSource | ImageBitmap>; }
@@ -2694,14 +2694,14 @@ images: Array<TextureDataSource | ImageBitmap>; }
 
 export class DepthTexture extends Texture {
 /**
- * Creates a DepthTexture; supplied values configure width, height, type.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} width - Width in the coordinate space used by the owning declaration.
  * @param {number} height - Height in the coordinate space used by the owning declaration.
  * @param {number} [type] - Kind or type selected for this value.
  */
 constructor(width: number, height: number, type?: number);
 /**
- * Controls whether DepthTexture uses depth texture.
+ * Boolean option for the owning declaration.
  */
 
 isDepthTexture: true; }
@@ -2711,7 +2711,7 @@ isDepthTexture: true; }
 
 export class RenderTarget extends EventDispatcher {
 /**
- * Creates a RenderTarget; supplied values configure width, height.
+ * Initializes a new instance with the supplied configuration.
  * @param {number} [width] - Width in the coordinate space used by the owning declaration.
  * @param {number} [height] - Height in the coordinate space used by the owning declaration.
  */
@@ -2727,24 +2727,24 @@ width: number;
 
 height: number;
 /**
- * Structured texture value retained by RenderTarget.
+ * Value stored by the owning declaration.
  */
 
 texture: Texture;
 /**
- * Whether depth buffer is enabled for RenderTarget.
+ * Boolean option for the owning declaration.
  */
 
 depthBuffer: boolean;
 /**
- * Whether stencil buffer is enabled for RenderTarget.
+ * Boolean option for the owning declaration.
  */
 
 stencilBuffer: boolean;
 /**
  * Sets the size represented by this RenderTarget.
  * @param {number} w - W component of the value represented by this operation. supplied to this operation.
- * @param {number} h - Numeric h parameter retained by this operation.
+ * @param {number} h - Numeric input accepted by this operation.
  * @returns {void} Completes without returning a value.
  */
 setSize(w: number, h: number): void;
@@ -2759,12 +2759,12 @@ dispose(): void; }
 
 export class Material extends EventDispatcher {
   /**
-   * Creates a Material; supplied values configure parameters.
-   * @param {MaterialParameters} [parameters] - Structured parameters value retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {MaterialParameters} [parameters] - Input accepted by this operation.
    */
   constructor(parameters?: MaterialParameters);
   /**
-   * Controls whether Material uses material.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMaterial: true;
@@ -2784,53 +2784,53 @@ export class Material extends EventDispatcher {
 
   visible: boolean;
   /**
-   * Whether transparent is enabled for Material.
+   * Boolean option for the owning declaration.
    */
 
   transparent: boolean;
   /**
-   * Numeric opacity parameter retained by Material.
+   * Numeric value stored by the owning declaration.
    */
 
   opacity: number;
   /**
-   * Whether depth test is enabled for Material.
+   * Boolean option for the owning declaration.
    */
 
   depthTest: boolean;
   /**
-   * Whether depth write is enabled for Material.
+   * Boolean option for the owning declaration.
    */
 
   depthWrite: boolean;
   /**
-   * Numeric side parameter retained by Material.
+   * Numeric value stored by the owning declaration.
    */
 
   side: number;
   /**
-   * Numeric blending parameter retained by Material.
+   * Numeric value stored by the owning declaration.
    */
 
   blending: number;
   /**
-   * Whether vertex colors is enabled for Material.
+   * Boolean option for the owning declaration.
    */
 
   vertexColors: boolean;
   /**
-   * Whether needs update is enabled for Material.
+   * Boolean option for the owning declaration.
    */
 
   needsUpdate: boolean;
   /**
-   * Controls whether Material uses r data.
+   * Boolean option for the owning declaration.
    */
 
   userData: JsonObject;
   /**
    * Sets the values represented by this Material.
-   * @param {MaterialParameters} values - Structured values value retained by this operation.
+   * @param {MaterialParameters} values - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setValues(values: MaterialParameters): this;
@@ -2846,7 +2846,7 @@ export class Material extends EventDispatcher {
 
 export class MeshBasicMaterial extends Material {
 /**
- * Controls whether MeshBasicMaterial uses mesh basic material.
+ * Boolean option for the owning declaration.
  */
 
 readonly isMeshBasicMaterial: true;
@@ -2856,12 +2856,12 @@ readonly isMeshBasicMaterial: true;
 
 color: Color;
 /**
- * Selection for map accepted by MeshBasicMaterial.
+ * Selected value carried by the owning declaration.
  */
 
 map: Texture | null;
 /**
- * Whether wireframe is enabled for MeshBasicMaterial.
+ * Boolean option for the owning declaration.
  */
 
 wireframe: boolean; }
@@ -2871,7 +2871,7 @@ wireframe: boolean; }
 
 export class MeshStandardMaterial extends Material {
   /**
-   * Controls whether MeshStandardMaterial uses mesh standard material.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMeshStandardMaterial: true;
@@ -2881,42 +2881,42 @@ export class MeshStandardMaterial extends Material {
 
   color: Color;
   /**
-   * Numeric roughness parameter retained by MeshStandardMaterial.
+   * Numeric value stored by the owning declaration.
    */
 
   roughness: number;
   /**
-   * Numeric metalness parameter retained by MeshStandardMaterial.
+   * Numeric value stored by the owning declaration.
    */
 
   metalness: number;
   /**
-   * Selection for map accepted by MeshStandardMaterial.
+   * Selected value carried by the owning declaration.
    */
 
   map: Texture | null;
   /**
-   * Selection for normal map accepted by MeshStandardMaterial.
+   * Selected value carried by the owning declaration.
    */
 
   normalMap: Texture | null;
   /**
-   * Selection for roughness map accepted by MeshStandardMaterial.
+   * Selected value carried by the owning declaration.
    */
 
   roughnessMap: Texture | null;
   /**
-   * Selection for metalness map accepted by MeshStandardMaterial.
+   * Selected value carried by the owning declaration.
    */
 
   metalnessMap: Texture | null;
   /**
-   * Selection for emissive map accepted by MeshStandardMaterial.
+   * Selected value carried by the owning declaration.
    */
 
   emissiveMap: Texture | null;
   /**
-   * Structured emissive value retained by MeshStandardMaterial.
+   * Value stored by the owning declaration.
    */
 
   emissive: Color;
@@ -2927,27 +2927,27 @@ export class MeshStandardMaterial extends Material {
 
 export class MeshPhysicalMaterial extends MeshStandardMaterial {
 /**
- * Controls whether MeshPhysicalMaterial uses mesh physical material.
+ * Boolean option for the owning declaration.
  */
 
 readonly isMeshPhysicalMaterial: true;
 /**
- * Numeric clearcoat parameter retained by MeshPhysicalMaterial.
+ * Numeric value stored by the owning declaration.
  */
 
 clearcoat: number;
 /**
- * Numeric clearcoat roughness parameter retained by MeshPhysicalMaterial.
+ * Numeric value stored by the owning declaration.
  */
 
 clearcoatRoughness: number;
 /**
- * Numeric transmission parameter retained by MeshPhysicalMaterial.
+ * Numeric value stored by the owning declaration.
  */
 
 transmission: number;
 /**
- * Numeric ior parameter retained by MeshPhysicalMaterial.
+ * Numeric value stored by the owning declaration.
  */
 
 ior: number; }
@@ -2962,7 +2962,7 @@ export class LineBasicMaterial extends Material {
 
 color: Color;
 /**
- * Numeric linewidth parameter retained by LineBasicMaterial.
+ * Numeric value stored by the owning declaration.
  */
 
 linewidth: number; }
@@ -2982,7 +2982,7 @@ color: Color;
 
 size: number;
 /**
- * Whether size attenuation is enabled for PointsMaterial.
+ * Boolean option for the owning declaration.
  */
 
 sizeAttenuation: boolean; }
@@ -2993,22 +2993,22 @@ sizeAttenuation: boolean; }
 
 export class Camera extends Object3D {
   /**
-   * Controls whether Camera uses camera.
+   * Boolean option for the owning declaration.
    */
 
   readonly isCamera: true;
   /**
-   * Structured projection matrix value retained by Camera.
+   * Value stored by the owning declaration.
    */
 
   projectionMatrix: Matrix4;
   /**
-   * Structured projection matrix inverse value retained by Camera.
+   * Value stored by the owning declaration.
    */
 
   projectionMatrixInverse: Matrix4;
   /**
-   * Structured matrix world inverse value retained by Camera.
+   * Value stored by the owning declaration.
    */
 
   matrixWorldInverse: Matrix4;
@@ -3019,35 +3019,35 @@ export class Camera extends Object3D {
 
 export class PerspectiveCamera extends Camera {
 /**
- * Creates a PerspectiveCamera; supplied values configure fov, aspect, near, far.
- * @param {number} [fov] - Numeric FOV parameter retained by this operation.
- * @param {number} [aspect] - Numeric aspect parameter retained by this operation.
- * @param {number} [near] - Numeric near parameter retained by this operation.
- * @param {number} [far] - Numeric far parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {number} [fov] - Numeric input accepted by this operation.
+ * @param {number} [aspect] - Numeric input accepted by this operation.
+ * @param {number} [near] - Numeric input accepted by this operation.
+ * @param {number} [far] - Numeric input accepted by this operation.
  */
 constructor(fov?: number, aspect?: number, near?: number, far?: number);
 /**
- * Numeric FOV parameter retained by PerspectiveCamera.
+ * Numeric value stored by the owning declaration.
  */
 
 fov: number;
 /**
- * Numeric aspect parameter retained by PerspectiveCamera.
+ * Numeric value stored by the owning declaration.
  */
 
 aspect: number;
 /**
- * Numeric near parameter retained by PerspectiveCamera.
+ * Numeric value stored by the owning declaration.
  */
 
 near: number;
 /**
- * Numeric far parameter retained by PerspectiveCamera.
+ * Numeric value stored by the owning declaration.
  */
 
 far: number;
 /**
- * Numeric zoom parameter retained by PerspectiveCamera.
+ * Numeric value stored by the owning declaration.
  */
 
 zoom: number;
@@ -3062,17 +3062,17 @@ updateProjectionMatrix(): this; }
 
 export class OrthographicCamera extends Camera {
 /**
- * Creates an OrthographicCamera; supplied values configure left, right, top, bottom, near, far.
- * @param {number} [left] - Numeric left parameter retained by this operation.
- * @param {number} [right] - Numeric right parameter retained by this operation.
- * @param {number} [top] - Numeric top parameter retained by this operation.
- * @param {number} [bottom] - Numeric bottom parameter retained by this operation.
- * @param {number} [near] - Numeric near parameter retained by this operation.
- * @param {number} [far] - Numeric far parameter retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {number} [left] - Numeric input accepted by this operation.
+ * @param {number} [right] - Numeric input accepted by this operation.
+ * @param {number} [top] - Numeric input accepted by this operation.
+ * @param {number} [bottom] - Numeric input accepted by this operation.
+ * @param {number} [near] - Numeric input accepted by this operation.
+ * @param {number} [far] - Numeric input accepted by this operation.
  */
 constructor(left?: number, right?: number, top?: number, bottom?: number, near?: number, far?: number);
 /**
- * Numeric zoom parameter retained by OrthographicCamera.
+ * Numeric value stored by the owning declaration.
  */
 
 zoom: number;
@@ -3087,12 +3087,12 @@ updateProjectionMatrix(): this; }
 
 export class ArrayCamera extends PerspectiveCamera {
 /**
- * Controls whether ArrayCamera uses array camera.
+ * Boolean option for the owning declaration.
  */
 
 readonly isArrayCamera: true;
 /**
- * Ordered cameras values consumed by ArrayCamera.
+ * Ordered values used by the owning declaration.
  */
 
 cameras: Camera[]; }
@@ -3102,7 +3102,7 @@ cameras: Camera[]; }
 
 export class Light extends Object3D {
 /**
- * Controls whether Light uses light.
+ * Boolean option for the owning declaration.
  */
 
 readonly isLight: true;
@@ -3122,7 +3122,7 @@ intensity: number; }
 
 export class AmbientLight extends Light {
 /**
- * Controls whether AmbientLight uses ambient light.
+ * Boolean option for the owning declaration.
  */
 
 readonly isAmbientLight: true; }
@@ -3132,12 +3132,12 @@ readonly isAmbientLight: true; }
 
 export class HemisphereLight extends Light {
 /**
- * Controls whether HemisphereLight uses hemisphere light.
+ * Boolean option for the owning declaration.
  */
 
 readonly isHemisphereLight: true;
 /**
- * Structured ground color value retained by HemisphereLight.
+ * Value stored by the owning declaration.
  */
 
 groundColor: Color; }
@@ -3147,7 +3147,7 @@ groundColor: Color; }
 
 export class DirectionalLight extends Light {
 /**
- * Controls whether DirectionalLight uses directional light.
+ * Boolean option for the owning declaration.
  */
 
 readonly isDirectionalLight: true;
@@ -3162,17 +3162,17 @@ target: Object3D; }
 
 export class PointLight extends Light {
 /**
- * Controls whether PointLight uses point light.
+ * Boolean option for the owning declaration.
  */
 
 readonly isPointLight: true;
 /**
- * Numeric distance parameter retained by PointLight.
+ * Numeric value stored by the owning declaration.
  */
 
 distance: number;
 /**
- * Numeric decay parameter retained by PointLight.
+ * Numeric value stored by the owning declaration.
  */
 
 decay: number; }
@@ -3182,7 +3182,7 @@ decay: number; }
 
 export class SpotLight extends Light {
 /**
- * Controls whether SpotLight uses spot light.
+ * Boolean option for the owning declaration.
  */
 
 readonly isSpotLight: true;
@@ -3192,22 +3192,22 @@ readonly isSpotLight: true;
 
 target: Object3D;
 /**
- * Numeric distance parameter retained by SpotLight.
+ * Numeric value stored by the owning declaration.
  */
 
 distance: number;
 /**
- * Numeric angle parameter retained by SpotLight.
+ * Numeric value stored by the owning declaration.
  */
 
 angle: number;
 /**
- * Numeric penumbra parameter retained by SpotLight.
+ * Numeric value stored by the owning declaration.
  */
 
 penumbra: number;
 /**
- * Numeric decay parameter retained by SpotLight.
+ * Numeric value stored by the owning declaration.
  */
 
 decay: number; }
@@ -3217,18 +3217,18 @@ decay: number; }
 
 export class Mesh extends Object3D {
   /**
-   * Creates a Mesh; supplied values configure geometry, material.
-   * @param {BufferGeometry} [geometry] - Structured geometry value retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {BufferGeometry} [geometry] - Input accepted by this operation.
    * @param {Material} [material] - Material assigned to the renderable object. supplied to this operation.
    */
   constructor(geometry?: BufferGeometry, material?: Material);
   /**
-   * Controls whether Mesh uses mesh.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMesh: true;
   /**
-   * Structured geometry value retained by Mesh.
+   * Value stored by the owning declaration.
    */
 
   geometry: BufferGeometry;
@@ -3244,14 +3244,14 @@ export class Mesh extends Object3D {
 
 export class InstancedMesh extends Mesh {
   /**
-   * Creates an InstancedMesh; supplied values configure geometry, material, count.
-   * @param {BufferGeometry} geometry - Structured geometry value retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {BufferGeometry} geometry - Input accepted by this operation.
    * @param {Material} material - Material assigned to the renderable object. supplied to this operation.
    * @param {number} count - Number of represented items. supplied to this operation.
    */
   constructor(geometry: BufferGeometry, material: Material, count: number);
   /**
-   * Controls whether InstancedMesh uses instanced mesh.
+   * Boolean option for the owning declaration.
    */
 
   readonly isInstancedMesh: true;
@@ -3261,12 +3261,12 @@ export class InstancedMesh extends Mesh {
 
   count: number;
   /**
-   * Whether instance matrix is enabled for InstancedMesh.
+   * Boolean option for the owning declaration.
    */
 
   instanceMatrix: { array: Float32Array; count: number; needsUpdate: boolean };
   /**
-   * Whether instance color is enabled for InstancedMesh.
+   * Boolean option for the owning declaration.
    */
 
   instanceColor: { array: Float32Array; needsUpdate: boolean } | null;
@@ -3298,7 +3298,7 @@ export class InstancedMesh extends Mesh {
 
 export class Bone extends Object3D {
 /**
- * Controls whether Bone uses bone.
+ * Boolean option for the owning declaration.
  */
 
 readonly isBone: true; }
@@ -3308,17 +3308,17 @@ readonly isBone: true; }
 
 export class Skeleton {
 /**
- * Ordered bones values consumed by Skeleton.
+ * Ordered values used by the owning declaration.
  */
 
 bones: Bone[];
 /**
- * Ordered bone inverses values consumed by Skeleton.
+ * Ordered values used by the owning declaration.
  */
 
 boneInverses: Matrix4[];
 /**
- * Structured bone matrices value retained by Skeleton.
+ * Value stored by the owning declaration.
  */
 
 boneMatrices: Float32Array;
@@ -3343,23 +3343,23 @@ dispose(): void; }
 
 export class SkinnedMesh extends Mesh {
 /**
- * Controls whether SkinnedMesh uses skinned mesh.
+ * Boolean option for the owning declaration.
  */
 
 readonly isSkinnedMesh: true;
 /**
- * Structured skeleton value retained by SkinnedMesh.
+ * Value stored by the owning declaration.
  */
 
 skeleton: Skeleton;
 /**
- * Text identifying bind mode for SkinnedMesh.
+ * Text associated with the owning declaration.
  */
 
 bindMode: string;
 /**
- * Invokes the bind operation on SkinnedMesh.
- * @param {Skeleton} skeleton - Structured skeleton value retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {Skeleton} skeleton - Input accepted by this operation.
  * @param {Matrix4} [matrix] - Matrix in column-major order.
  * @returns {void} Completes without returning a value.
  */
@@ -3371,20 +3371,20 @@ bind(skeleton: Skeleton, matrix?: Matrix4): void; }
 export class LOD extends Object3D {
 /**
  * Adds the supplied input to this LOD.
- * @param {Object3D} object - Structured object value retained by this operation.
- * @param {number} [distance] - Numeric distance parameter retained by this operation.
+ * @param {Object3D} object - Input accepted by this operation.
+ * @param {number} [distance] - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 addLevel(object: Object3D, distance?: number): this;
 /**
  * Returns the object for distance represented by this LOD.
- * @param {number} distance - Numeric distance parameter retained by this operation.
+ * @param {number} distance - Numeric input accepted by this operation.
  * @returns {Object3D | undefined} Returns the Object3D | undefined value produced by the member.
  */
 getObjectForDistance(distance: number): Object3D | undefined;
 /**
  * Updates the  state of this LOD.
- * @param {Camera} camera - Structured camera value retained by this operation.
+ * @param {Camera} camera - Input accepted by this operation.
  * @returns {void} Completes without returning a value.
  */
 update(camera: Camera): void; }
@@ -3394,7 +3394,7 @@ update(camera: Camera): void; }
 
 export class Line extends Mesh {
 /**
- * Controls whether Line uses line.
+ * Boolean option for the owning declaration.
  */
 
 readonly isLine: true; }
@@ -3404,7 +3404,7 @@ readonly isLine: true; }
 
 export class LineSegments extends Line {
 /**
- * Controls whether LineSegments uses line segments.
+ * Boolean option for the owning declaration.
  */
 
 readonly isLineSegments: true; }
@@ -3414,7 +3414,7 @@ readonly isLineSegments: true; }
 
 export class Points extends Mesh {
 /**
- * Controls whether Points uses points.
+ * Boolean option for the owning declaration.
  */
 
 readonly isPoints: true; }
@@ -3424,12 +3424,12 @@ readonly isPoints: true; }
 
 export class Sprite extends Mesh {
 /**
- * Controls whether Sprite uses sprite.
+ * Boolean option for the owning declaration.
  */
 
 readonly isSprite: true;
 /**
- * Structured center value retained by Sprite.
+ * Value stored by the owning declaration.
  */
 
 center: Vector2; }
@@ -3439,22 +3439,22 @@ center: Vector2; }
 
 export class Clock {
 /**
- * Numeric elapsed time parameter retained by Clock.
+ * Numeric value stored by the owning declaration.
  */
 
 elapsedTime: number;
 /**
- * Whether running is enabled for Clock.
+ * Boolean option for the owning declaration.
  */
 
 running: boolean;
 /**
- * Invokes the start operation on Clock.
+ * Performs the operation declared by this signature.
  * @returns {void} Completes without returning a value.
  */
 start(): void;
 /**
- * Invokes the stop operation on Clock.
+ * Performs the operation declared by this signature.
  * @returns {void} Completes without returning a value.
  */
 stop(): void;
@@ -3475,11 +3475,11 @@ getElapsedTime(): number; }
 
 export class KeyframeTrack {
 /**
- * Creates a KeyframeTrack; supplied values configure name, times, values, interpolation.
+ * Initializes a new instance with the supplied configuration.
  * @param {string} name - Name used to identify this object in diagnostics.
- * @param {ArrayLike<number>} times - Numeric times parameter retained by this operation.
- * @param {ArrayLike<number>} values - Numeric values parameter retained by this operation.
- * @param {number} [interpolation] - Numeric interpolation parameter retained by this operation.
+ * @param {ArrayLike<number>} times - Numeric input accepted by this operation.
+ * @param {ArrayLike<number>} values - Numeric input accepted by this operation.
+ * @param {number} [interpolation] - Numeric input accepted by this operation.
  */
 constructor(name: string, times: ArrayLike<number>, values: ArrayLike<number>, interpolation?: number);
 /**
@@ -3488,12 +3488,12 @@ constructor(name: string, times: ArrayLike<number>, values: ArrayLike<number>, i
 
 name: string;
 /**
- * Structured times value retained by KeyframeTrack.
+ * Value stored by the owning declaration.
  */
 
 times: Float32Array;
 /**
- * Numeric values parameter retained by KeyframeTrack.
+ * Numeric value stored by the owning declaration.
  */
 
 values: ArrayLike<number>;
@@ -3554,9 +3554,9 @@ export class StringKeyframeTrack extends KeyframeTrack {}
 
 export class AnimationClip {
 /**
- * Creates an AnimationClip; supplied values configure name, duration, tracks.
+ * Initializes a new instance with the supplied configuration.
  * @param {string} [name] - Name used to identify this object in diagnostics.
- * @param {number} [duration] - Numeric duration parameter retained by this operation.
+ * @param {number} [duration] - Numeric input accepted by this operation.
  * @param {KeyframeTrack[]} [tracks] - Ordered tracks values consumed by this operation.
  */
 constructor(name?: string, duration?: number, tracks?: KeyframeTrack[]);
@@ -3566,17 +3566,17 @@ constructor(name?: string, duration?: number, tracks?: KeyframeTrack[]);
 
 name: string;
 /**
- * Numeric duration parameter retained by AnimationClip.
+ * Numeric value stored by the owning declaration.
  */
 
 duration: number;
 /**
- * Ordered tracks values consumed by AnimationClip.
+ * Ordered values used by the owning declaration.
  */
 
 tracks: KeyframeTrack[];
 /**
- * Releases or resets resources controlled by AnimationClip.
+ * Releases or resets resources owned by this type.
  * @returns {this} Returns this instance for method chaining.
  */
 resetDuration(): this;
@@ -3596,7 +3596,7 @@ export class AnimationAction {
 
 enabled: boolean;
 /**
- * Whether paused is enabled for AnimationAction.
+ * Boolean option for the owning declaration.
  */
 
 paused: boolean;
@@ -3606,43 +3606,43 @@ paused: boolean;
 
 time: number;
 /**
- * Whether loop is true for AnimationAction.
+ * Boolean state for the owning declaration.
  */
 
 loop: number;
 /**
- * Numeric weight parameter retained by AnimationAction.
+ * Numeric value stored by the owning declaration.
  */
 
 weight: number;
 /**
- * Numeric time scale parameter retained by AnimationAction.
+ * Numeric value stored by the owning declaration.
  */
 
 timeScale: number;
 /**
- * Invokes the play operation on AnimationAction.
+ * Performs the operation declared by this signature.
  * @returns {this} Returns this instance for method chaining.
  */
 play(): this;
 /**
- * Invokes the stop operation on AnimationAction.
+ * Performs the operation declared by this signature.
  * @returns {this} Returns this instance for method chaining.
  */
 stop(): this;
 /**
- * Releases or resets resources controlled by AnimationAction.
+ * Releases or resets resources owned by this type.
  * @returns {this} Returns this instance for method chaining.
  */
 reset(): this;
 /**
- * Invokes the pause operation on AnimationAction.
+ * Performs the operation declared by this signature.
  * @returns {this} Returns this instance for method chaining.
  */
 pause(): this;
 /**
  * Sets the effective weight represented by this AnimationAction.
- * @param {number} weight - Numeric weight parameter retained by this operation.
+ * @param {number} weight - Numeric input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 setEffectiveWeight(weight: number): this;
@@ -3658,8 +3658,8 @@ setEffectiveTimeScale(scale: number): this; }
 
 export class AnimationMixer extends EventDispatcher {
 /**
- * Creates an AnimationMixer; supplied values configure root.
- * @param {Object3D} root - Structured root value retained by this operation.
+ * Initializes a new instance with the supplied configuration.
+ * @param {Object3D} root - Input accepted by this operation.
  */
 constructor(root: Object3D);
 /**
@@ -3668,10 +3668,10 @@ constructor(root: Object3D);
 
 time: number;
 /**
- * Invokes the clip action operation on AnimationMixer.
- * @param {AnimationClip} clip - Structured clip value retained by this operation.
- * @param {Object3D} [root] - Structured root value retained by this operation.
- * @param {number} [blendMode] - Numeric blend mode parameter retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {AnimationClip} clip - Input accepted by this operation.
+ * @param {Object3D} [root] - Input accepted by this operation.
+ * @param {number} [blendMode] - Numeric input accepted by this operation.
  * @returns {AnimationAction} Returns the AnimationAction value produced by the member.
  */
 clipAction(clip: AnimationClip, root?: Object3D, blendMode?: number): AnimationAction;
@@ -3682,7 +3682,7 @@ clipAction(clip: AnimationClip, root?: Object3D, blendMode?: number): AnimationA
  */
 update(deltaSeconds: number): this;
 /**
- * Invokes the stop all action operation on AnimationMixer.
+ * Performs the operation declared by this signature.
  * @returns {this} Returns this instance for method chaining.
  */
 stopAllAction(): this; }
@@ -3697,18 +3697,18 @@ export class LoadingManager {
 
 onLoad?: () => void;
 /**
- * Text identifying on error for LoadingManager.
+ * Text associated with the owning declaration.
  */
 
 onError?: (url: string) => void;
 /**
  * Returns the url for LoadingManager.
- * @param {string} url - Text identifying url for this operation.
+ * @param {string} url - Text input accepted by this operation.
  * @returns {string} Returns the textual result produced by the operation.
  */
 resolveURL(url: string): string; }
 /**
- * Constant value exported as DefaultLoadingManager.
+ * Exported package constant.
  */
 
 export const DefaultLoadingManager: LoadingManager;
@@ -3733,7 +3733,7 @@ export interface LoaderCache {
 }
 
 /**
- * Constant value exported as Cache.
+ * Exported package constant.
  */
 
 export const Cache: LoaderCache;
@@ -3743,25 +3743,25 @@ export const Cache: LoaderCache;
 
 export class Loader {
 /**
- * Structured manager value retained by Loader.
+ * Value stored by the owning declaration.
  */
 
 manager: LoadingManager;
 /**
- * Text identifying path for Loader.
+ * Text associated with the owning declaration.
  */
 
 path: string;
 /**
  * Loads and resolves the requested resource for Loader.
- * @param {string} url - Text identifying url for this operation.
+ * @param {string} url - Text input accepted by this operation.
  * @param {(event: ProgressEvent) => void} [onProgress] - Callback that handles on progress for this operation.
  * @returns {Promise<T>} Resolves with the T result.
  */
 loadAsync<T = ArrayBuffer>(url: string, onProgress?: (event: ProgressEvent) => void): Promise<T>;
 /**
  * Sets the path represented by this Loader.
- * @param {string} path - Text identifying path for this operation.
+ * @param {string} path - Text input accepted by this operation.
  * @returns {this} Returns this instance for method chaining.
  */
 setPath(path: string): this;
@@ -3778,7 +3778,7 @@ setCrossOrigin(value: string): this; }
 export class FileLoader extends Loader {
 /**
  * Loads data into FileLoader.
- * @param {string} url - Text identifying url for this operation.
+ * @param {string} url - Text input accepted by this operation.
  * @param {(data: ArrayBuffer) => void} [onLoad] - Callback that handles on load for this operation.
  * @param {(event: ProgressEvent) => void} [onProgress] - Callback that handles on progress for this operation.
  * @param {(error: Error) => void} [onError] - Callback that handles on error for this operation.
@@ -3803,7 +3803,7 @@ setOptions(options: ImageBitmapOptions): this; }
 export class TextureLoader extends Loader {
 /**
  * Loads data into TextureLoader.
- * @param {string} url - Text identifying url for this operation.
+ * @param {string} url - Text input accepted by this operation.
  * @param {(texture: Texture) => void} [onLoad] - Callback that handles on load for this operation.
  * @param {(event: ProgressEvent) => void} [onProgress] - Callback that handles on progress for this operation.
  * @param {(error: Error) => void} [onError] - Callback that handles on error for this operation.
@@ -3832,7 +3832,7 @@ device?: NativeGpuDevice;
 
 stride?: number;
 /**
- * Numeric item size parameter retained by StorageBufferOptions.
+ * Numeric value stored by the owning declaration.
  */
 
 itemSize?: number;
@@ -3847,7 +3847,7 @@ count?: number;
 
 usage?: number;
 /**
- * Whether bindless is true for StorageBufferOptions.
+ * Boolean state for the owning declaration.
  */
 
 bindless?: boolean;
@@ -3862,13 +3862,13 @@ label?: string }
 
 export class StorageBuffer {
   /**
-   * Creates a StorageBuffer; supplied values configure dataOrByteLength, options.
-   * @param {number | ArrayBuffer | ArrayBufferView | number[]} dataOrByteLength - Numeric data or byte length parameter retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {number | ArrayBuffer | ArrayBufferView | number[]} dataOrByteLength - Numeric input accepted by this operation.
    * @param {StorageBufferOptions} [options] - Options controlling this operation.
    */
   constructor(dataOrByteLength: number | ArrayBuffer | ArrayBufferView | number[], options?: StorageBufferOptions);
   /**
-   * Controls whether StorageBuffer uses storage buffer.
+   * Boolean option for the owning declaration.
    */
 
   readonly isStorageBuffer: true;
@@ -3888,7 +3888,7 @@ export class StorageBuffer {
 
   stride: number;
   /**
-   * Numeric item size parameter retained by StorageBuffer.
+   * Numeric value stored by the owning declaration.
    */
 
   itemSize: number;
@@ -3908,7 +3908,7 @@ export class StorageBuffer {
 
   readonly uavIndex: number;
   /**
-   * Invokes the ensure operation on StorageBuffer.
+   * Performs the operation declared by this signature.
    * @param {NativeGpuDevice} [device] - Native Casimir GPU device that owns and executes the resource.
    * @returns {BufferResource} Returns the BufferResource value produced by the member.
    */
@@ -3928,9 +3928,9 @@ export class StorageBuffer {
    */
   readbackAsync(offsetBytes?: number, sizeBytes?: number): Promise<Uint8Array>;
   /**
-   * Invokes the as buffer attribute operation on StorageBuffer.
-   * @param {number} [itemSize] - Numeric item size parameter retained by this operation.
-   * @param {number} [byteOffset] - Numeric byte offset parameter retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {number} [itemSize] - Numeric input accepted by this operation.
+   * @param {number} [byteOffset] - Numeric input accepted by this operation.
    * @param {number} [byteStride] - Size or offset in bytes.
    * @returns {BufferAttribute} Returns the BufferAttribute value produced by the member.
    */
@@ -3947,37 +3947,37 @@ export class StorageBuffer {
 
 export interface HLSLMaterialOptions {
   /**
-   * Text identifying vertex source for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   vertexSource?: string;
   /**
-   * Text identifying fragment source for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   fragmentSource?: string;
   /**
-   * Text identifying pixel source for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   pixelSource?: string;
   /**
-   * Text identifying HLSL source for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   hlslSource?: string;
   /**
-   * Text identifying vertex entry for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   vertexEntry?: string;
   /**
-   * Text identifying fragment entry for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   fragmentEntry?: string;
   /**
-   * Text identifying pixel entry for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   pixelEntry?: string;
@@ -3992,7 +3992,7 @@ export interface HLSLMaterialOptions {
 
   defines?: Record<string, string | number | boolean>;
   /**
-   * Text identifying cbuffer name for HLSLMaterialOptions.
+   * Text associated with the owning declaration.
    */
 
   cbufferName?: string;
@@ -4003,27 +4003,27 @@ export interface HLSLMaterialOptions {
 
 export class HLSLMaterial extends Material {
   /**
-   * Creates a HLSLMaterial; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {HLSLMaterialOptions} [options] - Options controlling this operation.
    */
   constructor(options?: HLSLMaterialOptions);
   /**
-   * Controls whether HLSLMaterial uses hlslmaterial.
+   * Boolean option for the owning declaration.
    */
 
   readonly isHLSLMaterial: true;
   /**
-   * Text identifying vertex source for HLSLMaterial.
+   * Text associated with the owning declaration.
    */
 
   vertexSource: string;
   /**
-   * Text identifying fragment source for HLSLMaterial.
+   * Text associated with the owning declaration.
    */
 
   fragmentSource: string;
   /**
-   * Text identifying pixel source for HLSLMaterial.
+   * Text associated with the owning declaration.
    */
 
   pixelSource: string;
@@ -4038,17 +4038,17 @@ export class HLSLMaterial extends Material {
 
   defines: Record<string, string | number | boolean>;
   /**
-   * Text identifying vertex entry for HLSLMaterial.
+   * Text associated with the owning declaration.
    */
 
   vertexEntry: string;
   /**
-   * Text identifying fragment entry for HLSLMaterial.
+   * Text associated with the owning declaration.
    */
 
   fragmentEntry: string;
   /**
-   * Text identifying pixel entry for HLSLMaterial.
+   * Text associated with the owning declaration.
    */
 
   pixelEntry: string;
@@ -4123,12 +4123,12 @@ export interface ComputePassOptions {
 
 name?: string;
 /**
- * Text identifying HLSL source for ComputePassOptions.
+ * Text associated with the owning declaration.
  */
 
 hlslSource: string;
 /**
- * Text identifying entry point for ComputePassOptions.
+ * Text associated with the owning declaration.
  */
 
 entryPoint?: string;
@@ -4138,22 +4138,22 @@ entryPoint?: string;
 
 uniforms?: UniformMap;
 /**
- * Numeric push constants parameter retained by ComputePassOptions.
+ * Numeric value stored by the owning declaration.
  */
 
 pushConstants?: ArrayLike<number>;
 /**
- * Numeric workgroups parameter retained by ComputePassOptions.
+ * Numeric value stored by the owning declaration.
  */
 
 workgroups?: ArrayLike<number> | number;
 /**
- * Whether async compute is enabled for ComputePassOptions.
+ * Boolean option for the owning declaration.
  */
 
 asyncCompute?: boolean;
 /**
- * Whether bindless is true for ComputePassOptions.
+ * Boolean state for the owning declaration.
  */
 
 bindless?: boolean;
@@ -4168,12 +4168,12 @@ defines?: Record<string, string | number | boolean> }
 
 export class ComputePass {
   /**
-   * Creates a ComputePass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {ComputePassOptions} options - Options controlling this operation.
    */
   constructor(options: ComputePassOptions);
   /**
-   * Controls whether ComputePass uses compute pass.
+   * Boolean option for the owning declaration.
    */
 
   readonly isComputePass: true;
@@ -4183,12 +4183,12 @@ export class ComputePass {
 
   name: string;
   /**
-   * Numeric workgroups parameter retained by ComputePass.
+   * Numeric value stored by the owning declaration.
    */
 
   workgroups: number[];
   /**
-   * Whether async compute is enabled for ComputePass.
+   * Boolean option for the owning declaration.
    */
 
   asyncCompute: boolean;
@@ -4202,15 +4202,15 @@ export class ComputePass {
   /**
    * Records the record command through ComputePass.
    * @param {T} encoder - Command encoder receiving the recorded commands.
-   * @param {ComputePassOverrides} [overrides] - Structured overrides value retained by this operation.
+   * @param {ComputePassOverrides} [overrides] - Input accepted by this operation.
    * @returns {T} Returns the T value produced by the member.
    */
   record<T extends BinaryCommandEncoder | CommandEncoderLike>(encoder: T, overrides?: ComputePassOverrides): T;
   /**
    * Records the dispatch command through ComputePass.
-   * @param {NativeRenderer | BinaryCommandEncoder | CommandEncoderLike} rendererOrEncoder - Selection for renderer or encoder accepted by this operation.
-   * @param {ArrayLike<number>} [workgroups] - Numeric workgroups parameter retained by this operation.
-   * @param {ComputePassOverrides} [overrides] - Structured overrides value retained by this operation.
+   * @param {NativeRenderer | BinaryCommandEncoder | CommandEncoderLike} rendererOrEncoder - Selected input accepted by this operation.
+   * @param {ArrayLike<number>} [workgroups] - Numeric input accepted by this operation.
+   * @param {ComputePassOverrides} [overrides] - Input accepted by this operation.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   dispatch(rendererOrEncoder: NativeRenderer | BinaryCommandEncoder | CommandEncoderLike, workgroups?: ArrayLike<number>, overrides?: ComputePassOverrides): boolean;
@@ -4221,7 +4221,7 @@ export class ComputePass {
   dispose(): void;
 }
 /**
- * Describes command encoder like data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface CommandEncoderLike {
@@ -4243,7 +4243,7 @@ dispatchAsyncCompute(desc: DispatchDescriptor): this }
 
 export type RenderPassCallback = (encoder: BinaryCommandEncoder | CommandEncoderLike, context: RenderGraphContext) => void;
 /**
- * Describes render graph pass data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface RenderGraphPass {
@@ -4258,12 +4258,12 @@ export interface RenderGraphPass {
 
   name?: string;
   /**
-   * Whether pass is enabled for RenderGraphPass.
+   * Boolean option for the owning declaration.
    */
 
   pass?: { record?: RenderPassCallback; execute?: RenderPassCallback; isComputePass?: boolean; asyncCompute?: boolean };
   /**
-   * Structured callback value retained by RenderGraphPass.
+   * Value stored by the owning declaration.
    */
 
   callback?: RenderPassCallback;
@@ -4288,7 +4288,7 @@ export interface RenderGraphPass {
 
   enabled?: boolean;
   /**
-   * Whether async compute is enabled for RenderGraphPass.
+   * Boolean option for the owning declaration.
    */
 
   asyncCompute?: boolean;
@@ -4298,13 +4298,13 @@ export interface RenderGraphPass {
 
   kind?: string;
   /**
-   * Numeric VRS parameter retained by RenderGraphPass.
+   * Numeric value stored by the owning declaration.
    */
 
   vrs?: { image?: TextureResource; baseRate?: string; combiner?: string | number };
 }
 /**
- * Describes render graph context data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface RenderGraphContext extends PassRecordContext {
@@ -4314,23 +4314,23 @@ export interface RenderGraphContext extends PassRecordContext {
 
 device: NativeGpuDevice;
 /**
- * Structured graph value retained by RenderGraphContext.
+ * Value stored by the owning declaration.
  */
 
 graph: RenderGraph;
 /**
- * Text identifying pass ID for RenderGraphContext.
+ * Text associated with the owning declaration.
  */
 
 passId: string;
 /**
- * Text identifying resources for RenderGraphContext.
+ * Text associated with the owning declaration.
  */
 
 resources: Map<string, { resource: TextureResource }>;
 }
 /**
- * Describes render graph pass inspection data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface RenderGraphPassInspection {
@@ -4350,17 +4350,17 @@ export interface RenderGraphPassInspection {
 
   readonly enabled: boolean;
   /**
-   * Whether executed is enabled for RenderGraphPassInspection.
+   * Boolean option for the owning declaration.
    */
 
   readonly executed: boolean;
   /**
-   * Text identifying skipped reason for RenderGraphPassInspection.
+   * Text associated with the owning declaration.
    */
 
   readonly skippedReason: string | null;
   /**
-   * Text identifying degraded reason for RenderGraphPassInspection.
+   * Text associated with the owning declaration.
    */
 
   readonly degradedReason: string | null;
@@ -4370,12 +4370,12 @@ export interface RenderGraphPassInspection {
 
   readonly kind: string;
   /**
-   * Whether async compute is enabled for RenderGraphPassInspection.
+   * Boolean option for the owning declaration.
    */
 
   readonly asyncCompute: boolean;
   /**
-   * Numeric fence value parameter retained by RenderGraphPassInspection.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly fenceValue: number | null;
@@ -4406,17 +4406,17 @@ export interface RenderGraphPassInspection {
   readonly timing: RenderGraphTimingEntry | null;
 }
 /**
- * Describes render graph transient inspection data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface RenderGraphTransientInspection {
   /**
-   * Text identifying key for RenderGraphTransientInspection.
+   * Text associated with the owning declaration.
    */
 
   readonly key: string;
   /**
-   * Numeric handle parameter retained by RenderGraphTransientInspection.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly handle: number;
@@ -4436,18 +4436,18 @@ export interface RenderGraphTransientInspection {
 
   readonly format: string;
   /**
-   * Text identifying first pass for RenderGraphTransientInspection.
+   * Text associated with the owning declaration.
    */
 
   readonly firstPass: string | null;
   /**
-   * Text identifying last pass for RenderGraphTransientInspection.
+   * Text associated with the owning declaration.
    */
 
   readonly lastPass: string | null;
 }
 /**
- * Describes render graph inspection data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface RenderGraphInspection {
@@ -4457,7 +4457,7 @@ export interface RenderGraphInspection {
 
   readonly name: string;
   /**
-   * Numeric frame parameter retained by RenderGraphInspection.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly frame: number;
@@ -4467,58 +4467,58 @@ export interface RenderGraphInspection {
 
   readonly timings: RenderGraphTiming;
   /**
-   * Ordered passes values consumed by RenderGraphInspection.
+   * Ordered values used by the owning declaration.
    */
 
   readonly passes: readonly RenderGraphPassInspection[];
   /**
-   * Whether last recorded is enabled for RenderGraphInspection.
+   * Boolean option for the owning declaration.
    */
 
   readonly lastRecorded: readonly { id: string; name: string; kind: string; asyncCompute: boolean }[];
   /**
-   * Ordered transients values consumed by RenderGraphInspection.
+   * Ordered values used by the owning declaration.
    */
 
   readonly transients: readonly RenderGraphTransientInspection[];
 }
 /**
- * Reports render graph diagnostic snapshot values returned by the operation.
+ * Result returned by this operation.
  */
 
 export interface RenderGraphDiagnosticSnapshot {
   /**
-   * Structured schema version value retained by RenderGraphDiagnosticSnapshot.
+   * Value stored by the owning declaration.
    */
 
   readonly schemaVersion: '2.0.0';
   /**
-   * Numeric frame parameter retained by RenderGraphDiagnosticSnapshot.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly frame: number;
   /**
-   * Numeric render size parameter retained by RenderGraphDiagnosticSnapshot.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly renderSize: readonly [number, number];
   /**
-   * Numeric display size parameter retained by RenderGraphDiagnosticSnapshot.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly displaySize: readonly [number, number];
   /**
-   * Numeric render scale parameter retained by RenderGraphDiagnosticSnapshot.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly renderScale: number;
   /**
-   * Whether g buffer active is enabled for RenderGraphDiagnosticSnapshot.
+   * Boolean option for the owning declaration.
    */
 
   readonly gBufferActive: boolean;
   /**
-   * Whether VRS is enabled for RenderGraphDiagnosticSnapshot.
+   * Boolean option for the owning declaration.
    */
 
   readonly vrs: {
@@ -4528,7 +4528,7 @@ export interface RenderGraphDiagnosticSnapshot {
     readonly tileSize: number;
   };
   /**
-   * Numeric descriptors parameter retained by RenderGraphDiagnosticSnapshot.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly descriptors: {
@@ -4539,12 +4539,12 @@ export interface RenderGraphDiagnosticSnapshot {
     readonly cachedGeometries: number;
   };
   /**
-   * Numeric memory parameter retained by RenderGraphDiagnosticSnapshot.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly memory: Readonly<Record<string, number | null>>;
   /**
-   * Whether vendor is enabled for RenderGraphDiagnosticSnapshot.
+   * Boolean option for the owning declaration.
    */
 
   readonly vendor: {
@@ -4554,17 +4554,17 @@ export interface RenderGraphDiagnosticSnapshot {
     readonly reflexMode: number;
   };
   /**
-   * Ordered passes values consumed by RenderGraphDiagnosticSnapshot.
+   * Ordered values used by the owning declaration.
    */
 
   readonly passes: readonly RenderGraphPassInspection[];
   /**
-   * Ordered transients values consumed by RenderGraphDiagnosticSnapshot.
+   * Ordered values used by the owning declaration.
    */
 
   readonly transients: readonly RenderGraphTransientInspection[];
   /**
-   * Selection for last error accepted by RenderGraphDiagnosticSnapshot.
+   * Selected value carried by the owning declaration.
    */
 
   readonly lastError: Readonly<DeviceErrorRecord> | null;
@@ -4575,7 +4575,7 @@ export interface RenderGraphDiagnosticSnapshot {
 
 export class RenderGraph {
   /**
-   * Creates a RenderGraph; supplied values configure device, options.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {{ name?: string }} [options] - Options controlling this operation.
    */
@@ -4586,70 +4586,70 @@ export class RenderGraph {
 
   device: NativeGpuDevice;
   /**
-   * Numeric frame parameter retained by RenderGraph.
+   * Numeric value stored by the owning declaration.
    */
 
   frame: number;
   /**
    * Adds the supplied input to this RenderGraph.
-   * @param {RenderGraphPass | RenderPassCallback} pass - Selection for pass accepted by this operation.
+   * @param {RenderGraphPass | RenderPassCallback} pass - Selected input accepted by this operation.
    * @returns {string} Returns the textual result produced by the operation.
    */
   addPass(pass: RenderGraphPass | RenderPassCallback): string;
   /**
    * Adds the supplied input to this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Text identifying reference for this operation.
-   * @param {RenderGraphPass | RenderPassCallback} pass - Selection for pass accepted by this operation.
+   * @param {string | RenderGraphPass} reference - Text input accepted by this operation.
+   * @param {RenderGraphPass | RenderPassCallback} pass - Selected input accepted by this operation.
    * @returns {string} Returns the textual result produced by the operation.
    */
   insertPassBefore(reference: string | RenderGraphPass, pass: RenderGraphPass | RenderPassCallback): string;
   /**
    * Removes the identified item from this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Text identifying reference for this operation.
+   * @param {string | RenderGraphPass} reference - Text input accepted by this operation.
    * @returns {RenderGraphPass} Returns the RenderGraphPass value produced by the member.
    */
   removePass(reference: string | RenderGraphPass): RenderGraphPass;
   /**
    * Sets the pass enabled represented by this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Text identifying reference for this operation.
+   * @param {string | RenderGraphPass} reference - Text input accepted by this operation.
    * @param {boolean} enabled - Whether the feature is active.
    * @returns {this} Returns this instance for method chaining.
    */
   setPassEnabled(reference: string | RenderGraphPass, enabled: boolean): this;
   /**
    * Sets the shading rate represented by this RenderGraph.
-   * @param {string | RenderGraphPass} reference - Text identifying reference for this operation.
+   * @param {string | RenderGraphPass} reference - Text input accepted by this operation.
    * @param {{ image: TextureResource; baseRate?: string; combiner?: string | number }} options - Options controlling this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setShadingRate(reference: string | RenderGraphPass, options: { image: TextureResource; baseRate?: string; combiner?: string | number }): this;
   /**
-   * Releases or resets resources controlled by RenderGraph.
-   * @param {string | RenderGraphPass} reference - Text identifying reference for this operation.
+   * Releases or resets resources owned by this type.
+   * @param {string | RenderGraphPass} reference - Text input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   clearShadingRate(reference: string | RenderGraphPass): this;
   /**
    * Sets the pass dependencies represented by this RenderGraph.
-   * @param {RenderGraphPassReference} reference - Structured reference value retained by this operation.
+   * @param {RenderGraphPassReference} reference - Input accepted by this operation.
    * @param {readonly RenderGraphPassReference[]} dependencies - Operations that must complete before this one. supplied to this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setPassDependencies(reference: RenderGraphPassReference, dependencies: readonly RenderGraphPassReference[]): this;
   /**
-   * Releases or resets resources controlled by RenderGraph.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   clearPasses(): this;
   /**
    * Records the record command through RenderGraph.
    * @param {T} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {T} Returns the T value produced by the member.
    */
   record<T extends BinaryCommandEncoder | CommandEncoderLike>(encoder: T, context?: PassRecordContext): T;
   /**
-   * Invokes the inspect operation on RenderGraph.
+   * Performs the operation declared by this signature.
    * @returns {RenderGraphInspection} Returns the RenderGraphInspection value produced by the member.
    */
   inspect(): RenderGraphInspection;
@@ -4665,7 +4665,7 @@ export class RenderGraph {
 
 export class GpuResourceCache {
   /**
-   * Creates a GpuResourceCache; supplied values configure device.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    */
   constructor(device: NativeGpuDevice);
@@ -4675,51 +4675,51 @@ export class GpuResourceCache {
 
   device: NativeGpuDevice;
   /**
-   * Numeric info parameter retained by GpuResourceCache.
+   * Numeric value stored by the owning declaration.
    */
 
   info: { geometries: number; textures: number; buffers: number; pipelines: number };
   /**
    * Returns the geometry represented by this GpuResourceCache.
-   * @param {BufferGeometry | Mesh} owner - Selection for owner accepted by this operation.
+   * @param {BufferGeometry | Mesh} owner - Selected input accepted by this operation.
    * @returns {GeometryCacheRecord} Returns the GeometryCacheRecord value produced by the member.
    */
   getGeometry(owner: BufferGeometry | Mesh): GeometryCacheRecord;
   /**
-   * Invokes the ensure texture operation on GpuResourceCache.
-   * @param {Texture} texture - Structured texture value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Texture} texture - Input accepted by this operation.
    * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   ensureTexture(texture: Texture): TextureResource;
   /**
    * Returns the descriptor index represented by this GpuResourceCache.
    * @param {BufferResource | TextureResource} resource - Native GPU resource.
-   * @param {'srv' | 'uav'} [view] - Selection for view accepted by this operation.
+   * @param {'srv' | 'uav'} [view] - Selected input accepted by this operation.
    * @returns {number} Returns the numeric result in the unit documented by the member.
    */
   getDescriptorIndex(resource: BufferResource | TextureResource, view?: 'srv' | 'uav'): number;
   /**
    * Returns the pipeline represented by this GpuResourceCache.
-   * @param {string} key - Text identifying key for this operation.
+   * @param {string} key - Text input accepted by this operation.
    * @returns {PipelineResource | null} Returns the PipelineResource value, or null when unavailable.
    */
   getPipeline(key: string): PipelineResource | null;
   /**
    * Sets the pipeline represented by this GpuResourceCache.
-   * @param {string} key - Text identifying key for this operation.
+   * @param {string} key - Text input accepted by this operation.
    * @param {PipelineResource} pipeline - Native pipeline GPU resource used by this operation.
    * @returns {PipelineResource} Returns the PipelineResource value produced by the member.
    */
   setPipeline(key: string, pipeline: PipelineResource): PipelineResource;
   /**
    * Releases native resources held by this GpuResourceCache.
-   * @param {BufferGeometry | Mesh} owner - Selection for owner accepted by this operation.
+   * @param {BufferGeometry | Mesh} owner - Selected input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   releaseGeometry(owner: BufferGeometry | Mesh): void;
   /**
    * Releases native resources held by this GpuResourceCache.
-   * @param {Texture} texture - Structured texture value retained by this operation.
+   * @param {Texture} texture - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   releaseTexture(texture: Texture): void;
@@ -4735,7 +4735,7 @@ export class GpuResourceCache {
 
 export class BuiltinPipelines {
 /**
- * Creates a BuiltinPipelines; supplied values configure device, cache.
+ * Initializes a new instance with the supplied configuration.
  * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
  * @param {GpuResourceCache} cache - Native cache GPU resource used by this operation.
  */
@@ -4751,9 +4751,9 @@ constructor(device: NativeGpuDevice, cache: GpuResourceCache);
  */
   ready(): CompiledBuiltinPipelines | null;
 /**
- * Invokes the pack operation on BuiltinPipelines.
- * @param {UniformMap} values - Structured values value retained by this operation.
- * @param {ShaderReflection} [reflection] - Structured reflection value retained by this operation.
+ * Performs the operation declared by this signature.
+ * @param {UniformMap} values - Input accepted by this operation.
+ * @param {ShaderReflection} [reflection] - Input accepted by this operation.
  * @returns {Uint8Array} Returns the Uint8Array value produced by the member.
  */
   pack(values: UniformMap, reflection?: ShaderReflection): Uint8Array;
@@ -4768,7 +4768,7 @@ dispose(): void }
 
 export interface NativeRendererOptions {
   /**
-   * Controls whether NativeRendererOptions uses vas.
+   * Boolean option for the owning declaration.
    */
 
   canvas?: HTMLCanvasElement | OffscreenCanvas | null;
@@ -4788,22 +4788,22 @@ export interface NativeRendererOptions {
 
   height?: number;
   /**
-   * Numeric pixel ratio parameter retained by NativeRendererOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   pixelRatio?: number;
   /**
-   * Numeric clear color parameter retained by NativeRendererOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   clearColor?: number | string | Color;
   /**
-   * Numeric clear alpha parameter retained by NativeRendererOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   clearAlpha?: number;
   /**
-   * Selection for composite mode accepted by NativeRendererOptions.
+   * Selected value carried by the owning declaration.
    */
 
   compositeMode?: 'replace' | 'alpha' | 'additive' | 'multiply';
@@ -4814,7 +4814,7 @@ export interface NativeRendererOptions {
 
 export class NativeRenderer {
   /**
-   * Creates a NativeRenderer; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeRendererOptions} [options] - Options controlling this operation.
    */
   constructor(options?: NativeRendererOptions);
@@ -4824,47 +4824,47 @@ export class NativeRenderer {
 
   readonly device: NativeGpuDevice;
   /**
-   * Selection for backend accepted by NativeRenderer.
+   * Selected value carried by the owning declaration.
    */
 
   readonly backend: 'd3d12' | 'vulkan' | 'metal' | 'unsupported';
   /**
-   * Controls whether NativeRenderer uses native.
+   * Boolean option for the owning declaration.
    */
 
   readonly isNative: boolean;
   /**
-   * Selection for dom element accepted by NativeRenderer.
+   * Selected value carried by the owning declaration.
    */
 
   readonly domElement: HTMLCanvasElement | OffscreenCanvas | null;
   /**
-   * Structured render graph value retained by NativeRenderer.
+   * Value stored by the owning declaration.
    */
 
   readonly renderGraph: RenderGraph;
   /**
-   * Structured acceleration structures value retained by NativeRenderer.
+   * Value stored by the owning declaration.
    */
 
   readonly accelerationStructures: AccelerationStructureManager;
   /**
-   * Selection for g buffer pipeline accepted by NativeRenderer.
+   * Selected value carried by the owning declaration.
    */
 
   readonly gBufferPipeline: NativeGBufferPipeline | null;
   /**
-   * Selection for g buffer accepted by NativeRenderer.
+   * Selected value carried by the owning declaration.
    */
 
   gBuffer: GBufferTargets | null;
   /**
-   * Whether g buffer enabled is enabled for NativeRenderer.
+   * Boolean option for the owning declaration.
    */
 
   gBufferEnabled: boolean;
   /**
-   * Numeric info parameter retained by NativeRenderer.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly info: { render: { frame: number; calls: number; triangles: number }; memory: { geometries: number; textures: number; buffers: number } };
@@ -4879,18 +4879,18 @@ export class NativeRenderer {
 
   height: number;
   /**
-   * Numeric pixel ratio parameter retained by NativeRenderer.
+   * Numeric value stored by the owning declaration.
    */
 
   pixelRatio: number;
   /**
-   * Numeric render scale parameter retained by NativeRenderer.
+   * Numeric value stored by the owning declaration.
    */
 
   renderScale: number;
   /**
    * Returns the y for NativeRenderer.
-   * @param {Scene} [scene] - Structured scene value retained by this operation.
+   * @param {Scene} [scene] - Input accepted by this operation.
    * @returns {Promise<boolean>} Resolves with the boolean result.
    */
   ready(scene?: Scene): Promise<boolean>;
@@ -4904,7 +4904,7 @@ export class NativeRenderer {
   setSize(width: number, height: number, updateStyle?: boolean): this;
   /**
    * Sets the pixel ratio represented by this NativeRenderer.
-   * @param {number} pixelRatio - Numeric pixel ratio parameter retained by this operation.
+   * @param {number} pixelRatio - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setPixelRatio(pixelRatio: number): this;
@@ -4921,7 +4921,7 @@ export class NativeRenderer {
    */
   setShadingRate(options: { image: TextureResource; baseRate?: string; combiner?: string | number }): this;
   /**
-   * Releases or resets resources controlled by NativeRenderer.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   clearShadingRate(): this;
@@ -4946,14 +4946,14 @@ export class NativeRenderer {
   /**
    * Sets the clear color represented by this NativeRenderer.
    * @param {number | string | Color} color - Color value used for rendering. supplied to this operation.
-   * @param {number} [alpha] - Numeric alpha parameter retained by this operation.
+   * @param {number} [alpha] - Numeric input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setClearColor(color: number | string | Color, alpha?: number): this;
   /**
-   * Invokes the render operation on NativeRenderer.
-   * @param {Scene} scene - Structured scene value retained by this operation.
-   * @param {Camera} camera - Structured camera value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Scene} scene - Input accepted by this operation.
+   * @param {Camera} camera - Input accepted by this operation.
    * @param {number} [deltaSeconds] - Elapsed time in seconds.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
@@ -4964,7 +4964,7 @@ export class NativeRenderer {
    */
   getRecordTarget(): TextureResource | null;
   /**
-   * Invokes the inspect render graph operation on NativeRenderer.
+   * Performs the operation declared by this signature.
    * @returns {RenderGraphDiagnosticSnapshot} Returns the RenderGraphDiagnosticSnapshot value produced by the member.
    */
   inspectRenderGraph(): RenderGraphDiagnosticSnapshot;
@@ -4976,20 +4976,20 @@ export class NativeRenderer {
    */
   setJitter(x?: number, y?: number): this;
   /**
-   * Releases or resets resources controlled by NativeRenderer.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   clearJitter(): this;
   /**
    * Updates the ray tracing scene state of this NativeRenderer.
-   * @param {Scene} scene - Structured scene value retained by this operation.
+   * @param {Scene} scene - Input accepted by this operation.
    * @param {{ encoder?: BinaryCommandEncoder }} [options] - Options controlling this operation.
    * @returns {AccelerationSceneRecord | null} Returns the AccelerationSceneRecord value, or null when unavailable.
    */
   updateRayTracingScene(scene: Scene, options?: { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   /**
    * Sets the animation loop represented by this NativeRenderer.
-   * @param {((time: number, frame: null) => void) | null} callback - Numeric callback parameter retained by this operation.
+   * @param {((time: number, frame: null) => void) | null} callback - Numeric input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   setAnimationLoop(callback: ((time: number, frame: null) => void) | null): void;
@@ -5016,38 +5016,38 @@ export interface MeshletAssetOptions {
 
   maxTriangles?: number;
   /**
-   * Whether allow update is enabled for MeshletAssetOptions.
+   * Boolean option for the owning declaration.
    */
 
   allowUpdate?: boolean;
 }
 /**
- * Describes packed meshlet buffers data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface PackedMeshletBuffers {
   /**
-   * Structured vertex data value retained by PackedMeshletBuffers.
+   * Value stored by the owning declaration.
    */
 
   vertexData?: Float32Array;
   /**
-   * Structured vertex indices value retained by PackedMeshletBuffers.
+   * Value stored by the owning declaration.
    */
 
   vertexIndices?: Uint32Array;
   /**
-   * Structured triangles value retained by PackedMeshletBuffers.
+   * Value stored by the owning declaration.
    */
 
   triangles?: Uint32Array;
   /**
-   * Structured triangle indices value retained by PackedMeshletBuffers.
+   * Value stored by the owning declaration.
    */
 
   triangleIndices?: Uint32Array;
   /**
-   * Structured meshlets value retained by PackedMeshletBuffers.
+   * Value stored by the owning declaration.
    */
 
   meshlets?: Uint8Array;
@@ -5082,7 +5082,7 @@ export class MeshletAsset {
    */
   private constructor();
   /**
-   * Controls whether MeshletAsset uses meshlet asset.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMeshletAsset: true;
@@ -5102,27 +5102,27 @@ export class MeshletAsset {
 
   meshletCount: number;
   /**
-   * Selection for vertex data accepted by MeshletAsset.
+   * Selected value carried by the owning declaration.
    */
 
   vertexData: Float32Array | null;
   /**
-   * Selection for vertex indices accepted by MeshletAsset.
+   * Selected value carried by the owning declaration.
    */
 
   vertexIndices: Uint32Array | null;
   /**
-   * Selection for triangles accepted by MeshletAsset.
+   * Selected value carried by the owning declaration.
    */
 
   triangles: Uint32Array | null;
   /**
-   * Selection for triangle indices accepted by MeshletAsset.
+   * Selected value carried by the owning declaration.
    */
 
   triangleIndices: Uint32Array | null;
   /**
-   * Selection for meshlets accepted by MeshletAsset.
+   * Selected value carried by the owning declaration.
    */
 
   meshlets: Uint8Array | null;
@@ -5132,25 +5132,25 @@ export class MeshletAsset {
 
   gpuBuffers: Partial<Record<'vertexData' | 'vertexIndices' | 'triangles' | 'triangleIndices' | 'meshlets', BufferResource>>;
   /**
-   * Numeric srv indices parameter retained by MeshletAsset.
+   * Numeric value stored by the owning declaration.
    */
 
   srvIndices: Partial<Record<'vertexData' | 'vertexIndices' | 'triangles' | 'triangleIndices' | 'meshlets', number>>;
   /**
-   * Invokes the from geometry operation on MeshletAsset.
-   * @param {BufferGeometry} geometry - Structured geometry value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {BufferGeometry} geometry - Input accepted by this operation.
    * @param {MeshletAssetOptions} [options] - Options controlling this operation.
    * @returns {MeshletAsset} Returns the MeshletAsset value produced by the member.
    */
   static fromGeometry(geometry: BufferGeometry, options?: MeshletAssetOptions): MeshletAsset;
   /**
-   * Invokes the from packed operation on MeshletAsset.
-   * @param {PackedMeshletBuffers} packed - Structured packed value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {PackedMeshletBuffers} packed - Input accepted by this operation.
    * @returns {MeshletAsset} Returns the MeshletAsset value produced by the member.
    */
   static fromPacked(packed: PackedMeshletBuffers): MeshletAsset;
   /**
-   * Invokes the upload operation on MeshletAsset.
+   * Performs the operation declared by this signature.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -5167,8 +5167,8 @@ export class MeshletAsset {
 
 export class MeshletMesh extends Object3D {
   /**
-   * Creates a MeshletMesh; supplied values configure asset, material, options.
-   * @param {MeshletAsset} asset - Structured asset value retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {MeshletAsset} asset - Input accepted by this operation.
    * @param {MeshBasicMaterial | MeshStandardMaterial | HLSLMaterial} [material] - Material assigned to the renderable object. supplied to this operation.
    * @param {{ frustumCulled?: boolean; coneCulling?: boolean; statistics?: boolean; indirectArgsBuffer?: BufferResource | null; indirectCountBuffer?: BufferResource | null; indirectMaxCommandCount?: number; }} [options] - Options controlling this operation.
    */
@@ -5178,12 +5178,12 @@ export class MeshletMesh extends Object3D {
     indirectMaxCommandCount?: number;
   });
   /**
-   * Controls whether MeshletMesh uses meshlet mesh.
+   * Boolean option for the owning declaration.
    */
 
   readonly isMeshletMesh: true;
   /**
-   * Structured asset value retained by MeshletMesh.
+   * Value stored by the owning declaration.
    */
 
   asset: MeshletAsset;
@@ -5193,12 +5193,12 @@ export class MeshletMesh extends Object3D {
 
   material: MeshBasicMaterial | MeshStandardMaterial | HLSLMaterial;
   /**
-   * Whether frustum culled is enabled for MeshletMesh.
+   * Boolean option for the owning declaration.
    */
 
   frustumCulled: boolean;
   /**
-   * Whether cone culling is enabled for MeshletMesh.
+   * Boolean option for the owning declaration.
    */
 
   coneCulling: boolean;
@@ -5221,17 +5221,17 @@ export class MeshletMesh extends Object3D {
    */
   readStatisticsAsync(device?: NativeGpuDevice): Promise<{ surviving: number; total: number }>;
   /**
-   * Releases or resets resources controlled by MeshletMesh.
+   * Releases or resets resources owned by this type.
    * @param {NativeGpuDevice} [device] - Native Casimir GPU device that owns and executes the resource.
    * @returns {this} Returns this instance for method chaining.
    */
   resetStatistics(device?: NativeGpuDevice): this;
   /**
-   * Invokes the cast ray operation on MeshletMesh.
-   * @param {Vector3} origin - Structured origin value retained by this operation.
-   * @param {Vector3} direction - Structured direction value retained by this operation.
-   * @param {number} [near] - Numeric near parameter retained by this operation.
-   * @param {number} [far] - Numeric far parameter retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Vector3} origin - Input accepted by this operation.
+   * @param {Vector3} direction - Input accepted by this operation.
+   * @param {number} [near] - Numeric input accepted by this operation.
+   * @param {number} [far] - Numeric input accepted by this operation.
    * @returns {{ distance: number; point: Vector3; faceIndex: number; barycentrics: number[]; } | null} Returns the { distance: number; point: Vector3; faceIndex: number; barycentrics: number[]; } value, or null when unavailable.
    */
   castRay(origin: Vector3, direction: Vector3, near?: number, far?: number): {
@@ -5244,12 +5244,12 @@ export class MeshletMesh extends Object3D {
   dispose(): void;
 }
 /**
- * Reports acceleration scene record values returned by the operation.
+ * Result returned by this operation.
  */
 
 export interface AccelerationSceneRecord {
   /**
-   * Selection for TLAS accepted by AccelerationSceneRecord.
+   * Selected value carried by the owning declaration.
    */
 
   tlas: TlasResource | null;
@@ -5259,7 +5259,7 @@ export interface AccelerationSceneRecord {
 
   srvIndex: number;
   /**
-   * Numeric mapping parameter retained by AccelerationSceneRecord.
+   * Numeric value stored by the owning declaration.
    */
 
   mapping: Map<number, { object: Mesh | MeshletMesh; instanceIndex: number; blas: BufferResource }>;
@@ -5270,13 +5270,13 @@ export interface AccelerationSceneRecord {
 
 export class AccelerationStructureManager {
   /**
-   * Creates an AccelerationStructureManager; supplied values configure device, cache.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {GpuResourceCache} cache - Native cache GPU resource used by this operation.
    */
   constructor(device: NativeGpuDevice, cache: GpuResourceCache);
   /**
-   * Numeric stats parameter retained by AccelerationStructureManager.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly stats: {
@@ -5284,22 +5284,22 @@ export class AccelerationStructureManager {
     blasResources: number; tlasResources: number;
   };
   /**
-   * Invokes the ensure operation on AccelerationStructureManager.
-   * @param {Scene} scene - Structured scene value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {Scene} scene - Input accepted by this operation.
    * @param {BinaryCommandEncoder | { encoder?: BinaryCommandEncoder }} [options] - Options controlling this operation.
    * @returns {AccelerationSceneRecord | null} Returns the AccelerationSceneRecord value, or null when unavailable.
    */
   ensure(scene: Scene, options?: BinaryCommandEncoder | { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
   /**
    * Returns the instance for AccelerationStructureManager.
-   * @param {Scene} scene - Structured scene value retained by this operation.
-   * @param {number} instanceId - Numeric instance ID parameter retained by this operation.
+   * @param {Scene} scene - Input accepted by this operation.
+   * @param {number} instanceId - Numeric input accepted by this operation.
    * @returns {{ object: Mesh | MeshletMesh; instanceIndex: number } | null} Returns the { object: Mesh | MeshletMesh; instanceIndex: number } value, or null when unavailable.
    */
   resolveInstance(scene: Scene, instanceId: number): { object: Mesh | MeshletMesh; instanceIndex: number } | null;
   /**
    * Returns the current value from AccelerationStructureManager.
-   * @param {Scene} scene - Structured scene value retained by this operation.
+   * @param {Scene} scene - Input accepted by this operation.
    * @returns {AccelerationSceneRecord | null} Returns the AccelerationSceneRecord value, or null when unavailable.
    */
   get(scene: Scene): AccelerationSceneRecord | null;
@@ -5330,7 +5330,7 @@ export interface RayTracingPassOptions {
 
   mode?: 'rtpso' | 'rayquery';
   /**
-   * Whether async compute is enabled for RayTracingPassOptions.
+   * Boolean option for the owning declaration.
    */
 
   asyncCompute?: boolean;
@@ -5345,27 +5345,27 @@ export interface RayTracingPassOptions {
 
   height?: number;
   /**
-   * Text identifying HLSL source for RayTracingPassOptions.
+   * Text associated with the owning declaration.
    */
 
   hlslSource?: string;
   /**
-   * Text identifying ray gen entry for RayTracingPassOptions.
+   * Text associated with the owning declaration.
    */
 
   rayGenEntry?: string;
   /**
-   * Text identifying miss entry for RayTracingPassOptions.
+   * Text associated with the owning declaration.
    */
 
   missEntry?: string;
   /**
-   * Text identifying closest hit entry for RayTracingPassOptions.
+   * Text associated with the owning declaration.
    */
 
   closestHitEntry?: string;
   /**
-   * Text identifying entry point for RayTracingPassOptions.
+   * Text associated with the owning declaration.
    */
 
   entryPoint?: string;
@@ -5375,7 +5375,7 @@ export interface RayTracingPassOptions {
 
   output?: Texture | StorageBuffer | TextureResource | BufferResource | null;
   /**
-   * Numeric constants parameter retained by RayTracingPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   constants?: number[] | null;
@@ -5386,12 +5386,12 @@ export interface RayTracingPassOptions {
 
 export class RayTracingPass {
   /**
-   * Creates a RayTracingPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {RayTracingPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: RayTracingPassOptions);
   /**
-   * Controls whether RayTracingPass uses ray tracing pass.
+   * Boolean option for the owning declaration.
    */
 
   readonly isRayTracingPass: true;
@@ -5411,7 +5411,7 @@ export class RayTracingPass {
 
   readonly mode: 'rtpso' | 'rayquery';
   /**
-   * Whether async compute is enabled for RayTracingPass.
+   * Boolean option for the owning declaration.
    */
 
   readonly asyncCompute: boolean;
@@ -5440,7 +5440,7 @@ export class RayTracingPass {
   /**
    * Records the record command through RayTracingPass.
    * @param {BinaryCommandEncoder | CommandEncoderLike} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder | CommandEncoderLike, context?: PassRecordContext): this;
@@ -5456,8 +5456,8 @@ export class RayTracingPass {
 
 export class RayTracingBlitPass {
   /**
-   * Creates a RayTracingBlitPass; supplied values configure tracingPass, frameTarget, options.
-   * @param {RayTracingPass} tracingPass - Structured tracing pass value retained by this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {RayTracingPass} tracingPass - Input accepted by this operation.
    * @param {TextureResource} frameTarget - Native frame target GPU resource used by this operation.
    * @param {{ id?: string; name?: string; targetWidth?: number; targetHeight?: number; margin?: number; }} [options] - Options controlling this operation.
    */
@@ -5465,7 +5465,7 @@ export class RayTracingBlitPass {
     id?: string; name?: string; targetWidth?: number; targetHeight?: number; margin?: number;
   });
   /**
-   * Controls whether RayTracingBlitPass uses ray tracing blit pass.
+   * Boolean option for the owning declaration.
    */
 
   readonly isRayTracingBlitPass: true;
@@ -5490,7 +5490,7 @@ export class RayTracingBlitPass {
 
   readonly height: number;
   /**
-   * Numeric margin parameter retained by RayTracingBlitPass.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly margin: number;
@@ -5503,7 +5503,7 @@ export class RayTracingBlitPass {
   /**
    * Records the record command through RayTracingBlitPass.
    * @param {BinaryCommandEncoder | CommandEncoderLike} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder | CommandEncoderLike, context?: PassRecordContext): this;
@@ -5514,27 +5514,27 @@ export class RayTracingBlitPass {
   dispose(): void;
 }
 /**
- * Describes GPU ray hit data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface GpuRayHit {
   /**
-   * Numeric distance parameter retained by GpuRayHit.
+   * Numeric value stored by the owning declaration.
    */
 
   distance: number;
   /**
-   * Structured point value retained by GpuRayHit.
+   * Value stored by the owning declaration.
    */
 
   point: Vector3;
   /**
-   * Selection for object accepted by GpuRayHit.
+   * Selected value carried by the owning declaration.
    */
 
   object: Mesh | MeshletMesh;
   /**
-   * Numeric instance ID parameter retained by GpuRayHit.
+   * Numeric value stored by the owning declaration.
    */
 
   instanceId: number;
@@ -5544,7 +5544,7 @@ export interface GpuRayHit {
 
   faceIndex: number;
   /**
-   * Numeric barycentrics parameter retained by GpuRayHit.
+   * Numeric value stored by the owning declaration.
    */
 
   barycentrics: number[];
@@ -5564,32 +5564,32 @@ export class GpuRaycaster {
    */
   constructor();
   /**
-   * Controls whether GpuRaycaster uses gpu raycaster.
+   * Boolean option for the owning declaration.
    */
 
   readonly isGpuRaycaster: true;
   /**
-   * Structured origin value retained by GpuRaycaster.
+   * Value stored by the owning declaration.
    */
 
   origin: Vector3;
   /**
-   * Structured direction value retained by GpuRaycaster.
+   * Value stored by the owning declaration.
    */
 
   direction: Vector3;
   /**
-   * Numeric near parameter retained by GpuRaycaster.
+   * Numeric value stored by the owning declaration.
    */
 
   near: number;
   /**
-   * Numeric far parameter retained by GpuRaycaster.
+   * Numeric value stored by the owning declaration.
    */
 
   far: number;
   /**
-   * Numeric layers parameter retained by GpuRaycaster.
+   * Numeric value stored by the owning declaration.
    */
 
   layers: { mask: number };
@@ -5599,7 +5599,7 @@ export class GpuRaycaster {
 
   mask: number;
   /**
-   * Numeric last GPU hits parameter retained by GpuRaycaster.
+   * Numeric value stored by the owning declaration.
    */
 
   lastGpuHits: Array<{
@@ -5608,29 +5608,29 @@ export class GpuRaycaster {
   }>;
   /**
    * Sets the value represented by GpuRaycaster.
-   * @param {Vector3} origin - Structured origin value retained by this operation.
-   * @param {Vector3} direction - Structured direction value retained by this operation.
+   * @param {Vector3} origin - Input accepted by this operation.
+   * @param {Vector3} direction - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   set(origin: Vector3, direction: Vector3): this;
   /**
    * Sets the from camera represented by this GpuRaycaster.
    * @param {{ x: number; y: number }} ndc - Normalized device coordinates in x and y order.
-   * @param {Camera} camera - Structured camera value retained by this operation.
+   * @param {Camera} camera - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   setFromCamera(ndc: { x: number; y: number }, camera: Camera): this;
   /**
    * Computes intersect scene async results for GpuRaycaster.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @param {Scene} scene - Structured scene value retained by this operation.
+   * @param {Scene} scene - Input accepted by this operation.
    * @returns {Promise<GpuRayHit | null>} Resolves with the GpuRayHit | null result.
    */
   intersectSceneAsync(renderer: NativeRenderer, scene: Scene): Promise<GpuRayHit | null>;
   /**
    * Computes intersect rays async results for GpuRaycaster.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
-   * @param {Scene} scene - Structured scene value retained by this operation.
+   * @param {Scene} scene - Input accepted by this operation.
    * @param {{ origin: Vector3; direction: Vector3; near?: number; far?: number; }[]} rays - Ray descriptions with world-space origins, directions, and optional distance limits.
    * @returns {Promise<GpuRayHit[]>} Resolves with the GpuRayHit[] result.
    */

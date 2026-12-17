@@ -26,12 +26,12 @@ export class MotionBlurPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by MotionBlurPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Numeric velocity scale parameter retained by MotionBlurPass.
+   * Numeric value stored by the owning declaration.
    */
 
   velocityScale: number;
@@ -46,13 +46,13 @@ export class MotionBlurPass {
 
   maxVelocity: number;
   /**
-   * Creates a MotionBlurPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {{ id?: string; name?: string; enabled?: boolean; velocityScale?: number; sampleCount?: number; maxVelocity?: number }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean;
     velocityScale?: number; sampleCount?: number; maxVelocity?: number });
   /**
-   * Invokes the attach operation on MotionBlurPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -67,7 +67,7 @@ export class MotionBlurPass {
   /**
    * Records the record command through MotionBlurPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

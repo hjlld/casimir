@@ -21,12 +21,12 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * Text identifying HLSL source for HLSLPostPassOptions.
+   * Text associated with the owning declaration.
    */
 
   hlslSource?: string;
   /**
-   * Text identifying fragment for HLSLPostPassOptions.
+   * Text associated with the owning declaration.
    */
 
   fragment?: string;
@@ -66,7 +66,7 @@ export class HLSLPostPass {
 
   readonly uniforms: Record<string, number | boolean | number[] | Float32Array>;
   /**
-   * Creates a HLSLPostPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {HLSLPostPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: HLSLPostPassOptions);
@@ -78,7 +78,7 @@ export class HLSLPostPass {
    */
   setUniform(name: string, value: number | boolean | number[] | Float32Array): this;
   /**
-   * Invokes the attach operation on HLSLPostPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -93,7 +93,7 @@ export class HLSLPostPass {
   /**
    * Records the record command through HLSLPostPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

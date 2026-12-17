@@ -10,17 +10,17 @@ import type { GLSLChunkOptions } from './ShaderChunkExpander.js';
 
 export interface ShaderSecurityOptions {
   /**
-   * Structured validate syntax and types value retained by ShaderSecurityOptions.
+   * Value stored by the owning declaration.
    */
 
   readonly validateSyntaxAndTypes: true;
   /**
-   * Structured enforce robust bounds clamping value retained by ShaderSecurityOptions.
+   * Value stored by the owning declaration.
    */
 
   readonly enforceRobustBoundsClamping: true;
   /**
-   * Structured reject unsafe extensions value retained by ShaderSecurityOptions.
+   * Value stored by the owning declaration.
    */
 
   readonly rejectUnsafeExtensions: true;
@@ -42,14 +42,14 @@ export interface ShaderSecurityOptions {
 
 export interface NormalizedShaderSecurityOptions extends ShaderSecurityOptions {
   /**
-   * Text identifying errors for NormalizedShaderSecurityOptions.
+   * Text associated with the owning declaration.
    */
 
   readonly errors: readonly string[];
 }
 
 /**
- * Constant value exported as SHADER_TRANSPILER_SECURITY.
+ * Exported package constant.
  */
 
 export const SHADER_TRANSPILER_SECURITY: ShaderSecurityOptions;
@@ -74,7 +74,7 @@ export type GLSLSourceLanguage = 'glsl' | 'glsl-es-300' | 'wgsl';
 export type GLSLShaderStage = 'vertex' | 'fragment' | 'compute';
 
 /**
- * Describes transpile shader request data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface TranspileShaderRequest extends GLSLChunkOptions {
@@ -84,44 +84,44 @@ export interface TranspileShaderRequest extends GLSLChunkOptions {
 
   source: string;
   /**
-   * Structured source lang value retained by TranspileShaderRequest.
+   * Value stored by the owning declaration.
    */
 
   sourceLang?: GLSLSourceLanguage;
   /**
-   * Structured stage value retained by TranspileShaderRequest.
+   * Value stored by the owning declaration.
    */
 
   stage: GLSLShaderStage;
   /**
-   * Text identifying entry point for TranspileShaderRequest.
+   * Text associated with the owning declaration.
    */
 
   entryPoint?: string;
   /**
-   * Structured security value retained by TranspileShaderRequest.
+   * Value stored by the owning declaration.
    */
 
   security?: Partial<ShaderSecurityOptions>;
   /**
-   * Whether wait for compile is enabled for TranspileShaderRequest.
+   * Boolean option for the owning declaration.
    */
 
   waitForCompile?: boolean;
 }
 
 /**
- * Describes shader compat diagnostic data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface ShaderCompatDiagnostic {
   /**
-   * Whether ok is true for ShaderCompatDiagnostic.
+   * Boolean state for the owning declaration.
    */
 
   readonly ok: boolean;
   /**
-   * Selection for status accepted by ShaderCompatDiagnostic.
+   * Selected value carried by the owning declaration.
    */
 
   readonly status:
@@ -136,22 +136,22 @@ export interface ShaderCompatDiagnostic {
     | 'native-submit-rejected'
     | 'compile-failed';
   /**
-   * Text identifying message for ShaderCompatDiagnostic.
+   * Text associated with the owning declaration.
    */
 
   readonly message?: string;
   /**
-   * Text identifying backend used for ShaderCompatDiagnostic.
+   * Text associated with the owning declaration.
    */
 
   readonly backendUsed: string;
   /**
-   * Whether cache hit is enabled for ShaderCompatDiagnostic.
+   * Boolean option for the owning declaration.
    */
 
   readonly cacheHit: boolean;
   /**
-   * Text identifying source sha256 for ShaderCompatDiagnostic.
+   * Text associated with the owning declaration.
    */
 
   readonly sourceSha256?: string;
@@ -161,12 +161,12 @@ export interface ShaderCompatDiagnostic {
 
   readonly sourceBytes?: number;
   /**
-   * Numeric loop depth parameter retained by ShaderCompatDiagnostic.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly loopDepth?: number;
   /**
-   * Selection for diagnostic accepted by ShaderCompatDiagnostic.
+   * Selected value carried by the owning declaration.
    */
 
   readonly diagnostic?: ShaderDiagnostic | null;
@@ -175,12 +175,12 @@ export interface ShaderCompatDiagnostic {
 }
 
 /**
- * Reports transpile shader result values returned by the operation.
+ * Result returned by this operation.
  */
 
 export interface TranspileShaderResult {
   /**
-   * Whether ok is true for TranspileShaderResult.
+   * Boolean state for the owning declaration.
    */
 
   readonly ok: boolean;
@@ -190,12 +190,12 @@ export interface TranspileShaderResult {
 
   readonly shader: ShaderResource | null;
   /**
-   * Selection for reflection accepted by TranspileShaderResult.
+   * Selected value carried by the owning declaration.
    */
 
   readonly reflection: ShaderReflection | null;
   /**
-   * Structured diagnostics value retained by TranspileShaderResult.
+   * Value stored by the owning declaration.
    */
 
   readonly diagnostics: ShaderCompatDiagnostic;
@@ -234,7 +234,7 @@ export type CreateGLSLMaterialOptions = Omit<HLSLMaterialOptions, 'defines'> &
 
 export class GLSLCompat {
   /**
-   * Creates a GLSLCompat; supplied values configure device, options.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {GLSLCompatOptions} [options] - Options controlling this operation.
    */
@@ -250,18 +250,18 @@ export class GLSLCompat {
 
   readonly options: GLSLCompatOptions;
   /**
-   * Numeric cache size parameter retained by GLSLCompat.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly cacheSize: number;
   /**
-   * Releases or resets resources controlled by GLSLCompat.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   clearCache(): this;
   /**
-   * Invokes the transpile shader operation on GLSLCompat.
-   * @param {TranspileShaderRequest} request - Structured request value retained by this operation.
+   * Performs the operation declared by this signature.
+   * @param {TranspileShaderRequest} request - Input accepted by this operation.
    * @returns {Promise<TranspileShaderResult>} Resolves with the TranspileShaderResult result.
    */
   transpileShader(request: TranspileShaderRequest): Promise<TranspileShaderResult>;

@@ -25,7 +25,7 @@ export interface PostPassAttachOptions {
   before?: string;
 }
 /**
- * Constant value exported as POST_PRELUDE.
+ * Exported package constant.
  */
 
 export declare const POST_PRELUDE: string;
@@ -40,7 +40,7 @@ export declare function constantFloat(value: number): string;
 
 export declare class PostPassBase {
 /**
- * Creates a PostPassBase; supplied values configure options, type, source.
+ * Initializes a new instance with the supplied configuration.
  * @param {PostPassBaseOptions} [options] - Options controlling this operation.
  */
 constructor(options?: PostPassBaseOptions, type?: string, source?: string);

@@ -26,22 +26,22 @@ export class DepthOfFieldPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by DepthOfFieldPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Numeric focus distance parameter retained by DepthOfFieldPass.
+   * Numeric value stored by the owning declaration.
    */
 
   focusDistance: number;
   /**
-   * Numeric focal length parameter retained by DepthOfFieldPass.
+   * Numeric value stored by the owning declaration.
    */
 
   focalLength: number;
   /**
-   * Numeric f stop parameter retained by DepthOfFieldPass.
+   * Numeric value stored by the owning declaration.
    */
 
   fStop: number;
@@ -51,13 +51,13 @@ export class DepthOfFieldPass {
 
   maxBlur: number;
   /**
-   * Creates a DepthOfFieldPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {{ id?: string; name?: string; enabled?: boolean; focusDistance?: number; focalLength?: number; fStop?: number; maxBlur?: number }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean; focusDistance?: number;
     focalLength?: number; fStop?: number; maxBlur?: number });
   /**
-   * Invokes the attach operation on DepthOfFieldPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -72,7 +72,7 @@ export class DepthOfFieldPass {
   /**
    * Records the record command through DepthOfFieldPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

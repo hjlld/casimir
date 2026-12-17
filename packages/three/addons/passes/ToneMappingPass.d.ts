@@ -31,17 +31,17 @@ enabled?: boolean;
 
 mode?: ToneMappingMode;
   /**
-   * Numeric exposure parameter retained by ToneMappingPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   exposure?: number | { readonly isAutoExposurePass: true };
   /**
-   * Numeric saturation parameter retained by ToneMappingPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   saturation?: number;
   /**
-   * Numeric gamma parameter retained by ToneMappingPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   gamma?: number; }
@@ -76,12 +76,12 @@ export class ToneMappingPass {
 
   mode: ToneMappingMode;
   /**
-   * Numeric exposure parameter retained by ToneMappingPass.
+   * Numeric value stored by the owning declaration.
    */
 
   exposure: number | BufferResource | { readonly isAutoExposurePass: true };
   /**
-   * Creates a ToneMappingPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {ToneMappingPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: ToneMappingPassOptions);
@@ -98,7 +98,7 @@ export class ToneMappingPass {
    */
   setExposure(value: number | BufferResource | { readonly isAutoExposurePass: true }): this;
   /**
-   * Invokes the attach operation on ToneMappingPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -113,7 +113,7 @@ export class ToneMappingPass {
   /**
    * Records the record command through ToneMappingPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

@@ -16,7 +16,7 @@ export interface TransientTextureEntry {
   reuseCount: number;
 }
 /**
- * Reports transient texture pool stats values returned by the operation.
+ * Result returned by this operation.
  */
 
 export interface TransientTexturePoolStats {
@@ -41,17 +41,17 @@ export interface TransientTexturePoolStats {
 
   reuseCount: number;
   /**
-   * Numeric allocations parameter retained by TransientTexturePoolStats.
+   * Numeric value stored by the owning declaration.
    */
 
   allocations: number;
   /**
-   * Numeric acquisitions parameter retained by TransientTexturePoolStats.
+   * Numeric value stored by the owning declaration.
    */
 
   acquisitions: number;
   /**
-   * Numeric releases parameter retained by TransientTexturePoolStats.
+   * Numeric value stored by the owning declaration.
    */
 
   releases: number;
@@ -72,12 +72,12 @@ export class TransientTexturePool {
 
   readonly device: NativeGpuDevice;
   /**
-   * Text identifying textures for TransientTexturePool.
+   * Text associated with the owning declaration.
    */
 
   readonly textures: Map<string, TransientTextureEntry>;
   /**
-   * Creates a TransientTexturePool; supplied values configure device, options.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {Partial<TransientTextureDescriptor>} [options] - Options controlling this operation.
    */
@@ -98,7 +98,7 @@ export class TransientTexturePool {
   register(name: string, descriptor?: TransientTextureDescriptor): TextureResource;
   /**
    * Resolves a resource reference to the owned resource in TransientTexturePool.
-   * @param {string | TextureResource} handle - Text identifying handle for this operation.
+   * @param {string | TextureResource} handle - Text input accepted by this operation.
    * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   resolve(handle: string | TextureResource): TextureResource;
@@ -109,16 +109,16 @@ export class TransientTexturePool {
    */
   get(name: TextureResource | string): TransientTextureEntry | null;
   /**
-   * Invokes the acquire operation on TransientTexturePool.
+   * Performs the operation declared by this signature.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Text identifying handle for this operation.
+   * @param {string | TextureResource} handle - Text input accepted by this operation.
    * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   acquire(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;
   /**
    * Releases native resources held by this TransientTexturePool.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {string | TextureResource} handle - Text identifying handle for this operation.
+   * @param {string | TextureResource} handle - Text input accepted by this operation.
    * @returns {TextureResource} Returns the TextureResource value produced by the member.
    */
   release(encoder: BinaryCommandEncoder, handle: string | TextureResource): TextureResource;

@@ -35,7 +35,7 @@ export interface UpscalerPassOptions {
   enabled?: boolean;
 }
 /**
- * Constant value exported as UPSCALER_MODES.
+ * Exported package constant.
  */
 
 export declare const UPSCALER_MODES: Readonly<Record<UpscalerMode, UpscalerModeSettings>>;
@@ -55,7 +55,7 @@ export declare function adapterFeatures(device: NativeGpuDevice): AdapterUpscale
 
 export declare class UpscalerPass {
 /**
- * Creates an UpscalerPass; supplied values configure options, type.
+ * Initializes a new instance with the supplied configuration.
  * @param {UpscalerPassOptions} [options] - Options controlling this operation.
  */
 constructor(options?: UpscalerPassOptions, type?: string);

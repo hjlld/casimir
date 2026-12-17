@@ -36,22 +36,22 @@ mode?: FSR3Mode;
 
 sharpness?: number; }
 /**
- * Describes fsr3 versions data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface FSR3Versions {
 /**
- * Text identifying upscale version for FSR3Versions.
+ * Text associated with the owning declaration.
  */
 
 upscaleVersion: string;
 /**
- * Text identifying frame gen version for FSR3Versions.
+ * Text associated with the owning declaration.
  */
 
 frameGenVersion: string;
 /**
- * Whether frame gen supported is enabled for FSR3Versions.
+ * Boolean option for the owning declaration.
  */
 
 frameGenSupported: boolean; }
@@ -91,7 +91,7 @@ export class FSR3 {
 
   sharpness: number;
   /**
-   * Structured needs gbuffer value retained by FSR3.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -101,7 +101,7 @@ export class FSR3 {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates a FSR3; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {FSR3Options} [options] - Options controlling this operation.
    */
   constructor(options?: FSR3Options);
@@ -118,7 +118,7 @@ export class FSR3 {
    */
   static getSupportedVersions(device: NativeGpuDevice): FSR3Versions;
   /**
-   * Invokes the attach operation on FSR3.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -145,7 +145,7 @@ export class FSR3 {
   /**
    * Records the record command through FSR3.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

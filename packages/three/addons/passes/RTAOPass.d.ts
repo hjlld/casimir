@@ -31,7 +31,7 @@ export interface RTAOPassOptions {
 
   bias?: number;
   /**
-   * Numeric samples per pixel parameter retained by RTAOPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   samplesPerPixel?: number;
@@ -41,7 +41,7 @@ export interface RTAOPassOptions {
 
   intensity?: number;
   /**
-   * Numeric temporal blend parameter retained by RTAOPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   temporalBlend?: number;
@@ -87,7 +87,7 @@ export declare class RTAOPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by RTAOPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -102,7 +102,7 @@ export declare class RTAOPass {
 
   bias: number;
   /**
-   * Numeric samples per pixel parameter retained by RTAOPass.
+   * Numeric value stored by the owning declaration.
    */
 
   samplesPerPixel: number;
@@ -117,7 +117,7 @@ export declare class RTAOPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates a RTAOPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {RTAOPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: RTAOPassOptions);
@@ -131,7 +131,7 @@ export declare class RTAOPass {
   /**
    * Records the record command through RTAOPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

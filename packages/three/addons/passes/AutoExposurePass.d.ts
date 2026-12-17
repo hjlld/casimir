@@ -31,12 +31,12 @@ enabled?: boolean;
 
   maxExposure?: number;
   /**
-   * Numeric adaptation speed parameter retained by AutoExposurePassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   adaptationSpeed?: number;
   /**
-   * Numeric key value parameter retained by AutoExposurePassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   keyValue?: number;
@@ -76,12 +76,12 @@ export class AutoExposurePass {
 
   enabled: boolean;
   /**
-   * Controls whether AutoExposurePass uses auto exposure pass.
+   * Boolean option for the owning declaration.
    */
 
   readonly isAutoExposurePass: true;
   /**
-   * Numeric exposure parameter retained by AutoExposurePass.
+   * Numeric value stored by the owning declaration.
    */
 
   exposure: number;
@@ -101,22 +101,22 @@ export class AutoExposurePass {
 
   maxExposure: number;
   /**
-   * Numeric adaptation speed parameter retained by AutoExposurePass.
+   * Numeric value stored by the owning declaration.
    */
 
   adaptationSpeed: number;
   /**
-   * Numeric key value parameter retained by AutoExposurePass.
+   * Numeric value stored by the owning declaration.
    */
 
   keyValue: number;
   /**
-   * Creates an AutoExposurePass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {AutoExposurePassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: AutoExposurePassOptions);
   /**
-   * Releases or resets resources controlled by AutoExposurePass.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   reset(): this;
@@ -126,7 +126,7 @@ export class AutoExposurePass {
    */
   getExposureBuffer(): BufferResource | null;
   /**
-   * Invokes the attach operation on AutoExposurePass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -141,7 +141,7 @@ export class AutoExposurePass {
   /**
    * Records the record command through AutoExposurePass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

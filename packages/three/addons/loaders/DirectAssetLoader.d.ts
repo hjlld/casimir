@@ -8,7 +8,7 @@ import type {
 
 export interface DirectTransferOptions {
   /**
-   * Selection for compression accepted by DirectTransferOptions.
+   * Selected value carried by the owning declaration.
    */
 
   compression?: 'none' | 'gdeflate';
@@ -33,12 +33,12 @@ export interface DirectTransferOptions {
 
   size?: number;
   /**
-   * Numeric uncompressed size parameter retained by DirectTransferOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   uncompressedSize?: number;
   /**
-   * Numeric buffer offset parameter retained by DirectTransferOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   bufferOffset?: number;
@@ -58,7 +58,7 @@ export interface DirectTransferOptions {
 
   structureStride?: number;
   /**
-   * Whether bindless is true for DirectTransferOptions.
+   * Boolean state for the owning declaration.
    */
 
   bindless?: boolean;
@@ -74,22 +74,22 @@ export interface DirectTransferOptions {
 
 export interface DirectTextureOptions extends DirectTransferOptions {
   /**
-   * Numeric mip level parameter retained by DirectTextureOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   mipLevel?: number;
   /**
-   * Numeric array layer parameter retained by DirectTextureOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   arrayLayer?: number;
   /**
-   * Numeric origin x parameter retained by DirectTextureOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   originX?: number;
   /**
-   * Numeric origin y parameter retained by DirectTextureOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   originY?: number;
@@ -115,13 +115,13 @@ export interface DirectTextureOptions extends DirectTransferOptions {
 
 export class DirectAssetLoader {
   /**
-   * Creates a DirectAssetLoader; supplied values configure device, options.
+   * Initializes a new instance with the supplied configuration.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
    * @param {DirectTransferOptions} [options] - Options controlling this operation.
    */
   constructor(device: NativeGpuDevice, options?: DirectTransferOptions);
   /**
-   * Controls whether DirectAssetLoader uses direct asset loader.
+   * Boolean option for the owning declaration.
    */
 
   readonly isDirectAssetLoader: true;

@@ -21,7 +21,7 @@ export interface ReSTIRGIPassOptions {
 
   enabled?: boolean;
   /**
-   * Numeric temporal blend parameter retained by ReSTIRGIPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   temporalBlend?: number;
@@ -72,7 +72,7 @@ export declare class ReSTIRGIPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by ReSTIRGIPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -82,7 +82,7 @@ export declare class ReSTIRGIPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates a ReSTIRGIPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {ReSTIRGIPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: ReSTIRGIPassOptions);
@@ -96,7 +96,7 @@ export declare class ReSTIRGIPass {
   /**
    * Records the record command through ReSTIRGIPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

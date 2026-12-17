@@ -21,17 +21,17 @@ export interface PhysicsWorldOptions extends WorldOptions {
 
 export interface PhysicsBodyOptions {
   /**
-   * Selection for motion type accepted by PhysicsBodyOptions.
+   * Selected value carried by the owning declaration.
    */
 
   motionType?: 'static' | 'kinematic' | 'dynamic' | 0 | 1 | 2;
   /**
-   * Numeric shape type parameter retained by PhysicsBodyOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   shapeType?: 'box' | 'sphere' | 'convexHull' | 'convex' | 'staticMesh' | 'mesh' | number;
   /**
-   * Structured collision shape value retained by PhysicsBodyOptions.
+   * Value stored by the owning declaration.
    */
 
   collisionShape?: PhysicsBodyOptions['shapeType'];
@@ -46,42 +46,42 @@ export interface PhysicsBodyOptions {
 
   rotation?: readonly [number, number, number, number] | Float32Array;
   /**
-   * Numeric mass parameter retained by PhysicsBodyOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   mass?: number;
   /**
-   * Numeric friction parameter retained by PhysicsBodyOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   friction?: number;
   /**
-   * Numeric restitution parameter retained by PhysicsBodyOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   restitution?: number;
   /**
-   * Numeric linear damping parameter retained by PhysicsBodyOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   linearDamping?: number;
   /**
-   * Numeric angular damping parameter retained by PhysicsBodyOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   angularDamping?: number;
   /**
-   * Controls whether PhysicsBodyOptions uses sensor.
+   * Boolean option for the owning declaration.
    */
 
   isSensor?: boolean;
   /**
-   * Whether sensor is enabled for PhysicsBodyOptions.
+   * Boolean option for the owning declaration.
    */
 
   sensor?: boolean;
   /**
-   * Structured geometry value retained by PhysicsBodyOptions.
+   * Value stored by the owning declaration.
    */
 
   geometry?: PhysicsGeometrySource;
@@ -93,32 +93,32 @@ export interface PhysicsBodyOptions {
 
 export interface PhysicsBodyEntry {
   /**
-   * Structured body value retained by PhysicsBodyEntry.
+   * Value stored by the owning declaration.
    */
 
   readonly body: BodyHandle;
   /**
-   * Structured shape value retained by PhysicsBodyEntry.
+   * Value stored by the owning declaration.
    */
 
   readonly shape: ShapeHandle;
   /**
-   * Structured object value retained by PhysicsBodyEntry.
+   * Value stored by the owning declaration.
    */
 
   readonly object: Object3D;
   /**
-   * Selection for motion type accepted by PhysicsBodyEntry.
+   * Selected value carried by the owning declaration.
    */
 
   readonly motionType: 0 | 1 | 2;
   /**
-   * Selection for motion name accepted by PhysicsBodyEntry.
+   * Selected value carried by the owning declaration.
    */
 
   readonly motionName: 'static' | 'kinematic' | 'dynamic';
   /**
-   * Whether sensor is enabled for PhysicsBodyEntry.
+   * Boolean option for the owning declaration.
    */
 
   readonly sensor: boolean;
@@ -135,32 +135,32 @@ export interface PhysicsConstraintOptions {
 
   type?: 'fixed' | 'hinge' | 'point' | 'distance' | 'sixDOF' | 0 | 1 | 2 | 3 | 4;
   /**
-   * Selection for body a accepted by PhysicsConstraintOptions.
+   * Selected value carried by the owning declaration.
    */
 
   bodyA?: PhysicsBodyEntry | BodyHandle | Object3D;
   /**
-   * Selection for body b accepted by PhysicsConstraintOptions.
+   * Selected value carried by the owning declaration.
    */
 
   bodyB?: PhysicsBodyEntry | BodyHandle | Object3D;
   /**
-   * Structured point a value retained by PhysicsConstraintOptions.
+   * Value stored by the owning declaration.
    */
 
   pointA?: Vec3;
   /**
-   * Structured point b value retained by PhysicsConstraintOptions.
+   * Value stored by the owning declaration.
    */
 
   pointB?: Vec3;
   /**
-   * Structured axis value retained by PhysicsConstraintOptions.
+   * Value stored by the owning declaration.
    */
 
   axis?: Vec3;
   /**
-   * Structured secondary axis value retained by PhysicsConstraintOptions.
+   * Value stored by the owning declaration.
    */
 
   secondaryAxis?: Vec3;
@@ -175,7 +175,7 @@ export interface PhysicsConstraintOptions {
 
   limitMax?: number;
   /**
-   * Numeric target velocity parameter retained by PhysicsConstraintOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   targetVelocity?: number;
@@ -185,12 +185,12 @@ export interface PhysicsConstraintOptions {
 
   maxForce?: number;
   /**
-   * Whether enable limits is enabled for PhysicsConstraintOptions.
+   * Boolean option for the owning declaration.
    */
 
   enableLimits?: boolean;
   /**
-   * Whether enable motor is enabled for PhysicsConstraintOptions.
+   * Boolean option for the owning declaration.
    */
 
   enableMotor?: boolean;
@@ -207,7 +207,7 @@ export interface PhysicsCharacterOptions {
 
   radius?: number;
   /**
-   * Numeric half height parameter retained by PhysicsCharacterOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   halfHeight?: number;
@@ -222,7 +222,7 @@ export interface PhysicsCharacterOptions {
 
   maxSlopeAngleDeg?: number;
   /**
-   * Numeric mass parameter retained by PhysicsCharacterOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   mass?: number;
@@ -232,14 +232,14 @@ export interface PhysicsCharacterOptions {
 
   maxStrength?: number;
   /**
-   * Numeric step up height parameter retained by PhysicsCharacterOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   stepUpHeight?: number;
 }
 
 /**
- * Describes physics contact event data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface PhysicsContactEvent {
@@ -249,84 +249,84 @@ export interface PhysicsContactEvent {
 
   readonly type: 1 | 2 | 3;
   /**
-   * Selection for type name accepted by PhysicsContactEvent.
+   * Selected value carried by the owning declaration.
    */
 
   readonly typeName: 'added' | 'persisted' | 'removed';
   /**
-   * Selection for body a accepted by PhysicsContactEvent.
+   * Selected value carried by the owning declaration.
    */
 
   readonly bodyA: PhysicsBodyEntry | null;
   /**
-   * Selection for body b accepted by PhysicsContactEvent.
+   * Selected value carried by the owning declaration.
    */
 
   readonly bodyB: PhysicsBodyEntry | null;
   /**
-   * Selection for object a accepted by PhysicsContactEvent.
+   * Selected value carried by the owning declaration.
    */
 
   readonly objectA: Object3D | null;
   /**
-   * Selection for object b accepted by PhysicsContactEvent.
+   * Selected value carried by the owning declaration.
    */
 
   readonly objectB: Object3D | null;
   /**
-   * Numeric point parameter retained by PhysicsContactEvent.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * Numeric normal parameter retained by PhysicsContactEvent.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly normal: readonly [number, number, number];
   /**
-   * Numeric impulse parameter retained by PhysicsContactEvent.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly impulse: number;
 }
 
 /**
- * Describes physics raycast hit data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface PhysicsRaycastHit {
   /**
-   * Structured hit value retained by PhysicsRaycastHit.
+   * Value stored by the owning declaration.
    */
 
   readonly hit: true;
   /**
-   * Selection for body accepted by PhysicsRaycastHit.
+   * Selected value carried by the owning declaration.
    */
 
   readonly body: PhysicsBodyEntry | null;
   /**
-   * Selection for object accepted by PhysicsRaycastHit.
+   * Selected value carried by the owning declaration.
    */
 
   readonly object: Object3D | null;
   /**
-   * Numeric distance parameter retained by PhysicsRaycastHit.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly distance: number;
   /**
-   * Numeric fraction parameter retained by PhysicsRaycastHit.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly fraction: number;
   /**
-   * Numeric point parameter retained by PhysicsRaycastHit.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly point: readonly [number, number, number];
   /**
-   * Numeric normal parameter retained by PhysicsRaycastHit.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly normal: readonly [number, number, number];
@@ -338,50 +338,50 @@ export interface PhysicsRaycastHit {
 
 export class PhysicsWorld {
   /**
-   * Creates a PhysicsWorld; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {PhysicsWorldOptions} [options] - Options controlling this operation.
    */
   constructor(options?: PhysicsWorldOptions);
   /**
-   * Structured world value retained by PhysicsWorld.
+   * Value stored by the owning declaration.
    */
 
   readonly world: JoltWorld;
   /**
-   * Controls whether PhysicsWorld uses native.
+   * Boolean option for the owning declaration.
    */
 
   readonly isNative: boolean;
   /**
-   * Ordered bodies values consumed by PhysicsWorld.
+   * Ordered values used by the owning declaration.
    */
 
   readonly bodies: readonly PhysicsBodyEntry[];
   /**
-   * Whether disposed is enabled for PhysicsWorld.
+   * Boolean option for the owning declaration.
    */
 
   readonly disposed: boolean;
   /**
-   * Structured last step stats value retained by PhysicsWorld.
+   * Value stored by the owning declaration.
    */
 
   readonly lastStepStats: StepStats;
   /**
-   * Ordered last contacts values consumed by PhysicsWorld.
+   * Ordered values used by the owning declaration.
    */
 
   readonly lastContacts: readonly PhysicsContactEvent[];
   /**
    * Adds the supplied input to this PhysicsWorld.
-   * @param {Object3D} object3d - Structured object3d value retained by this operation.
+   * @param {Object3D} object3d - Input accepted by this operation.
    * @param {PhysicsBodyOptions} [options] - Options controlling this operation.
    * @returns {PhysicsBodyEntry} Returns the PhysicsBodyEntry value produced by the member.
    */
   addBody(object3d: Object3D, options?: PhysicsBodyOptions): PhysicsBodyEntry;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {PhysicsBodyEntry | BodyHandle} entry - Selection for entry accepted by this operation.
+   * @param {PhysicsBodyEntry | BodyHandle} entry - Selected input accepted by this operation.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   removeBody(entry: PhysicsBodyEntry | BodyHandle): boolean;
@@ -393,37 +393,37 @@ export class PhysicsWorld {
   addConstraint(description: PhysicsConstraintOptions): ConstraintHandle;
   /**
    * Removes the identified item from this PhysicsWorld.
-   * @param {ConstraintHandle | number} handle - Numeric handle parameter retained by this operation.
+   * @param {ConstraintHandle | number} handle - Numeric input accepted by this operation.
    * @returns {boolean} Reports whether the condition or operation succeeded.
    */
   removeConstraint(handle: ConstraintHandle | number): boolean;
   /**
    * Creates a character for PhysicsWorld.
-   * @param {Object3D} object3d - Structured object3d value retained by this operation.
+   * @param {Object3D} object3d - Input accepted by this operation.
    * @param {PhysicsCharacterOptions} [description] - Description of the object or operation.
    * @returns {CharacterHandle} Returns the CharacterHandle value produced by the member.
    */
   createCharacter(object3d: Object3D, description?: PhysicsCharacterOptions): CharacterHandle;
   /**
    * Updates the character state of this PhysicsWorld.
-   * @param {CharacterHandle | number} handle - Numeric handle parameter retained by this operation.
+   * @param {CharacterHandle | number} handle - Numeric input accepted by this operation.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {Vec3} [velocity] - Structured velocity value retained by this operation.
+   * @param {Vec3} [velocity] - Input accepted by this operation.
    * @returns {CharacterState | null} Returns the CharacterState value, or null when unavailable.
    */
   updateCharacter(
     handle: CharacterHandle | number, deltaSeconds: number, velocity?: Vec3,
   ): CharacterState | null;
   /**
-   * Invokes the on contact operation on PhysicsWorld.
+   * Performs the operation declared by this signature.
    * @param {(event: PhysicsContactEvent) => void} callback - Callback that handles callback for this operation.
    * @returns {() => boolean} Returns the () => boolean value produced by the member.
    */
   onContact(callback: (event: PhysicsContactEvent) => void): () => boolean;
   /**
    * Computes raycast results for PhysicsWorld.
-   * @param {Vec3} origin - Structured origin value retained by this operation.
-   * @param {Vec3} direction - Structured direction value retained by this operation.
+   * @param {Vec3} origin - Input accepted by this operation.
+   * @param {Vec3} direction - Input accepted by this operation.
    * @param {number} [maxDistance] - max distance bound used by this operation. supplied to this operation.
    * @returns {PhysicsRaycastHit | null} Returns the PhysicsRaycastHit value, or null when unavailable.
    */
@@ -431,7 +431,7 @@ export class PhysicsWorld {
   /**
    * Updates  on PhysicsWorld.
    * @param {number} deltaSeconds - Elapsed time in seconds.
-   * @param {number} [collisionSteps] - Numeric collision steps parameter retained by this operation.
+   * @param {number} [collisionSteps] - Numeric input accepted by this operation.
    * @returns {{ syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; }} Returns the { syncedBodies: number; contacts: PhysicsContactEvent[]; droppedContacts: number; } value produced by the member.
    */
   step(deltaSeconds: number, collisionSteps?: number): {

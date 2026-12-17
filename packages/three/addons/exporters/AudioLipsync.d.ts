@@ -1,77 +1,77 @@
 /**
- * Describes viseme weights data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface VisemeWeights {
   /**
-   * Numeric jaw open parameter retained by VisemeWeights.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly jawOpen: number;
   /**
-   * Numeric viseme aa parameter retained by VisemeWeights.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly visemeAa: number;
   /**
-   * Numeric viseme ee parameter retained by VisemeWeights.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly visemeEe: number;
   /**
-   * Numeric viseme oo parameter retained by VisemeWeights.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly visemeOo: number;
   /**
-   * Numeric energy parameter retained by VisemeWeights.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly energy: number;
 }
 
 /**
- * Describes viseme envelope data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface VisemeEnvelope {
   /**
-   * Structured jaw open value retained by VisemeEnvelope.
+   * Value stored by the owning declaration.
    */
 
   readonly jawOpen: Float32Array;
   /**
-   * Structured viseme aa value retained by VisemeEnvelope.
+   * Value stored by the owning declaration.
    */
 
   readonly visemeAa: Float32Array;
   /**
-   * Structured viseme ee value retained by VisemeEnvelope.
+   * Value stored by the owning declaration.
    */
 
   readonly visemeEe: Float32Array;
   /**
-   * Structured viseme oo value retained by VisemeEnvelope.
+   * Value stored by the owning declaration.
    */
 
   readonly visemeOo: Float32Array;
   /**
-   * Structured energy value retained by VisemeEnvelope.
+   * Value stored by the owning declaration.
    */
 
   readonly energy: Float32Array;
   /**
-   * Text identifying channel names for VisemeEnvelope.
+   * Text associated with the owning declaration.
    */
 
   readonly channelNames: readonly string[];
   /**
-   * Numeric sample rate parameter retained by VisemeEnvelope.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly sampleRate: number;
   /**
-   * Selection for channels accepted by VisemeEnvelope.
+   * Selected value carried by the owning declaration.
    */
 
   readonly channels: 1 | 2;
@@ -91,7 +91,7 @@ export interface VisemeEnvelope {
 
   readonly frameCount: number;
   /**
-   * Numeric normalized gain parameter retained by VisemeEnvelope.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly normalizedGain: number;
@@ -110,7 +110,7 @@ export interface VisemeEnvelopeOptions {
 }
 
 /**
- * Constant value exported as VISEME_CHANNELS.
+ * Exported package constant.
  */
 
 export const VISEME_CHANNELS: readonly string[];

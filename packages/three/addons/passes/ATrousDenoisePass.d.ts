@@ -22,17 +22,17 @@ export interface ATrousDenoisePassOptions {
 
   enabled?: boolean;
   /**
-   * Selection for iterations accepted by ATrousDenoisePassOptions.
+   * Selected value carried by the owning declaration.
    */
 
   iterations?: 1 | 2 | 3 | 4;
   /**
-   * Numeric depth weight parameter retained by ATrousDenoisePassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   depthWeight?: number;
   /**
-   * Numeric normal power parameter retained by ATrousDenoisePassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   normalPower?: number;
@@ -42,37 +42,37 @@ export interface ATrousDenoisePassOptions {
 
   bias?: number;
   /**
-   * Whether compose is enabled for ATrousDenoisePassOptions.
+   * Boolean option for the owning declaration.
    */
 
   compose?: boolean;
   /**
-   * Structured shadow pass value retained by ATrousDenoisePassOptions.
+   * Value stored by the owning declaration.
    */
 
   shadowPass?: RTPass;
   /**
-   * Structured ao pass value retained by ATrousDenoisePassOptions.
+   * Value stored by the owning declaration.
    */
 
   aoPass?: RTPass;
   /**
-   * Structured reflection pass value retained by ATrousDenoisePassOptions.
+   * Value stored by the owning declaration.
    */
 
   reflectionPass?: RTPass;
   /**
-   * Structured restir di pass value retained by ATrousDenoisePassOptions.
+   * Value stored by the owning declaration.
    */
 
   restirDiPass?: RTPass;
   /**
-   * Structured restir gi pass value retained by ATrousDenoisePassOptions.
+   * Value stored by the owning declaration.
    */
 
   restirGiPass?: RTPass;
   /**
-   * Structured input pass value retained by ATrousDenoisePassOptions.
+   * Value stored by the owning declaration.
    */
 
   inputPass?: RTPass;
@@ -103,42 +103,42 @@ export declare class ATrousDenoisePass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by ATrousDenoisePass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Numeric iterations parameter retained by ATrousDenoisePass.
+   * Numeric value stored by the owning declaration.
    */
 
   iterations: number;
   /**
-   * Selection for shadow pass accepted by ATrousDenoisePass.
+   * Selected value carried by the owning declaration.
    */
 
   shadowPass: RTPass | null;
   /**
-   * Selection for ao pass accepted by ATrousDenoisePass.
+   * Selected value carried by the owning declaration.
    */
 
   aoPass: RTPass | null;
   /**
-   * Selection for reflection pass accepted by ATrousDenoisePass.
+   * Selected value carried by the owning declaration.
    */
 
   reflectionPass: RTPass | null;
   /**
-   * Whether compose is enabled for ATrousDenoisePass.
+   * Boolean option for the owning declaration.
    */
 
   compose: boolean;
   /**
-   * Selection for restir di pass accepted by ATrousDenoisePass.
+   * Selected value carried by the owning declaration.
    */
 
   restirDiPass: RTPass | null;
   /**
-   * Selection for restir gi pass accepted by ATrousDenoisePass.
+   * Selected value carried by the owning declaration.
    */
 
   restirGiPass: RTPass | null;
@@ -148,7 +148,7 @@ export declare class ATrousDenoisePass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates an ATrousDenoisePass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {ATrousDenoisePassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: ATrousDenoisePassOptions);
@@ -162,7 +162,7 @@ export declare class ATrousDenoisePass {
   /**
    * Records the record command through ATrousDenoisePass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

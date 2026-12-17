@@ -31,7 +31,7 @@ export interface DXRShadowPassOptions {
 
   lightRadius?: number;
   /**
-   * Numeric samples per pixel parameter retained by DXRShadowPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   samplesPerPixel?: number;
@@ -87,7 +87,7 @@ export declare class DXRShadowPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by DXRShadowPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -97,7 +97,7 @@ export declare class DXRShadowPass {
 
   mode: 'rayquery' | 'rtpso';
   /**
-   * Numeric samples per pixel parameter retained by DXRShadowPass.
+   * Numeric value stored by the owning declaration.
    */
 
   samplesPerPixel: number;
@@ -112,7 +112,7 @@ export declare class DXRShadowPass {
 
   outputResource: TextureResource | null;
   /**
-   * Creates a DXRShadowPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {DXRShadowPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: DXRShadowPassOptions);
@@ -126,7 +126,7 @@ export declare class DXRShadowPass {
   /**
    * Records the record command through DXRShadowPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} [context] - Structured context value retained by this operation.
+   * @param {PassRecordContext} [context] - Input accepted by this operation.
    * @returns {this} Returns this instance for method chaining.
    */
   record(encoder: BinaryCommandEncoder, context?: PassRecordContext): this;

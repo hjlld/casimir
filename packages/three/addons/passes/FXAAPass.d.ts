@@ -21,22 +21,22 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * Numeric contrast threshold parameter retained by FXAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   contrastThreshold?: number;
   /**
-   * Numeric relative threshold parameter retained by FXAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   relativeThreshold?: number;
   /**
-   * Numeric subpixel blend parameter retained by FXAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   subpixelBlend?: number;
   /**
-   * Numeric edge threshold parameter retained by FXAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   edgeThreshold?: number; }
@@ -66,12 +66,12 @@ export class FXAAPass {
 
   enabled: boolean;
   /**
-   * Creates a FXAAPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {FXAAPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: FXAAPassOptions);
   /**
-   * Invokes the attach operation on FXAAPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -86,7 +86,7 @@ export class FXAAPass {
   /**
    * Records the record command through FXAAPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

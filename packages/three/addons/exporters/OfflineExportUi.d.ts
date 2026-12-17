@@ -4,39 +4,39 @@
 
 export interface OfflineExportUiOptions {
   /**
-   * Text identifying title for OfflineExportUiOptions.
+   * Text associated with the owning declaration.
    */
 
   title?: string;
   /**
-   * Whether show overlay is enabled for OfflineExportUiOptions.
+   * Boolean option for the owning declaration.
    */
 
   showOverlay?: boolean;
   /**
-   * Whether pause animation frames is enabled for OfflineExportUiOptions.
+   * Boolean option for the owning declaration.
    */
 
   pauseAnimationFrames?: boolean;
 }
 
 /**
- * Describes offline export progress data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface OfflineExportProgress {
   /**
-   * Text identifying message for OfflineExportProgress.
+   * Text associated with the owning declaration.
    */
 
   message?: string;
   /**
-   * Numeric current parameter retained by OfflineExportProgress.
+   * Numeric value stored by the owning declaration.
    */
 
   current?: number;
   /**
-   * Numeric total parameter retained by OfflineExportProgress.
+   * Numeric value stored by the owning declaration.
    */
 
   total?: number;
@@ -58,39 +58,39 @@ export interface OfflineExportProgress {
 
 export class OfflineExportUi {
   /**
-   * Creates an OfflineExportUi; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {OfflineExportUiOptions} [options] - Options controlling this operation.
    */
   constructor(options?: OfflineExportUiOptions);
   /**
-   * Text identifying title for OfflineExportUi.
+   * Text associated with the owning declaration.
    */
 
   readonly title: string;
   /**
-   * Whether overlay shown is enabled for OfflineExportUi.
+   * Boolean option for the owning declaration.
    */
 
   readonly overlayShown: boolean;
   /**
-   * Numeric raf callbacks suppressed parameter retained by OfflineExportUi.
+   * Numeric value stored by the owning declaration.
    */
 
   readonly rafCallbacksSuppressed: number;
   /**
-   * Invokes the open operation on OfflineExportUi.
-   * @param {string} [message] - Text identifying message for this operation.
+   * Performs the operation declared by this signature.
+   * @param {string} [message] - Text input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   open(message?: string): void;
   /**
    * Updates the  state of this OfflineExportUi.
-   * @param {OfflineExportProgress} [progress] - Structured progress value retained by this operation.
+   * @param {OfflineExportProgress} [progress] - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   update(progress?: OfflineExportProgress): void;
   /**
-   * Invokes the close operation on OfflineExportUi.
+   * Performs the operation declared by this signature.
    * @returns {void} Completes without returning a value.
    */
   close(): void;

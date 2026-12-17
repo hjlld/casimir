@@ -1,27 +1,27 @@
 import type { Camera } from '@casimir-gpu/three';
 import type { OfflineAudioTrack } from './OfflineExporter.js';
 /**
- * Constant value exported as DEFAULT_FPS.
+ * Exported package constant.
  */
 
 export declare const DEFAULT_FPS: number;
 /**
- * Constant value exported as DEFAULT_WARMUP_FRAMES.
+ * Exported package constant.
  */
 
 export declare const DEFAULT_WARMUP_FRAMES: number;
 /**
- * Constant value exported as DEFAULT_CODEC.
+ * Exported package constant.
  */
 
 export declare const DEFAULT_CODEC: string;
 /**
- * Constant value exported as MAX_AUDIO_TRACKS.
+ * Exported package constant.
  */
 
 export declare const MAX_AUDIO_TRACKS: number;
 /**
- * Constant value exported as MAX_WAIT_MS.
+ * Exported package constant.
  */
 
 export declare const MAX_WAIT_MS: number;

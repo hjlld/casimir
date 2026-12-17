@@ -1,5 +1,5 @@
 /**
- * Constant value exported as RT_COMMON_HEADER.
+ * Exported package constant.
  */
 
 export declare const RT_COMMON_HEADER: string;

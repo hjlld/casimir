@@ -1,45 +1,45 @@
 /**
- * Constant value exported as FXAA_SOURCE.
+ * Exported package constant.
  */
 
 export declare const FXAA_SOURCE: string;
 /**
- * Constant value exported as TAA_SOURCE.
+ * Exported package constant.
  */
 
 export declare const TAA_SOURCE: string;
 /**
- * Constant value exported as AUTO_EXPOSURE_SOURCE.
+ * Exported package constant.
  */
 
 export declare const AUTO_EXPOSURE_SOURCE: string;
 /**
- * Constant value exported as DOWNSAMPLE_SOURCE.
+ * Exported package constant.
  */
 
 export declare const DOWNSAMPLE_SOURCE: string;
 /**
- * Constant value exported as UPSAMPLE_SOURCE.
+ * Exported package constant.
  */
 
 export declare const UPSAMPLE_SOURCE: string;
 /**
- * Constant value exported as BLOOM_COMBINE_SOURCE.
+ * Exported package constant.
  */
 
 export declare const BLOOM_COMBINE_SOURCE: string;
 /**
- * Constant value exported as DOF_SOURCE.
+ * Exported package constant.
  */
 
 export declare const DOF_SOURCE: string;
 /**
- * Constant value exported as MOTION_BLUR_SOURCE.
+ * Exported package constant.
  */
 
 export declare const MOTION_BLUR_SOURCE: string;
 /**
- * Constant value exported as TONE_MAPPING_SOURCE.
+ * Exported package constant.
  */
 
 export declare const TONE_MAPPING_SOURCE: string;

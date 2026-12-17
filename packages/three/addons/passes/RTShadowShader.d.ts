@@ -1,5 +1,5 @@
 /**
- * Constant value exported as RT_SHADOW_SHADER.
+ * Exported package constant.
  */
 
 export declare const RT_SHADOW_SHADER: string;

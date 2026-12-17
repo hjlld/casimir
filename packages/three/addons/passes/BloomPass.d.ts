@@ -27,12 +27,12 @@ export class BloomPass {
 
   enabled: boolean;
   /**
-   * Numeric threshold parameter retained by BloomPass.
+   * Numeric value stored by the owning declaration.
    */
 
   threshold: number;
   /**
-   * Numeric strength parameter retained by BloomPass.
+   * Numeric value stored by the owning declaration.
    */
 
   strength: number;
@@ -42,13 +42,13 @@ export class BloomPass {
 
   radius: number;
   /**
-   * Creates a BloomPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {{ id?: string; name?: string; enabled?: boolean; threshold?: number; strength?: number; radius?: number }} [options] - Options controlling this operation.
    */
   constructor(options?: { id?: string; name?: string; enabled?: boolean;
     threshold?: number; strength?: number; radius?: number });
   /**
-   * Invokes the attach operation on BloomPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -63,7 +63,7 @@ export class BloomPass {
   /**
    * Records the record command through BloomPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

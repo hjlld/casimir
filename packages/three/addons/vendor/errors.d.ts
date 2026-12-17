@@ -4,25 +4,25 @@
 
 export class UnsupportedBackendError extends Error {
   /**
-   * Structured code value retained by UnsupportedBackendError.
+   * Value stored by the owning declaration.
    */
 
   readonly code: 'UNSUPPORTED_BACKEND';
   /**
-   * Text identifying feature for UnsupportedBackendError.
+   * Text associated with the owning declaration.
    */
 
   readonly feature: string;
   /**
-   * Text identifying backend for UnsupportedBackendError.
+   * Text associated with the owning declaration.
    */
 
   readonly backend: string;
   /**
-   * Creates an UnsupportedBackendError; supplied values configure feature, backend, expected.
-   * @param {string} feature - Text identifying feature for this operation.
-   * @param {string} [backend] - Text identifying backend for this operation.
-   * @param {string} [expected] - Text identifying expected for this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {string} feature - Text input accepted by this operation.
+   * @param {string} [backend] - Text input accepted by this operation.
+   * @param {string} [expected] - Text input accepted by this operation.
    */
   constructor(feature: string, backend?: string, expected?: string);
 }
@@ -32,24 +32,24 @@ export class UnsupportedBackendError extends Error {
 
 export class UnsupportedCapabilityError extends Error {
   /**
-   * Structured code value retained by UnsupportedCapabilityError.
+   * Value stored by the owning declaration.
    */
 
   readonly code: 'UNSUPPORTED_CAPABILITY';
   /**
-   * Text identifying feature for UnsupportedCapabilityError.
+   * Text associated with the owning declaration.
    */
 
   readonly feature: string;
   /**
-   * Text identifying reason for UnsupportedCapabilityError.
+   * Text associated with the owning declaration.
    */
 
   readonly reason: string;
   /**
-   * Creates an UnsupportedCapabilityError; supplied values configure feature, reason.
-   * @param {string} feature - Text identifying feature for this operation.
-   * @param {string} [reason] - Text identifying reason for this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {string} feature - Text input accepted by this operation.
+   * @param {string} [reason] - Text input accepted by this operation.
    */
   constructor(feature: string, reason?: string);
 }
@@ -59,24 +59,24 @@ export class UnsupportedCapabilityError extends Error {
 
 export class MissingGuideBufferError extends Error {
   /**
-   * Structured code value retained by MissingGuideBufferError.
+   * Value stored by the owning declaration.
    */
 
   readonly code: 'MISSING_GBUFFER_GUIDE';
   /**
-   * Text identifying feature for MissingGuideBufferError.
+   * Text associated with the owning declaration.
    */
 
   readonly feature: string;
   /**
-   * Text identifying missing for MissingGuideBufferError.
+   * Text associated with the owning declaration.
    */
 
   readonly missing: string[];
   /**
-   * Creates a MissingGuideBufferError; supplied values configure feature, missing.
-   * @param {string} feature - Text identifying feature for this operation.
-   * @param {string[]} [missing] - Text identifying missing for this operation.
+   * Initializes a new instance with the supplied configuration.
+   * @param {string} feature - Text input accepted by this operation.
+   * @param {string[]} [missing] - Text input accepted by this operation.
    */
   constructor(feature: string, missing?: string[]);
 }

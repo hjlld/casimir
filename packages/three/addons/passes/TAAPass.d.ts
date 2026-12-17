@@ -21,17 +21,17 @@ name?: string;
 
 enabled?: boolean;
   /**
-   * Numeric history blend parameter retained by TAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   historyBlend?: number;
   /**
-   * Numeric velocity weight parameter retained by TAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   velocityWeight?: number;
   /**
-   * Numeric camera jump threshold parameter retained by TAAPassOptions.
+   * Numeric value stored by the owning declaration.
    */
 
   cameraJumpThreshold?: number; }
@@ -61,22 +61,22 @@ export class TAAPass {
 
   enabled: boolean;
   /**
-   * Structured needs gbuffer value retained by TAAPass.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
   /**
-   * Creates a TAAPass; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {TAAPassOptions} [options] - Options controlling this operation.
    */
   constructor(options?: TAAPassOptions);
   /**
-   * Releases or resets resources controlled by TAAPass.
+   * Releases or resets resources owned by this type.
    * @returns {this} Returns this instance for method chaining.
    */
   reset(): this;
   /**
-   * Invokes the attach operation on TAAPass.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -91,7 +91,7 @@ export class TAAPass {
   /**
    * Records the record command through TAAPass.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;

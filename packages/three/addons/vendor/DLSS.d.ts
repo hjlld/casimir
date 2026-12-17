@@ -31,7 +31,7 @@ enabled?: boolean;
 
 mode?: DLSSMode;
   /**
-   * Whether ray reconstruction is enabled for DLSSOptions.
+   * Boolean option for the owning declaration.
    */
 
   rayReconstruction?: boolean;
@@ -41,27 +41,27 @@ mode?: DLSSMode;
 
   sharpness?: number; }
 /**
- * Describes dlssversions data exchanged with the Casimir SDK.
+ * Related data structure.
  */
 
 export interface DLSSVersions {
 /**
- * Text identifying sl version for DLSSVersions.
+ * Text associated with the owning declaration.
  */
 
 slVersion: string;
 /**
- * Text identifying dlss version for DLSSVersions.
+ * Text associated with the owning declaration.
  */
 
 dlssVersion: string;
 /**
- * Text identifying dlss rr version for DLSSVersions.
+ * Text associated with the owning declaration.
  */
 
 dlssRrVersion: string;
   /**
-   * Whether frame gen supported is enabled for DLSSVersions.
+   * Boolean option for the owning declaration.
    */
 
   frameGenSupported: boolean; }
@@ -96,7 +96,7 @@ export class DLSS {
 
   mode: DLSSMode;
   /**
-   * Whether ray reconstruction is enabled for DLSS.
+   * Boolean option for the owning declaration.
    */
 
   rayReconstruction: boolean;
@@ -106,7 +106,7 @@ export class DLSS {
 
   sharpness: number;
   /**
-   * Structured needs gbuffer value retained by DLSS.
+   * Value stored by the owning declaration.
    */
 
   readonly needsGBuffer: true;
@@ -116,7 +116,7 @@ export class DLSS {
 
   renderer: NativeRenderer | null;
   /**
-   * Creates a DLSS; supplied values configure options.
+   * Initializes a new instance with the supplied configuration.
    * @param {DLSSOptions} [options] - Options controlling this operation.
    */
   constructor(options?: DLSSOptions);
@@ -139,7 +139,7 @@ export class DLSS {
    */
   static getSupportedVersions(device: NativeGpuDevice): DLSSVersions;
   /**
-   * Invokes the attach operation on DLSS.
+   * Performs the operation declared by this signature.
    * @param {NativeRenderer} renderer - Casimir renderer associated with the operation.
    * @returns {this} Returns this instance for method chaining.
    */
@@ -172,7 +172,7 @@ export class DLSS {
   /**
    * Records the record command through DLSS.
    * @param {BinaryCommandEncoder} encoder - Command encoder receiving the recorded commands.
-   * @param {PassRecordContext} context - Structured context value retained by this operation.
+   * @param {PassRecordContext} context - Input accepted by this operation.
    * @returns {void} Completes without returning a value.
    */
   record(encoder: BinaryCommandEncoder, context: PassRecordContext): void;
