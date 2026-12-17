@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from '@casimir-gpu/gpu';
 import { Texture } from '../materials.mjs';
 
 /** Video texture backed by hardware decoding and native frame playback. */
@@ -6,7 +7,7 @@ export class HardwareVideoTexture extends Texture {
 	/**
 		* Creates a video texture.
 		* @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[0]} device - Native graphics device, or asset URI for the overloaded form.
-		* @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[1]} assetUri - Authorized asset URI, or options in the overloaded form.
+		* @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[1]} assetUri - Relative or HTTP(S) video URL, or options in the overloaded form.
 		* @param {import('@casimir-gpu/three').HardwareVideoTextureOptions} [options] - Frame rate, looping, playback, dimensions, and decoding settings.
 		* @throws {TypeError} When the device lacks video-texture support.
 		* @throws {Error} When resource creation fails.
@@ -22,7 +23,8 @@ export class HardwareVideoTexture extends Texture {
 		if ( ! device?.createVideoTexture ) throw new TypeError( 'HardwareVideoTexture requires a native GPU device' );
 		super( null );
 		this.isHardwareVideoTexture = true; this.type = 'HardwareVideoTexture';
-		this.device = device; this.assetUri = String( assetUri || options.assetUri || '' );
+		this.device = device;
+		this.assetUri = resolveAssetUrl( assetUri || options.assetUri || '' );
 		this.fps = Math.max( Number( options.fps ) || 30, 0.001 );
 		this.loop = options.loop !== false; this.playing = options.playing === true;
 		this.currentFrame = 0; this.currentTime = 0; this.frameCount = Number( options.frameCount ) || 0;

@@ -60,11 +60,11 @@
 
 				};
 
-				const uri = 'casimir-asset://video-demo/gate.mp4';
+				const uri = './assets/gate.mp4';
 				const adapter = device.getAdapterInfo();
 				example.metrics.directStorageBackend = adapter.directStorageBackend;
 
-				// The grant belongs to this page origin. The native service reads the mounted file.
+				// The relative video URL resolves against this tutorial's HTTP page URL.
 				const asset = keep( device.createBuffer( {
 					sizeBytes: 16384, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
 					label: 'Streamed media asset bytes',
@@ -73,7 +73,7 @@
 					bufferOffset: 0, fileOffset: 0, byteSize: 9760, compression: 'none', uncompressedSize: 9760,
 				} );
 				example.metrics.assetBytes = example.metrics.assetLoaded ? 9760 : 0;
-				if ( ! example.metrics.assetLoaded ) throw new Error( 'Authorized DirectStorage asset load failed' );
+				if ( ! example.metrics.assetLoaded ) throw new Error( 'HTTP DirectStorage asset load failed' );
 
 				// createVideoTexture owns the decoder surface; stepVideoTexture advances it on the GPU timeline.
 				const video = keep( device.createVideoTexture( uri, {

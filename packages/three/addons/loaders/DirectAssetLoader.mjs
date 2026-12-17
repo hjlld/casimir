@@ -1,4 +1,4 @@
-import { BufferUsage, TextureUsage } from '@casimir-gpu/gpu';
+import { BufferUsage, TextureUsage, resolveAssetUrl } from '@casimir-gpu/gpu';
 
 function normalizeCompression( options ) {
 
@@ -38,7 +38,7 @@ function transferOptions( options = {} ) {
 
 }
 
-/** Authorized asset loader using the device's native direct-transfer path, including optional GDeflate. */
+/** Standard relative or HTTP(S) asset loader using the native direct-transfer path. */
 export class DirectAssetLoader {
 
 	/**
@@ -63,7 +63,7 @@ export class DirectAssetLoader {
 	}
 
 	/**
-		* Loads an authorized asset into an existing GPU buffer.
+		* Loads a relative or HTTP(S) asset into an existing GPU buffer.
 		* @param {string} uri - Asset URI.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>[1]} destination - Native buffer resource.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>[2]} [options] - Offset, size, compression, and buffer-offset settings.
@@ -74,9 +74,10 @@ export class DirectAssetLoader {
 	loadAssetToBuffer( uri, destination, options = {} ) {
 
 		if ( ! destination?.handle ) throw new TypeError( 'loadAssetToBuffer requires a GPU buffer' );
+		const resolvedUri = resolveAssetUrl( uri );
 		const merged = { ...this.options, ...options };
 		const transfer = transferOptions( merged );
-		const accepted = this.device.loadAssetToBuffer( String( uri ), destination, {
+		const accepted = this.device.loadAssetToBuffer( resolvedUri, destination, {
 			...merged, ...transfer,
 		} );
 		if ( ! accepted ) throw new Error( `DirectAssetLoader failed to load ${uri} into a buffer` );
@@ -85,7 +86,7 @@ export class DirectAssetLoader {
 	}
 
 	/**
-		* Loads an authorized asset into an existing GPU texture.
+		* Loads a relative or HTTP(S) asset into an existing GPU texture.
 		* @param {string} uri - Asset URI.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[1]} destination - Native texture resource.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[2]} [options] - Transfer range and texture-subresource settings.
@@ -97,9 +98,10 @@ export class DirectAssetLoader {
 	loadAssetToTexture( uri, destination, options = {}, textureDescriptor = {} ) {
 
 		if ( ! destination?.handle ) throw new TypeError( 'loadAssetToTexture requires a GPU texture' );
+		const resolvedUri = resolveAssetUrl( uri );
 		const merged = { ...this.options, ...options };
 		const transfer = transferOptions( merged );
-		const accepted = this.device.loadAssetToTexture( String( uri ), destination, {
+		const accepted = this.device.loadAssetToTexture( resolvedUri, destination, {
 			...merged, ...transfer,
 			mipLevel: Math.max( 0, Math.trunc( Number( merged.mipLevel ?? 0 ) || 0 ) ),
 			arrayLayer: Math.max( 0, Math.trunc( Number( merged.arrayLayer ?? 0 ) || 0 ) ),

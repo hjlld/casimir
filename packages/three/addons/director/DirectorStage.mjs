@@ -15,6 +15,7 @@ import {
 import {
 	hashDirectorState, serializeDirectorState,
 } from './DirectorTelemetry.mjs';
+import { normalizeAudioTracks } from '../exporters/OfflineExportValidation.mjs';
 
 function finite( value, fallback ) {
 
@@ -406,13 +407,23 @@ export class DirectorStage {
 		};
 		if ( options.audioTracks == null && options.audioTrack == null ) {
 
-			const audioTracks = this._audio
-				.filter( ( track ) => typeof track.uri === 'string' &&
-			track.uri.startsWith( 'casimir-asset://' ) )
-				.map( ( track ) => ( {
-					uri: track.uri, startSec: track.startSec,
-					volume: track.volume, loop: track.loop,
-				} ) );
+			const audioTracks = [];
+			for ( const track of this._audio ) {
+
+				if ( typeof track.uri !== 'string' ) continue;
+				try {
+
+					audioTracks.push( normalizeAudioTracks( [ {
+						uri: track.uri, startSec: track.startSec,
+						volume: track.volume, loop: track.loop,
+					} ] )[ 0 ] );
+
+				} catch {
+					// Tracks without a portable audio URL are not forwarded to export.
+				}
+
+			}
+
 			if ( audioTracks.length ) exportOptions.audioTracks = audioTracks;
 
 		}
@@ -473,6 +484,38 @@ export class DirectorStage {
 		}
 
 		return { frame: this._frame, timeSec: this._time };
+
+	}
+
+	/**
+		* Deterministically positions the stage at an absolute timeline time.
+		* @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["seek"]>[0]} timeSec - Finite non-negative timeline position in seconds.
+		* @param {Parameters<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["seek"]>[1]} [options] - Frame-rate selection used for the derived frame index.
+		* @returns {ReturnType<import('@casimir-gpu/three/addons/director/DirectorStage').DirectorStage["seek"]>} This stage.
+		* @throws {RangeError} When time or frame rate is invalid.
+		*/
+	seek( timeSec, options = {} ) {
+
+		this._assertLive();
+		const time = Number( timeSec );
+		const fps = Number( options.fps ?? 60 );
+		if ( ! Number.isFinite( time ) || time < 0 ) {
+
+			throw new RangeError( 'DirectorStage.seek timeSec must be finite and non-negative' );
+
+		}
+
+		if ( ! Number.isFinite( fps ) || fps <= 0 ) {
+
+			throw new RangeError( 'DirectorStage.seek fps must be positive and finite' );
+
+		}
+
+		this._time = time;
+		this._frame = Math.round( time * fps );
+		this._applyAudioAtCurrentTime();
+		if ( this.activeShot ) this._setShot( { ...this.activeShot, time } );
+		return this;
 
 	}
 

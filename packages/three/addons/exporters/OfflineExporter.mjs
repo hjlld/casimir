@@ -4,7 +4,7 @@ import {
 	DEFAULT_CODEC, DEFAULT_FPS, DEFAULT_WARMUP_FRAMES, audioLeasesReady,
 	copyProjection, emptyStats, ensureRecordResolution, framesExecuted,
 	gpuErrorSequence, nonNegativeInteger, normalizeAudioTracks, normalizeCodec,
-	normalizeOutputUri, nowMs, pollExporter, positiveInteger, positiveNumber,
+	normalizeExportFileName, nowMs, pollExporter, positiveInteger, positiveNumber,
 	pumpDevice, recorderReady, refreshRecorderStats, throwOnNewGpuError,
 	waitForNativeFrame,
 } from './OfflineExportValidation.mjs';
@@ -52,7 +52,8 @@ export class OfflineExporter {
 		this.codec = normalizeCodec( options.codec ?? DEFAULT_CODEC );
 		this.bitrateMbps = positiveNumber( options.bitrateMbps,
 			this.width * this.height >= 3840 * 2160 ? 60 : 24, 'bitrateMbps' );
-		this.outputPath = normalizeOutputUri( options.outputPath ?? options.outputUri );
+		this.fileName = normalizeExportFileName( options );
+		this.outputPath = this.fileName;
 		this.warmupFrames = nonNegativeInteger(
 			options.warmupFrames, DEFAULT_WARMUP_FRAMES, 'warmupFrames',
 		);
@@ -70,7 +71,7 @@ export class OfflineExporter {
 			pauseAnimationFrames: options.pausePageRaf,
 		} );
 		this._recorder = null;
-		this._recorderStats = emptyStats();
+		this._recorderStats = Object.freeze( { ...emptyStats(), fileName: this.fileName } );
 		this._savedState = null;
 		this._started = false;
 		this._finished = false;
@@ -286,7 +287,7 @@ export class OfflineExporter {
 			this._recorder = this._gpu.createHardwareRecorder( {
 				width: this.width, height: this.height, fps: this.fps,
 				codec: this.codec, hdr10Bit: this.codec === 'hevc-10bit',
-				bitrateMbps: this.bitrateMbps, outputUri: this.outputPath,
+				bitrateMbps: this.bitrateMbps, fileName: this.fileName,
 			} );
 			if ( ! this._recorder?.handle ) {
 
@@ -301,7 +302,7 @@ export class OfflineExporter {
 				throwOnNewGpuError( this._gpu, errorBeforeCreate,
 					'Hardware recorder initialization' );
 				const stats = this._recorder?.getStats?.() ?? this._recorderStats;
-				this._recorderStats = Object.freeze( { ...stats } );
+				this._recorderStats = Object.freeze( { ...stats, fileName: this.fileName } );
 				return recorderReady( stats );
 
 			}, 'Hardware recorder initialization' );
@@ -326,7 +327,7 @@ export class OfflineExporter {
 
 					throwOnNewGpuError( this._gpu, errorBeforeAudio, 'Audio track lease' );
 					const stats = this._recorder?.getStats?.() ?? this._recorderStats;
-					this._recorderStats = Object.freeze( { ...stats } );
+					this._recorderStats = Object.freeze( { ...stats, fileName: this.fileName } );
 					return audioLeasesReady( this, stats );
 
 				}, 'Hardware recorder audio registration' );
@@ -498,7 +499,7 @@ export class OfflineExporter {
 
 			}
 
-			return { ...stats, gpuError };
+			return { ...stats, fileName: this.fileName, gpuError };
 
 		} catch ( error ) {
 
@@ -618,7 +619,8 @@ export class OfflineExporter {
 		delete snapshot.gpuError;
 		return Object.freeze( {
 			...snapshot,
-			outputPath: this.outputPath, width: this.width, height: this.height,
+			fileName: this.fileName, outputPath: this.outputPath,
+			width: this.width, height: this.height,
 			fps: this.fps, codec: this.codec, totalFrames,
 			warmupFrames: this.warmupFrames, recordedFrames: this.recordedFrames,
 			audioTrackCount: this.audioTrackCount,

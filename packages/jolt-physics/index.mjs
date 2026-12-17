@@ -57,6 +57,21 @@ export const GroundState = Object.freeze( {
 	IN_AIR: 3,
 } );
 
+const GROUND_STATE_NAMES = Object.freeze( [
+	'on_ground', 'on_steep_ground', 'not_supported', 'in_air',
+] );
+
+function characterizeGroundState( state ) {
+
+	if ( ! state ) return null;
+	const groundState = Number( state.groundState );
+	return Object.freeze( {
+		...state,
+		groundStateName: GROUND_STATE_NAMES[ groundState ] ?? 'not_supported',
+	} );
+
+}
+
 const EMPTY_STEP_STATS = Object.freeze( {
 	activeCount: 0,
 	totalBodies: 0,
@@ -636,12 +651,12 @@ export class JoltWorld {
 
 		const id = resolveHandleId( characterId );
 		if ( ! this._nativeWorld || ! id ) return null;
-		return this._native.updateCharacter(
+		return characterizeGroundState( this._native.updateCharacter(
 			this.id,
 			id,
 			fixedDeltaSeconds,
 			desiredVelocity,
-		) ?? null;
+		) );
 
 	}
 

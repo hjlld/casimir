@@ -134,7 +134,7 @@ export interface DirectorAudioLipsyncSpec extends DirectorAudioTrackRecord {
   targetEntityId?: string;
   /** Stable audio-track identifier. */
   id?: string;
-  /** Authorized URI used to fetch WAV bytes. */
+  /** Standard relative or HTTP(S) audio URL used to fetch WAV bytes. */
   uri?: string;
   /** Inline WAV bytes. */
   wav?: ArrayBuffer | ArrayBufferView;
@@ -160,7 +160,7 @@ export interface DirectorAudioTrack {
   readonly id: string;
   /** Entity driven by the track. */
   readonly entityId: string;
-  /** Authorized source URI, or null. */
+  /** Standard relative or HTTP(S) source URL, or null. */
   readonly uri: string | null;
   /** Start offset in seconds. */
   readonly startSec: number;
@@ -186,6 +186,12 @@ export interface DirectorStepOptions {
   isWarmup?: boolean;
   /** Disable physics steps for this update. */
   stepPhysics?: boolean;
+}
+
+/** Options controlling the derived frame index during a deterministic seek. */
+export interface DirectorSeekOptions {
+  /** Positive frame rate used by `frame = Math.round(timeSec * fps)`. */
+  fps?: number;
 }
 
 /** Timeline state after one step. */
@@ -270,6 +276,13 @@ export declare class DirectorStage implements DirectorTelemetryStage {
   renderOffscreen(options?: OfflineExporterOptions & OfflineRenderRangeOptions): Promise<OfflineExportResult>;
   /** Advances time, physics, speech weights, and animated camera shots. */
   step(deltaSeconds?: number, timeSec?: number, options?: DirectorStepOptions): DirectorStepResult;
+  /**
+   * Deterministically positions the timeline, viseme weights, and camera/rig
+   * state at an absolute time and returns this stage for chaining.
+   * @param timeSec - Finite, non-negative timeline position in seconds.
+   * @param options - Optional frame-rate selection for the derived frame index.
+   */
+  seek(timeSec: number, options?: DirectorSeekOptions): this;
   /** Returns live entity records used by telemetry and serialization. */
   listEntityRecords(): readonly DirectorEntityRecord[];
   /** Returns structured stage, physics, graph, and export telemetry. */

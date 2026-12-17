@@ -171,7 +171,7 @@
 				controls.update( 1 / 60 ); renderer.render( scene, camera, 1 / 60 );
 				example.frames ++; example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-				example.metrics.constraintCount = Number( physics.world.constraintCount ?? physics._constraints.size );
+				example.metrics.constraintCount = physics.constraintCount;
 				example.metrics.bodyCount = physics.bodies.length;
 				example.metrics.motorVelocity = motorVelocity;
 				example.metrics.stepMs = Number( step.stepMs ?? step.durationMs ?? 0 );
@@ -188,7 +188,6 @@
 			
 				cancelAnimationFrame( frameId ); controls.dispose();
 				physics.removeConstraint( motor );
-				for ( const record of physics._constraints.values() ) record.handle?.destroy?.();
 				physics.dispose(); renderer.dispose();
 			
 			}, { once: true } );

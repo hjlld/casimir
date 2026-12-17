@@ -2531,7 +2531,7 @@ export class HardwareVideoTexture extends Texture {
 
   readonly device: NativeGpuDevice;
   /**
-   * Authorized casimir-asset URI identifying the source asset.
+   * Standard relative or HTTP(S) video URL.
    */
 
   readonly assetUri: string;
@@ -2578,13 +2578,13 @@ export class HardwareVideoTexture extends Texture {
   /**
    * Creates the native wrapper and prepares its resource bindings.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
-   * @param {string} assetUri - Authorized casimir-asset URI to read from hardware-backed storage.
+   * @param {string} assetUri - Relative or HTTP(S) URL to read from hardware-backed storage.
    * @param {HardwareVideoTextureOptions} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(device: NativeGpuDevice, assetUri: string, options?: HardwareVideoTextureOptions);
   /**
    * Creates the native wrapper and prepares its resource bindings.
-   * @param {string} assetUri - Authorized casimir-asset URI to read from hardware-backed storage.
+   * @param {string} assetUri - Relative or HTTP(S) URL to read from hardware-backed storage.
    * @param {HardwareVideoTextureOptions & { device: NativeGpuDevice }} options - Native tuning and limit overrides applied to the call.
    */
   constructor(assetUri: string, options: HardwareVideoTextureOptions & { device: NativeGpuDevice });

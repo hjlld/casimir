@@ -114,7 +114,7 @@ Compile compute as `cs_6_6`, await compilation, and create `device.createCompute
 - Mesh shaders: compile `as_6_6` and/or `ms_6_6`, create `device.createMeshPipeline`, and call `encoder.dispatchMesh` without vertex-buffer input assembler state.
 - Ray tracing: create geometry buffers and a BLAS with `device.createBLAS`, create a TLAS with `device.createTLAS`, and update instance transforms with `encoder.updateTLAS`. Inline `RayQuery` work belongs only in shaders compiled for the matching DXR feature.
 - VRS Tier 2: create an `r8uint` texture with `TextureUsage.SHADING_RATE`, write `ShadingRate` values, and bind `vrs: { shadingRateImage, baseShadingRate, shadingRateCombiner }` to `beginRenderPass`.
-- DirectStorage and video: use `device.loadAssetToBuffer` only with an authorized `casimir-asset://` URI. Create hardware decode with `device.createVideoTexture`, advance it with `encoder.stepVideoTexture`, and present only after decoded-frame telemetry advances.
+- DirectStorage and video: pass a relative URL or an HTTP(S) asset URL to `device.loadAssetToBuffer`, `device.loadAssetToTexture`, or `device.createVideoTexture`. Resolve paths relative to the tutorial page so the Browser can fetch and authorize them. Advance hardware decode with `encoder.stepVideoTexture`, and present only after decoded-frame telemetry advances.
 
 Check `device.getAdapterInfo().features` before relying on an advanced stage. A missing feature is an explicit unsupported state, not permission to draw a different workload under the same example name.
 
@@ -177,7 +177,7 @@ Compile a `cs_6_6` `ComputePass`, call `renderer.renderGraph.insertPassBefore( '
 
 - Geometry clusters: `MeshletAsset.fromGeometry( geometry, options )`, `new MeshletMesh( asset, material, options )`, and `await meshlet.readStatisticsAsync()`.
 - Compressed textures: `new KTX2Loader( device ).loadAsync( url )` decodes KTX2 to native GPU blocks without a WASM transcoder or worker pool.
-- Authorized direct transfers: `new DirectAssetLoader( device ).loadToStorageBuffer( uri, options )` requires a granted `casimir-asset://` mount for the page origin.
+- Direct transfers: `new DirectAssetLoader( device ).loadToStorageBuffer( uri, options )` accepts a relative or HTTP(S) URL such as `'./assets/scene.bin'`.
 - Scene assets: `new GLTFLoader( { device, ktx2Loader } ).loadAsync( url )`, then drive `gltf.animations` with `AnimationMixer`.
 - Hardware picking: `new GpuRaycaster().setFromCamera( ndc, camera )` and `await raycaster.intersectSceneAsync( renderer, scene )` use DXR 1.1 acceleration structures.
 - Video: `new HardwareVideoTexture( device, uri, options )`, `await texture.ready()`, then advance playback through `renderer.render( scene, camera, dt )`; bindless material sampling reads the decoder's native texture.
@@ -241,7 +241,7 @@ Keep ownership explicit. Remove constraints before removing the bodies they refe
 
 ### Record deterministic frames and audio
 
-`OfflineExporter( renderer, scene, camera, options )` captures the renderer's current dimensions, camera projection and render state. Drive every visible value from `onStep( { frameIndex, timeSec, ... } )` using the supplied exact time rather than page clocks or `requestAnimationFrame`. Request a hardware codec through `codec`, `fps`, `frameCount`, and an authorized `casimir-asset://` output URI. Add synchronized audio with `audioTracks`; WAV bytes must remain on the native muxing path.
+`OfflineExporter( renderer, scene, camera, options )` captures the renderer's current dimensions, camera projection and render state. Drive every visible value from `onStep( { frameIndex, timeSec, ... } )` using the supplied exact time rather than page clocks or `requestAnimationFrame`. Request a hardware codec through `codec`, `fps`, `frameCount`, and a sanitized single-segment `fileName` such as `'capture.mp4'`; Casimir Browser chooses the managed export directory. Add synchronized audio with relative or HTTP(S) `.wav` / `.mp3` entries in `audioTracks`; WAV bytes must remain on the native muxing path.
 
 Always await `renderRange()` inside `try` and `await exporter.dispose()` in `finally`. Verify the writer's completed frame count, GPU error sequence, and that live renderer dimensions and projection matrix match their pre-export snapshots. Resume the preview only after disposal.
 

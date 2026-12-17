@@ -160,8 +160,8 @@ test('OfflineExporter records zero-copy frames and restores camera/renderer', as
   const h = makeHarness();
   const exporter = new OfflineExporter(h.renderer, h.scene, h.camera, {
     width: 640, height: 360, fps: 24, codec: 'h264', warmupFrames: 1,
-    outputPath: 'casimir-asset://s6/gate.mp4',
-    audioTracks: [{ uri: 'casimir-asset://s6/tone.wav', volume: 0.8 }],
+    fileName: 'gate.mp4',
+    audioTracks: [{ uri: './tone.wav', volume: 0.8 }],
     gpu: h.gpu, showProgressOverlay: false, pausePageRaf: false,
   });
   await exporter.start();
@@ -174,6 +174,8 @@ test('OfflineExporter records zero-copy frames and restores camera/renderer', as
   assert.equal(result.zeroCopyInput, true);
   assert.equal(result.cpuPixelReadback, false);
   assert.equal(result.audioTrackCount, 1);
+  assert.equal(result.fileName, 'gate.mp4');
+  assert.equal(exporter.fileName, 'gate.mp4');
   assert.equal(h.getRecorder().finalized, true);
   const audioEvent = h.events.findIndex((event) => event[0] === 'audio');
   const renderAfterAudio = h.events.findIndex((event, index) =>
@@ -201,7 +203,7 @@ test('OfflineExporter fails an unauthorized recorder lease without waiting', asy
   const h = makeHarness({ rejectLease: true });
   const exporter = new OfflineExporter(h.renderer, h.scene, h.camera, {
     width: 640, height: 360, fps: 24, codec: 'h264', warmupFrames: 0,
-    outputPath: 'casimir-asset://s6/unauthorized.mp4', gpu: h.gpu,
+    fileName: 'unauthorized.mp4', gpu: h.gpu,
     showProgressOverlay: false, pausePageRaf: false,
   });
   const started = Date.now();
@@ -218,7 +220,7 @@ test('OfflineExporter unwinds renderer/camera state after record failure', async
   const h = makeHarness({ rejectRecord: true });
   const exporter = new OfflineExporter(h.renderer, h.scene, h.camera, {
     width: 640, height: 360, fps: 24, codec: 'hevc-10bit', warmupFrames: 0,
-    outputPath: 'casimir-asset://s6/fail.mp4', gpu: h.gpu,
+    fileName: 'fail.mp4', gpu: h.gpu,
     showProgressOverlay: false, pausePageRaf: false,
   });
   await exporter.start();
@@ -231,13 +233,31 @@ test('OfflineExporter unwinds renderer/camera state after record failure', async
   assert.equal(h.getRecorder().destroyed, true);
 });
 
-test('OfflineExporter rejects traversal and unauthorized output schemes', () => {
+test('OfflineExporter accepts only safe managed export filenames', () => {
   const h = makeHarness();
-  const make = (outputPath) => new OfflineExporter(h.renderer, h.scene, h.camera, {
-    width: 640, height: 360, codec: 'h264', outputPath, gpu: h.gpu,
+  const make = (fileName) => new OfflineExporter(h.renderer, h.scene, h.camera, {
+    width: 640, height: 360, codec: 'h264', fileName, gpu: h.gpu,
     showProgressOverlay: false, pausePageRaf: false,
   });
-  assert.throws(() => make('casimir-asset://s6/../escape.mp4'), /traverse/);
-  assert.throws(() => make('file:///C:/escape.mp4'), /casimir-asset/);
-  assert.throws(() => make('casimir-asset://s6/output.exe'), /must end/);
+  assert.throws(() => make('../escape.mp4'), /safe/);
+  assert.throws(() => make('file:///C:/escape.mp4'), /safe/);
+  assert.throws(() => make('output.exe'), /safe/);
+  assert.throws(() => make('C:\\escape.mp4'), /safe/);
+  assert.equal(make('capture.mkv').fileName, 'capture.mkv');
+});
+
+test('OfflineExporter validates portable relative and HTTP(S) audio URLs', () => {
+  const h = makeHarness();
+  const make = (uri) => new OfflineExporter(h.renderer, h.scene, h.camera, {
+    width: 640, height: 360, codec: 'h264', fileName: 'audio.mp4', gpu: h.gpu,
+    audioTracks: [{ uri }], showProgressOverlay: false, pausePageRaf: false,
+  });
+  assert.deepEqual(make('./assets/tone.wav').audioTracks[0].assetUri, './assets/tone.wav');
+  assert.deepEqual(
+    make('https://assets.example/tone.mp3?version=2').audioTracks[0].assetUri,
+    'https://assets.example/tone.mp3?version=2',
+  );
+  assert.throws(() => make('file:///C:/tone.wav'), /HTTP or HTTPS/);
+  assert.throws(() => make('../tone.wav'), /traverse/);
+  assert.throws(() => make('./tone.ogg'), /end in/);
 });

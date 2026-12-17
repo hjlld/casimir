@@ -36,9 +36,13 @@ export declare function delay(milliseconds: number): Promise<void>;
 
 export declare function normalizeCodec(value?: string): 'h264' | 'hevc' | 'hevc-10bit';
 /**
- * Validates and normalizes a recording destination URI.
+ * Validates a single-segment MP4 or MKV recording filename.
  */
 
+export declare function normalizeExportFileName(
+  options?: { fileName?: string; outputPath?: string },
+): string;
+/** Compatibility alias for `normalizeExportFileName`. */
 export declare function normalizeOutputUri(value: string): string;
 /**
  * Normalizes recorder audio-track descriptions.

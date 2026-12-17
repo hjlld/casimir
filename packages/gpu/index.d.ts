@@ -1190,8 +1190,12 @@ export interface RecorderDescriptor {
   bitrateMbps?: number;
   /** Whether the output carries a ten-bit HDR signal. */
   hdr10Bit?: boolean;
-  /** Authorized output URI. */
-  outputUri: string;
+  /** Safe, single-segment MP4 or MKV filename managed by Casimir Browser. */
+  fileName: string;
+  /** Compatibility alias accepted in place of `fileName`. */
+  outputPath?: string;
+  /** Compatibility alias accepted in place of `fileName`. */
+  outputUri?: string;
 }
 
 /** Descriptor for a top-level acceleration structure and its initial instances. */
@@ -2079,12 +2083,12 @@ export interface TlasInstance {
   transform?: ArrayLike<number>;
 }
 /**
- * Authorized casimir-asset URI identifying the source asset.
+ * Standard relative or HTTP(S) WAV/MP3 URL.
  */
 
 export interface RecorderAudioTrack {
   /**
-   * Authorized casimir-asset URI identifying the source asset.
+   * Standard relative or HTTP(S) WAV/MP3 URL.
    */
 
   assetUri: string;
@@ -2154,12 +2158,16 @@ export interface RecorderStats {
    */
 
   audioTrackCount?: number;
+  /** Safe managed output filename when reported by an exporter. */
+  fileName?: string;
 }
 /**
  * Structured native record returned or accepted by this facade.
  */
 
 export interface RecorderResource extends GpuResource<'recorder'> {
+  /** Safe managed output filename. */
+  readonly fileName: string;
   /**
    * Number of audio track values represented by RecorderResource.
    */
@@ -2723,6 +2731,8 @@ export class BinaryCommandEncoder {
  */
 
 export function isNativeGpuSupported(): boolean;
+/** Resolves a relative or HTTP(S) asset URL against the current browser page. */
+export function resolveAssetUrl(value: string): string;
 /**
  * Exported package constant.
  */

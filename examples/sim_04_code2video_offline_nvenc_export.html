@@ -105,18 +105,18 @@
 			let exporting = false, frameId = 0;
 			const sameMatrix = ( left, right ) => Array.from( left.elements ).every( ( value, index ) => Math.abs( value - right.elements[ index ] ) < 1e-6 );
 			
-			// Step 3: The same export hook serves buttons and automation with a mounted casimir-asset destination.
+			// Step 3: The same export hook serves buttons and automation with a managed MP4 filename.
 			window.__runTutorialExport = async ( codec = 'h264' ) => {
 			
 				if ( exporting ) return null;
 				exporting = true;
 				const h264 = codec === 'h264', frames = h264 ? 36 : 24;
-				const outputPath = `casimir-asset://code2video-out/${h264 ? 'sim_04_h264_av.mp4' : 'sim_04_hevc10.mp4'}`;
+				const fileName = h264 ? 'sim_04_h264_av.mp4' : 'sim_04_hevc10.mp4';
 				const liveWidth = renderer.width, liveHeight = renderer.height, liveProjection = camera.projectionMatrix.clone();
 				const exporter = new OfflineExporter( renderer, scene, camera, {
 					width: 640, height: 360, fps: 30, codec: h264 ? 'h264' : 'hevc-10bit',
-					bitrateMbps: 12, warmupFrames: 2, outputPath,
-					audioTracks: [ { uri: 'casimir-asset://open-sdk-assets/studio_speech_cadence.wav', startSec: 0, volume: 1 } ],
+					bitrateMbps: 12, warmupFrames: 2, fileName,
+					audioTracks: [ { uri: './assets/studio_speech_cadence.wav', startSec: 0, volume: 1 } ],
 					onStep: ( frame ) => evaluateSceneAtTime( frame.timeSec ),
 				} );
 				try {
@@ -125,7 +125,8 @@
 					example.metrics.lastExportCodec = codec;
 					example.metrics.recordedFrames = result.recordedFrames;
 					example.metrics.audioTrackCount = result.audioTrackCount;
-					example.metrics.exportOutputPath = outputPath;
+					example.metrics.exportFileName = result.fileName;
+					example.metrics.exportOutputPath = result.outputPath;
 					example.metrics.exportGpuErrorSeq = Number( result.gpuError?.seq ?? renderer.device.getLastError().seq );
 					return result;
 			

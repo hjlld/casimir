@@ -59,7 +59,7 @@
 			
 				// Step 1: The loader allocates VRAM and asks the native service for a direct transfer.
 				const loader = new DirectAssetLoader( device );
-				const uri = 'casimir-asset://open-sdk-assets/streamed_sculptures.bin';
+				const uri = './assets/streamed_sculptures.bin';
 				const columns = 129, rows = 41, headerBytes = 16;
 				const streamedBytes = headerBytes + columns * rows * 12;
 				const transferStarted = performance.now();

@@ -107,78 +107,90 @@ export function normalizeCodec( value ) {
 
 }
 
-function checkedAssetUri( value, label, extensions ) {
+/**
+		* Validates a single-segment recording filename.
+		* @param {Parameters<typeof import('@casimir-gpu/three/addons/exporters/OfflineExportValidation').normalizeExportFileName>[0]} options - Export options containing a filename.
+		* @returns {string} Safe MP4 or MKV filename.
+		* @throws {TypeError} When the filename contains a path or an unsafe suffix.
+		*/
+export function normalizeExportFileName( options = {} ) {
 
-	const uri = String( value ?? '' );
-	if ( ! uri.startsWith( 'casimir-asset://' ) || uri.includes( '\0' ) ||
-		uri.includes( '\\' ) ) {
+	const fileName = String( options.fileName ?? options.outputPath ?? '' );
+	if ( ! /^[A-Za-z0-9._-]+\.(?:mp4|mkv)$/i.test( fileName ) || fileName.includes( '..' ) ) {
 
-		throw new TypeError( `${label} must be an authorized casimir-asset:// URI` );
-
-	}
-
-	const remainder = uri.slice( 'casimir-asset://'.length );
-	const slash = remainder.indexOf( '/' );
-	const rawPath = slash < 0 ? '' : remainder.slice( slash );
-	if ( ! rawPath || /[?#]/.test( remainder ) ) {
-
-		throw new TypeError( `${label} must name one mounted asset without a query` );
+		throw new TypeError( 'fileName must be one safe .mp4 or .mkv filename without a path' );
 
 	}
 
-	let rawSegments;
-	try {
-
-		rawSegments = rawPath.split( '/' ).map( ( part ) => decodeURIComponent( part ) );
-
-	} catch {
-
-		throw new TypeError( `${label} contains invalid URI encoding` );
-
-	}
-
-	if ( rawSegments.some( ( part ) => part === '..' || part === '.' ) ) {
-
-		throw new TypeError( `${label} must not traverse outside its mount` );
-
-	}
-
-	let parsed;
-	try {
-
-		parsed = new URL( uri );
-
-	} catch {
-
-		throw new TypeError( `${label} is not a valid asset URI` );
-
-	}
-
-	if ( ! parsed.hostname || parsed.search || parsed.hash ) {
-
-		throw new TypeError( `${label} must name one mounted asset without a query` );
-
-	}
-
-	if ( ! new RegExp( `\\.(?:${extensions.join( '|' )})$`, 'i' ).test( parsed.pathname ) ) {
-
-		throw new TypeError( `${label} must end in .${extensions.join( '|.' )}` );
-
-	}
-
-	return uri;
+	return fileName;
 
 }
 
 /**
-		* Validates and normalizes a recording destination URI.
-		* @param {string} value - Destination URI.
-		* @returns {string} Authorized URI.
-		* @throws {TypeError} When the URI is missing or unauthorized.
+		* Compatibility alias for `normalizeExportFileName`.
+		* @param {string} value - Safe single-segment recording filename.
+		* @returns {string} Safe MP4 or MKV filename.
+		* @throws {TypeError} When the value contains a path or an unsupported suffix.
 		*/
 export function normalizeOutputUri( value ) {
 
-	return checkedAssetUri( value, 'outputPath', [ 'mp4', 'mkv' ] );
+	return normalizeExportFileName( { fileName: value } );
+
+}
+
+function normalizeAudioUri( value, label ) {
+
+	const requested = String( value ?? '' );
+	if ( ! requested || requested.includes( '\0' ) || requested.includes( '\\' ) ) {
+
+		throw new TypeError( `${label} must be a relative or HTTP(S) audio URL` );
+
+	}
+
+	const pathOnly = requested.split( /[?#]/, 1 )[ 0 ];
+	let segments;
+	try {
+
+		segments = pathOnly.split( '/' ).map( ( segment ) => decodeURIComponent( segment ) );
+
+	} catch {
+
+		throw new TypeError( `${label} contains invalid percent encoding` );
+
+	}
+
+	if ( segments.includes( '..' ) || segments.some( ( segment ) => segment.includes( '\0' ) ) ) {
+
+		throw new TypeError( `${label} must not traverse parent directories` );
+
+	}
+
+	const isAbsolute = /^[A-Za-z][A-Za-z0-9+.-]*:/.test( requested );
+	const base = globalThis.document?.baseURI;
+	let parsed;
+	try {
+
+		parsed = new URL( requested, base || ( isAbsolute ? undefined : 'https://casimir.invalid/' ) );
+
+	} catch {
+
+		throw new TypeError( `${label} must be a relative or HTTP(S) audio URL` );
+
+	}
+
+	if ( parsed.protocol !== 'http:' && parsed.protocol !== 'https:' ) {
+
+		throw new TypeError( `${label} must use HTTP or HTTPS` );
+
+	}
+
+	if ( ! /\.(?:wav|mp3)$/i.test( parsed.pathname ) ) {
+
+		throw new TypeError( `${label} must end in .wav or .mp3` );
+
+	}
+
+	return base || isAbsolute ? parsed.href : requested;
 
 }
 
@@ -206,9 +218,7 @@ export function normalizeAudioTracks( value ) {
 
 		}
 
-		const assetUri = checkedAssetUri(
-			track.assetUri ?? track.uri, `audioTracks[${index}].uri`, [ 'wav', 'mp3' ],
-		);
+		const assetUri = normalizeAudioUri( track.assetUri ?? track.uri, `audioTracks[${index}].uri` );
 		const startSec = Number( track.startSec ?? 0 );
 		const volume = Number( track.volume ?? 1 );
 		if ( ! Number.isFinite( startSec ) || startSec < 0 ) {

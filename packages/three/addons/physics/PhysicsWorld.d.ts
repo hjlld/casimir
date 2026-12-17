@@ -353,6 +353,16 @@ export class PhysicsWorld {
 
   readonly isNative: boolean;
   /**
+   * Number of live rigid bodies managed by this adapter.
+   */
+
+  readonly bodyCount: number;
+  /**
+   * Number of live constraints managed by this adapter.
+   */
+
+  readonly constraintCount: number;
+  /**
    * Ordered entries exposed through `bodies`.
    */
 

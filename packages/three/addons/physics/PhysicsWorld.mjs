@@ -159,6 +159,24 @@ export class PhysicsWorld {
 
 	}
 	/**
+		* Number of live rigid bodies.
+		* @type {number}
+		*/
+	get bodyCount() {
+
+		return this._bodies.size;
+
+	}
+	/**
+		* Number of live constraints.
+		* @type {number}
+		*/
+	get constraintCount() {
+
+		return this._constraints.size;
+
+	}
+	/**
 		* Live body records.
 		* @type {import('@casimir-gpu/three/addons/physics/PhysicsWorld').PhysicsWorld["bodies"]}
 		*/

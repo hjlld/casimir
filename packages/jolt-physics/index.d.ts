@@ -326,6 +326,9 @@ export interface CharacterState {
    */
 
   readonly groundState: 0 | 1 | 2 | 3;
+  /** Readable classification of `groundState`. */
+  readonly groundStateName:
+    'on_ground' | 'on_steep_ground' | 'not_supported' | 'in_air';
   /**
    * Selected state of `groundBodyId`.
    */

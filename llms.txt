@@ -153,7 +153,7 @@ Allocate a `StorageBuffer` with storage and vertex usage, expose it through `pos
 
 - Virtual geometry: `MeshletAsset.fromGeometry`, `MeshletMesh`, and `readStatisticsAsync`.
 - Compressed textures: `KTX2Loader` decodes to native blocks without a WASM transcoder or workers.
-- Direct transfers: `DirectAssetLoader` loads granted `casimir-asset://` assets into GPU resources.
+- Direct transfers: `DirectAssetLoader`, `device.loadAssetToBuffer`, `device.loadAssetToTexture`, and hardware video textures accept relative or HTTP(S) asset URLs and load native GPU resources.
 - Scene animation: `GLTFLoader` builds the hierarchy, materials, and clips consumed by `AnimationMixer`.
 - Picking: `GpuRaycaster` issues DXR 1.1 RayQuery work against the scene acceleration structures.
 - Video: `HardwareVideoTexture` binds a hardware decoder texture and advances it with the renderer timeline.
@@ -180,7 +180,7 @@ Single-file import maps that use simulation or diagnostics add `"@casimir-gpu/jo
 
 Call `requestPhysics()` and `getPhysicsCapabilities()` to confirm native Jolt. `PhysicsWorld` owns fixed-step bodies, constraints, contacts, raycasts, and `CharacterVirtual` controllers. Advance characters only through `updateCharacter`, synchronize PhysicsWorld before rendering, and remove constraints before referenced bodies. Dispose characters, bodies, and the world on rebuild or page exit.
 
-`OfflineExporter` records deterministic `frameIndex / fps` timestamps through `onStep`, uses a native hardware encoder and authorized `casimir-asset://` output URI, and muxes synchronized `audioTracks`. Always await `renderRange()` and then await `dispose()` in `finally`; compare renderer dimensions and camera projection before and after to prove restoration. Never substitute page-clock timers for exporter steps.
+`OfflineExporter` records deterministic `frameIndex / fps` timestamps through `onStep`, uses a native hardware encoder and a sanitized `fileName` managed by Casimir Browser, and muxes synchronized `audioTracks` loaded from relative or HTTP(S) WAV/MP3 URLs. Always await `renderRange()` and then await `dispose()` in `finally`; compare renderer dimensions and camera projection before and after to prove restoration. Never substitute page-clock timers for exporter steps.
 
 `DirectorStage` owns entities, shots, gaze, physics, and lipsync. `buildVisemeEnvelopeFromWav` decodes deterministic `jawOpen`, `visemeAa`, `visemeEe`, `visemeOo`, and energy weights; `stage.addAudioLipsync` applies them during `stage.step`. Reset to the same timeline time before comparing `computeStateHash()` results.
 

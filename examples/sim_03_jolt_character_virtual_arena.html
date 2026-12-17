@@ -47,7 +47,7 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { nativePhysics: false, groundState: 0, groundStateLabel: 'UNKNOWN', maxElevationReached: 0, raycastHitDistance: 0, characterMovedDistance: 0 },
+				metrics: { nativePhysics: false, groundState: 0, groundStateName: 'not_supported', maxElevationReached: 0, raycastHitDistance: 0, characterMovedDistance: 0 },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b1420 } );
@@ -140,13 +140,13 @@
 				example.frames ++; example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				example.metrics.groundState = Number( state?.groundState ?? - 1 );
-				example.metrics.groundStateLabel = String( state?.groundStateLabel ?? state?.groundStateName ?? example.metrics.groundState );
+				example.metrics.groundStateName = String( state?.groundStateName ?? 'not_supported' );
 				example.metrics.maxElevationReached = Math.max( example.metrics.maxElevationReached, avatar.position.y );
 				example.metrics.characterMovedDistance = avatar.position.distanceTo( start );
 			
 				// Step 5: Ground state, climb height, ray distance, and traveled path expose the native character solve.
 				example.ready = example.frames >= 8 && example.metrics.maxElevationReached > 0.5 && example.metrics.characterMovedDistance > 1 && example.metrics.raycastHitDistance > 0;
-				status.innerHTML = `<strong>CharacterVirtual Arena</strong>${example.metrics.groundStateLabel} · elevation ${example.metrics.maxElevationReached.toFixed( 2 )} m · traveled ${example.metrics.characterMovedDistance.toFixed( 2 )} m · ray ${example.metrics.raycastHitDistance.toFixed( 2 )} m`;
+				status.innerHTML = `<strong>CharacterVirtual Arena</strong>${example.metrics.groundStateName} · elevation ${example.metrics.maxElevationReached.toFixed( 2 )} m · traveled ${example.metrics.characterMovedDistance.toFixed( 2 )} m · ray ${example.metrics.raycastHitDistance.toFixed( 2 )} m`;
 				frameId = requestAnimationFrame( renderFrame );
 			
 			};

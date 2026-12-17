@@ -93,7 +93,7 @@ test('Director warmup is side-effect free and offscreen step is not doubled', as
   stage.spawnEntity({ id: 'speaker', asset: 'character', position: [0, -0.5, 0] });
   const envelope = { durationSec: 1, fps: 24, energy: new Float32Array([1]) };
   await stage.addAudioLipsync({
-    entityId: 'speaker', uri: 'casimir-asset://s6-export/speech.wav', envelope,
+    entityId: 'speaker', uri: './assets/speech.wav', envelope,
     sampleVisemeWeights: () => ({ jawOpen: 0.5, visemeAa: 0.5, visemeEe: 0, visemeOo: 0, energy: 0.5 }),
   });
   const before = { time: stage.timeSec, frame: stage.frame };
@@ -133,10 +133,11 @@ test('Director warmup is side-effect free and offscreen step is not doubled', as
   const stepsBeforeExport = physicsSteps;
   const result = await stage.renderOffscreen({
     width: 640, height: 360, fps: 24, frames: 3, warmupFrames: 1,
-    codec: 'h264', outputPath: 'casimir-asset://s6-export/director.mp4',
+    codec: 'h264', fileName: 'director.mp4',
     gpu, showProgressOverlay: false, pausePageRaf: false,
   });
   assert.equal(result.recordedFrames, 3);
+  assert.equal(result.fileName, 'director.mp4');
   assert.equal(audioTracks, 1);
   assert.equal(finalized, true);
   assert.ok(physicsSteps > stepsBeforeExport);

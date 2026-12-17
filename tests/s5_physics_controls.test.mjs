@@ -102,6 +102,7 @@ test('PhysicsWorld extracts shapes, syncs poses, constraints, contacts and rayca
   assert.deepEqual(world.shapes[0].halfExtents, [2, 0.5, 2]);
   assert.equal(world.bodies[0].isSensor, true);
   assert.equal(floorEntry.motionName, 'static');
+  assert.equal(physics.bodyCount, 1);
 
   const triangles = new BufferGeometry();
   triangles.setAttribute('position', new Float32BufferAttribute([
@@ -134,6 +135,7 @@ test('PhysicsWorld extracts shapes, syncs poses, constraints, contacts and rayca
   assert.equal(world.constraints[0].type, 1);
   assert.equal(world.constraints[0].bodyA.id, solidEntry.body.id);
   assert.ok(joint.id > 0);
+  assert.equal(physics.constraintCount, 1);
 
   const hit = physics.raycast([0, 0, 0], [0, 0, -1], 10);
   assert.equal(hit.object, solid);
@@ -148,7 +150,9 @@ test('PhysicsWorld extracts shapes, syncs poses, constraints, contacts and rayca
   assert.equal(characterObject.position.z, -2);
 
   assert.equal(physics.removeConstraint(joint), true);
+  assert.equal(physics.constraintCount, 0);
   assert.equal(physics.removeBody(solidEntry), true);
+  assert.equal(physics.bodyCount, 2);
   physics.dispose();
   assert.equal(world.destroyed, true);
   assert.equal(physics.disposed, true);

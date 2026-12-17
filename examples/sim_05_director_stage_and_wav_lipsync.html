@@ -91,15 +91,20 @@
 			let autoCycle = true, cycleTime = 0;
 			const hashAt = ( timeSec ) => {
 			
-				const saved = { time: stage.timeSec, frame: stage.frame, shot: stage.activeShot };
-				stage._time = timeSec; stage._frame = Math.round( timeSec * 60 );
-				stage._applyAudioAtCurrentTime();
-				const shot = 'wide';
-				stage.setCameraShot( { name: shot, subject: [ 0, 2.35, 0 ], distance: shot === 'wide' ? 7.2 : 4.7, azimuth: 0.22 + timeSec * 0.1, elevation: 0.16 } );
-				const hash = stage.computeStateHash();
-				stage._time = saved.time; stage._frame = saved.frame; stage.activeShot = saved.shot;
-				stage._applyAudioAtCurrentTime();
-				return hash;
+				const saved = { time: stage.timeSec, shot: stage.activeShot };
+				try {
+
+					stage.seek( timeSec );
+					const shot = 'wide';
+					stage.setCameraShot( { name: shot, subject: [ 0, 2.35, 0 ], distance: shot === 'wide' ? 7.2 : 4.7, azimuth: 0.22 + timeSec * 0.1, elevation: 0.16 } );
+					return stage.computeStateHash();
+
+				} finally {
+
+					stage.seek( saved.time );
+					stage.setCameraShot( saved.shot );
+
+				}
 			
 			};
 			

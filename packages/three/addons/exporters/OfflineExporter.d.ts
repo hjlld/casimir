@@ -20,7 +20,7 @@ export interface OfflineAudioTrack {
 
   uri?: string;
   /**
-   * Authorized casimir-asset URI identifying the source asset.
+   * Standard relative or HTTP(S) WAV/MP3 URL.
    */
 
   assetUri?: string;
@@ -74,7 +74,12 @@ export interface OfflineExportStep {
 
 export interface OfflineExportResult extends RecorderStats {
   /**
-   * Authorized destination path for the exported video.
+   * Sanitized managed export filename.
+   */
+
+  readonly fileName: string;
+  /**
+   * Compatibility alias of `fileName`.
    */
 
   readonly outputPath: string;
@@ -186,7 +191,12 @@ export interface OfflineExporterOptions {
 
   bitrateMbps?: number;
   /**
-   * Authorized destination path for the exported video.
+   * Sanitized single-segment MP4 or MKV filename.
+   */
+
+  fileName?: string;
+  /**
+   * Compatibility alias of `fileName`.
    */
 
   outputPath?: string;
@@ -399,7 +409,12 @@ export class OfflineExporter {
 
   readonly codec: 'h264' | 'hevc' | 'hevc-10bit';
   /**
-   * Authorized destination path for the exported video.
+   * Sanitized managed export filename.
+   */
+
+  readonly fileName: string;
+  /**
+   * Compatibility alias of `fileName`.
    */
 
   readonly outputPath: string;

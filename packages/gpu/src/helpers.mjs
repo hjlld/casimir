@@ -1,3 +1,5 @@
+import { resolveHttpAssetUrl } from './asset-contract.mjs';
+
 /**
 		* Reserved handle for the fallback canvas color target.
 		* @type {number}
@@ -149,12 +151,17 @@ export function makeResource( raw, kind, handle ) {
 }
 
 
-export function makeHardwareRecorder( raw, handle ) {
+export function makeHardwareRecorder( raw, handle, fileName = '' ) {
 
 	const resource = makeResource( raw, 'recorder', handle );
 	let audioTrackCount = 0;
 	return {
 		...resource,
+		get fileName() {
+
+			return fileName;
+
+		},
 		get audioTrackCount() {
 
 			return audioTrackCount;
@@ -170,7 +177,7 @@ export function makeHardwareRecorder( raw, handle ) {
 			}
 
 			const accepted = !! raw.addRecorderAudioTrack( resource.handle, {
-				assetUri: String( desc.assetUri ?? '' ),
+				assetUri: resolveHttpAssetUrl( desc.assetUri ?? desc.uri ),
 				startSec: Number( desc.startSec ?? 0 ),
 				volume: Number( desc.volume ?? 1 ),
 				loop: desc.loop === true,

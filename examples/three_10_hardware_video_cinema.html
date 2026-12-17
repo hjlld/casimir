@@ -60,8 +60,8 @@
 				const scene = new Scene();
 			
 				// Step 1: This texture is backed by a native decoder surface, not a DOM video element.
-				// Step 2: Mount access is scoped to the current page origin and the video-demo id.
-				const videoTexture = new HardwareVideoTexture( renderer.device, 'casimir-asset://video-demo/gate.mp4', {
+				// Step 2: The relative path resolves to the HTTP asset beside this tutorial.
+				const videoTexture = new HardwareVideoTexture( renderer.device, './assets/gate.mp4', {
 					width: 640, height: 360, fps: 30, loop: true, playing: true,
 				} );
 				await videoTexture.ready( 90 );

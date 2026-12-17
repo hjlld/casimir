@@ -1,4 +1,5 @@
 import { makeHardwareRecorder, makeResource, normalizeTextureFormat, unwrap } from './helpers.mjs';
+import { normalizeExportFileName, resolveHttpAssetUrl } from './asset-contract.mjs';
 
 function textureResource( raw, handle, descriptor ) {
 
@@ -66,7 +67,7 @@ export function installResourceBindings( device, context ) {
 
 			if ( ! context.raw || typeof context.raw.loadAssetToBuffer !== 'function' ) return false;
 			return !! context.raw.loadAssetToBuffer(
-				String( assetUri || '' ),
+				resolveHttpAssetUrl( assetUri ),
 				unwrap( dstBuffer ),
 				{
 					bufferOffset: options.bufferOffset || 0,
@@ -84,7 +85,7 @@ export function installResourceBindings( device, context ) {
 
 			if ( ! context.raw || typeof context.raw.loadAssetToTexture !== 'function' ) return false;
 			return !! context.raw.loadAssetToTexture(
-				String( assetUri || '' ),
+				resolveHttpAssetUrl( assetUri ),
 				unwrap( dstTexture ),
 				{
 					mipLevel: options.mipLevel || 0,
@@ -123,9 +124,12 @@ export function installResourceBindings( device, context ) {
 
 		createHardwareRecorder( desc = {} ) {
 
+			const fileName = normalizeExportFileName( desc );
 			const h = context.raw && typeof context.raw.createHardwareRecorder === 'function'
-				? context.raw.createHardwareRecorder( desc ) : 0;
-			return makeHardwareRecorder( context.raw, h );
+				? context.raw.createHardwareRecorder( {
+					...desc, fileName, outputUri: fileName,
+				} ) : 0;
+			return makeHardwareRecorder( context.raw, h, fileName );
 
 		},
 
@@ -140,7 +144,7 @@ export function installResourceBindings( device, context ) {
 
 			if ( ! context.raw || typeof context.raw.addRecorderAudioTrack !== 'function' ) return false;
 			return !! context.raw.addRecorderAudioTrack( unwrap( recorder ), {
-				assetUri: String( desc.assetUri ?? '' ),
+				assetUri: resolveHttpAssetUrl( desc.assetUri ?? desc.uri ),
 				startSec: Number( desc.startSec ?? 0 ),
 				volume: Number( desc.volume ?? 1 ),
 				loop: desc.loop === true,
@@ -229,7 +233,7 @@ export function installResourceBindings( device, context ) {
 			}
 
 			const h = context.raw && typeof context.raw.createVideoTexture === 'function'
-				? context.raw.createVideoTexture( String( assetUri || '' ), descriptor )
+				? context.raw.createVideoTexture( resolveHttpAssetUrl( assetUri ), descriptor )
 				: 0;
 			return {
 				...makeResource( context.raw, 'texture', h ),
