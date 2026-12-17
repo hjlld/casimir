@@ -114,6 +114,8 @@ RTSurface RTScreenSurface(uint2 pixel, out float3 origin) {
   surface.roughness = nr.a;
   surface.baseColor = am.rgb;
   surface.metalness = am.a;
+  surface.alpha = depth > 0.0f ? 1.0f : 0.0f;
+  if (depth <= 0.0f) return (RTSurface)0;
   return surface;
 }
 float RTDiffuse(float3 normal, float3 lightDirection) {
@@ -274,18 +276,24 @@ const DENOISE = `
   float depth=RTLoadDepth(g0.z,id.xy);
   float3 normal=normalize(RTLoad4(g0.w,id.xy).xyz*2.0f-1.0f);
   float4 center=RTLoad4(g1.y,id.xy);
-  float3 sum=0.0f; float weight=0.0f; int radius=max(1,(int)config.x);
-  for(int y=-radius;y<=radius;y+=radius)for(int x=-radius;x<=radius;x+=radius){
+  float lumCenter=dot(center.rgb,float3(0.2126f,0.7152f,0.0722f));
+  float3 sum=0.0f; float weight=0.0f; int step=max(1,(int)config.x);
+  const float kernel[5]={0.0625f,0.25f,0.375f,0.25f,0.0625f};
+  for(int ky=0;ky<5;ky++)for(int kx=0;kx<5;kx++){
+    int x=(kx-2)*step; int y=(ky-2)*step;
     int2 p=clamp(int2(id.xy)+int2(x,y),0,int2(g2.zw)-1);
     float dn=abs(RTLoadDepth(g0.z,p)-depth);
     float3 nn=normalize(RTLoad4(g0.w,p).xyz*2.0f-1.0f);
-    float spatial=exp(-float(x*x+y*y)/max(config.x,1.0f));
-    float w=spatial*exp(-dn*config.z)*pow(saturate(dot(normal,nn)),config.w);
+    float4 sampleValue=RTLoad4(g1.y,p);
+    float lumSample=dot(sampleValue.rgb,float3(0.2126f,0.7152f,0.0722f));
+    float spatial=kernel[kx]*kernel[ky];
+    float w=spatial*exp(-dn*config.z/max(abs(depth),0.001f))*
+        pow(saturate(dot(normal,nn)),config.w)*
+        exp(-abs(lumSample-lumCenter)/0.25f);
     sum+=RTLoad4(g1.y,p).rgb*w;weight+=w;
   }
   sum/=max(weight,0.0001f);
-  float4 upstream=RTLoad4(g1.x,id.xy);
-  RTStore(g1.z,id.xy,float4(center.rgb*0.35f+sum*0.65f+upstream.rgb*0.15f,1.0f));
+  RTStore(g1.z,id.xy,float4(sum,1.0f));
 }`;
 
 const PATH = `

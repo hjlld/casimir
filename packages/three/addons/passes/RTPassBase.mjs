@@ -16,6 +16,7 @@ export class RTPassBase {
     this.isRenderPass = true;
     this.width = Math.max(1, Math.trunc(Number(options.width) || 0));
     this.height = Math.max(1, Math.trunc(Number(options.height) || 0));
+    this._autoSize = !options.width || !options.height;
     this.output = options.output || null;
     this.bias = Number(options.bias ?? 0.002);
     this.lightRadius = Number(options.lightRadius ?? 0.02);
@@ -78,6 +79,7 @@ export class RTPassBase {
   }
 
   _ensureReservoirs(stride) {
+    this._reservoirStride = stride;
     const bytes = this.width * this.height * stride;
     if (this._reservoirs?.[0]?.sizeBytes === bytes) return;
     this._disposeReservoirs();
@@ -110,7 +112,7 @@ export class RTPassBase {
       this.temporalBlend];
     if (this.mode === 'gi') return [1, this.bias, this.maxDistance,
       this.temporalBlend];
-    if (this.mode === 'denoise') return [this.iterations ?? 1, this.bias,
+    if (this.mode === 'denoise') return [this.filterStep ?? 1, this.bias,
       this.depthWeight ?? 12, this.normalPower ?? 8];
     return [this.maxBounces, this.bias, this.fireflyClamp,
       Math.max(1, this.sampleCount)];
@@ -124,7 +126,8 @@ export class RTPassBase {
   }
 
   _inputIndices(context) {
-    const upstream = context.denoiseInput?.outputResource ||
+    const upstream = this._filterInput?.outputResource ||
+      context.denoiseInput?.outputResource ||
       this._activeInputPass?.outputResource ||
       this.inputPass?.outputResource || null;
     const side = context.denoiseGuide?.outputResource ||
@@ -137,6 +140,22 @@ export class RTPassBase {
     if (this.enabled === false) return this;
     if (!this._compiled) throw new Error(`${this.name} must be compiled first`);
     const renderer = this._renderer;
+    if (this._autoSize && renderer?.viewport &&
+        (this.width !== renderer.viewport.width ||
+         this.height !== renderer.viewport.height)) {
+      this.width = renderer.viewport.width;
+      this.height = renderer.viewport.height;
+      if (!this.output?.handle) {
+        this._output?.handle && this._device.destroy(this._output);
+        this._output = null;
+      }
+      this._history?.handle && this._device.destroy(this._history);
+      this._history = null;
+      this._historyValid = false;
+      this._disposeReservoirs();
+      this.outputResource = null;
+      if (this._reservoirStride) this._ensureReservoirs(this._reservoirStride);
+    }
     const gBuffer = renderer.gBuffer;
     if (!gBuffer) throw new Error(`${this.name} requires the on-demand G-Buffer`);
     const acceleration = renderer.accelerationStructures.get(context.scene);
@@ -169,7 +188,7 @@ export class RTPassBase {
     constants[6] = bindless(this._device, this._output, 'uav');
     constants[7] = context.lights?.srvIndex || 0;
     const reservoirs = this._reservoirs;
-    const reservoirPrevious = reservoirs && this._historyValid
+    const reservoirPrevious = reservoirs
       ? reservoirs[this._reservoirIndex] : null;
     const reservoirCurrent = reservoirs
       ? reservoirs[1 - this._reservoirIndex] : null;
@@ -190,8 +209,10 @@ export class RTPassBase {
     constants[13] = this.mode === 'shadow'
       ? Math.max(1, Math.min(8, this.samplesPerPixel || 1))
       : this.sampleCount;
-    constants[14] = Number.isInteger(this.lightIndex) && this.lightIndex >= 0
-      ? this.lightIndex : 0xffffffff;
+    constants[14] = reservoirs
+      ? (this._historyValid ? 1 : 0)
+      : (Number.isInteger(this.lightIndex) && this.lightIndex >= 0
+        ? this.lightIndex : 0xffffffff);
     constants[15] = this._frame;
     floats.set(this._configuration(), 16);
     if (this.mode === 'denoise') {

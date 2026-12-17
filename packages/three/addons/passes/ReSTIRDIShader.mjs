@@ -45,7 +45,7 @@ DIReservoir SampleCandidate(RTSurface surface, float3 viewDirection,
   RWStructuredBuffer<DIReservoir> current =
       ResourceDescriptorHeap[g2.y];
   StructuredBuffer<DIReservoir> previous =
-      ResourceDescriptorHeap[max(g2.x, 1u)];
+      ResourceDescriptorHeap[g2.x];
   uint lightCount = g3.x;
   uint seed = id.x + id.y * g2.z + g3.w * 747796405u;
   DIReservoir reservoir = (DIReservoir)0;
@@ -71,7 +71,7 @@ DIReservoir SampleCandidate(RTSurface surface, float3 viewDirection,
     float2 previousUv = uv -
         RTLoad4(g1.y, id.xy).xy;
     int2 previousPixel = int2(previousUv * size);
-    if (g2.x != 0u && all(previousUv >= 0.0f) &&
+    if (g3.z != 0u && all(previousUv >= 0.0f) &&
         all(previousUv < 1.0f)) {
       DIReservoir old = previous[previousPixel.y * (int)g2.z +
           previousPixel.x];
@@ -87,7 +87,7 @@ DIReservoir SampleCandidate(RTSurface surface, float3 viewDirection,
       int2 offset = int2((int)(RTUnit(seed + j * 53u) * float(radius * 2 + 1)) - radius,
           (int)(RTUnit(seed + j * 71u + 9u) * float(radius * 2 + 1)) - radius);
       int2 neighborPixel = clamp(int2(id.xy) + offset, 0, int2(size) - 1);
-      if (g2.x != 0u) {
+      if (g3.z != 0u) {
         DIReservoir old = previous[neighborPixel.y * (int)g2.z +
             neighborPixel.x];
         uint oldM = min(old.M, 20u);

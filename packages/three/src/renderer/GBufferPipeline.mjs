@@ -170,9 +170,15 @@ export class GBufferPipeline {
   }
 
   ensureTargets() {
-    if (this.gBuffer) return this.gBuffer;
     const width = this.renderer.viewport.width;
     const height = this.renderer.viewport.height;
+    if (this.gBuffer?.width === width && this.gBuffer?.height === height) return this.gBuffer;
+    if (this.gBuffer) {
+      for (const texture of Object.values(this.gBuffer)) {
+        if (texture?.handle) this.device.destroy(texture);
+      }
+      this.gBuffer = null;
+    }
     const create = (format, label) => this.device.createTexture({
       width, height, format, bindless: true,
       usage: TextureUsage.STORAGE | TextureUsage.SAMPLED,

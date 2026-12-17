@@ -22,14 +22,14 @@ struct GIReservoir {
   RWStructuredBuffer<GIReservoir> current =
       ResourceDescriptorHeap[g2.y];
   StructuredBuffer<GIReservoir> previous =
-      ResourceDescriptorHeap[max(g2.x, 1u)];
+      ResourceDescriptorHeap[g2.x];
   uint seed = id.x + id.y * g2.z + g3.w * 2891336453u;
   GIReservoir reservoir = (GIReservoir)0;
   if (surface.alpha > 0.0f) {
     float3 bounce = RTCosineDirection(surface.normal,
         RTUnit3(seed).xy);
     RTHit hit = RTTrace(tlas, table, surface.position +
-        surface.normal * config.y, bounce, config.x, 0x01u);
+        surface.normal * config.y, bounce, config.z, 0x01u);
     float3 radiance = RTSky(bounce);
     if (hit.hit) {
       radiance = hit.surface.emission;
@@ -64,7 +64,7 @@ struct GIReservoir {
     reservoir.weightSum = 1.0f;
     reservoir.M = 1u;
     float2 previousUv = uv - RTLoad4(g1.y, id.xy).xy;
-    if (g2.x != 0u && all(previousUv >= 0.0f) &&
+    if (g3.z != 0u && all(previousUv >= 0.0f) &&
         all(previousUv < 1.0f)) {
       int2 previousPixel = int2(previousUv * size);
       GIReservoir old = previous[previousPixel.y * (int)g2.z +
@@ -83,7 +83,7 @@ struct GIReservoir {
       int2 offset = int2((int)(RTUnit(seed + j * 53u) * float(radius * 2 + 1)) - radius,
           (int)(RTUnit(seed + j * 71u + 9u) * float(radius * 2 + 1)) - radius);
       int2 neighborPixel = clamp(int2(id.xy) + offset, 0, int2(size) - 1);
-      if (g2.x != 0u) {
+      if (g3.z != 0u) {
         GIReservoir old = previous[neighborPixel.y * (int)g2.z +
             neighborPixel.x];
         if (min(old.M, 20u) > 0u && old.weightSum > 0.0f &&

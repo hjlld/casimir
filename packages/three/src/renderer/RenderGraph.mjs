@@ -34,12 +34,18 @@ export class RenderGraph {
   }
   insertPassBefore(reference, input, options = {}) {
     const index = this._indexOf(reference);
+    const target = this._passes[index];
     const declaration = normalizePass(input, options.name || `Pass${this._nextPassId + 1}`);
     declaration.id = referenceName(declaration.id ?? declaration.pass?.id ?? declaration.pass?.name ?? declaration.name ?? `pass-${++this._nextPassId}`);
     if (this._passes.some((entry) => entry.id === declaration.id)) throw new Error(`Duplicate RenderGraph pass id: ${declaration.id}`);
     declaration.inputs ||= declaration.pass?.inputs || []; declaration.outputs ||= declaration.pass?.outputs || [];
     declaration.dependencies ||= declaration.pass?.dependencies || []; declaration.enabled = declaration.enabled !== false;
-    this._passes.splice(index, 0, declaration); return declaration.id;
+    this._passes.splice(index, 0, declaration);
+    if (!(target.dependencies ||= []).some((dependency) =>
+      referenceName(dependency) === declaration.id)) {
+      target.dependencies.push(declaration.id);
+    }
+    return declaration.id;
   }
   _indexOf(reference) {
     const id = referenceName(reference); const index = this._passes.findIndex((entry) => entry.id === id);

@@ -5,7 +5,7 @@ export class ATrousDenoisePass extends RTPassBase {
     super(options, 'denoise');
     this.type = 'ATrousDenoisePass'; this.id = options.id || this.type;
     this.name = options.name || this.id;
-    this.iterations = Math.max(1, Math.min(4, Math.trunc(options.iterations || 2)));
+    this.iterations = Math.max(1, Math.min(4, Math.trunc(options.iterations || 3)));
     this.shadowPass = options.shadowPass || null;
     this.aoPass = options.aoPass || null;
     this.reflectionPass = options.reflectionPass || null;
@@ -13,6 +13,7 @@ export class ATrousDenoisePass extends RTPassBase {
     this.restirGiPass = options.restirGiPass || null;
     this.inputPass = options.inputPass || null;
     this.guidePass = options.guidePass || null;
+    this._ping = null; this._pong = null;
   }
 
   _discover(graph) {
@@ -48,11 +49,33 @@ export class ATrousDenoisePass extends RTPassBase {
       this._activeInputPass = null;
       return this;
     }
-    const normalOutput = this._output;
-    this._output = context.frameTarget || normalOutput;
-    super.record(encoder, context);
-    this._output = normalOutput;
+    if (!this._ping) {
+      this._ping = this._createTexture();
+      this._pong = this._createTexture();
+    }
+    let source = active.inputPass;
+    let destination = this._ping;
+    for (let round = 0; round < this.iterations; round++) {
+      this._filterInput = source;
+      this.filterStep = 1 << round;
+      this._output = destination;
+      super.record(encoder, context);
+      source = { outputResource: destination };
+      destination = destination === this._ping ? this._pong : this._ping;
+    }
+    this._filterInput = null;
+    this._output = source.outputResource;
+    this.outputResource = source.outputResource;
     this._activeInputPass = null;
     return this;
+  }
+
+  dispose() {
+    this._output = null;
+    super.dispose();
+    for (const texture of [this._ping, this._pong]) {
+      if (texture?.handle) this._device?.destroy(texture);
+    }
+    this._ping = null; this._pong = null;
   }
 }
