@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Meshlet Virtual Geometry</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080b10; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #dce6ec; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			button { position: fixed; right: 20px; bottom: 20px; border: 1px solid #ffffff33; border-radius: 999px; padding: 11px 17px; color: #dfe9ef; background: #101721dd; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover { border-color: #8ee8ff; color: #8ee8ff; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Meshlet Geometry</strong>Partitioning a dense harmonic sculpture</output>
+		<button id="culling" type="button">Backface Cone Culling: On</button>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			
+			import {
+				AmbientLight, DirectionalLight, MeshletAsset, MeshletMesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const toggle = document.getElementById( 'culling' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { meshletCount: 0, triangleCount: 0, survivingClusters: 0, coneCulling: true },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x080b10 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 42, 1, 0.05, 50 );
+			camera.position.set( 0, 1.1, 4.2 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.autoRotate = true;
+			controls.autoRotateSpeed = 0.32;
+			controls.minDistance = 2.6;
+			controls.maxDistance = 7;
+			
+			// Step 1: Sculpt a dense harmonic shell in memory before any GPU upload.
+			const geometry = new SphereGeometry( 1.12, 176, 112 );
+			const positions = geometry.attributes.position.array;
+			for ( let index = 0; index < positions.length; index += 3 ) {
+			
+				const x = positions[ index ], y = positions[ index + 1 ], z = positions[ index + 2 ];
+				const longitude = Math.atan2( z, x ), latitude = Math.asin( Math.max( - 1, Math.min( 1, y / 1.12 ) ) );
+				const lobes = 1 + 0.13 * Math.sin( longitude * 5 + latitude * 2 ) + 0.055 * Math.sin( longitude * 11 - latitude * 7 );
+				const twist = 0.12 * Math.sin( longitude * 3 ) * Math.cos( latitude * 5 );
+				positions[ index ] = x * lobes + twist;
+				positions[ index + 1 ] = y * lobes;
+				positions[ index + 2 ] = z * lobes - twist;
+			
+			}
+			
+			geometry.attributes.position.needsUpdate = true;
+			geometry.computeVertexNormals();
+			
+			// Step 2: Partition triangles into bounded clusters and inspect the compact asset counts.
+			const asset = MeshletAsset.fromGeometry( geometry, { maxVertices: 64, maxTriangles: 124 } );
+			example.metrics.meshletCount = asset.meshletCount;
+			example.metrics.triangleCount = asset.triangleCount;
+			const material = new MeshStandardMaterial( {
+				color: 0xe49a52, metalness: 0.48, roughness: 0.28,
+			} );
+			const sculpture = new MeshletMesh( asset, material, {
+				frustumCulled: true, coneCulling: true, statistics: true,
+			} );
+			scene.add( sculpture );
+			scene.add( new AmbientLight( 0x8296b5, 0.48 ) );
+			const key = new DirectionalLight( 0xffe2bd, 4.1 );
+			key.position.set( - 3, 4, 4 );
+			scene.add( key );
+			const rim = new PointLight( 0x51b8ff, 18, 9, 2 );
+			rim.position.set( 2.5, 1.5, - 2 );
+			scene.add( rim );
+			
+			// Step 3: The toggle changes the per-dispatch cull mask without rebuilding clusters.
+			toggle.addEventListener( 'click', () => {
+			
+				sculpture.coneCulling = ! sculpture.coneCulling;
+				example.metrics.coneCulling = sculpture.coneCulling;
+				toggle.textContent = `Backface Cone Culling: ${sculpture.coneCulling ? 'On' : 'Off'}`;
+			
+			} );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			sculpture.resetStatistics();
+			let statisticsInFlight = false, frameId = 0;
+			const nextFrame = () => new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+			const publishState = () => {
+			
+				example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.ready = example.frames >= 8 && example.metrics.survivingClusters > 0;
+				status.innerHTML = `<strong>Meshlet Geometry</strong>${example.metrics.survivingClusters} / ${asset.meshletCount} clusters · ${asset.triangleCount.toLocaleString()} triangles · cone culling ${sculpture.coneCulling ? 'on' : 'off'}`;
+			
+			};
+			
+			const measureStatistics = async () => {
+			
+				if ( statisticsInFlight ) return;
+				statisticsInFlight = true;
+				try {
+			
+					sculpture.resetStatistics();
+					renderer.device.pumpFrame();
+					await nextFrame();
+					renderer.device.pumpFrame();
+					await nextFrame();
+					renderer.render( scene, camera, 1 / 60 );
+					example.frames ++;
+					await nextFrame();
+					await nextFrame();
+					const statistics = await sculpture.readStatisticsAsync();
+					example.metrics.survivingClusters = statistics.surviving;
+			
+				} finally {
+			
+					statisticsInFlight = false;
+			
+				}
+			
+				publishState();
+			
+			};
+			
+			await measureStatistics();
+			
+			const renderFrame = () => {
+			
+				if ( statisticsInFlight ) {
+			
+					frameId = requestAnimationFrame( renderFrame );
+					return;
+			
+				}
+			
+				controls.update( 1 / 60 );
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++;
+				publishState();
+			
+				// Step 4: A sampled frame is isolated while its counter is cleared and read.
+				if ( example.frames % 24 === 0 ) measureStatistics();
+			
+				// Step 5: Live survivor counts remain proportional to the current camera view.
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId );
+				controls.dispose();
+				sculpture.dispose();
+				renderer.dispose();
+			
+			}, { once: true } );
+		</script>
+	</body>
+</html>

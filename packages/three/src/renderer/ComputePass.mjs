@@ -58,27 +58,32 @@ export class ComputePass {
 		const pipeline = device.createComputePipeline( { shader, bindless: this.bindless } );
 		if ( ! pipeline?.handle ) throw new Error( 'ComputePass pipeline creation failed' );
 		this._device = device;
-		this._compiled = { device, shader, pipeline, reflection, packed };
+		this._compiled = { device, cache, shader, pipeline, reflection, packed };
 		return this._compiled;
 
 	}
 	/**
-		* Returns explicit or reflected push constants.
-		* @param {Readonly<Record<string, import('@casimir-gpu/three').UniformValue>>} [overrides] - Constant overrides.
-		* @returns {Array|TypedArray|null} Constant values or null.
+		* Returns explicit push constants or packs live uniforms into root-constant words.
+		* @param {Readonly<Record<string, any>>} [overrides] - Constant overrides or reflected uniform values.
+		* @returns {ArrayLike<number>|null} Constant values or null.
 		*/
 	constants( overrides = {} ) {
 
-		const value = overrides.pushConstants ?? overrides.constants ?? this.pushConstants;
-		if ( value !== undefined ) return value;
-		const packed = this._compiled?.packed;
-		if ( ! packed ) return null;
-		return packed.cbuffer.vars.map( ( variable ) => {
-
-			const v = packed.uniforms[ variable.name ];
-			return typeof v === 'boolean' ? Number( v ) : Number( v ) || 0;
-
-		} );
+		const explicit = overrides.pushConstants ?? this.pushConstants;
+		if ( explicit !== undefined && explicit !== null ) return explicit;
+		const constants = overrides.constants;
+		if ( constants !== undefined && constants !== null && (
+			Array.isArray( constants ) || ArrayBuffer.isView( constants ) ) ) return constants;
+		const compiled = this._compiled;
+		if ( ! compiled?.reflection?.cbuffers?.length ) return null;
+		const uniformOverrides = constants && typeof constants === 'object' ? constants : {};
+		const packed = packUniforms( compiled.reflection, { ...this.uniforms, ...uniformOverrides },
+			compiled.device, compiled.cache, this.cbufferName );
+		const length = Math.ceil( packed.bytes.byteLength / 4 );
+		const words = new Uint32Array( length );
+		const bytes = new Uint8Array( words.buffer );
+		bytes.set( packed.bytes );
+		return words;
 
 	}
 	/**

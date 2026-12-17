@@ -4072,6 +4072,13 @@ export class HLSLMaterial extends Material {
    * @returns {UniformValue | undefined}
    */
   getUniform(name: string): UniformValue | undefined;
+  /**
+   * Repacks live uniforms with cached DXC reflection and uploads them to the existing buffer.
+   * @param device - Native graphics device that compiled the material.
+   * @param cache - Resource cache for newly assigned texture uniforms.
+   * @returns Whether an existing uniform buffer was updated.
+   */
+  syncUniforms(device?: NativeGpuDevice, cache?: GpuResourceCache | null): boolean;
 }
 
 /** Overrides used while recording one compute dispatch. */

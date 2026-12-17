@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Hardware DXR GPU Raycaster Picking</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #070a0f; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #dce8ee; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.scan { position: fixed; right: 20px; bottom: 18px; color: #8fa9bc; font-size: 11px; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>DXR Scene Picking</strong>Building bottom-level acceleration structures</output>
+		<div class="scan">Move to aim · idle scan samples automatically</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, GpuRaycaster,
+				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer, PerspectiveCamera,
+				PointLight, Scene, SphereGeometry, TorusGeometry, Vector3,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, errorMessage: '',
+				metrics: {
+					blasCount: 0, tlasReady: false, hitCount: 0,
+					lastPickedName: '', lastHitDistance: 0, lastFaceIndex: - 1,
+				},
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x070a0f } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 42, 1, 0.05, 50 );
+			camera.position.set( 0, 0.45, 6.1 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 0, 0 );
+			controls.minDistance = 4;
+			controls.maxDistance = 9;
+			
+			// Step 1: These dense meshes are queried in GPU memory, with no JavaScript triangle loop.
+			// Step 2: Distinct silhouettes and materials make each returned object easy to identify.
+			const sculptures = [];
+			const add = ( name, geometry, color, position, metalness = 0.45 ) => {
+			
+				const material = new MeshStandardMaterial( { color, metalness, roughness: 0.3, emissive: 0x000000 } );
+				const mesh = new Mesh( geometry, material );
+				mesh.name = name;
+				mesh.position.set( ...position );
+				mesh.rotation.set( 0.22, - 0.35, 0.12 );
+				scene.add( mesh );
+				sculptures.push( mesh );
+				return mesh;
+			
+			};
+			
+			const left = add( 'Copper Torus', new TorusGeometry( 0.84, 0.2, 64, 96 ), 0xc36d43, [ - 1.65, 0.05, 0 ], 0.68 );
+			add( 'Pearl Sphere', new SphereGeometry( 0.63, 96, 64 ), 0xb5c4d8, [ 0, 0.06, 0.12 ], 0.72 );
+			const right = add( 'Azure Torus', new TorusGeometry( 0.84, 0.2, 64, 96 ), 0x3c8fd6, [ 1.65, 0.05, 0 ], 0.62 );
+			add( 'Jade Column', new CylinderGeometry( 0.32, 0.42, 1.65, 80, 12 ), 0x3ca88d, [ 0, - 0.82, - 0.22 ], 0.26 );
+			add( 'Signal Cube', new BoxGeometry( 0.62, 0.62, 0.62, 18, 18, 18 ), 0xe1b54e, [ 0, 1.0, - 0.18 ], 0.38 );
+			left.rotation.y = 0.4;
+			right.rotation.y = - 0.45;
+			const triangleCount = sculptures.reduce( ( total, mesh ) => total + mesh.geometry.index.count / 3, 0 );
+			scene.add( new AmbientLight( 0x8da5c7, 0.6 ) );
+			const key = new DirectionalLight( 0xffe0bd, 4.4 );
+			key.position.set( - 3, 4.5, 4 );
+			scene.add( key );
+			const fill = new PointLight( 0x4ea8ff, 24, 11, 2 );
+			fill.position.set( 3.5, 1, 2.5 );
+			scene.add( fill );
+			const markerMaterial = new MeshBasicMaterial( { color: 0xffeb75 } );
+			const marker = new Mesh( new TorusGeometry( 0.115, 0.022, 8, 32 ), markerMaterial );
+			marker.name = 'GPU hit marker';
+			marker.visible = false;
+			scene.add( marker );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			
+			// Step 3: Build the BLAS/TLAS structures once; the queued query refreshes transforms as needed.
+			const acceleration = renderer.updateRayTracingScene( scene );
+			const raycaster = new GpuRaycaster();
+			const ndc = { x: 0, y: 0 };
+			let pointerControlled = false, inFlight = false;
+			window.addEventListener( 'pointermove', ( event ) => {
+			
+				pointerControlled = true;
+				ndc.x = event.clientX / window.innerWidth * 2 - 1;
+				ndc.y = 1 - event.clientY / window.innerHeight * 2;
+			
+			} );
+			const worldNormal = ( hit ) => {
+			
+				const geometry = hit.object.geometry, index = geometry.index;
+				const ids = index.array ?? index;
+				const positions = geometry.attributes.position;
+				const a = new Vector3( positions.getX( ids[ hit.faceIndex * 3 ] ), positions.getY( ids[ hit.faceIndex * 3 ] ), positions.getZ( ids[ hit.faceIndex * 3 ] ) );
+				const b = new Vector3( positions.getX( ids[ hit.faceIndex * 3 + 1 ] ), positions.getY( ids[ hit.faceIndex * 3 + 1 ] ), positions.getZ( ids[ hit.faceIndex * 3 + 1 ] ) );
+				const c = new Vector3( positions.getX( ids[ hit.faceIndex * 3 + 2 ] ), positions.getY( ids[ hit.faceIndex * 3 + 2 ] ), positions.getZ( ids[ hit.faceIndex * 3 + 2 ] ) );
+				a.applyMatrix4( hit.object.matrixWorld );
+				b.applyMatrix4( hit.object.matrixWorld );
+				c.applyMatrix4( hit.object.matrixWorld );
+				const normal = b.sub( a ).cross( c.sub( a ) ).normalize();
+				if ( normal.dot( raycaster.direction ) > 0 ) normal.negate();
+				return normal;
+			
+			};
+			
+			let selected = null;
+			const showHit = ( hit ) => {
+			
+				example.metrics.hitCount ++;
+				example.metrics.lastPickedName = hit.object.name;
+				example.metrics.lastHitDistance = hit.distance;
+				example.metrics.lastFaceIndex = hit.faceIndex;
+				if ( selected && selected !== hit.object ) selected.material.emissive.setRGB( 0, 0, 0 );
+				if ( selected !== hit.object ) hit.object.material.emissive.setRGB( 0.2, 0.095, 0.025 );
+				selected = hit.object;
+				const normal = worldNormal( hit );
+				marker.position.copy( hit.point ).addScaledVector( normal, 0.025 );
+				const axis = new Vector3( - normal.y, normal.x, 0 );
+				if ( axis.lengthSq() < 0.000001 && normal.z < 0 ) marker.quaternion.setFromAxisAngle( new Vector3( 1, 0, 0 ), Math.PI );
+				else marker.quaternion.setFromAxisAngle( axis.normalize(), Math.acos( Math.max( - 1, Math.min( 1, normal.z ) ) ) );
+				marker.visible = true;
+			
+			};
+			
+			const queuePick = () => {
+			
+				if ( inFlight ) return;
+				inFlight = true;
+				raycaster.setFromCamera( ndc, camera );
+				raycaster.intersectSceneAsync( renderer, scene ).then( ( hit ) => {
+			
+					if ( hit ) showHit( hit );
+					else marker.visible = false;
+			
+				} ).catch( ( error ) => {
+			
+					example.errorMessage = String( error?.message || error );
+			
+				} ).finally( () => {
+			
+					inFlight = false;
+			
+				} );
+			
+			};
+			
+			const started = performance.now();
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				const elapsed = ( performance.now() - started ) * 0.001;
+				controls.update( 1 / 60 );
+				if ( ! pointerControlled ) {
+			
+					ndc.x = Math.sin( elapsed * 0.82 ) * 0.72;
+					ndc.y = Math.sin( elapsed * 1.64 ) * 0.28;
+			
+				}
+			
+				// Step 4: One query is allowed in flight; the glow and ring follow its committed hit.
+				if ( example.frames === 1 || example.frames % 18 === 0 ) queuePick();
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++;
+				example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+				const accelerationStats = renderer.accelerationStructures.stats;
+				example.metrics.blasCount = accelerationStats.blasResources;
+				example.metrics.tlasReady = accelerationStats.tlasResources > 0 && !! acceleration.tlas;
+				example.ready = example.frames >= 8 && example.metrics.hitCount >= 1 && example.metrics.lastHitDistance > 0;
+			
+				// Step 5: Expose structure counts and the latest primitive hit as machine-readable telemetry.
+				status.innerHTML = `<strong>DXR Scene Picking</strong>${triangleCount.toLocaleString()} triangles · ${example.metrics.blasCount} BLAS · hit ${example.metrics.lastPickedName || 'scanning'} · face ${example.metrics.lastFaceIndex} · ${example.metrics.lastHitDistance.toFixed( 3 )} m`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId );
+				controls.dispose();
+				raycaster.dispose();
+				renderer.dispose();
+			
+			}, { once: true } );
+		</script>
+	</body>
+</html>

@@ -117,7 +117,9 @@ export class GLTFLoader {
 		const response = await fetch( url );
 		if ( ! response.ok ) throw new Error( `glTF fetch failed (${response.status}): ${url}` );
 		const bytes = new Uint8Array( await response.arrayBuffer() );
-		return this.parseAsync( bytes, new URL( '.', url ).href );
+		const resolved = typeof globalThis.location?.href === 'string'
+			? new URL( url, globalThis.location.href ).href : url;
+		return this.parseAsync( bytes, new URL( '.', resolved ).href );
 
 	}
 

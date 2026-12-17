@@ -47,17 +47,21 @@ export class HLSLMaterial extends Material {
 			{ semanticName: 'TEXCOORD', semanticIndex: 0, format: VertexFormat.FLOAT2, inputSlot: 2, alignedByteOffset: 0, stride: 8, stepRate: 0 },
 		];
 		this._compiled = null; this._pipeline = null; this._uniformBuffer = null; this._device = null;
+		this._uniformsDirty = false;
 
 	}
 	/**
-		* Sets a shader uniform and requests recompilation.
+		* Sets a shader uniform without invalidating a compiled shader or pipeline.
 		* @param {string} name - Uniform name.
 		* @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["setUniform"]>[1]} value - Uniform value or resource.
 		* @returns {this} This material.
 		*/
 	setUniform( name, value ) {
 
-		this.uniforms[ name ] = value; this.needsUpdate = true; return this;
+		this.uniforms[ name ] = value;
+		if ( this._compiled?.device === this._device && this._uniformBuffer ) this._uniformsDirty = true;
+		else this.needsUpdate = true;
+		return this;
 
 	}
 	/**
@@ -68,6 +72,26 @@ export class HLSLMaterial extends Material {
 	getUniform( name ) {
 
 		return this.uniforms[ name ];
+
+	}
+	/**
+		* Repacks live uniforms with cached DXC reflection and updates the existing buffer.
+		* @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["syncUniforms"]>[0]} [device=this._device] - Native graphics device.
+		* @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["syncUniforms"]>[1]} [cache=null] - Resource cache for texture uploads.
+		* @returns {boolean} Whether an existing uniform buffer was updated.
+		* @throws {Error} When packing or the native buffer upload fails.
+		*/
+	syncUniforms( device = this._device, cache = null ) {
+
+		const compiled = this._compiled;
+		if ( ! this._uniformsDirty || ! compiled?.uniformBuffer || ! compiled.reflection ) return false;
+		if ( compiled.device !== device ) throw new Error( 'HLSLMaterial.syncUniforms requires the compiled device' );
+		const packed = packUniforms( compiled.reflection, this.uniforms, device, cache, this.cbufferName );
+		if ( packed.bytes.byteLength > compiled.uniformBufferSize ) throw new Error( 'HLSLMaterial uniform data exceeds the compiled buffer' );
+		if ( ! device.writeBuffer( this._uniformBuffer, 0, packed.bytes ) ) throw new Error( 'HLSLMaterial uniform buffer upload failed' );
+		compiled.uniformBytes = packed.bytes;
+		this._uniformsDirty = false;
+		return true;
 
 	}
 	/**
@@ -127,8 +151,10 @@ export class HLSLMaterial extends Material {
 
 		}
 
-		this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this.needsUpdate = false;
-		this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, pipeline, uniformBuffer, uniformBytes,
+		this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this._needsUpdate = false;
+		this._uniformsDirty = false;
+		this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, reflection, pipeline, uniformBuffer, uniformBytes,
+			uniformBufferSize: uniformBuffer ? uniformBytes.byteLength : 0,
 			inputStreams: activeInputStreams.map( ( stream ) => ( { ...stream } ) ) };
 		return this._compiled;
 
@@ -153,6 +179,7 @@ export class HLSLMaterial extends Material {
 		}
 
 		this._pipeline = this._uniformBuffer = null; this._compiled = null;
+		this._uniformsDirty = false;
 
 	}
 	/** Destroys GPU resources and emits the material disposal event. */

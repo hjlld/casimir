@@ -105,6 +105,59 @@ Use `createComputePipeline` with bindless `cs_6_6` shaders and `dispatchCompute`
 
 For advanced examples, check adapter features first. Mesh work uses `createMeshPipeline` and `dispatchMesh`. Ray tracing uses a BLAS from `createBLAS`, a TLAS from `createTLAS`, and per-frame transforms through `updateTLAS`. VRS Tier 2 binds an `r8uint` `TextureUsage.SHADING_RATE` image and `ShadingRate` values in the render pass. Authorized media uses `loadAssetToBuffer`, `createVideoTexture`, and `stepVideoTexture`. Report unsupported features explicitly.
 
+## `@casimir-gpu/three` Scene and Native Pipeline Playbook
+
+### Single-file import map and renderer
+
+Map ordinary Three.js imports to the native package:
+
+```html
+<script type="importmap">
+{
+  "imports": {
+    "three": "../packages/three/index.mjs",
+    "@casimir-gpu/three": "../packages/three/index.mjs",
+    "@casimir-gpu/three/addons/": "../packages/three/addons/",
+    "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+    "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+    "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+  }
+}
+</script>
+```
+
+Call `renderer.setPixelRatio( devicePixelRatio )` and `renderer.setSize( width, height )` for physical sizing. Await `renderer.ready( scene )`, then call `renderer.render( scene, camera, dt )`. Use `renderer.inspectRenderGraph()` to confirm executed passes, ordering, dependencies, resource roles, timing when available, and errors.
+
+### HLSL clip space, bindless textures, and live uniforms
+
+For custom view-projection matrices, negate column 1's Y component and remap Z with `0.5 * ( z + w )` in every column so the projection matches `NativeRenderer`'s D3D12 rasterizer convention:
+
+```js
+const projection = camera.projectionMatrix.clone();
+const e = projection.elements;
+for ( let column = 0; column < 4; column ++ ) {
+  const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
+  e[ y ] = - e[ y ];
+  e[ z ] = 0.5 * ( e[ z ] + e[ w ] );
+}
+material.setUniform( 'mvp', projection.multiply( camera.matrixWorldInverse ).multiply( model.matrixWorld ).elements );
+```
+
+Let DXC reflection and `HLSLMaterial` pack named registers. Sample a bindless texture with `ResourceDescriptorHeap[ NonUniformResourceIndex( texIndex ) ]`. Update per-frame values with `material.setUniform( name, value )`; compiled materials repack and upload their uniform buffer without recreating shader modules or pipelines.
+
+### Compute-to-vertex data
+
+Allocate a `StorageBuffer` with storage and vertex usage, expose it through `positions.asBufferAttribute( itemSize, byteOffset, byteStride )`, and bind that attribute to the rendered geometry. Insert a compiled SM 6.6 `ComputePass` before `OpaqueForwardPass` with `renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', pass )`. Change named compute inputs with `computePass.setUniform( name, value )`; no CPU vertex loop or re-upload is needed.
+
+### Native scene services
+
+- Virtual geometry: `MeshletAsset.fromGeometry`, `MeshletMesh`, and `readStatisticsAsync`.
+- Compressed textures: `KTX2Loader` decodes to native blocks without a WASM transcoder or workers.
+- Direct transfers: `DirectAssetLoader` loads granted `casimir-asset://` assets into GPU resources.
+- Scene animation: `GLTFLoader` builds the hierarchy, materials, and clips consumed by `AnimationMixer`.
+- Picking: `GpuRaycaster` issues DXR 1.1 RayQuery work against the scene acceleration structures.
+- Video: `HardwareVideoTexture` binds a hardware decoder texture and advances it with the renderer timeline.
+
 ## Hard failure rules
 
 Report an unavailable feature. Do not treat a software drawing, skipped pass, empty data, or mocked timer as a successful native operation. Measure pixel buffers, frame counts, digests, container structure, timing records, and device errors. Close every browser or server process created by a tool and verify that none remain in both success and failure paths.

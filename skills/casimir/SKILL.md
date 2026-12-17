@@ -118,6 +118,70 @@ Compile compute as `cs_6_6`, await compilation, and create `device.createCompute
 
 Check `device.getAdapterInfo().features` before relying on an advanced stage. A missing feature is an explicit unsupported state, not permission to draw a different workload under the same example name.
 
+## `@casimir-gpu/three` Scene and Native Pipeline Playbook
+
+### Map a single-file tutorial
+
+Use one import map so ordinary Three.js imports resolve to the native package in Casimir Browser:
+
+```html
+<script type="importmap">
+{
+	"imports": {
+		"three": "../packages/three/index.mjs",
+		"@casimir-gpu/three": "../packages/three/index.mjs",
+		"@casimir-gpu/three/addons/": "../packages/three/addons/",
+		"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+		"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+		"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+	}
+}
+</script>
+```
+
+Use `renderer.setPixelRatio( devicePixelRatio )` and `renderer.setSize( width, height )` for physical targets. Call `await renderer.ready( scene )` before the first `renderer.render( scene, camera, dt )`. `renderer.inspectRenderGraph()` reports executed passes, dependencies, resources, timing when available, and the device error snapshot.
+
+### Match HLSL materials to the native rasterizer
+
+`NativeRenderer` converts Three's projection to D3D12 clip space. For a custom shader that multiplies its own view-projection matrix, negate column 1's Y component and remap Z with `0.5 * ( z + w )` in every column before upload:
+
+```js
+const projection = camera.projectionMatrix.clone();
+const e = projection.elements;
+for ( let column = 0; column < 4; column ++ ) {
+	const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
+	e[ y ] = - e[ y ];
+	e[ z ] = 0.5 * ( e[ z ] + e[ w ] );
+}
+const mvp = projection.multiply( camera.matrixWorldInverse ).multiply( model.matrixWorld );
+material.setUniform( 'mvp', mvp.elements );
+```
+
+Reflect registers through DXC and let `HLSLMaterial` pack named uniforms. Sample bindless textures with `Texture2D<float4> tex = ResourceDescriptorHeap[ NonUniformResourceIndex( texIndex ) ];`. Call `material.setUniform( name, value )` each frame: a compiled material queues a reflected buffer upload and does not recreate its shader modules or pipeline.
+
+### Render compute output without a CPU loop
+
+Allocate a storage buffer with storage and vertex usage, then expose the same native resource as a geometry attribute:
+
+```js
+const positions = new StorageBuffer( particleCount * 16, {
+	device: renderer.device, stride: 16, itemSize: 4,
+	usage: BufferUsage.STORAGE | BufferUsage.VERTEX | BufferUsage.COPY_DST,
+} );
+geometry.setAttribute( 'position', positions.asBufferAttribute( 3, 0, 16 ) );
+```
+
+Compile a `cs_6_6` `ComputePass`, call `renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', computePass )`, and update named uniforms with `computePass.setUniform( name, value )`. Compute writes the same VRAM resource the vertex input assembler reads; do not upload a second JavaScript copy.
+
+### Choose native asset and acceleration services
+
+- Geometry clusters: `MeshletAsset.fromGeometry( geometry, options )`, `new MeshletMesh( asset, material, options )`, and `await meshlet.readStatisticsAsync()`.
+- Compressed textures: `new KTX2Loader( device ).loadAsync( url )` decodes KTX2 to native GPU blocks without a WASM transcoder or worker pool.
+- Authorized direct transfers: `new DirectAssetLoader( device ).loadToStorageBuffer( uri, options )` requires a granted `casimir-asset://` mount for the page origin.
+- Scene assets: `new GLTFLoader( { device, ktx2Loader } ).loadAsync( url )`, then drive `gltf.animations` with `AnimationMixer`.
+- Hardware picking: `new GpuRaycaster().setFromCamera( ndc, camera )` and `await raycaster.intersectSceneAsync( renderer, scene )` use DXR 1.1 acceleration structures.
+- Video: `new HardwareVideoTexture( device, uri, options )`, `await texture.ready()`, then advance playback through `renderer.render( scene, camera, dt )`; bindless material sampling reads the decoder's native texture.
+
 ## Automate through MCP
 
 Start the MCP package as a stdio server and give it a browser endpoint owned by the operation. Validate tool arguments at the server boundary. Capture tools return structured numeric data. Inspect the result and renderer state.

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
 const examples = path.join( root, 'examples' );
 const temporary = fs.mkdtempSync( path.join( os.tmpdir(), 'casimir-mdcs-' ) );
-const files = fs.readdirSync( examples ).filter( ( name ) => /^gpu_\d\d_.*\.html$/.test( name ) ).sort();
+const files = fs.readdirSync( examples ).filter( ( name ) => /^(?:gpu|three)_\d\d_.*\.html$/.test( name ) ).sort();
 
 try {
 

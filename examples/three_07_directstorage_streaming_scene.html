@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>DirectAssetLoader Hardware Scene Streaming</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090d12; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; right: 20px; color: #e6eadf; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.note { position: fixed; right: 20px; bottom: 18px; color: #97a79f; font-size: 11px; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>DirectStorage Sculptures</strong>Requesting the authorized relief payload</output>
+		<div class="note">129 columns · native storage buffer → vertex input</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, BufferAttribute, BufferGeometry, DirectionalLight,
+				Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { DirectAssetLoader } from '@casimir-gpu/three/addons/loaders/DirectAssetLoader.mjs';
+			import { BufferUsage } from '@casimir-gpu/gpu';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, errorMessage: '',
+				metrics: {
+					directStorageBackend: 'not granted', streamedBytes: 0,
+					transferMs: 0, gpuBufferHandle: 0, verifiedHeader: false,
+				},
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x090d12 } );
+			const device = renderer.device;
+			example.metrics.directStorageBackend = String( device.getAdapterInfo().directStorageBackend || 'unavailable' );
+			
+			try {
+			
+				// Step 1: The loader allocates VRAM and asks the native service for a direct transfer.
+				const loader = new DirectAssetLoader( device );
+				const uri = 'casimir-asset://open-sdk-assets/streamed_sculptures.bin';
+				const columns = 129, rows = 41, headerBytes = 16;
+				const streamedBytes = headerBytes + columns * rows * 12;
+				const transferStarted = performance.now();
+				const streamed = loader.loadToStorageBuffer( uri, {
+					byteSize: streamedBytes, fileOffset: 0, bufferOffset: 0,
+					structureStride: 12, bindless: true,
+					usage: BufferUsage.STORAGE | BufferUsage.VERTEX | BufferUsage.COPY_DST | BufferUsage.COPY_SRC,
+					label: 'DirectStorage terrain relief',
+				} );
+			
+				// Step 2: Bind the loaded bytes as position vertices while static normals stay compact.
+				const position = new BufferAttribute( new Float32Array( 0 ), 3 );
+				position.count = columns * rows;
+				position.byteOffset = headerBytes;
+				position.byteStride = 12;
+				position.gpuBuffer = { isStorageBuffer: true, stride: 12, ensure: () => streamed };
+				const terrainHeight = ( x, z ) => {
+			
+					const ridge = Math.sin( x * 1.7 + z * 0.9 ) * 0.18 + Math.cos( z * 2.4 - x * 0.35 ) * 0.12;
+					const terrace = Math.floor( ( ridge + 0.36 ) * 5 ) / 5 - 0.36;
+					const valley = Math.exp( - ( ( z - Math.sin( x * 0.65 ) * 0.6 ) ** 2 ) * 5 ) * 0.25;
+					return terrace * 0.7 - valley + 0.08;
+			
+				};
+			
+				const normals = new Float32Array( columns * rows * 3 );
+				for ( let row = 0; row < rows; row ++ ) for ( let column = 0; column < columns; column ++ ) {
+			
+					const x = ( column / ( columns - 1 ) - 0.5 ) * 8;
+					const z = ( row / ( rows - 1 ) - 0.5 ) * 5;
+					const epsilon = 0.015;
+					const dx = ( terrainHeight( x + epsilon, z ) - terrainHeight( x - epsilon, z ) ) / ( epsilon * 2 );
+					const dz = ( terrainHeight( x, z + epsilon ) - terrainHeight( x, z - epsilon ) ) / ( epsilon * 2 );
+					const length = Math.hypot( - dx, 1, - dz );
+					const offset = ( row * columns + column ) * 3;
+					normals[ offset ] = - dx / length;
+					normals[ offset + 1 ] = 1 / length;
+					normals[ offset + 2 ] = - dz / length;
+			
+				}
+			
+				const geometry = new BufferGeometry();
+				geometry.setAttribute( 'position', position );
+				geometry.setAttribute( 'normal', new BufferAttribute( normals, 3 ) );
+				const indices = [];
+				for ( let row = 0; row < rows - 1; row ++ ) for ( let column = 0; column < columns - 1; column ++ ) {
+			
+					const a = row * columns + column, b = a + 1, c = a + columns, d = c + 1;
+					indices.push( a, c, b, b, c, d );
+			
+				}
+			
+				geometry.setIndex( indices );
+				const terrain = new Mesh( geometry, new MeshStandardMaterial( {
+					color: 0x5aa68e, metalness: 0.08, roughness: 0.58,
+				} ) );
+				terrain.scale.set( 0.72, 0.78, 0.72 );
+				const scene = new Scene();
+				scene.add( terrain );
+				const surround = new Mesh( new BoxGeometry( 8.6, 0.16, 5.4 ), new MeshStandardMaterial( {
+					color: 0x161b20, metalness: 0.24, roughness: 0.72,
+				} ) );
+				surround.position.y = - 0.08;
+				scene.add( surround );
+				scene.add( new AmbientLight( 0x86a3a0, 0.55 ) );
+				const sun = new DirectionalLight( 0xffe0b0, 4.2 );
+				sun.position.set( - 4, 6, 4 );
+				scene.add( sun );
+				const rim = new PointLight( 0x4caeff, 18, 10, 2 );
+				rim.position.set( 3, 2, - 2 );
+				scene.add( rim );
+				const camera = new PerspectiveCamera( 42, 1, 0.1, 50 );
+				camera.position.set( 0.8, 3.5, 7.6 );
+				const controls = new OrbitControls( camera, canvas );
+				controls.enableDamping = true;
+				controls.autoRotate = true;
+				controls.autoRotateSpeed = 0.24;
+				controls.target.set( 0, 0.15, 0 );
+				window.addEventListener( 'resize', () => {
+			
+					const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+					renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+					renderer.setSize( width, height, false );
+					camera.aspect = width / height;
+					camera.updateProjectionMatrix();
+			
+				} );
+				renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+				await renderer.ready( scene );
+			
+				// Step 3: Time the native transfer, pump its queue, and verify the copied magic header.
+				example.metrics.transferMs = ( performance.now() - transferStarted ) * 0.001;
+				for ( let frame = 0; frame < 3; frame ++ ) await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+				const headerBytesRead = await device.readbackBufferAsync( streamed, 0, headerBytes );
+				const header = new DataView( headerBytesRead.buffer, headerBytesRead.byteOffset, headerBytesRead.byteLength );
+				example.metrics.verifiedHeader = Math.abs( header.getFloat32( 0, true ) - 1337.25 ) < 0.001 &&
+					header.getFloat32( 4, true ) === columns && header.getFloat32( 8, true ) === rows && header.getFloat32( 12, true ) === 1;
+				example.metrics.streamedBytes = streamedBytes;
+				example.metrics.gpuBufferHandle = streamed.handle;
+			
+				// Step 4: Render the vented relief and report only measured transfer facts.
+				let frameId = 0;
+				const renderFrame = () => {
+			
+					controls.update( 1 / 60 );
+					renderer.render( scene, camera, 1 / 60 );
+					example.frames ++;
+					example.ready = example.frames >= 2 && example.metrics.verifiedHeader;
+					example.backend = String( renderer.backend );
+					example.errorSeq = Number( device.getLastError().seq );
+					status.innerHTML = `<strong>DirectStorage Sculptures</strong>${example.metrics.directStorageBackend} · ${example.metrics.streamedBytes.toLocaleString()} bytes · ${example.metrics.transferMs.toFixed( 3 )} ms · header ${example.metrics.verifiedHeader ? 'verified' : 'pending'}`;
+					frameId = requestAnimationFrame( renderFrame );
+			
+				};
+			
+				frameId = requestAnimationFrame( renderFrame );
+				window.addEventListener( 'pagehide', () => cancelAnimationFrame( frameId ), { once: true } );
+			
+			} catch ( error ) {
+			
+				// Step 5: A missing grant remains a readable, one-line state instead of a dead page.
+				example.errorMessage = String( error?.message || error );
+				example.errorSeq = Number( device.getLastError?.().seq || 0 );
+				status.innerHTML = '<strong>DirectStorage Sculptures</strong>Authorize the open-sdk-assets mount for this origin, then reload the page.';
+			
+			}
+		</script>
+	</body>
+</html>

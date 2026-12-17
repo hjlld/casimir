@@ -589,6 +589,7 @@ export class NativeRenderer {
 		if ( material.isHLSLMaterial ) {
 
 			if ( ! material._compiled?.pipeline ) throw new Error( 'HLSLMaterial is not compiled; await renderer.ready(scene)' );
+			if ( material._uniformsDirty ) material.syncUniforms( this.device, this.cache );
 			pipeline = material._compiled.pipeline;
 			cbvHandles = material._uniformBuffer ? [ material._uniformBuffer ] : [];
 			vertexInputs = material._compiled.inputStreams;

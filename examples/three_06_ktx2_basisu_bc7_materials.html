@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Native KTX2 BC7 Material Turntable</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #08090d; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e4e7eb; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.caption { position: fixed; right: 20px; bottom: 18px; color: #9da4b2; font-size: 11px; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Native KTX2 Materials</strong>Loading compressed texture blocks</output>
+		<div class="caption">Native transcoding · no WASM · no workers</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			
+			
+			import {
+				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
+				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
+				PointLight, Scene,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { KTX2Loader } from '@casimir-gpu/three/addons/loaders/KTX2Loader.mjs';
+			
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
+				metrics: { texturesLoaded: 0, isCompressedTexture: false, width: 0, height: 0, gpuTextureHandles: [] },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x08090d } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 40, 1, 0.05, 50 );
+			camera.position.set( 0, 0.35, 6.4 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.autoRotate = true;
+			controls.autoRotateSpeed = 0.28;
+			controls.target.set( 0, 0.05, 0 );
+			controls.minDistance = 4;
+			controls.maxDistance = 10;
+			
+			// Step 1: The loader owns native transcode orchestration; no transcoder path is set.
+			const loader = new KTX2Loader( renderer.device );
+			loader.setMaxTextureSize?.( 1024 );
+			
+			// Step 2: Await both KTX2 transfers and retain dimensions and native resource handles.
+			const colorTexture = await loader.loadAsync( './assets/kodim23.ktx2' );
+			const glassTexture = await loader.loadAsync( './assets/stained_glass_grill_alpha.ktx2' );
+			const loaded = [ colorTexture, glassTexture ];
+			example.metrics.texturesLoaded = loaded.length;
+			example.metrics.isCompressedTexture = loaded.every( ( texture ) => texture.isCompressedTexture === true );
+			example.metrics.width = colorTexture.width;
+			example.metrics.height = colorTexture.height;
+			example.metrics.gpuTextureHandles = loaded.map( ( texture ) => colorTexture === texture
+				? texture.gpuResource.handle : texture.gpuResource.handle );
+			
+			// Step 3: Stage a metal-framed monolith beside an architectural glass screen.
+			const turntable = new Group();
+			scene.add( turntable );
+			const monolith = new Mesh( new BoxGeometry( 1.55, 2.8, 0.34 ), new MeshStandardMaterial( {
+				map: colorTexture, color: 0xffffff, metalness: 0.72, roughness: 0.22,
+			} ) );
+			monolith.position.set( - 0.9, 0.25, 0 );
+			turntable.add( monolith );
+			const frameMaterial = new MeshStandardMaterial( { color: 0x252b34, metalness: 0.9, roughness: 0.2 } );
+			for ( const x of [ - 1.86, 0.06 ] ) {
+			
+				const post = new Mesh( new BoxGeometry( 0.12, 3.45, 0.42 ), frameMaterial );
+				post.position.set( x, 0.22, 0 );
+				turntable.add( post );
+			
+			}
+			
+			const glassGeometry = new PlaneGeometry( 1.75, 3.15, 48, 1 );
+			const glassPositions = glassGeometry.attributes.position;
+			for ( let index = 0; index < glassPositions.count; index ++ ) {
+			
+				const x = glassPositions.getX( index );
+				glassPositions.setZ( index, - 0.11 * x * x );
+			
+			}
+			
+			glassPositions.needsUpdate = true;
+			glassGeometry.computeVertexNormals();
+			const screen = new Mesh( glassGeometry, new MeshStandardMaterial( {
+				map: glassTexture, color: 0xffffff, transparent: true, opacity: 0.92,
+				metalness: 0.2, roughness: 0.18, alphaTest: 0.02, side: 2,
+			} ) );
+			screen.position.set( 1.1, 0.2, 0.08 );
+			turntable.add( screen );
+			const plinth = new Mesh( new CylinderGeometry( 2.5, 2.7, 0.22, 64 ), new MeshStandardMaterial( {
+				color: 0x141820, metalness: 0.55, roughness: 0.34,
+			} ) );
+			plinth.position.y = - 1.38;
+			scene.add( plinth );
+			scene.add( new AmbientLight( 0x7388aa, 0.65 ) );
+			const key = new DirectionalLight( 0xffe6ca, 4.4 );
+			key.position.set( - 3.5, 4.2, 4 );
+			scene.add( key );
+			const rim = new PointLight( 0x5aa9ff, 22, 12, 2 );
+			rim.position.set( 3.2, 1.3, - 2.2 );
+			scene.add( rim );
+			window.addEventListener( 'resize', () => {
+			
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+			
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			await renderer.ready( scene );
+			let frameId = 0;
+			const renderFrame = () => {
+			
+				turntable.rotation.y = Math.sin( performance.now() * 0.00025 ) * 0.28;
+				controls.update( 1 / 60 );
+				renderer.render( scene, camera, 1 / 60 );
+				example.frames ++;
+				example.ready = example.frames >= 2;
+				example.backend = String( renderer.backend );
+				example.errorSeq = Number( renderer.device.getLastError().seq );
+			
+				// Step 4: The renderer samples both native resources in the same forward pass.
+				status.innerHTML = `<strong>Native KTX2 Materials</strong>${example.metrics.width} × ${example.metrics.height} · handles ${example.metrics.gpuTextureHandles.join( ' / ' )} · ${example.frames} frames`;
+				frameId = requestAnimationFrame( renderFrame );
+			
+			};
+			
+			frameId = requestAnimationFrame( renderFrame );
+			window.addEventListener( 'pagehide', () => {
+			
+				cancelAnimationFrame( frameId );
+				controls.dispose();
+				for ( const texture of loaded ) texture.dispose();
+				renderer.dispose();
+			
+			}, { once: true } );
+		</script>
+	</body>
+</html>

@@ -237,6 +237,79 @@ test('HLSL material packs reflected mixed types and bindless resource indices', 
   assert.equal(compiled.pipeline.handle, 60); material.dispose(); storage.dispose();
 });
 
+test('HLSL material syncs live uniforms without recreating shaders or its pipeline', async () => {
+  let shaderCreates = 0, pipelineCreates = 0, nextShader = 0;
+  const writes = [], diagnostics = new Map(), reflections = new Map();
+  const vars = [
+    { name: 'time', startOffset: 0, sizeBytes: 4, varType: 'float', rows: 1, columns: 1, elements: 1 },
+    { name: 'tint', startOffset: 16, sizeBytes: 16, varType: 'float', rows: 1, columns: 4, elements: 1 },
+  ];
+  const device = {
+    isNative: true, getLastError: () => ({ seq: 0, message: '' }),
+    createShaderModule() {
+      const handle = ++nextShader; shaderCreates++;
+      diagnostics.set(handle, { ok: true, shaderHandle: handle, message: '' });
+      reflections.set(handle, { ok: true, inputs: [], cbuffers: handle === 1
+        ? [{ name: 'Params', bindPoint: 0, sizeBytes: 32, vars }] : [], resources: [] });
+      return { handle };
+    },
+    getLastShaderDiag(shader) { return diagnostics.get(shader.handle); },
+    getShaderReflection(shader) { return reflections.get(shader.handle); },
+    createBuffer() { return { handle: 80 }; },
+    writeBuffer(_buffer, _offset, bytes) { writes.push(bytes.slice()); return true; },
+    createGraphicsPipeline() { pipelineCreates++; return { handle: 90 }; },
+    destroy() { return true; },
+  };
+  const material = new HLSLMaterial({
+    vertexSource: 'float4 VSMain() : SV_POSITION { return 0; }',
+    fragmentSource: 'float4 PSMain() : SV_TARGET { return 1; }',
+    uniforms: { time: 0, tint: [1, 1, 1, 1] },
+  });
+  await material.compile(device);
+  const shaderCreationsBefore = shaderCreates;
+  material.setUniform('time', 1.25).setUniform('tint', [0.25, 0.5, 0.75, 1]);
+  assert.equal(material.needsUpdate, false);
+  assert.equal(material._uniformsDirty, true);
+  assert.equal(material.syncUniforms(device), true);
+  assert.equal(material._uniformsDirty, false);
+  const updated = new DataView(writes.at(-1).buffer, writes.at(-1).byteOffset, writes.at(-1).byteLength);
+  close(updated.getFloat32(0, true), 1.25);
+  close(updated.getFloat32(28, true), 1);
+  await material.compile(device);
+  assert.equal(shaderCreates, shaderCreationsBefore);
+  assert.equal(pipelineCreates, 1);
+  material.dispose();
+});
+
+test('ComputePass packs live uniforms and object overrides into root constant words', async () => {
+  const dispatches = [];
+  const vars = [
+    { name: 'time', startOffset: 0, sizeBytes: 4, varType: 'float', rows: 1, columns: 1, elements: 1 },
+    { name: 'gain', startOffset: 16, sizeBytes: 4, varType: 'float', rows: 1, columns: 1, elements: 1 },
+  ];
+  const device = {
+    isNative: true, createShaderModule() { return { handle: 1 }; },
+    getLastShaderDiag() { return { ok: true, shaderHandle: 1, message: '' }; },
+    getShaderReflection() { return { ok: true, cbuffers: [{ name: 'Params', sizeBytes: 32, vars }] }; },
+    createComputePipeline() { return { handle: 2 }; }, destroy() { return true; },
+  };
+  const pass = new ComputePass({
+    hlslSource: '[numthreads(1,1,1)] void CSMain() {}',
+    uniforms: { time: 0, gain: 1 },
+  });
+  await pass.compile(device);
+  pass.setUniform('time', 2.5);
+  pass.record({ dispatchCompute(descriptor) { dispatches.push(descriptor); } }, { constants: { gain: 3.5 } });
+  const words = dispatches[0].constants;
+  assert.ok(words instanceof Uint32Array);
+  assert.equal(words.byteLength % 4, 0);
+  assert.ok(Object.is(new DataView(words.buffer).getFloat32(0, true), 2.5));
+  assert.ok(Object.is(new DataView(words.buffer).getFloat32(16, true), 3.5));
+  pass.record({ dispatchCompute(descriptor) { dispatches.push(descriptor); } }, { constants: [9, 10] });
+  assert.deepEqual(dispatches[1].constants, [9, 10]);
+  pass.dispose();
+});
+
 test('ComputePass records cs_6_6 async and direct dispatches', async () => {
   const calls = [];
   const device = {
