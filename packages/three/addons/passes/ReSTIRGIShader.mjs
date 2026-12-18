@@ -23,7 +23,8 @@ bool GIConsistent(uint2 pixel, uint2 otherPixel, float centerDepth,
 		float otherDepth = RTLoadDepth(g0.z, otherPixel);
 		float3 otherNormal = normalize(RTLoad4(g0.w, otherPixel).xyz *
 		2.0f - 1.0f);
-		return otherDepth > 0.0f &&
+		float otherNormalW = RTLoad4(g0.w, otherPixel).w;
+		return otherDepth < 0.999999f && otherNormalW > 0.0f &&
 		abs(otherDepth - centerDepth) <=
 			max(0.05f, 0.1f * abs(centerDepth)) &&
 		dot(centerNormal, otherNormal) >= 0.5f;
@@ -68,7 +69,7 @@ void MergeGI(inout GIReservoir current, GIReservoir old,
 		ResourceDescriptorHeap[NonUniformResourceIndex(g2.x)];
 		uint seed = id.x + id.y * g2.z + g3.w * 2891336453u;
 		GIReservoir reservoir = (GIReservoir)0;
-		if (centerDepth > 0.0f) {
+		if (centerDepth < 0.999999f) {
 		float3 bounce = RTCosineDirection(surface.normal, RTUnit3(seed).xy);
 		float cosInit = max(dot(surface.normal, bounce), 0.0f);
 		RTHit hit = RTTrace(tlas, table, surface.position +

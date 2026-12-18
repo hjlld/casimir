@@ -35,10 +35,11 @@ float Load1(uint index, int2 pixel) {
   int2 pixel = int2(id.xy);
   float4 base = Load4(p.x, pixel);
   float depth = Load1(p.y, pixel);
+  float4 normalRoughness = Load4(p.z, pixel);
   RWTexture2D<float4> target =
       ResourceDescriptorHeap[NonUniformResourceIndex(p.w)];
-  if (depth <= 0.0f) { target[id.xy] = base; return; }
-  float4 nr = Load4(p.z, pixel);
+  if (depth >= 0.999999f || normalRoughness.w <= 0.0f) { target[id.xy] = base; return; }
+  float4 nr = normalRoughness;
   float4 am = Load4(q.x, pixel);
   float3 normal = normalize(nr.xyz * 2.0f - 1.0f);
   float roughness = saturate(nr.a);

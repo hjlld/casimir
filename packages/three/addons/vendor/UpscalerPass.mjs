@@ -55,7 +55,7 @@ export class UpscalerPass {
 
 		this.type = type; this.id = options.id || type; this.name = options.name || this.id;
 		this.mode = options.mode || 'quality'; this.sharpness = Number( options.sharpness ?? 0 );
-		this.renderer = null; this.needsGBuffer = false; this.dependencies = [ 'TransparentForwardPass' ];
+		this.renderer = null; this.needsGBuffer = true; this.dependencies = [ 'TransparentForwardPass' ];
 		this.enabled = options.enabled !== false; this._registered = false; this._frame = 0;
 		this._resetHistory = true; this._applied = false;
 
@@ -193,6 +193,7 @@ export class UpscalerPass {
 		const state = context.renderState;
 		if ( ! state?.colorTarget ) return;
 		const guides = this.guides( context, state );
+		if ( ! state.displayTarget || ! guides.depth || ! guides.motion ) return;
 		const camera = context.camera;
 		const previous = context.previousCamera;
 		encoder.runDenoiserPass( {

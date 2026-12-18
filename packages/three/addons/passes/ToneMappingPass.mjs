@@ -13,7 +13,14 @@ export class ToneMappingPass extends PostPassBase {
 
 		super( { ...options }, 'ToneMappingPass', TONE_MAPPING_SOURCE );
 		this.mode = options.mode || 'aces'; this.exposure = options.exposure ?? 1;
-		this.saturation = Number( options.saturation ?? 1 ); this.gamma = Number( options.gamma ?? 1 );
+		this.saturation = Number( options.saturation ?? 1 ); this.gamma = Number( options.gamma ?? 2.2 );
+		this.isToneMappingPass = true;
+
+	}
+	/** Marks the renderer so its final composite does not encode the HDR result twice. */
+	afterDispatch( context ) {
+
+		if ( context?.renderer ) context.renderer._toneMappingActive = true;
 
 	}
 	/**

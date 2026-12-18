@@ -121,7 +121,7 @@
 				camera.updateProjectionMatrix();
 			
 			} );
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			const clock = new Clock();
 			let frameId = 0;

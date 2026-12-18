@@ -49,7 +49,7 @@ float3 SampleHalfVector(float3 N, float alpha, float2 random) {
 }
 float3 TracePathSample(uint2 pixel, uint2 size, uint sampleSeed) {
 		float2 uv = (float2(pixel) + float2(RTUnit(sampleSeed),
-		RTUnit(sampleSeed + 17u))) / float2(size);
+		RTUnit(sampleSeed + 17u)) + jitter.xy) / float2(size);
 		float4 nearH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
 		1.0f - uv.y * 2.0f, 0.0f, 1.0f));
 		float4 farH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
@@ -167,13 +167,9 @@ float3 TracePathSample(uint2 pixel, uint2 size, uint sampleSeed) {
 		: frameRadiance;
 		RTStore(g1.z, id.xy, float4(accumulated, count));
 		if (g2.y != 0u) {
-		float3 mapped = (g3.z & 8u) != 0u
-			? (accumulated * (2.51f * accumulated + 0.03f)) /
-			(accumulated * (2.43f * accumulated + 0.59f) + 0.14f)
-			: accumulated;
 		RWTexture2D<float4> target =
 			ResourceDescriptorHeap[NonUniformResourceIndex(g2.y)];
-		target[id.xy] = float4(saturate(mapped), 1.0f);
+		target[id.xy] = float4(accumulated, 1.0f);
 		}
 }`;
 

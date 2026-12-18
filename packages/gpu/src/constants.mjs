@@ -54,6 +54,8 @@ export const CompositeMode = Object.freeze( {
 	ADDITIVE: 2,
 	MULTIPLY: 3,
 	PRESERVE_SOURCE_ALPHA: 1 << 8,
+	LINEAR_TO_SRGB: 1 << 9,
+	TONEMAP_ACES: 1 << 10,
 } );
 /**
 		* Available temporal and vendor-specific denoiser backends.
@@ -111,6 +113,9 @@ export const GpuTextureFormat = Object.freeze( {
 	RGBA8_UNORM: 0, RGBA16_FLOAT: 1, R32_FLOAT: 2, RG16_FLOAT: 3,
 	BGRA8_UNORM: 4, R32_UINT: 5, RG32_UINT: 6, R8_UINT: 7, D32_FLOAT: 8,
 	BC6H_UF16: 9, BC7_UNORM: 10, BC1_UNORM: 11, BC1_UNORM_SRGB: 12, BC3_UNORM: 13,
+	BC3_UNORM_SRGB: 14, BC4_UNORM: 15, BC5_UNORM: 16, BC7_UNORM_SRGB: 17,
+	BC2_UNORM: 18, BC2_UNORM_SRGB: 19, BC6H_SF16: 20, RGBA8_UNORM_SRGB: 21,
+	D32_FLOAT_S8X24_UINT: 22, RGBA32_FLOAT: 23, RG32_FLOAT: 24,
 	INVALID: 0xffffffff,
 } );
 

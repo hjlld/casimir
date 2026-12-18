@@ -537,9 +537,12 @@ export class BinaryCommandEncoder {
 		*/
 	compositeToCanvas( desc = {} ) {
 
-		const base = COMPOSITE_MODES[ desc.mode || 'replace' ];
+		const requestedMode = desc.mode || 'replace';
+		const numeric = typeof requestedMode === 'number' && Number.isInteger( requestedMode ) &&
+			requestedMode >= 0 && requestedMode <= 0xffffffff;
+		const base = numeric ? requestedMode : COMPOSITE_MODES[ requestedMode ];
 		if ( base === undefined ) throw new TypeError( `Unknown composite mode: ${desc.mode}` );
-		const mode = base | ( desc.preserveSourceAlpha === true ? 1 << 8 : 0 );
+		const mode = ( base | ( desc.preserveSourceAlpha === true ? 1 << 8 : 0 ) ) >>> 0;
 		return this._push( OP.COMPOSITE_CANVAS, new Writer().u32( handle( desc.source ) )
 			.u32( mode ).f32( desc.opacity ?? 1 ).u32( 0 ) );
 

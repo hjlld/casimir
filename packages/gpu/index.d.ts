@@ -220,7 +220,7 @@ export const FrameOpcode: Readonly<{
 
 export const CompositeMode: Readonly<{
   REPLACE: number; ALPHA: number; ADDITIVE: number; MULTIPLY: number;
-  PRESERVE_SOURCE_ALPHA: number;
+  PRESERVE_SOURCE_ALPHA: number; LINEAR_TO_SRGB: number; TONEMAP_ACES: number;
 }>;
 /**
  * Named numeric values exposed as DenoiserBackend.
@@ -278,7 +278,10 @@ export const GpuTextureFormat: Readonly<{
   RGBA8_UNORM: number; RGBA16_FLOAT: number; R32_FLOAT: number; RG16_FLOAT: number;
   BGRA8_UNORM: number; R32_UINT: number; RG32_UINT: number; R8_UINT: number; D32_FLOAT: number;
   BC6H_UF16: number; BC7_UNORM: number; BC1_UNORM: number; BC1_UNORM_SRGB: number;
-  BC3_UNORM: number; INVALID: number;
+  BC3_UNORM: number; BC3_UNORM_SRGB: number; BC4_UNORM: number; BC5_UNORM: number;
+  BC7_UNORM_SRGB: number; BC2_UNORM: number; BC2_UNORM_SRGB: number; BC6H_SF16: number;
+  RGBA8_UNORM_SRGB: number; D32_FLOAT_S8X24_UINT: number; RGBA32_FLOAT: number;
+  RG32_FLOAT: number; INVALID: number;
 }>;
 
 /**
@@ -2688,7 +2691,7 @@ export class BinaryCommandEncoder {
    * @returns {this} Returns this instance for method chaining.
    */
   compositeToCanvas(descriptor: {
-    source: ResourceRef<TextureResource>; mode?: CompositeModeName;
+    source: ResourceRef<TextureResource>; mode?: CompositeModeName | number;
     opacity?: number; preserveSourceAlpha?: boolean;
   }): this;
   /**

@@ -115,12 +115,13 @@ export class ATrousDenoisePass extends RTPassBase {
 
 		if ( this.enabled === false ) return this;
 		const renderer = this._renderer;
+		const width = renderer.renderWidth || renderer.viewport.width;
+		const height = renderer.renderHeight || renderer.viewport.height;
 		if ( this._autoSize && renderer?.viewport &&
-			( this.width !== renderer.viewport.width ||
-			this.height !== renderer.viewport.height ) ) {
+			( this.width !== width || this.height !== height ) ) {
 
-			this.width = renderer.viewport.width;
-			this.height = renderer.viewport.height;
+			this.width = width;
+			this.height = height;
 			if ( this._ping?.handle ) this._device.destroy( this._ping );
 			if ( this._pong?.handle ) this._device.destroy( this._pong );
 			if ( this._frameSnapshot?.handle ) this._device.destroy( this._frameSnapshot );

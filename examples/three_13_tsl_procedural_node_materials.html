@@ -49,6 +49,9 @@
 			import { VertexFormat } from '@casimir-gpu/gpu';
 
 			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
+			const frequencyInput = document.getElementById( 'frequency' );
+			const displacementInput = document.getElementById( 'displacement' );
+			const iridescenceInput = document.getElementById( 'iridescence' );
 			const example = {
 				ready: false, frames: 0, errorSeq: 0, compiledShaders: 0, recompilations: 0,
 				computeDispatches: 0, hlslPreviewLength: 0,
@@ -123,49 +126,56 @@
 				uniforms: { positionsIndex: 0, mvp: new Matrix4().elements },
 			} );
 			ringMaterial.uniforms.positionsIndex = particles.uavIndex;
-			const projection = camera.projectionMatrix.clone(), clip = projection.elements;
-			for ( let column = 0; column < 4; column ++ ) {
+			const computeMvp = ( object, activeCamera ) => {
 
-				const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
-				clip[ y ] = - clip[ y ]; clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
+				activeCamera.updateMatrixWorld(); object.updateMatrixWorld();
+				const ringProjection = activeCamera.projectionMatrix.clone(), clip = ringProjection.elements;
+				for ( let column = 0; column < 4; column ++ ) {
 
-			}
+					const z = column * 4 + 2, w = column * 4 + 3;
+					clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
 
-			ringMaterial.uniforms.mvp = projection.multiply( camera.matrixWorldInverse ).elements;
+				}
+				return ringProjection.multiply( activeCamera.matrixWorldInverse ).multiply( object.matrixWorld );
+
+			};
 			const ring = new InstancedMesh( new SphereGeometry( 0.055, 12, 8 ), ringMaterial, particleCount );
 			for ( let index = 0; index < particleCount; index ++ ) ring.setMatrixAt( index, new Matrix4() );
 			ring.instanceMatrix.needsUpdate = true; scene.add( core, sculpture, ring );
+			ringMaterial.uniforms.mvp = computeMvp( ring, camera ).elements;
 
 			// Step 6: Prepared once, inspectable HLSL; changing a UniformNode value never changes this key.
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
-			camera.aspect = canvas.clientWidth / Math.max( 1, canvas.clientHeight ); camera.updateProjectionMatrix();
+			const resize = () => {
+
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height; camera.updateProjectionMatrix();
+
+			};
+			resize();
 			await renderer.ready( scene );
 			const preview = renderer.debug.getNodeMaterialShader( sculptureMaterial );
 			example.hlslPreviewLength = ( preview?.vertexShader.length ?? 0 ) + ( preview?.fragmentShader.length ?? 0 );
-			frequency.oninput = ( event ) => {
+			frequencyInput.oninput = ( event ) => {
 
 				frequency.value = Number( event.target.value );
 
 			};
 
-			displacement.oninput = ( event ) => {
+			displacementInput.oninput = ( event ) => {
 
 				displacement.value = Number( event.target.value );
 
 			};
 
-			iridescence.oninput = ( event ) => {
+			iridescenceInput.oninput = ( event ) => {
 
 				iridescence.value = Number( event.target.value );
 
 			};
 
-			window.addEventListener( 'resize', () => {
-
-				renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
-				camera.aspect = canvas.clientWidth / Math.max( 1, canvas.clientHeight ); camera.updateProjectionMatrix();
-
-			} );
+			window.addEventListener( 'resize', resize );
 			await renderer.compute( computeKernel ); example.computeDispatches ++;
 			await new Promise( ( resolve ) => setTimeout( resolve, 100 ) ); await renderer.device.pumpFrame();
 			const particleReadback = await particles.readbackAsync();
@@ -178,7 +188,8 @@
 
 				core.rotation.y += 0.004; sculpture.rotation.y -= 0.006;
 				ringTime.value = ( performance.now() - started ) * 0.001;
-				await renderer.compute( computeKernel ); example.computeDispatches ++;
+				ringMaterial.uniforms.mvp = computeMvp( ring, camera ).elements;
+				await renderer.compute( computeKernel, { submit: false } ); example.computeDispatches ++;
 
 				if ( example.frames === 6 ) {
 

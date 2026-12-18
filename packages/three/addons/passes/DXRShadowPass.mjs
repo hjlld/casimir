@@ -20,8 +20,8 @@ class ShadowPass extends RTPassBase {
 		if ( this.mode !== 'rtpso' ) return super.compile( device, renderer );
 		if ( this._compiled?.device === device ) return this;
 		this._device = device; this._renderer = renderer;
-		this.width = this.width || renderer.viewport.width;
-		this.height = this.height || renderer.viewport.height;
+		this.width = this.width || renderer.renderWidth || renderer.viewport.width;
+		this.height = this.height || renderer.renderHeight || renderer.viewport.height;
 		const modules = [
 			[ 'raygen', 'RayGen' ], [ 'miss', 'Miss' ],
 			[ 'closesthit', 'ClosestHit' ], [ 'anyhit', 'AnyHit' ],
@@ -57,6 +57,8 @@ class ShadowPass extends RTPassBase {
 		if ( this.mode !== 'rtpso' ) return super.record( encoder, context );
 		if ( ! this._compiled ) throw new Error( `${this.name} must be compiled first` );
 		const renderer = this._renderer, g = renderer.gBuffer;
+		const width = renderer.renderWidth || renderer.viewport.width;
+		const height = renderer.renderHeight || renderer.viewport.height;
 		const acceleration = renderer.accelerationStructures.get( context.scene );
 		const table = renderer.gBufferPipeline.table;
 		if ( ! g || ! acceleration?.tlas || ! table?.buffer ) {
@@ -66,11 +68,10 @@ class ShadowPass extends RTPassBase {
 		}
 
 		if ( this._autoSize && renderer?.viewport &&
-			( this.width !== renderer.viewport.width ||
-			this.height !== renderer.viewport.height ) ) {
+			( this.width !== width || this.height !== height ) ) {
 
-			this.width = renderer.viewport.width;
-			this.height = renderer.viewport.height;
+			this.width = width;
+			this.height = height;
 			if ( ! this.output?.handle ) {
 
 				this._output?.handle && this._device.destroy( this._output );

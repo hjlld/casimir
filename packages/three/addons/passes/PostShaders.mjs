@@ -218,7 +218,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   float focus=asfloat(gParams[4].x), focal=asfloat(gParams[4].y);
   float fstop=max(asfloat(gParams[4].z),0.1), maxBlur=max(asfloat(gParams[4].w),0.0);
   float nearP=max(asfloat(gParams[5].x),1.0e-5), farP=max(asfloat(gParams[5].y),nearP+1.0e-5);
-  float linearZ=(d <= 1.0e-6) ? farP : (nearP * farP) / max(farP - d * (farP - nearP), 1.0e-5);
+  float linearZ=(d >= 0.999999) ? farP : (nearP * farP) / max(farP - d * (farP - nearP), 1.0e-5);
   float coc=saturate(abs(linearZ-focus)*focal / max(focus*fstop,1e-4)) * maxBlur;
   float3 sum=PostLoad(p).rgb; float weight=1.0;
   const float2 dirs[8]={float2(1,0),float2(-1,0),float2(0,1),float2(0,-1),
@@ -226,7 +226,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   for(int i=0;i<8;i++) {
     int2 q=p+int2(round(dirs[i]*coc));
     float qd=SceneDepth.Load(int3(clamp(q,int2(0,0),int2(ScreenSize)-1),0));
-    float qLinearZ=(qd <= 1.0e-6) ? farP : (nearP * farP) / max(farP - qd * (farP - nearP), 1.0e-5);
+    float qLinearZ=(qd >= 0.999999) ? farP : (nearP * farP) / max(farP - qd * (farP - nearP), 1.0e-5);
     float qc=saturate(abs(qLinearZ-focus)*focal/max(qLinearZ*fstop,1e-4))*maxBlur;
     float w=exp(-distance(float2(q),float2(p))/max(coc,1.0))*qc;
     sum+=PostLoad(q).rgb*w; weight+=w;

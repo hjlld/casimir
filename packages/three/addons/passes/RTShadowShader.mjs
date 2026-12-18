@@ -43,14 +43,15 @@ void RayGen() {
 		float2 uv = (float2(pixel) + 0.5f) / float2(g2.z, g2.w);
 		Texture2D<float> depthTexture = ResourceDescriptorHeap[g0.z];
 		float depth = depthTexture.Load(int3(pixel, 0));
-		if (depth <= 0.0f || g3.x == 0u) {
+		Texture2D<float4> normalTexture = ResourceDescriptorHeap[g0.w];
+		float normalW = normalTexture.Load(int3(pixel, 0)).w;
+		if (depth >= 0.999999f || normalW <= 0.0f || g3.x == 0u) {
 		output[pixel] = float4(1.0f, 1.0f, 1.0f, 1.0f);
 		return;
 		}
 		float4 worldPoint = mul(invViewProj,
 		float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, depth, 1.0f));
 		float3 origin = worldPoint.xyz / max(abs(worldPoint.w), 1.0e-6f);
-		Texture2D<float4> normalTexture = ResourceDescriptorHeap[g0.w];
 		float3 normal = normalize(
 		normalTexture.Load(int3(pixel, 0)).xyz * 2.0f - 1.0f);
 		uint seed = pixel.x + pixel.y * g2.z + g3.w * 1973u;

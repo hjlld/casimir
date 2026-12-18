@@ -126,7 +126,7 @@
 			scene.add( rim );
 			
 			// Step 2: Probe every capability, choose DLSS when possible, and attach latency control independently.
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
 			const reflexRequested = new URLSearchParams( location.search ).get( 'reflex' ) !== '0';

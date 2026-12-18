@@ -47,7 +47,22 @@ function geometrySignature( owner, geometry ) {
 	const indexVersion = geometry.index?.version ?? 0;
 	const drawRange = geometry.drawRange, range = drawRange ? `${drawRange.start ?? 0}:${drawRange.count ?? Infinity}` : '';
 	const pointSize = owner?.isPoints ? Number( owner.material?.size ) || 1 : '';
-	return `${positionVersion}:${indexVersion}:${range}:${pointSize}`;
+	const kind = owner?.isPoints ? 'points' : owner?.isLineSegments ? 'line-segments' :
+		owner?.isLineLoop ? 'line-loop' : owner?.isLine ? 'line' : 'mesh';
+	const instance = owner?.isInstancedMesh
+		? `:${owner.instanceMatrix?.version ?? 0}:${owner.instanceColor?.version ?? - 1}:${owner.count ?? 0}`
+		: '';
+	return `${kind}:${positionVersion}:${indexVersion}:${range}:${pointSize}${instance}`;
+
+}
+
+function geometryFamily( owner ) {
+
+	if ( owner?.isSprite ) return 'sprite';
+	if ( owner?.isPoints ) return 'points';
+	const kind = owner?.isPoints ? 'points' : owner?.isLineSegments ? 'line-segments' :
+		owner?.isLineLoop ? 'line-loop' : owner?.isLine ? 'line' : 'mesh';
+	return `${kind}:${owner?.isInstancedMesh ? 'instanced' : 'static'}`;
 
 }
 
@@ -111,13 +126,16 @@ export class GpuResourceCache {
 		} : null;
 		const sourceGeometry = object?.geometry ?? quad ?? owner;
 		if ( sourceGeometry?.isBufferGeometry !== true ) throw new TypeError( 'getGeometry requires a BufferGeometry' );
-		const key = object ?? sourceGeometry, signature = geometrySignature( object, sourceGeometry );
-		const cached = this._geometries.get( key );
+		const key = object?.isInstancedMesh || object?.isSprite || object?.isPoints ? object : sourceGeometry;
+		const signature = geometrySignature( object, sourceGeometry );
+		const family = geometryFamily( object );
+		let variants = this._geometries.get( key );
+		const cached = variants?.get( family );
 		if ( cached ) {
 
 			if ( cached.signature === signature ) return cached;
 			for ( const resource of cached.resources ) this._retired.push( resource );
-			this._geometries.delete( key ); this.info.geometries = this._geometries.size;
+			variants.delete( family );
 
 		}
 
@@ -278,7 +296,15 @@ export class GpuResourceCache {
 
 		}
 
-		this._geometries.set( key, record ); this.info.geometries = this._geometries.size; return record;
+		if ( ! variants ) {
+
+			variants = new Map(); this._geometries.set( key, variants );
+
+		}
+
+		variants.set( family, record );
+		this.info.geometries = [ ...this._geometries.values() ].reduce( ( total, entries ) => total + entries.size, 0 );
+		return record;
 
 	}
 	/** Releases retired geometry resources after the renderer has submitted its current frame. */
@@ -318,7 +344,10 @@ export class GpuResourceCache {
 		const resource = this.device.createTexture( { width, height, format, usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST, bindless: true, label: texture.name || 'Texture' } );
 		if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create a texture' );
 		const data = texture.image?.data ?? texture.image;
-		const bpp = format === 'rgba32float' ? 16 : format === 'rgba16float' ? 8 : 4;
+		const bpp = {
+			'rgba32float': 16, 'rgba16float': 8, 'rg32float': 8, 'rg16float': 4,
+			'r32float': 4, 'r32uint': 4, 'r8uint': 1,
+		}[ format ] ?? 4;
 		if ( data && ! this.device.writeTexture( resource, { width, height, bytesPerRow: width * bpp }, bytesOf( data ) ) ) {
 
 			this.device.destroy( resource ); throw new Error( 'Native GPU failed to upload texture data' );
@@ -367,15 +396,16 @@ export class GpuResourceCache {
 		*/
 	releaseGeometry( geometry ) {
 
-		const key = geometry?.isMesh || geometry?.isPoints || geometry?.isLine ? geometry : geometry;
-		const record = this._geometries.get( key ); if ( ! record ) return;
-		for ( const resource of record.resources ) {
+		const key = geometry; const variants = this._geometries.get( key );
+		if ( ! variants ) return;
+		for ( const record of variants.values() ) for ( const resource of record.resources ) {
 
 			this.device.destroy( resource ); this.info.buffers --;
 
 		}
 
-		this._geometries.delete( key ); this.info.geometries = this._geometries.size;
+		this._geometries.delete( key );
+		this.info.geometries = [ ...this._geometries.values() ].reduce( ( total, entries ) => total + entries.size, 0 );
 
 	}
 	/**

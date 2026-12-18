@@ -99,7 +99,7 @@
 			renderer.renderGraph.insertPassBefore( 'CompositePass', pathTracer );
 			
 			// Step 3: Ray Reconstruction is optional and capability-gated on the active adapter.
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
 			const rrSupported = DLSS.isRayReconstructionSupported( renderer.device );

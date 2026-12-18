@@ -162,6 +162,7 @@ void MSMain(in payload MeshPayload payload, uint meshletSlot : SV_GroupID,
 
 const PIXEL = `
 ${UNIFORMS}
+SamplerState CasimirLinearWrapSampler : register(s0);
 struct PixelInput {
 		float4 position : SV_POSITION;
 		float3 worldPosition : TEXCOORD0;
@@ -184,26 +185,29 @@ float4 PSMain(PixelInput input) : SV_TARGET {
 		if (baseMapIndex != 0u) {
 		Texture2D<float4> baseMap =
 			ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
-		base *= baseMap.Load(int3(input.uv * float2(256.0f, 256.0f), 0)).rgb;
+		base *= baseMap.SampleLevel(CasimirLinearWrapSampler,
+			float2(input.uv.x, 1.0f - input.uv.y), 0.0f).rgb;
 		}
 		float sampledAlpha = 1.0f;
 		if (baseMapIndex != 0u) {
 		Texture2D<float4> alphaMap =
 			ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
-		sampledAlpha = alphaMap.Load(int3(
-			input.uv * float2(256.0f, 256.0f), 0)).a;
+		sampledAlpha = alphaMap.SampleLevel(CasimirLinearWrapSampler,
+			float2(input.uv.x, 1.0f - input.uv.y), 0.0f).a;
 		}
 		clip(baseColor.a * input.color.a * sampledAlpha - emissive.w);
 		if (materialParams.z > 0.5f) return float4(base, baseColor.a * input.color.a);
 		if (roughnessMapIndex != 0u) {
 		Texture2D<float4> roughnessMap =
 			ResourceDescriptorHeap[NonUniformResourceIndex(roughnessMapIndex)];
-		roughness *= roughnessMap.Load(int3(input.uv * float2(256.0f, 256.0f), 0)).r;
+		roughness *= roughnessMap.SampleLevel(CasimirLinearWrapSampler,
+			float2(input.uv.x, 1.0f - input.uv.y), 0.0f).r;
 		}
 		if (metalnessMapIndex != 0u) {
 		Texture2D<float4> metalnessMap =
 			ResourceDescriptorHeap[NonUniformResourceIndex(metalnessMapIndex)];
-		metalness *= metalnessMap.Load(int3(input.uv * float2(256.0f, 256.0f), 0)).r;
+		metalness *= metalnessMap.SampleLevel(CasimirLinearWrapSampler,
+			float2(input.uv.x, 1.0f - input.uv.y), 0.0f).r;
 		}
 		float3 result = emissive.rgb + ambient.rgb * base * (1.0f - 0.65f * metalness);
 		uint count = min(lightCount, 128u);

@@ -147,7 +147,7 @@
 					camera.updateProjectionMatrix();
 			
 				} );
-				renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			window.dispatchEvent( new Event( 'resize' ) );
 				await renderer.ready( scene );
 			
 				// Step 3: Time the native transfer, pump its queue, and verify the copied magic header.

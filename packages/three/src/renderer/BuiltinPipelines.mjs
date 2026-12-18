@@ -17,6 +17,15 @@ export function isBuiltinMaterial( material ) {
 
 }
 
+/** Resolves Three.js material side and primitive type to the native raster cull mode. */
+export function builtinCullMode( object, material ) {
+
+	if ( object?.isLine || object?.isLineSegments || object?.isLineLoop || material?.side === 2 ) return CullMode.NONE;
+	if ( material?.side === 1 ) return CullMode.FRONT;
+	return CullMode.BACK;
+
+}
+
 function vertexInputElement( semantic, slot, format, view, stepRate = 0 ) {
 
 	return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0,
@@ -101,6 +110,8 @@ cbuffer DrawUniforms : register(b0) {
 		uint lightsIndex;
 		uint lightCount;
 		uint flags;
+		float4 normalAndEnv; // normal scale x/y, environment intensity
+		uint envMapIndex;
 };
 struct LightData {
 		float4 positionRange;
@@ -194,26 +205,61 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
 }
 `;
 const PBR_HELPER = `
+SamplerState CasimirLinearWrapSampler : register(s0);
+float4 sampleTexture(uint index, float2 uv) {
+		Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
+		return texture.SampleLevel(CasimirLinearWrapSampler, float2(uv.x, 1.0f - uv.y), 0.0f);
+}
 float3 loadRgb(uint index, float2 uv, float3 fallback) {
 		if (index == 0u) return fallback;
-		Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
-		uint texW = 1u, texH = 1u; texture.GetDimensions(texW, texH);
-		uint2 coordinate = min(uint2(saturate(uv) * float2(texW, texH)),
-		uint2(max(texW, 1u) - 1u, max(texH, 1u) - 1u));
-		return texture.Load(int3(coordinate, 0)).rgb;
+		return sampleTexture(index, uv).rgb;
 }
 float4 loadRgba(uint index, float2 uv, float4 fallback) {
 		if (index == 0u) return fallback;
-		Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
-		uint texW = 1u, texH = 1u; texture.GetDimensions(texW, texH);
-		uint2 coordinate = min(uint2(saturate(uv) * float2(texW, texH)),
-		uint2(max(texW, 1u) - 1u, max(texH, 1u) - 1u));
-		return texture.Load(int3(coordinate, 0));
+		return sampleTexture(index, uv);
 }
-float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission) {
-		float3 n = normalize(input.worldNormal);
+float3 perturbNormal(VertexOutput input, float2 uv, float3 geometricNormal, float2 scale) {
+		float3 sampled = sampleTexture(normalMapIndex, uv).xyz * 2.0f - 1.0f;
+		sampled.xy *= scale;
+		float3 dp1 = ddx(input.worldPosition);
+		float3 dp2 = ddy(input.worldPosition);
+		float2 duv1 = ddx(float2(uv.x, 1.0f - uv.y));
+		float2 duv2 = ddy(float2(uv.x, 1.0f - uv.y));
+		float3 dp2perp = cross(dp2, geometricNormal);
+		float3 dp1perp = cross(geometricNormal, dp1);
+		float3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+		float3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+		float determinant = max(dot(tangent, tangent), dot(bitangent, bitangent));
+		if (determinant <= 1.0e-6f) return geometricNormal;
+		return normalize(tangent * sampled.x + bitangent * sampled.y + geometricNormal * sampled.z);
+}
+float3 sampleEnvironmentDirection(uint index, float3 direction, float level) {
+		float2 eqUv = float2(atan2(direction.z, direction.x) * 0.15915494f + 0.5f,
+		acos(clamp(direction.y, -1.0f, 1.0f)) * 0.31830989f);
+		Texture2D<float4> envTex = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
+		return envTex.SampleLevel(CasimirLinearWrapSampler, eqUv, level).rgb *
+		max(normalAndEnv.z, 0.0f);
+}
+float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission, float3 n) {
 		float3 view = normalize(cameraPos.xyz - input.worldPosition);
 		float3 result = emission + ambient.rgb * base * (1.0f - metalness * 0.75f);
+		float normalVisibility = max(dot(n, view), 0.0001f);
+		float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), base, metalness);
+		float3 iblFresnel = f0 + (max(float3(1.0f - roughness, 1.0f - roughness, 1.0f - roughness),
+		f0) - f0) * pow(1.0f - normalVisibility, 5.0f);
+		float3 reflection = reflect(-view, n);
+		if (envMapIndex == 0xffffffffu) {
+		float skyT = saturate(reflection.y * 0.5f + 0.5f);
+		float3 environment = lerp(float3(0.06f, 0.07f, 0.09f),
+		float3(0.38f, 0.44f, 0.54f), skyT) +
+		max(ambient.rgb, float3(0.08f, 0.09f, 0.11f)) * 0.6f;
+		result += environment * iblFresnel * (1.0f - 0.55f * roughness);
+		} else {
+		float3 envSpecular = sampleEnvironmentDirection(envMapIndex, reflection, roughness * 4.0f);
+		float3 envDiffuse = sampleEnvironmentDirection(envMapIndex, n, 4.0f);
+		result += (1.0f - iblFresnel) * (1.0f - metalness) * base * envDiffuse +
+		iblFresnel * envSpecular * (1.0f - 0.5f * roughness);
+		}
 		uint count = min(lightCount, 128u);
 		if (count == 0u || lightsIndex == 0u) return result;
 		StructuredBuffer<LightData> lights = ResourceDescriptorHeap[NonUniformResourceIndex(lightsIndex)];
@@ -236,8 +282,7 @@ float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalnes
 		float ndl = saturate(dot(n, l));
 		float3 h = normalize(l + view);
 		float ndh = saturate(dot(n, h));
-		float ndv = max(dot(n, view), 0.0001f);
-		float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), base, metalness);
+		float ndv = normalVisibility;
 		float a = max(roughness * roughness, 0.0025f), a2 = a * a;
 		float d = ndh * ndh * (a2 - 1.0f) + 1.0f;
 		float distribution = a2 / (3.14159265f * d * d);
@@ -273,12 +318,14 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
 		if (metalnessMapIndex != 0u) metalness *= loadRgb(metalnessMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f)).r;
 		float3 emission = emissive.rgb;
 		if (emissiveMapIndex != 0u) emission *= loadRgb(emissiveMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
-		float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission);
+		float3 normal = normalize(input.worldNormal);
+		if (normalMapIndex != 0u) normal = perturbNormal(input, input.uv, normal, normalAndEnv.xy);
+		float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission, normal);
 		float clearcoat = saturate(extendedParams.y);
 		if (clearcoat > 0.0f) {
 		float ior = max(extendedParams.w, 1.0f);
 		float f0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
-		float ndv = saturate(dot(normalize(input.worldNormal), normalize(cameraPos.xyz - input.worldPosition)));
+		float ndv = saturate(dot(normal, normalize(cameraPos.xyz - input.worldPosition)));
 		float coatRoughness = saturate(extendedParams.z);
 		float coat = f0 + (1.0f - f0) * pow(1.0f - ndv, 5.0f);
 		color += clearcoat * coat * (0.25f + 0.75f * (1.0f - coatRoughness)) * float3(1.0f, 1.0f, 1.0f);
@@ -341,7 +388,7 @@ export class BuiltinPipelines {
 			inputStreams: variant.streams.map( ( { attributeName: _attributeName, ...stream } ) => stream ),
 			colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
 			depthTest: 1, depthWrite: 1, depthFunc: DepthFunc.LESS_EQUAL,
-			cullMode: CullMode.FRONT, blendMode: state.blendMode ?? BlendMode.OPAQUE,
+			cullMode: state.cullMode ?? CullMode.BACK, blendMode: state.blendMode ?? BlendMode.OPAQUE,
 		} );
 		await waitNextFrame( this.device );
 		const lastError = this.device.getLastError?.();
@@ -398,16 +445,31 @@ export class BuiltinPipelines {
 			`${variant.flags & VERTEX_FLAGS.HAS_VERTEX_COLOR ? '#define BUILTIN_HAS_COLOR 1\n' : ''}` +
 			`${variant.flags & VERTEX_FLAGS.HAS_SKIN ? '#define BUILTIN_HAS_SKIN 1\n' : ''}`;
 			const vs = await this._shader( defines + COMMON, 'vertex', 'VSMain', 'Builtin vertex' );
-			const pipelines = {
-				basic: await this._pipeline( vs, compiled.basic, variant, { blendMode: BlendMode.OPAQUE }, 'Basic' ),
-				standard: await this._pipeline( vs, compiled.standard, variant, { blendMode: BlendMode.OPAQUE }, 'Standard' ),
-				transparent: await this._pipeline( vs, compiled.standard, variant, { blendMode: BlendMode.ALPHA }, 'Transparent' ),
+			const descriptions = {
+				basic: [ compiled.basic, BlendMode.OPAQUE, 'Basic' ],
+				standard: [ compiled.standard, BlendMode.OPAQUE, 'Standard' ],
+				transparent: [ compiled.standard, BlendMode.ALPHA, 'Transparent' ],
+				normal: [ compiled.normal, BlendMode.OPAQUE, 'Normal' ],
+				depth: [ compiled.depth, BlendMode.OPAQUE, 'Depth' ],
 			};
-			pipelines.normal = await this._pipeline( vs, compiled.normal, variant, { blendMode: BlendMode.OPAQUE }, 'Normal' );
-			pipelines.depth = await this._pipeline( vs, compiled.depth, variant, { blendMode: BlendMode.OPAQUE }, 'Depth' );
+			const pipelines = {};
+			for ( const [ kind, description ] of Object.entries( descriptions ) ) {
+
+				const [ fragment, blendMode, label ] = description;
+
+				for ( const cullMode of [ CullMode.BACK, CullMode.FRONT, CullMode.NONE ] ) {
+
+					const pipeline = await this._pipeline( vs, fragment, variant, { blendMode, cullMode }, `${label} cull=${cullMode}` );
+					const key = `${variant.key}:${kind}:${cullMode}`;
+					compiled.pipelines.set( key, pipeline );
+					if ( cullMode === CullMode.BACK ) pipelines[ kind ] = pipeline;
+
+				}
+
+			}
+
 			const result = { ...variant, vs, pipelines };
 			compiled.variants.set( variant.key, result );
-			for ( const [ kind, pipeline ] of Object.entries( pipelines ) ) compiled.pipelines.set( `${variant.key}:${kind}`, pipeline );
 			return result;
 
 		} )();
@@ -442,9 +504,9 @@ export class BuiltinPipelines {
 		* @param {string} kind - Basic, standard, or transparent.
 		* @returns {import('@casimir-gpu/gpu').PipelineResource | null} Pipeline resource or null.
 		*/
-	pipeline( variant, kind ) {
+	pipeline( variant, kind, cullMode = CullMode.BACK ) {
 
-		return this._compiled?.pipelines.get( `${variant.key}:${kind}` ) ?? null;
+		return this._compiled?.pipelines.get( `${variant.key}:${kind}:${cullMode}` ) ?? null;
 
 	}
 	/**

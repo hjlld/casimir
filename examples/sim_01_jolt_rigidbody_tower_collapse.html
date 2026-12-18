@@ -102,7 +102,10 @@
 			let ball = null;
 			const fire = () => {
 			
-				if ( ball ) physics.removeBody( ball );
+				if ( ball ) {
+					scene.remove( ball.object );
+					physics.removeBody( ball );
+				}
 				const object = steelBall();
 				object.position.set( 4.4, 1.3, 0 );
 				scene.add( object );
@@ -122,9 +125,15 @@
 			document.getElementById( 'fire' ).addEventListener( 'click', fire );
 			document.getElementById( 'rebuild' ).addEventListener( 'click', () => {
 			
-				for ( const entry of [ ...blocks ] ) physics.removeBody( entry );
+				for ( const entry of [ ...blocks ] ) {
+					scene.remove( entry.object );
+					physics.removeBody( entry );
+				}
 				blocks.length = 0;
-				if ( ball ) physics.removeBody( ball );
+				if ( ball ) {
+					scene.remove( ball.object );
+					physics.removeBody( ball );
+				}
 				ball = null;
 				delivered = 0; peakImpulse = 0;
 				buildTower();
@@ -138,15 +147,16 @@
 			const rim = new PointLight( 0x56b7ff, 24, 14, 2 );
 			rim.position.set( 4, 2.6, - 2 );
 			scene.add( rim );
-			window.addEventListener( 'resize', () => {
+			const resize = () => {
 			
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height; camera.updateProjectionMatrix();
 			
-			} );
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			};
+			window.addEventListener( 'resize', resize );
+			resize();
 			await renderer.ready( scene );
 			fire();
 			let frameId = 0;
@@ -167,6 +177,7 @@
 				example.frames ++;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.metrics.sceneChildren = scene.children.length;
 				example.metrics.totalBodies = physics.bodies.length;
 				example.metrics.activeBodies = Number( step.syncedBodies ?? step.activeBodies ?? physics.bodies.length );
 				example.metrics.stepMs = Number( step.stepMs ?? step.durationMs ?? step.elapsedMs ?? 0 );

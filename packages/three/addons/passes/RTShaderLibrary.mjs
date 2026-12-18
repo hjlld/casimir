@@ -14,6 +14,7 @@ cbuffer Params : register(b0) {
 		float4x4 invViewProj;
 		float4x4 previousViewProj;
 		float4 cameraPosition;
+		float4 jitter;
 };
 ${RT_SURFACE_STRUCT}
 ${RAY_TRACING_COMMON_HLSL}
@@ -122,8 +123,8 @@ RTSurface RTScreenSurface(uint2 pixel, out float3 origin) {
 		surface.roughness = nr.a;
 		surface.baseColor = am.rgb;
 		surface.metalness = am.a;
-		surface.alpha = depth > 0.0f ? 1.0f : 0.0f;
-		if (depth <= 0.0f) return (RTSurface)0;
+		surface.alpha = depth < 0.999999f ? 1.0f : 0.0f;
+		if (depth >= 0.999999f) return (RTSurface)0;
 		return surface;
 }
 float RTDiffuse(float3 normal, float3 lightDirection) {
@@ -142,8 +143,8 @@ const SHADOWS = `
 		StructuredBuffer<RTSceneRecord> table = ResourceDescriptorHeap[g0.y];
 		StructuredBuffer<LightData> lights = ResourceDescriptorHeap[g1.w];
 		uint lightCount = g3.x;
-		float visibility = depth > 0.0f && lightCount > 0u ? 0.0f : 1.0f;
-		if (depth > 0.0f && lightCount > 0u) {
+		float visibility = depth < 0.999999f && lightCount > 0u ? 0.0f : 1.0f;
+		if (depth < 0.999999f && lightCount > 0u) {
 		uint seed = id.x + id.y * g2.z + g3.w * 1973u;
 		uint selected = g3.z < lightCount ? g3.z :
 			min((uint)(RTUnit(seed) * lightCount), lightCount - 1u);
@@ -220,7 +221,7 @@ const REFLECTION = `
 		}
 		}
 		float nrDistance = hit.hit ? hit.distance : 10000.0f;
-		if (depth <= 0.0f || nr.a > config.x) color = float3(0.0f,0.0f,0.0f);
+		if (depth >= 0.999999f || nr.a > config.x) color = float3(0.0f,0.0f,0.0f);
 		RTStore(g1.z, id.xy, float4(color, nrDistance));
 }`;
 
@@ -241,7 +242,7 @@ const AO = `
 		if(RTTraceVisibility(tlas,table,position+normal*config.y,direction,
 			config.x,0x01u)) occlusion+=1.0f;
 		}
-		float ao=depth>0.0f?1.0f-saturate(occlusion/float(samples)*config.z):1.0f;
+		float ao=depth<0.999999f?1.0f-saturate(occlusion/float(samples)*config.z):1.0f;
 		float4 value=float4(ao,ao,ao,1.0f);
 		if(g2.x!=0u&&g3.y>1u){float4 old=RTLoad4(g2.x,id.xy);
 		value=lerp(value,old,config.w);}

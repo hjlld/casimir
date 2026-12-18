@@ -68,8 +68,8 @@ void GBufferMain(uint3 id : SV_DispatchThreadID) {
 		}
 		}
 		float4 albedo = float4(0.0f, 0.0f, 0.0f, 0.0f);
-		float4 normal = float4(0.5f, 0.5f, 1.0f, 0.0f);
-		float depth = 0.0f;
+		float4 normal = float4(0.0f, 0.0f, 0.0f, 0.0f);
+		float depth = 1.0f;
 		float2 motion = float2(0.0f, 0.0f);
 		if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
 		RTSurface surface = RTEvaluateSurface(table,
@@ -282,8 +282,8 @@ export class GBufferPipeline {
 		const clip = projection.elements;
 		for ( let c = 0; c < 4; c ++ ) {
 
-			const y = c * 4 + 1, z = c * 4 + 2, w = c * 4 + 3;
-			clip[ y ] = - clip[ y ]; clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
+			const z = c * 4 + 2, w = c * 4 + 3;
+			clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
 
 		}
 

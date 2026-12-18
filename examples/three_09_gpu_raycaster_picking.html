@@ -105,7 +105,7 @@
 				camera.updateProjectionMatrix();
 			
 			} );
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			
 			// Step 3: Build the BLAS/TLAS structures once; the queued query refreshes transforms as needed.

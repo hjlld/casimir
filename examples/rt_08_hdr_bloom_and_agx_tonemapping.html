@@ -158,7 +158,7 @@
 				camera.updateProjectionMatrix();
 			
 			} );
-			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			let exposureReading = false, frameId = 0;
 			const readExposure = async () => {

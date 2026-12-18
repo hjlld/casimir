@@ -103,6 +103,7 @@ export class NodeMaterialRuntime {
 		this.device = device; this.cache = cache; this.renderer = renderer;
 		this.pipelines = new Map(); this.materials = new WeakMap();
 		this.computePipelines = new WeakMap();
+		this._pendingComputes = [];
 		this.compiledShaders = 0; this.recompilations = 0; this.computeDispatches = 0;
 
 	}
@@ -288,7 +289,7 @@ export class NodeMaterialRuntime {
 
 	}
 
-	async compute( computeNode ) {
+	async compute( computeNode, options = {} ) {
 
 		const compiled = await this.compileCompute( computeNode ), values = {};
 		for ( const uniform of compiled.builder._getAllUniforms() ) {
@@ -315,6 +316,13 @@ export class NodeMaterialRuntime {
 			Math.ceil( 1 / ( groupSize[ 2 ] || 1 ) ) ];
 		const encoder = this.device.createCommandEncoder();
 		this.lastCompute = { shader: compiled.builder.computeShader, constants: Array.from( constants ) };
+		if ( options.submit === false ) {
+
+			this._pendingComputes.push( { pipeline: compiled.pipeline, workgroups, constants } );
+			this.computeDispatches ++; return true;
+
+		}
+
 		if ( ! encoder.dispatchCompute( { pipeline: compiled.pipeline, workgroups, constants } ) || ! encoder.submit( true ) ) {
 
 			throw new Error( 'NodeMaterial compute dispatch failed' );
@@ -322,6 +330,15 @@ export class NodeMaterialRuntime {
 		}
 
 		this.computeDispatches ++; return true;
+
+	}
+
+	/** Records compute work queued by compute(..., { submit: false }) ahead of scene draws. */
+	recordPendingComputes( encoder ) {
+
+		if ( this._pendingComputes.length === 0 ) return;
+		for ( const command of this._pendingComputes ) encoder.dispatchCompute( command );
+		this._pendingComputes.length = 0;
 
 	}
 

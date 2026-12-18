@@ -68,8 +68,8 @@ export class RTPassBase {
 		if ( this._compiled?.device === device ) return this;
 		this._device = device;
 		this._renderer = renderer;
-		this.width = this.width || renderer.viewport.width;
-		this.height = this.height || renderer.viewport.height;
+		this.width = this.width || renderer.renderWidth || renderer.viewport.width;
+		this.height = this.height || renderer.renderHeight || renderer.viewport.height;
 		const shader = device.createShaderModule( {
 			source: this._shaderSource?.() || buildRTShader( this._passKind ),
 			stage: 'compute',
@@ -196,12 +196,13 @@ export class RTPassBase {
 		if ( this.enabled === false ) return this;
 		if ( ! this._compiled ) throw new Error( `${this.name} must be compiled first` );
 		const renderer = this._renderer;
+		const width = renderer.renderWidth || renderer.viewport.width;
+		const height = renderer.renderHeight || renderer.viewport.height;
 		if ( this._autoSize && renderer?.viewport &&
-			( this.width !== renderer.viewport.width ||
-			this.height !== renderer.viewport.height ) ) {
+			( this.width !== width || this.height !== height ) ) {
 
-			this.width = renderer.viewport.width;
-			this.height = renderer.viewport.height;
+			this.width = width;
+			this.height = height;
 			if ( ! this.output?.handle ) {
 
 				this._output?.handle && this._device.destroy( this._output );
@@ -240,7 +241,9 @@ export class RTPassBase {
 		}
 
 		this._frame ++;
-		if ( this._passKind === 'path' ) this.sampleCount = changed ? 1 :
+		const jitter = renderer.gBufferPipeline?._jitter || [ 0, 0 ];
+		const temporalJitterActive = Math.abs( jitter[ 0 ] ) > 1.0e-6 || Math.abs( jitter[ 1 ] ) > 1.0e-6;
+		if ( this._passKind === 'path' ) this.sampleCount = changed || temporalJitterActive ? 1 :
 			this.sampleCount + 1;
 		else if ( this.sampleCount === 0 ) this.sampleCount = 1;
 		const constants = new Uint32Array( 64 );
@@ -320,6 +323,9 @@ export class RTPassBase {
 				floats.set( renderer.gBufferPipeline._cameraPosition, 56 );
 
 			}
+
+			floats[ 60 ] = jitter[ 0 ];
+			floats[ 61 ] = jitter[ 1 ];
 
 		}
 
