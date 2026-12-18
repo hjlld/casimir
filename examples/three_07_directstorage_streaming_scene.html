@@ -174,9 +174,12 @@
 
 					try {
 
-						// Sandboxed GPU processes use the native overlapped fallback;
-						// allow its batch copy one presentation interval to retire before
-						// issuing the independent readback.
+						// Chromium keeps the GPU sandbox enabled. Casimir's privileged
+						// browser-process DirectStorage 1.2 queue streams this HTTP asset
+						// through its shared D3D12 VRAM ring, then the GPU process copies
+						// it into the final buffer on the command-list timeline. Allow
+						// that shared-fence ordered transfer to retire before issuing
+						// the independent numerical header readback.
 						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
 						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
 						const headerBytesRead = await device.readbackBufferAsync( streamed, 0, headerBytes );
