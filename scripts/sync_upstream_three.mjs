@@ -26,6 +26,11 @@ const AUXILIARY = {
 	url: 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.module.js',
 	integrity: 'sha512-RFv/wQ5t+utQfRBjd9rMw6/7nD8Wc1ABkpX5oMHPx2lb8qA58/VbN1Ll9NBhE1g8GCDvRMW7mvIjciBPdAhewg==',
 };
+const OFFICIAL_TYPES = {
+	version: '0.187.0',
+	url: 'https://registry.npmjs.org/@types/three/-/three-0.187.0.tgz',
+	integrity: 'sha512-v+vKNarUtk4n2QRZ4+CN5ygMM0ARUjXjIQl0R/unMUfmStFeVqGbgqarbrpoGTXRZoulSH16ePrVJVxPJEbMUA==',
+};
 const MANIFEST = join( THREE_ROOT, 'UPSTREAM_THREE.json' );
 
 function fetch( url ) {
@@ -183,6 +188,19 @@ async function main() {
 	const opentype = await fetch( AUXILIARY.url );
 	const opentypeIntegrity = `sha512-${createHash( 'sha512' ).update( opentype ).digest( 'base64' )}`;
 	if ( opentypeIntegrity !== AUXILIARY.integrity ) throw new Error( `opentype.js integrity mismatch: ${opentypeIntegrity}` );
+	const typesTarball = await fetch( OFFICIAL_TYPES.url );
+	const typesIntegrity = `sha512-${createHash( 'sha512' ).update( typesTarball ).digest( 'base64' )}`;
+	if ( typesIntegrity !== OFFICIAL_TYPES.integrity ) throw new Error( `@types/three integrity mismatch: ${typesIntegrity}` );
+	const typesArchive = untar( typesTarball ), typesRoot = join( THREE_ROOT, 'r187-types' );
+	await rm( typesRoot, { recursive: true, force: true } );
+	for ( const [ path, data ] of typesArchive ) {
+
+		const root = path.startsWith( 'package/' ) ? 'package/' : `${path.split( '/' )[ 0 ]}/`;
+		if ( ! path.includes( '/' ) || path.endsWith( '/' ) ) continue;
+		const destination = join( typesRoot, path.slice( root.length ) );
+		await mkdir( dirname( destination ), { recursive: true } ); await writeFile( destination, data );
+
+	}
 	const archive = untar( tarball ); const outputs = [];
 	for ( const [ path, data ] of archive ) {
 
@@ -213,7 +231,9 @@ async function main() {
 		package: '@casimir-gpu/three',
 		upstream: { name: 'three', version: PIN.version, tag: PIN.tag, tarball: PIN.tarball, integrity },
 		auxiliaryDependencies: [ { name: 'opentype.js', version: '1.3.4', url: AUXILIARY.url, integrity: AUXILIARY.integrity,
-			reason: 'TTFLoader in r187 imports this module from jsDelivr; the sync rewrites it to the verified local copy.' } ],
+			license: 'MIT', reason: 'TTFLoader in r187 imports this module from jsDelivr; the sync rewrites it to the verified local copy.' },
+		{ name: '@types/three', version: OFFICIAL_TYPES.version, url: OFFICIAL_TYPES.url, integrity: OFFICIAL_TYPES.integrity,
+			license: 'MIT', path: 'packages/three/r187-types', reason: 'Official r187 declaration tree adapted by the native declaration bridge.' } ],
 		transformations: [
 			{ kind: 'module-extension', from: '.js', to: '.mjs' },
 			{ kind: 'package-entry', from: 'three', to: 'src/upstream/index.mjs' },

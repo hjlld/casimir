@@ -77,7 +77,6 @@ export type DirectorVectorLike = ArrayLike<number> | {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  toArray?(): ArrayLike<string | number>;
 };
 
 /** Stable, JSON-serializable Director state snapshot. */

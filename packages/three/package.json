@@ -16,6 +16,9 @@
   "files": [
     "index.mjs",
     "index.d.ts",
+    "native.d.ts",
+    "native-exports.d.ts",
+    "r187-types",
     "renderer.mjs",
     "renderer.d.ts",
     "UPSTREAM_THREE.json",
@@ -24,6 +27,7 @@
     "LICENSE.THREE.md"
   ],
   "dependencies": {
+    "@types/three": "0.187.0",
     "@casimir-gpu/gpu": "0.2.0",
     "@casimir-gpu/jolt-physics": "0.2.0"
   }

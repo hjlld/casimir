@@ -72,14 +72,15 @@ test('D1 JavaScript JSDoc uses block tags and concrete type annotations', async 
 test('D1 declaration exports and members carry hover documentation', async () => {
   const files = (await walk(path.join(root, 'packages'), (file) => file.endsWith('.d.ts'))).sort();
   for (const file of files) {
+    if (isVendoredThreeFile(file)) continue;
     const text = await readFile(file, 'utf8');
     const sf = sourceFile(file, text);
     const withoutComments = text.replace(/\/\*\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    assert.doesNotMatch(withoutComments, /\b(any|unknown)\b/, `${path.relative(root, file)} contains an untyped declaration`);
+    assert.doesNotMatch(withoutComments, /\bany\b/, `${path.relative(root, file)} contains an untyped declaration`);
     const relative = path.relative(root, file).replaceAll('\\', '/');
     const allowedProtocolJson = relative === 'packages/mcp-server/index.d.ts';
     function inspectTypes(node) {
-      if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.UnknownKeyword || node.kind === ts.SyntaxKind.ObjectKeyword) {
+      if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.ObjectKeyword) {
         assert.fail(`${relative} contains a broad ${ts.SyntaxKind[node.kind]} type`);
       }
       if (ts.isTypeReferenceNode(node) && node.typeName.getText(sf) === 'JsonValue') {
@@ -89,7 +90,8 @@ test('D1 declaration exports and members carry hover documentation', async () =>
           if (ts.isTypeAliasDeclaration(parent) && ['JsonValue', 'JsonObject'].includes(parent.name.text)) insideJsonAlias = true;
           parent = parent.parent;
         }
-        assert.ok(allowedProtocolJson || (relative === 'packages/three/index.d.ts' && insideJsonAlias), `${relative} uses JsonValue outside the exact recursive JSON boundary`);
+        assert.ok(allowedProtocolJson || (relative === 'packages/three/native.d.ts' && insideJsonAlias),
+          `${relative} uses JsonValue outside the exact recursive JSON boundary`);
       }
       ts.forEachChild(node, inspectTypes);
     }

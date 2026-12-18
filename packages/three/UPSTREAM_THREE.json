@@ -13,7 +13,17 @@
 			"version": "1.3.4",
 			"url": "https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.module.js",
 			"integrity": "sha512-RFv/wQ5t+utQfRBjd9rMw6/7nD8Wc1ABkpX5oMHPx2lb8qA58/VbN1Ll9NBhE1g8GCDvRMW7mvIjciBPdAhewg==",
+			"license": "MIT",
 			"reason": "TTFLoader in r187 imports this module from jsDelivr; the sync rewrites it to the verified local copy."
+		},
+		{
+			"name": "@types/three",
+			"version": "0.187.0",
+			"url": "https://registry.npmjs.org/@types/three/-/three-0.187.0.tgz",
+			"integrity": "sha512-v+vKNarUtk4n2QRZ4+CN5ygMM0ARUjXjIQl0R/unMUfmStFeVqGbgqarbrpoGTXRZoulSH16ePrVJVxPJEbMUA==",
+			"license": "MIT",
+			"path": "packages/three/r187-types",
+			"reason": "Official r187 declaration tree adapted by the native declaration bridge."
 		}
 	],
 	"transformations": [
