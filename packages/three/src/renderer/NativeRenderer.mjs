@@ -5,6 +5,7 @@ import { BuiltinPipelines, builtinVariant } from './BuiltinPipelines.mjs';
 import { GpuResourceCache } from './GpuResourceCache.mjs';
 import { RenderGraph } from './RenderGraph.mjs';
 import { HLSLMaterial } from './HLSLMaterial.mjs';
+import { PrimitivePipelines, preparePrimitiveDraw, primitiveVariant } from './PrimitivePipelines.mjs';
 import { Vector3 } from '../math.mjs';
 
 /** @typedef {{ active?: boolean }} RenderSubmissionOptions */
@@ -37,8 +38,8 @@ function attributeForSemantic( stream ) {
 
 function isForwardObject( object ) {
 
-	return ( object?.isMesh === true || object?.isMeshletMesh === true ) &&
-    object?.isLine !== true && object?.isPoints !== true && object?.isSprite !== true;
+	return ( object?.isMesh === true || object?.isMeshletMesh === true || object?.isLine === true ||
+		object?.isPoints === true ) && object?.isSprite !== true;
 
 }
 
@@ -70,6 +71,7 @@ export class NativeRenderer {
 		this._previousCamera = null;
 		this.info = { render: { frame: 0, calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0, buffers: 0 } };
 		this.cache = new GpuResourceCache( this.device ); this.builtins = new BuiltinPipelines( this.device, this.cache );
+		this.primitivePipelines = new PrimitivePipelines( this.device );
 		this.accelerationStructures = new AccelerationStructureManager( this.device, this.cache );
 		this.gBufferPipeline = new GBufferPipeline( this.device, this );
 		this.gBuffer = null; this.gBufferEnabled = false;
@@ -320,17 +322,42 @@ export class NativeRenderer {
 		await this._readyPromise; this._ready = true;
 		if ( scene ) {
 
-			const variants = [];
+			const variants = [], primitiveVariants = [];
 			for ( const material of this._materials( scene ) ) if ( material?.isHLSLMaterial ) await material.compile( this.device, this.cache );
 			scene.traverseVisible( ( object ) => {
 
 				if ( ! isForwardObject( object ) ) return;
 				if ( object.isMeshletMesh ) return;
+				if ( object.isLine || object.isPoints ) {
+
+					const material = materialList( object.material )[ 0 ];
+					if ( material?.isLineBasicMaterial || material?.isLineDashedMaterial || material?.isPointsMaterial ) {
+
+						primitiveVariants.push( this.cache.getGeometry( object ) );
+
+					}
+
+					return;
+
+				}
+
 				const materials = materialList( object.material ).filter( ( material ) => material?.isMeshBasicMaterial || material?.isMeshStandardMaterial );
 				if ( materials.length ) variants.push( builtinVariant( this.cache.getGeometry( object ) ) );
 
 			} );
 			await this.builtins.prepare( variants );
+			const preparedPrimitives = new Set();
+			for ( const record of primitiveVariants ) {
+
+				const key = primitiveVariant( record ).key;
+				if ( ! preparedPrimitives.has( key ) ) {
+
+					preparedPrimitives.add( key ); await this.primitivePipelines.prepare( record );
+
+				}
+
+			}
+
 			const meshlets = [];
 			scene.traverseVisible( ( object ) => {
 
@@ -594,6 +621,11 @@ export class NativeRenderer {
 			cbvHandles = material._uniformBuffer ? [ material._uniformBuffer ] : [];
 			vertexInputs = material._compiled.inputStreams;
 
+		} else if ( material.isLineBasicMaterial || material.isLineDashedMaterial || material.isPointsMaterial ) {
+
+			const prepared = preparePrimitiveDraw( this, object, material, frame, geometry );
+			pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
+
 		} else if ( material.isMeshBasicMaterial || material.isMeshStandardMaterial ) {
 
 			const built = this.builtins.ready();
@@ -680,6 +712,16 @@ export class NativeRenderer {
 
 			}
 
+		} else if ( material.isLineBasicMaterial || material.isLineDashedMaterial || material.isPointsMaterial ) {
+
+			vertexBuffers = vertexInputs.map( ( stream ) => {
+
+				const view = geometry.attributes.get( stream.attributeName );
+				if ( ! view ) throw new Error( `Primitive vertex stream ${stream.semanticName} has no geometry attribute` );
+				return { buffer: view.resource, offset: view.offset, stride: view.stride };
+
+			} );
+
 		} else {
 
 			vertexBuffers = vertexInputs.map( ( stream ) => {
@@ -698,7 +740,8 @@ export class NativeRenderer {
 		encoder.drawIndexed( { pipeline, vertexBuffers, indexBuffer: index.resource, indexFormat: index.format,
 			indexCount: index.count, indexOffsetBytes: index.offset || 0, instanceCount, firstIndex: 0,
 			cbvHandles, cbvOffsets: [ 0, 0, 0, 0, 0, 0, 0, 0 ] } );
-		this.info.render.calls ++; this.info.render.triangles += Math.floor( index.count / 3 ) * instanceCount;
+		this.info.render.calls ++;
+		this.info.render.triangles += ( object.isLine || object.isPoints ? 0 : Math.floor( index.count / 3 ) ) * instanceCount;
 
 	}
 	/**
@@ -746,7 +789,8 @@ export class NativeRenderer {
 
 		}
 
-		this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.accelerationStructures.dispose(); this.builtins.dispose(); this.cache.dispose();
+		this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.accelerationStructures.dispose();
+		this.primitivePipelines.dispose(); this.builtins.dispose(); this.cache.dispose();
 		for ( const buffer of this._uniformEntries ) this.device.destroy( buffer );
 		this._uniformEntries.clear();
 		if ( this._frameTarget ) this.device.destroy( this._frameTarget ); this._frameTarget = null;

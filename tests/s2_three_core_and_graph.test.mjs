@@ -34,7 +34,8 @@ test('CPU math, hierarchy, camera projection and duck flags', () => {
   const packedMatrix = new Float32Array(16);
   assert.equal(matrix.toArray(packedMatrix), packedMatrix);
   close(packedMatrix[12], 1); close(packedMatrix[13], 2); close(packedMatrix[14], 3);
-  const perspective = new Matrix4().makePerspective(Math.PI / 2, 1, 0.1, 10);
+  const near = 0.1, far = 10, top = Math.tan(Math.PI / 4) * near;
+  const perspective = new Matrix4().makePerspective(-top, top, top, -top, near, far);
   close(perspective.elements[10], (10 + 0.1) / (0.1 - 10));
   close(perspective.elements[11], -1);
   close(perspective.elements[14], (2 * 10 * 0.1) / (0.1 - 10));
@@ -48,15 +49,15 @@ test('CPU math, hierarchy, camera projection and duck flags', () => {
   close(material.color.r, 1); close(material.color.g, 0); close(material.color.b, 0);
   mesh.material = material; mesh.position.set(2, 0, 0); group.add(mesh); scene.add(group);
   scene.rotation.set(0, half, 0); scene.updateMatrixWorld();
-  const world = mesh.getWorldPosition();
+  const world = mesh.getWorldPosition(new Vector3());
   close(world.x, 0); close(world.z, -2);
   assert.equal(scene.isScene, true); assert.equal(mesh.isMesh, true); assert.equal(material.isMaterial, true);
   mesh.layers.set(3); group.layers.set(3); assert.equal(group.layers.test(mesh.layers), true);
-  assert.equal(group.layers.set(2).test(mesh.layers), false);
+  group.layers.set(2); assert.equal(group.layers.test(mesh.layers), false);
   const camera = new PerspectiveCamera(60, 1.5, 0.1, 100);
   assert.ok(Number.isFinite(camera.projectionMatrixInverse.elements[15]));
   close(camera.projectionMatrix.elements[5], 1 / Math.tan(Math.PI / 6));
-  assert.equal(new Layers().set(4).mask, 1 << 4);
+  const layers = new Layers(); layers.set(4); assert.equal(layers.mask, 1 << 4);
 });
 
 test('resource cache pads sub-dword index uploads to D3D12 copy alignment', () => {
@@ -269,7 +270,7 @@ test('HLSL material syncs live uniforms without recreating shaders or its pipeli
   await material.compile(device);
   const shaderCreationsBefore = shaderCreates;
   material.setUniform('time', 1.25).setUniform('tint', [0.25, 0.5, 0.75, 1]);
-  assert.equal(material.needsUpdate, false);
+  assert.equal(material._compiledVersion, material.version);
   assert.equal(material._uniformsDirty, true);
   assert.equal(material.syncUniforms(device), true);
   assert.equal(material._uniformsDirty, false);
@@ -317,7 +318,7 @@ test('HLSL material selects the richer shared cbuffer reflection from both stage
   assert.equal(uniformSize, 256);
   assert.equal(new DataView(uniformWrite.buffer).getUint32(80, true), 811);
   assert.equal(material._compiled.reflection, reflections.get(2));
-  assert.equal(material.needsUpdate, false);
+  assert.equal(material._compiledVersion, material.version);
   material.dispose();
 });
 

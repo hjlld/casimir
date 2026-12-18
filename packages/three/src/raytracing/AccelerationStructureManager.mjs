@@ -271,7 +271,7 @@ export class AccelerationStructureManager {
 			blas,
 			instanceId: 0,
 			mask: Math.max( 1, Number( object.userData?.instanceMask ??
-			( object.castShadow === false ? 0xfd : 0xff ) ) ) & 0xff,
+			( object.userData?.rayTracingShadow === false || object.castShadow === false ? 0xfd : 0xff ) ) ) & 0xff,
 			flags: ( Number( object.material?.alphaTest ) > 0 ||
 			object.userData?.opaque === false || blasRecord?.descriptor?.opaque === false )
 				? 0x01 : 0,

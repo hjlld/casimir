@@ -130,6 +130,44 @@ function rewrite( source, target ) {
 			output += '\nexport default OrbitControls;\n';
 
 		}
+		if ( target === 'src/upstream/core/Object3D.mjs' ) {
+
+			output = output.replace( '\t\tthis.castShadow = false;', '\t\tthis.castShadow = true;' )
+				.replace( '\t\tthis.receiveShadow = false;', '\t\tthis.receiveShadow = true;' );
+			output += `
+const casimirCastShadowExplicit = Symbol( 'casimirCastShadowExplicit' );
+const casimirReceiveShadowExplicit = Symbol( 'casimirReceiveShadowExplicit' );
+Object.defineProperty( Object3D.prototype, 'castShadow', {
+	configurable: true, enumerable: true,
+	get() {
+
+		return this[ casimirCastShadowExplicit ] !== undefined ? this[ casimirCastShadowExplicit ] : true;
+
+	},
+	set( value ) {
+
+		this[ casimirCastShadowExplicit ] = value === true;
+
+	}
+} );
+
+Object.defineProperty( Object3D.prototype, 'receiveShadow', {
+	configurable: true, enumerable: true,
+	get() {
+
+		return this[ casimirReceiveShadowExplicit ] !== undefined ? this[ casimirReceiveShadowExplicit ] : true;
+
+	},
+	set( value ) {
+
+		this[ casimirReceiveShadowExplicit ] = value === true;
+
+	}
+} );
+
+`;
+
+		}
 
 	}
 	return output;
@@ -181,6 +219,7 @@ async function main() {
 			{ kind: 'package-entry', from: 'three', to: 'src/upstream/index.mjs' },
 			{ kind: 'compatibility-export', path: 'addons/controls/OrbitControls.upstream.mjs', export: 'default' },
 			{ kind: 'native-override-rename', from: 'addons/controls/OrbitControls.mjs', to: 'addons/controls/OrbitControls.upstream.mjs' },
+			{ kind: 'native-shadow-default', path: 'src/upstream/core/Object3D.mjs', castShadow: true, receiveShadow: true, tracksExplicitFalse: true },
 			{ kind: 'local-dependency', path: 'addons/loaders/TTFLoader.mjs', dependency: 'addons/libs/opentype.module.mjs' },
 		],
 		syncedAt: previous.upstream?.version === PIN.version && previous.upstream?.integrity === PIN.integrity ?

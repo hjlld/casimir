@@ -57,7 +57,7 @@ export class HLSLMaterial extends Material {
 		*/
 	constructor( options = {} ) {
 
-		super( options );
+		super();
 		this.isHLSLMaterial = true; this.type = 'HLSLMaterial';
 		const pair = sourcePair( options );
 		this.vertexSource = pair.vertex; this.fragmentSource = pair.fragment;
@@ -73,7 +73,16 @@ export class HLSLMaterial extends Material {
 			{ semanticName: 'TEXCOORD', semanticIndex: 0, format: VertexFormat.FLOAT2, inputSlot: 2, alignedByteOffset: 0, stride: 8, stepRate: 0 },
 		];
 		this._compiled = null; this._pipeline = null; this._uniformBuffer = null; this._device = null;
-		this._uniformsDirty = false;
+		this._uniformsDirty = false; this._compiledVersion = - 1;
+		const standard = {};
+		for ( const key of [ 'name', 'side', 'transparent', 'opacity', 'blending', 'depthTest', 'depthWrite',
+			'depthFunc', 'alphaTest', 'visible', 'userData' ] ) {
+
+			if ( options[ key ] !== undefined ) standard[ key ] = options[ key ];
+
+		}
+
+		this.setValues( standard );
 
 	}
 	/**
@@ -130,7 +139,7 @@ export class HLSLMaterial extends Material {
 	async compile( device, cache = null ) {
 
 		if ( ! device?.isNative ) throw new Error( 'HLSLMaterial.compile requires a native GPU device' );
-		if ( this._compiled?.device === device && ! this.needsUpdate ) return this._compiled;
+		if ( this._compiled?.device === device && this._compiledVersion === this.version ) return this._compiled;
 		this.disposeGPU();
 		const prelude = macroPrelude( this.defines );
 		const vertexShader = device.createShaderModule( { source: prelude + this.vertexSource, stage: 'vertex', entryPoint: this.vertexEntry, target: 'vs_6_6' } );
@@ -177,8 +186,8 @@ export class HLSLMaterial extends Material {
 
 		}
 
-		this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline; this.needsUpdate = false;
-		this._uniformsDirty = false;
+		this._device = device; this._uniformBuffer = uniformBuffer; this._pipeline = pipeline;
+		this._uniformsDirty = false; this._compiledVersion = this.version;
 		this._compiled = { device, vertexShader, fragmentShader, vertexReflection, fragmentReflection, reflection, pipeline, uniformBuffer, uniformBytes,
 			uniformBufferSize: uniformBuffer ? uniformBytes.byteLength : 0,
 			inputStreams: activeInputStreams.map( ( stream ) => ( { ...stream } ) ) };
@@ -205,7 +214,7 @@ export class HLSLMaterial extends Material {
 		}
 
 		this._pipeline = this._uniformBuffer = null; this._compiled = null;
-		this._uniformsDirty = false;
+		this._uniformsDirty = false; this._compiledVersion = - 1;
 
 	}
 	/** Destroys GPU resources and emits the material disposal event. */

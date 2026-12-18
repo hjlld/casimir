@@ -95,7 +95,7 @@ test('Color hex and light colors remain normalized', () => {
   for (const color of [red, light])
     for (const channel of [color.r, color.g, color.b])
       assert.equal(channel >= 0 && channel <= 1, true);
-  assert.equal(red.r > 0.8 && red.g < 0.15 && red.b < 0.2, true);
+  assert.equal(red.r > 0.65 && red.g < 0.05 && red.b < 0.05, true);
 });
 
 test('RT passes keep auto size and distinguish kind from shadow mode', () => {

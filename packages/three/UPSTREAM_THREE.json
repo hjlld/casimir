@@ -38,6 +38,13 @@
 			"to": "addons/controls/OrbitControls.upstream.mjs"
 		},
 		{
+			"kind": "native-shadow-default",
+			"path": "src/upstream/core/Object3D.mjs",
+			"castShadow": true,
+			"receiveShadow": true,
+			"tracksExplicitFalse": true
+		},
+		{
 			"kind": "local-dependency",
 			"path": "addons/loaders/TTFLoader.mjs",
 			"dependency": "addons/libs/opentype.module.mjs"

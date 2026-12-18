@@ -296,7 +296,7 @@ class Object3D extends EventDispatcher {
 		 * @type {boolean}
 		 * @default false
 		 */
-		this.castShadow = false;
+		this.castShadow = true;
 
 		/**
 		 * When set to `true`, the 3D object is affected by shadows in the scene.
@@ -304,7 +304,7 @@ class Object3D extends EventDispatcher {
 		 * @type {boolean}
 		 * @default false
 		 */
-		this.receiveShadow = false;
+		this.receiveShadow = true;
 
 		/**
 		 * When set to `true`, the 3D object is honored by view frustum culling.
@@ -1717,3 +1717,34 @@ Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
 Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE = true;
 
 export { Object3D };
+
+const casimirCastShadowExplicit = Symbol( 'casimirCastShadowExplicit' );
+const casimirReceiveShadowExplicit = Symbol( 'casimirReceiveShadowExplicit' );
+Object.defineProperty( Object3D.prototype, 'castShadow', {
+	configurable: true, enumerable: true,
+	get() {
+
+		return this[ casimirCastShadowExplicit ] !== undefined ? this[ casimirCastShadowExplicit ] : true;
+
+	},
+	set( value ) {
+
+		this[ casimirCastShadowExplicit ] = value === true;
+
+	}
+} );
+
+Object.defineProperty( Object3D.prototype, 'receiveShadow', {
+	configurable: true, enumerable: true,
+	get() {
+
+		return this[ casimirReceiveShadowExplicit ] !== undefined ? this[ casimirReceiveShadowExplicit ] : true;
+
+	},
+	set( value ) {
+
+		this[ casimirReceiveShadowExplicit ] = value === true;
+
+	}
+} );
+

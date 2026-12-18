@@ -21,18 +21,20 @@ export class HardwareVideoTexture extends Texture {
 		}
 
 		if ( ! device?.createVideoTexture ) throw new TypeError( 'HardwareVideoTexture requires a native GPU device' );
-		super( null );
+		const resolvedUri = resolveAssetUrl( assetUri || options.assetUri || '' );
+		const gpuResource = device.createVideoTexture( resolvedUri, options );
+		if ( ! gpuResource?.handle ) throw new Error( 'Failed to create the hardware video texture resource' );
+		const width = options.width || gpuResource.width || 1, height = options.height || gpuResource.height || 1;
+		super( { width, height } );
 		this.isHardwareVideoTexture = true; this.type = 'HardwareVideoTexture';
 		this.device = device;
-		this.assetUri = resolveAssetUrl( assetUri || options.assetUri || '' );
+		this.assetUri = resolvedUri;
 		this.fps = Math.max( Number( options.fps ) || 30, 0.001 );
 		this.loop = options.loop !== false; this.playing = options.playing === true;
 		this.currentFrame = 0; this.currentTime = 0; this.frameCount = Number( options.frameCount ) || 0;
 		this.generateMipmaps = false; this.flipY = false;
-		this.gpuResource = device.createVideoTexture( this.assetUri, options );
-		if ( ! this.gpuResource?.handle ) throw new Error( 'Failed to create the hardware video texture resource' );
-		this.handle = this.gpuResource.handle; this.width = options.width || this.gpuResource.width || 1;
-		this.height = options.height || this.gpuResource.height || 1;
+		this.gpuResource = gpuResource;
+		this.handle = this.gpuResource.handle;
 		this._pendingFrame = null; this._disposed = false; this._playbackRemainder = 0;
 		this._ready = false;
 

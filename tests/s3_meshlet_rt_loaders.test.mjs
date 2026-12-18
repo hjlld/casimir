@@ -203,7 +203,7 @@ test('GLB loader restores hierarchy, interleaved geometry, skin, material and an
   assert.equal(mesh.material.opacity, 0.8);
   assert.equal(result.animations.length, 1);
   assert.equal(result.animations[0].name, 'Move');
-  assert.deepEqual(Array.from(result.animations[0].tracks[0].getValueAt(0.5)), [1.5, 0, 0]);
+  assert.deepEqual(Array.from(result.animations[0].tracks[0].createInterpolant().evaluate(0.5)), [1.5, 0, 0]);
 });
 
 test('RayTracingPass records bindless buffer output and forwards the encoder for updates', () => {
