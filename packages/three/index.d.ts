@@ -395,6 +395,60 @@ export interface NativeGBufferPipeline {
   dispose(): void;
 }
 
+/** Base for parametric curves consumed by upstream geometry classes. */
+export class Curve<T> {
+  constructor();
+  getPoint(t: number, optionalTarget?: T): T;
+}
+
+/** Catmull-Rom spline through an ordered list of 3D points. */
+export class CatmullRomCurve3 extends Curve<Vector3> {
+  constructor(points?: Vector3[], closed?: boolean, curveType?: 'centripetal' | 'chordal' | 'catmullrom', tension?: number);
+  points: Vector3[];
+  closed: boolean;
+}
+
+/** Closed 2D path used by extrusion and shape geometry. */
+export class Shape {
+  constructor(points?: Vector2[]);
+  moveTo(x: number, y: number): this;
+  lineTo(x: number, y: number): this;
+  closePath(): this;
+}
+
+/** Tube mesh sampled along a curve. */
+export class TubeGeometry extends BufferGeometry {
+  constructor(path: Curve<Vector3>, tubularSegments?: number, radius?: number, radialSegments?: number, closed?: boolean);
+  parameters: { path: Curve<Vector3>; tubularSegments: number; radius: number; radialSegments: number; closed: boolean };
+}
+
+/** Mesh produced by extruding a 2D shape. */
+export class ExtrudeGeometry extends BufferGeometry {
+  constructor(shapes: Shape | Shape[], options?: { depth?: number; bevelEnabled?: boolean; bevelSize?: number; bevelThickness?: number; bevelSegments?: number });
+}
+
+/** Infinite-looking reference grid represented as LineSegments. */
+export class GridHelper extends LineSegments {
+  constructor(size?: number, divisions?: number, color1?: Color | number, color2?: Color | number);
+}
+
+/** Three colored world-axis LineSegments. */
+export class AxesHelper extends LineSegments {
+  constructor(size?: number);
+}
+
+/** Updating world-space box outline around an Object3D. */
+export class BoxHelper extends LineSegments {
+  constructor(object?: Object3D, color?: Color | number);
+  setFromObject(object: Object3D): this;
+  update(): void;
+}
+
+/** Material that visualizes world normals instead of lighting them. */
+export class MeshNormalMaterial extends Material {
+  constructor(parameters?: MaterialParameters);
+}
+
 /** Compiled ray-query or ray-tracing pipeline state. */
 export interface CompiledRayTracingPass {
   /** Device that owns the compiled objects. */

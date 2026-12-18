@@ -1,8 +1,14 @@
 import {
   BoxGeometry, Camera, Color, ComputePass, DataTexture, Group, HardwareVideoTexture, HLSLMaterial, InstancedMesh,
   Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
-  Quaternion, RenderGraph, Scene, StorageBuffer, Vector3,
+  AxesHelper, BoxHelper, CatmullRomCurve3, ExtrudeGeometry, GridHelper, LineSegments, MeshNormalMaterial,
+  MeshPhysicalMaterial, Points, Quaternion, RenderGraph, Scene, Shape, Sprite, StorageBuffer, TubeGeometry, Vector3,
 } from '@casimir-gpu/three';
+import { TransformControls } from '@casimir-gpu/three/addons/controls/TransformControls';
+import { OBJLoader } from '@casimir-gpu/three/addons/loaders/OBJLoader';
+import { STLLoader } from '@casimir-gpu/three/addons/loaders/STLLoader';
+import { PLYLoader } from '@casimir-gpu/three/addons/loaders/PLYLoader';
+import { HDRLoader } from '@casimir-gpu/three/addons/loaders/HDRLoader';
 import DirectAssetLoader from '@casimir-gpu/three/addons/loaders/DirectAssetLoader';
 import GLTFLoader from '@casimir-gpu/three/addons/loaders/GLTFLoader';
 import KTX2Loader from '@casimir-gpu/three/addons/loaders/KTX2Loader';
@@ -32,6 +38,20 @@ import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage'
 import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter';
 import { buildVisemeEnvelopeFromWav, sampleVisemeWeights } from '@casimir-gpu/three/addons/exporters/AudioLipsync';
 import { GLSLCompat, expandGLSLChunks, normalizeShaderSecurityOptions } from '@casimir-gpu/three/addons/compat/GLSLCompat';
+
+const curve = new CatmullRomCurve3([new Vector3(), new Vector3(1, 0, 0)]);
+const tube = new TubeGeometry(curve);
+const extrusion = new ExtrudeGeometry(new Shape().moveTo(0, 0).lineTo(1, 0).closePath());
+const grid: LineSegments = new GridHelper();
+const axes: LineSegments = new AxesHelper();
+const box: LineSegments = new BoxHelper(new Mesh(extrusion));
+const points = new Points();
+const sprite = new Sprite();
+const physical = new MeshPhysicalMaterial({ clearcoat: 1, ior: 1.5 });
+const normal = new MeshNormalMaterial();
+const transform = new TransformControls(new PerspectiveCamera(), document.createElement('canvas'));
+const loaders = [new OBJLoader(), new STLLoader(), new PLYLoader(), new HDRLoader()];
+void [tube, grid, axes, box, points, sprite, physical, normal, transform, loaders];
 
 const scene = new Scene();
 const group = new Group();
