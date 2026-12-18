@@ -44,7 +44,8 @@
     "directory": "packages/gpu"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "description": "A WebGPU-inspired native graphics API for high-performance D3D12 rendering, compute, ray tracing, and recording from JavaScript."
 }

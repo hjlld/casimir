@@ -23,7 +23,8 @@
     "directory": "packages/jolt-physics"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "description": "Deterministic native Jolt physics for JavaScript applications, with safe browser fallbacks."
 }

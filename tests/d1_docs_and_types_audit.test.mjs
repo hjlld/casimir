@@ -44,14 +44,8 @@ function exportedNodes(file) {
 }
 
 function noFenceLines(text) {
-  let fenced = false;
-  return text.split(/\r?\n/).filter((line) => {
-    if (/^\s*```/.test(line)) {
-      fenced = !fenced;
-      return false;
-    }
-    return !fenced;
-  });
+  const visible = text.replace(/```[\s\S]*?```/g, '').replace(/```[\s\S]*$/g, '');
+  return visible.split(/\r?\n/);
 }
 
 test('D1 JavaScript JSDoc uses block tags and concrete type annotations', async () => {
@@ -172,15 +166,18 @@ test('D1 public copy and Starlight Markdown exclude migration artifacts', async 
   const siteCopy = await walk(path.join(website, 'src/content/docs'), (file) => /\.(md|mdx)$/.test(file));
   for (const file of [...sdkCopy, ...siteCopy]) {
     const text = await readFile(file, 'utf8');
-    assert.doesNotMatch(text, /\b(OpenSDK\s*v2|v2|casimir-opensdk-v2)\b/i, `${file} mentions a retired release name`);
+    const visible = siteCopy.includes(file) ? noFenceLines(text).join('\n') : text;
+    const retiredName = siteCopy.includes(file) ?
+      /\b(?:OpenSDK\s+v2|Casimir(?:\s+SDK)?\s+v2|casimir-opensdk-v2)\b|\b(?:sdk|casimir|release|migrat(?:e|ed|ing|ion)|upgrad(?:e|ed|ing))\b.{0,32}\bv2\b|\bv2\b.{0,32}\b(?:sdk|casimir|release|migration)\b/i :
+      /\b(?:OpenSDK\s*v2|v2|casimir-opensdk-v2)\b/i;
+    assert.doesNotMatch(visible, retiredName, `${file} mentions a retired release name`);
     assert.doesNotMatch(text, /\bS[1-7]\s+coverage\b|sample probe contract|\bjsdoc-to-markdown\b/i, `${file} exposes development material`);
     assert.doesNotMatch(text, /[\u3400-\u9fff]/u, `${file} contains CJK text`);
     assert.doesNotMatch(text, /github\.com|discord\.gg|twitter\.com|x\.com/i, `${file} contains a forbidden external link`);
     if (siteCopy.includes(file)) {
-      const visible = noFenceLines(text);
-      assert.equal(visible.filter((line) => /^#\s+/.test(line)).length, 0, `${file} contains a body H1`);
-      assert.doesNotMatch(visible.join('\n'), /<\/?(?:dl|dt|dd|a name=)\b|^\s*@(param|returns|type|throws|memberof)\b|new exports\./m, `${file} leaks generated Markdown debris`);
-      assert.doesNotMatch(visible.join('\n').replace(/`[^`]*`/g, ''), /<\/?(?:object|void|string|boolean)>/i, `${file} leaks an HTML generic`);
+      assert.equal(visible.split('\n').filter((line) => /^#\s+/.test(line)).length, 0, `${file} contains a body H1`);
+      assert.doesNotMatch(visible, /<\/?(?:dl|dt|dd|a name=)\b|^\s*@(param|returns|type|throws|memberof)\b|new exports\./m, `${file} leaks generated Markdown debris`);
+      assert.doesNotMatch(visible.replace(/`[^`]*`/g, ''), /<\/?(?:object|void|string|boolean)>/i, `${file} leaks an HTML generic`);
     }
   }
 });

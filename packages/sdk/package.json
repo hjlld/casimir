@@ -23,7 +23,8 @@
     "directory": "packages/sdk"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "description": "A browser-safe SDK for configuring Casimir native graphics enhancement levels and scene APIs."
 }

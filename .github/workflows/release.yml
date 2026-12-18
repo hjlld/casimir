@@ -1,0 +1,139 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Pack and validate without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Install npm with Trusted Publishing support
+        run: npm install --global npm@11
+      - run: npm ci
+      - run: npm test
+      - run: npm run check:types
+      - run: npm run check:md-cs
+      - run: npm run check:md-cs:examples
+      - name: Release preflight
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            args+=(--expect-tag "$GITHUB_REF_NAME")
+          fi
+          npm run release:preflight -- "${args[@]}"
+      - name: Resolve version
+        id: version
+        run: echo "value=$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")" >> "$GITHUB_OUTPUT"
+      - name: Publish public packages in dependency order
+        shell: bash
+        env:
+          DISPATCH_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.value }}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            dry_run="${DISPATCH_DRY_RUN:-true}"
+          else
+            dry_run=false
+          fi
+
+          publish_package() {
+            local spec="$1"
+            local error_file="$RUNNER_TEMP/npm-view.err"
+            local published
+            local output
+            if [[ "$dry_run" == "true" ]]; then
+              echo "Dry-run publishing $spec"
+              npm publish --provenance --access public --dry-run
+              return
+            fi
+            if output="$(npm view "$spec" version --json 2>"$error_file")"; then
+              published="$(printf '%s' "$output" | tr -d '"[:space:]')"
+              if [[ "$published" == "$version" ]]; then
+                echo "$spec is already published; skipping."
+                return
+              elif [[ -n "$published" && "$published" != "null" ]]; then
+                echo "Unexpected registry version for $spec: $published" >&2
+                return 1
+              fi
+            elif ! grep -Eq 'E404|404 Not Found' "$error_file"; then
+              cat "$error_file" >&2
+              return 1
+            fi
+            echo "Publishing $spec"
+            npm publish --provenance --access public
+          }
+
+          for entry in \
+            "packages/gpu|@casimir-gpu/gpu" \
+            "packages/jolt-physics|@casimir-gpu/jolt-physics" \
+            "packages/three|@casimir-gpu/three" \
+            "packages/sdk|@casimir-gpu/sdk" \
+            "packages/mcp-server|@casimir-gpu/mcp"; do
+            directory="${entry%%|*}"
+            name="${entry#*|}"
+            (
+              cd "$directory"
+              publish_package "$name@$version"
+            )
+          done
+      - name: Create or refresh GitHub Release notes
+        if: ${{ github.ref_type == 'tag' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          generated="$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f "tag_name=$GITHUB_REF_NAME" -f "target_commitish=$GITHUB_SHA")"
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .id 2>/dev/null || true)"
+          if [[ -n "$release_id" ]]; then
+            jq -n --argjson generated "$generated" \
+              '{name: $generated.name, body: $generated.body}' |
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" --input -
+          else
+            prerelease=false
+            if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
+            jq -n --argjson generated "$generated" --arg tag "$GITHUB_REF_NAME" --argjson prerelease "$prerelease" \
+              '{tag_name: $tag, name: $generated.name, body: $generated.body, draft: false, prerelease: $prerelease}' |
+              gh api --method POST "repos/$GITHUB_REPOSITORY/releases" --input -
+          fi
+      - name: Notify website repository
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run != true }}
+        env:
+          SDK_REF: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.value }}
+          WEBSITE_SYNC_TOKEN: ${{ secrets.WEBSITE_SYNC_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$WEBSITE_SYNC_TOKEN" ]]; then
+            echo "::notice title=Website sync skipped::WEBSITE_SYNC_TOKEN is not configured; npm publication succeeded."
+            exit 0
+          fi
+          jq -n --arg ref "$SDK_REF" --arg version "$VERSION" \
+            '{event_type: "casimir-sdk-release", client_payload: {sdk_ref: $ref, version: $version}}' |
+            GH_TOKEN="$WEBSITE_SYNC_TOKEN" gh api --method POST \
+              repos/hjlld/casimir-website/dispatches --input -
