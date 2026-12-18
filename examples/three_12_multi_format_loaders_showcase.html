@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width,initial-scale=1">
+		<title>Multi-format Asset Loaders</title>
+		<style>
+			:root { color-scheme: dark; font-family: JetBrains Mono, monospace; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0d1119; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; left: 18px; top: 16px; color: #e4e9ef; font-size: 11px; line-height: 1.6; pointer-events: none; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status">Loading OBJ, STL, PLY and HDR</output>
+		<script type="importmap">
+			{
+				"imports": {
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			import {
+				AmbientLight, DirectionalLight, Mesh, MeshPhysicalMaterial, NativeRenderer,
+				PerspectiveCamera, Scene, Vector3,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { OBJLoader } from '@casimir-gpu/three/addons/loaders/OBJLoader.mjs';
+			import { STLLoader } from '@casimir-gpu/three/addons/loaders/STLLoader.mjs';
+			import { PLYLoader } from '@casimir-gpu/three/addons/loaders/PLYLoader.mjs';
+			import { HDRLoader } from '@casimir-gpu/three/addons/loaders/HDRLoader.mjs';
+
+			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, errorSeq: 0, loadedFormats: [], meshes: 0,
+				metrics: { objVertices: 0, stlTriangles: 0, plyVertices: 0, environmentLoaded: false, drawCalls: 0 },
+			};
+			window.__casimirExample = example;
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0d1119 } );
+			const scene = new Scene(), camera = new PerspectiveCamera( 40, 1, 0.05, 100 );
+			camera.position.set( 4.2, 2.7, 5.6 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.target.set( 0, 0.25, 0 );
+			controls.enableDamping = true;
+			scene.add( new AmbientLight( 0xa8bdd5, 0.7 ) );
+			const key = new DirectionalLight( 0xffdfbd, 4.1 );
+			key.position.set( 3, 5, 4 );
+			scene.add( key );
+
+			// Step 1: Start all four loaders together; every URL is relative to this tutorial page.
+			const [ obj, stl, ply, environment ] = await Promise.all( [
+				new OBJLoader().loadAsync( './assets/faceted_gem.obj' ),
+				new STLLoader().loadAsync( './assets/mechanical_block.stl' ),
+				new PLYLoader().loadAsync( './assets/colored_sculpture.ply' ),
+				new HDRLoader().loadAsync( './assets/studio.radiance.hdr' ),
+			] );
+			example.loadedFormats = [ 'obj', 'stl', 'ply', 'hdr' ];
+			example.metrics.environmentLoaded = Boolean( environment?.isTexture );
+			scene.environment = environment;
+
+			// Step 2: Give each format a distinct physical material while keeping loader geometry untouched.
+			const physical = ( color, extra = {} ) => new MeshPhysicalMaterial( {
+				color, roughness: 0.28, metalness: 0.18, clearcoat: 0.65, clearcoatRoughness: 0.16, ior: 1.45, ...extra,
+			} );
+			obj.traverse( ( child ) => {
+
+				if ( child.isMesh ) {
+
+					child.material = physical( 0x55d6c2 );
+					example.metrics.objVertices += child.geometry.attributes.position.count;
+
+				}
+
+			} );
+			obj.scale.setScalar( 0.8 ); obj.position.x = - 2.1; scene.add( obj );
+			const block = new Mesh( stl, physical( 0xe4a35e ) );
+			block.position.set( 0, 0, 0 ); scene.add( block );
+			example.metrics.stlTriangles = stl.index ? stl.index.count / 3 : stl.attributes.position.count / 3;
+			const sculpture = new Mesh( ply, physical( 0xffffff, { vertexColors: true } ) );
+			sculpture.position.x = 2.1; scene.add( sculpture );
+			example.metrics.plyVertices = ply.attributes.position.count;
+			example.meshes = 3;
+
+			window.addEventListener( 'resize', () => {
+
+				renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+				camera.aspect = canvas.clientWidth / Math.max( 1, canvas.clientHeight ); camera.updateProjectionMatrix();
+
+			} );
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			camera.aspect = canvas.clientWidth / Math.max( 1, canvas.clientHeight ); camera.updateProjectionMatrix();
+			await renderer.ready( scene );
+
+			const render = () => {
+
+				obj.rotation.y += 0.003; sculpture.rotation.y -= 0.002; controls.update();
+				renderer.render( scene, camera );
+				example.frames ++; example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.metrics.drawCalls = renderer.info.render.calls;
+				example.ready = example.frames >= 8 && example.loadedFormats.length === 4;
+				status.textContent = `${example.loadedFormats.join( ' · ' )} · ${example.metrics.drawCalls} draws`;
+				requestAnimationFrame( render );
+
+			};
+
+			requestAnimationFrame( render );
+		</script>
+	</body>
+</html>
