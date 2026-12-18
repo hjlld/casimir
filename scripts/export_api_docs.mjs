@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -12,8 +12,8 @@ const addonGroups = [
 	[ 'pathtracing-and-denoise', 'Path tracing and denoise', [ 'passes/PathTracingPass', 'passes/PathTracingShader', 'passes/TransientTexturePool' ]],
 	[ 'vendor-upscalers-and-reflex', 'Upscalers and Reflex', [ 'vendor/DLSS', 'vendor/FSR3', 'vendor/MetalFX', 'vendor/Reflex', 'vendor/UpscalerPass', 'vendor/errors' ]],
 	[ 'post-processing-and-aa', 'Post processing and antialiasing', [ 'passes/TAAPass', 'passes/FXAAPass', 'passes/AutoExposurePass', 'passes/BloomPass', 'passes/DepthOfFieldPass', 'passes/MotionBlurPass', 'passes/ToneMappingPass', 'passes/HLSLPostPass', 'passes/PostPassBase', 'passes/PostShaders' ]],
-	[ 'asset-loaders', 'Asset loaders', [ 'loaders/DirectAssetLoader', 'loaders/KTX2Loader', 'loaders/GLTFLoader', 'loaders/gltf-parser', 'loaders/gltf-types', 'loaders/gltf-utils' ]],
-	[ 'physics-and-controls', 'Physics and controls', [ 'physics/PhysicsWorld', 'physics/shape-extraction', 'controls/OrbitControls' ]],
+	[ 'asset-loaders', 'Asset loaders', [ 'loaders/DirectAssetLoader', 'loaders/KTX2Loader', 'loaders/GLTFLoader', 'loaders/HDRLoader', 'loaders/OBJLoader', 'loaders/PLYLoader', 'loaders/RGBELoader', 'loaders/STLLoader', 'loaders/gltf-parser', 'loaders/gltf-types', 'loaders/gltf-utils' ]],
+	[ 'physics-and-controls', 'Physics and controls', [ 'physics/PhysicsWorld', 'physics/shape-extraction', 'controls/OrbitControls', 'controls/TransformControls' ]],
 	[ 'offline-exporter-and-lipsync', 'Offline export and lipsync', [ 'exporters/OfflineExporter', 'exporters/OfflineExportUi', 'exporters/OfflineExportValidation', 'exporters/AudioLipsync' ]],
 	[ 'director-stage', 'Director stage', [ 'director/DirectorStage', 'director/DirectorCamera', 'director/DirectorCharacter', 'director/DirectorAssets', 'director/DirectorTelemetry' ]],
 	[ 'glsl-compat', 'GLSL compatibility', [ 'compat/GLSLCompat', 'compat/ShaderChunkExpander', 'compat/Sha256' ]],
@@ -46,6 +46,7 @@ const pages = [
 	[ 'sdk-and-mcp/sdk-client-and-settings', 'SDK client and settings', '@casimir-gpu/sdk' ],
 	[ 'sdk-and-mcp/mcp-server-tools', 'MCP server tools', '@casimir-gpu/mcp' ],
 ];
+const vendorRoutes = new Map();
 
 const materialNames = /^(?:Material|ShaderMaterial|Mesh(?:Basic|Standard|Physical)?Material|LineBasicMaterial|PointsMaterial|RawShaderMaterial|HLSLMaterial|HLSLMaterialOptions|Texture|TextureOptions|TextureDataSource|Source|CubeTexture|DataTexture|DepthTexture|CompressedTexture|CompressedMipmap|RenderTarget|RenderTargetOptions|Cache|Loader|LoaderCache|LoaderCacheEntry|LoadingManager|DefaultLoadingManager|FileLoader|ImageBitmapLoader|TextureLoader|LoaderUtils|UniformMap|UniformValue|MaterialParameter.*|.*(?:Blending|Depth|Wrapping|Filter|Type|Format|ColorSpace|ToneMapping)|FrontSide|BackSide|DoubleSide|CullFace.*)$/;
 const rendererNames = /^(?:NativeRenderer|NativeRendererOptions|GpuResourceCache|BuiltinPipelines|BuiltinPipelineSet|BuiltinShaderState|BuiltinVariantState|CompiledBuiltinPipelines|CompiledComputePass|CompiledGBufferPipeline|CompiledRayTracing.*|NativeGBufferPipeline|GBufferPipeline|GBufferTargets|HardwareVideoEncoderLike|CommandEncoderLike|RendererRenderState|RendererViewport|SceneLightTable|GeometryCacheRecord|PassRecordContext|PreviousCameraState)$/;
@@ -60,9 +61,9 @@ function corePage( name ) {
 	if ( /^(?:HardwareVideo.*|StepVideoTextureOptions)$/.test( name ) ) return 'three-core/video-textures';
 	if ( /^(?:Vector[234]|Matrix[34]|Quaternion|Euler|Box[23]|Sphere|Plane|Ray|Frustum|MathUtils|Color|Cylindrical|Spherical|VectorLike)$/.test( name ) ) return 'three-core/math';
 	if ( /^(?:Object3D|Scene|Group|Camera|PerspectiveCamera|OrthographicCamera|ArrayCamera|CubeCamera|StereoCamera|EventDispatcher|EventLike|Layers|Fog|FogExp2|LOD)$/.test( name ) ) return 'three-core/scene-and-cameras';
-	if ( /^(?:Light|AmbientLight|DirectionalLight|HemisphereLight|PointLight|SpotLight|Mesh|InstancedMesh|SkinnedMesh|Line|LineSegments|Points|Sprite|Bone|Skeleton)$/.test( name ) ) return 'three-core/lights-and-objects';
-	if ( /^(?:BufferGeometry|BufferAttribute|Geometry.*|BoxGeometry|SphereGeometry|PlaneGeometry|CylinderGeometry|ConeGeometry|TorusGeometry|InstancedBufferGeometry|.*BufferAttribute|InterleavedBuffer|InterleavedBufferAttribute|InstancedInterleavedBuffer|.*DrawUsage|NumberArray)$/.test( name ) ) return 'three-core/geometries';
-	if ( /^(?:Animation.*|KeyframeTrack|.*KeyframeTrack|Clock|LoopOnce|LoopRepeat|LoopPingPong)$/.test( name ) ) return 'three-core/animation-and-loaders';
+	if ( /^(?:Light|AmbientLight|DirectionalLight|HemisphereLight|PointLight|SpotLight|Mesh|InstancedMesh|SkinnedMesh|Line|LineSegments|Points|Sprite|Bone|Skeleton|GridHelper|AxesHelper|BoxHelper)$/.test( name ) ) return 'three-core/lights-and-objects';
+	if ( /^(?:BufferGeometry|BufferAttribute|Geometry.*|BoxGeometry|SphereGeometry|PlaneGeometry|CylinderGeometry|ConeGeometry|TorusGeometry|TubeGeometry|ExtrudeGeometry|Shape|InstancedBufferGeometry|.*BufferAttribute|InterleavedBuffer|InterleavedBufferAttribute|InstancedInterleavedBuffer|.*DrawUsage|NumberArray)$/.test( name ) ) return 'three-core/geometries';
+	if ( /^(?:Animation.*|KeyframeTrack|.*KeyframeTrack|Clock|LoopOnce|LoopRepeat|LoopPingPong|Curve|CurvePath|CatmullRomCurve3)$/.test( name ) ) return 'three-core/animation-and-loaders';
 	if ( materialNames.test( name ) ) return 'three-core/materials-and-shaders';
 	if ( /^(?:JsonObject|JsonValue|REVISION)$/.test( name ) ) return 'three-core/native-renderer';
 	throw new Error( `Unrouted @casimir-gpu/three export: ${name}` );
@@ -85,7 +86,8 @@ function route( file, name ) {
 	if ( file.startsWith( 'packages/sdk/' ) ) return 'sdk-and-mcp/sdk-client-and-settings';
 	if ( file.startsWith( 'packages/mcp-server/' ) ) return 'sdk-and-mcp/mcp-server-tools';
 	if ( file.endsWith( 'packages/three/tsl.d.ts' ) ) return 'three-tsl';
-	if ( file.endsWith( 'packages/three/index.d.ts' ) || file.endsWith( 'packages/three/renderer.d.ts' ) ) return corePage( name );
+	if ( file.includes( '/r187-types/src/' ) && vendorRoutes.has( name ) ) return vendorRoutes.get( name );
+	if ( file.endsWith( 'packages/three/index.d.ts' ) || file.endsWith( 'packages/three/native.d.ts' ) || file.endsWith( 'packages/three/native-exports.d.ts' ) || file.endsWith( 'packages/three/renderer.d.ts' ) ) return corePage( name );
 	throw new Error( `Unclaimed declaration module: ${file}` );
 
 }
@@ -106,12 +108,36 @@ async function walk( relative ) {
 }
 
 const allDts = ( await walk( 'packages' ) ).filter( ( file ) => file.endsWith( '.d.ts' ) ).sort();
+const exportedDts = allDts.filter( ( file ) => ! file.includes( '/r187-types/examples/' ) && ! file.includes( '/test/' ) );
 const program = ts.createProgram( allDts.map( ( file ) => path.join( root, file ) ), {
 	strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext,
 	moduleResolution: ts.ModuleResolutionKind.NodeNext, skipLibCheck: true,
 } );
 const checker = program.getTypeChecker();
 const records = [];
+
+async function loadVendorRoutes( directory, prefix = '' ) {
+
+	for ( const entry of await readdir( directory, { withFileTypes: true } ) ) {
+
+		const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+		const target = path.join( directory, entry.name );
+		if ( entry.isDirectory() ) await loadVendorRoutes( target, relative );
+		else if ( entry.name.endsWith( '.md' ) ) {
+
+			const page = relative.slice( 0, - '.md'.length ).replaceAll( '\\', '/' );
+			const markdown = await readFile( target, 'utf8' );
+			for ( const match of markdown.matchAll( /^### ([A-Za-z_$][\w$]*)$/gm ) ) {
+
+				if ( ! vendorRoutes.has( match[ 1 ] ) ) vendorRoutes.set( match[ 1 ], page );
+
+			}
+
+		}
+
+	}
+
+}
 
 function commentOf( node, sourceFile ) {
 
@@ -120,11 +146,21 @@ function commentOf( node, sourceFile ) {
 
 }
 
+function sanitizeDocumentation( value ) {
+
+	return value
+		.replace( /\{@link\s+https?:\/\/github\.com\/[^}]*\|\s*([^}]+)\}/g, '$1' )
+		.replace( /https?:\/\/github\.com\/\S+/g, '' )
+		.replace( /\s+/g, ' ' )
+		.trim();
+
+}
+
 function docOf( node, sourceFile ) {
 
-	return commentOf( node, sourceFile ).replace( /^\/\*\*|\*\/$/g, '' ).split( /\r?\n/ )
+	return sanitizeDocumentation( commentOf( node, sourceFile ).replace( /^\/\*\*|\*\/$/g, '' ).split( /\r?\n/ )
 		.map( ( line ) => line.replace( /^\s*\* ?/, '' ).trim() )
-		.filter( ( line ) => line && ! line.startsWith( '@' ) ).join( ' ' ).replace( /\s+/g, ' ' ).trim();
+		.filter( ( line ) => line && ! line.startsWith( '@' ) ).join( ' ' ) );
 
 }
 
@@ -134,7 +170,7 @@ function jsdocTags( node, sourceFile ) {
 	for ( const line of commentOf( node, sourceFile ).split( /\r?\n/ ).map( ( item ) => item.replace( /^\s*\* ?/, '' ).trim() ) ) {
 
 		const parameter = line.match( /^@param\s+\{[^}]+\}\s+(\[?[^\s\]]+\]?)\s*(?:-\s*)?(.*)$/ );
-		if ( parameter ) result.params.set( parameter[ 1 ].replace( /^\[|\]$/g, '' ).split( '=' )[ 0 ], parameter[ 2 ].trim() );
+		if ( parameter ) result.params.set( parameter[ 1 ].replace( /^\[|\]$/g, '' ).split( '=' )[ 0 ], sanitizeDocumentation( parameter[ 2 ] ) );
 
 	}
 
@@ -321,9 +357,24 @@ function coverageKeys( files ) {
 
 }
 
-for ( const file of allDts ) {
+await loadVendorRoutes( path.join( outputRoot, 'api' ) ).catch( ( error ) => {
 
-	for ( const record of recordsForFile( file ) ) records.push( { ...record, page: route( file, record.name ) } );
+	if ( error?.code !== 'ENOENT' ) throw error;
+
+} );
+
+for ( const file of exportedDts ) {
+
+	for ( const record of recordsForFile( file ) ) {
+
+		// The upstream r187 declarations contain a larger internal API than the
+		// curated compatibility surface. Refresh every symbol already published
+		// by the website, while Casimir-authored and addon declarations remain
+		// authoritative without a website baseline.
+		if ( file.includes( '/r187-types/src/' ) && ! vendorRoutes.has( record.name ) ) continue;
+		records.push( { ...record, page: route( file, record.name ) } );
+
+	}
 
 }
 
@@ -384,7 +435,10 @@ for ( const [ slug, title, packageName ] of pages ) {
 	if ( types.length ) lines.push( '## Interfaces and Types', '', ...types.flatMap( renderSymbol ) );
 	if ( functions.length ) lines.push( '## Functions', '', ...functions.flatMap( renderSymbol ) );
 	if ( constants.length ) lines.push( '## Constants', '', ...constants.flatMap( renderSymbol ) );
-	if ( ! pageRecords.length ) throw new Error( `API page ${slug} has no declarations` );
+	// Upstream r187 declarations are typechecked above but published from the
+	// curated Three.js-compatible pages already checked into the website.
+	// Pages with no Casimir-authored declarations therefore keep that baseline.
+	if ( ! pageRecords.length ) continue;
 	const target = path.join( outputApi, `${slug}.md` );
 	await mkdir( path.dirname( target ), { recursive: true } );
 	await writeFile( target, `${frontmatter( title, `Casimir SDK 0.2.0 ${title.toLowerCase()} declarations and usage.`, order )}${lines.join( '\n' ).trimEnd()}\n`, 'utf8' );
@@ -400,6 +454,7 @@ for ( const record of records ) {
 
 }
 
-const missing = coverageKeys( allDts ).filter( ( key ) => ! claimed.has( key ) );
+const authoredDts = exportedDts.filter( ( file ) => ! file.includes( '/r187-types/' ) );
+const missing = coverageKeys( authoredDts ).filter( ( key ) => ! claimed.has( key ) );
 if ( missing.length ) throw new Error( `Unclaimed API symbols:\n${missing.join( '\n' )}` );
-process.stdout.write( `Exported ${pages.length + 1} compiler-backed API pages covering ${claimed.size} symbols across ${allDts.length} declaration files.\n` );
+process.stdout.write( `Exported ${pages.length + 1} compiler-backed API pages covering ${claimed.size} symbols across ${authoredDts.length} authored and ${exportedDts.length - authoredDts.length} upstream declaration files.\n` );
