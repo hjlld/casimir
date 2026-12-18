@@ -109,12 +109,14 @@ export class GpuResourceCache {
 					sourceColor.array[ index * sourceColor.itemSize + 2 ] ], index * 12 + corner * 3 );
 
 			}
+
 			const attributes = { position: { count: source.count * 4, itemSize: 3, array: positions } };
 			if ( colors ) attributes.color = { count: source.count * 4, itemSize: 3, array: colors };
 			geometry = { isBufferGeometry: true, attributes, index: { count: source.count * 6, itemSize: 1, array: indices },
 				drawRange: { start: 0, count: Infinity }, userData: geometry.userData || {} };
 
 		}
+
 		const key = object ?? geometry;
 		if ( this._geometries.has( key ) ) return this._geometries.get( key );
 		const record = { geometry, attributes: new Map(), views: [], index: null, instanceMatrix: null, instanceColor: null, resources: [] };

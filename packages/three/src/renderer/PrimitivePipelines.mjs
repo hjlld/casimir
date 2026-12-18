@@ -163,9 +163,10 @@ export class PrimitivePipelines {
 					depthTest: 1, depthWrite: blend === BlendMode.OPAQUE ? 1 : 0, depthFunc: DepthFunc.LESS_EQUAL,
 					cullMode: CullMode.NONE, blendMode: blend } );
 				await waitNextFrame( this.device );
-				if ( ! pipeline?.handle || Number( this.device.getLastError?.().seq ?? 0 ) > errorBefore ) {
+				const lastError = this.device.getLastError?.();
+				if ( ! pipeline?.handle || Number( lastError?.seq ?? 0 ) > errorBefore ) {
 
-					throw new Error( `Primitive pipeline creation failed: ${topology} (${blend})` );
+					throw new Error( `Primitive pipeline creation failed: ${topology} (${blend}): ${lastError?.message || ''}` );
 
 				}
 
@@ -182,6 +183,12 @@ export class PrimitivePipelines {
 	async compile() {
 
 		if ( this._fragment ) return; this._fragment = await this._shader( PIXEL, 'fragment', 'Primitive fragment' );
+
+	}
+	/** Compiles the optional camera-facing sprite stages and PSOs. */
+	async compileSprite() {
+
+		if ( this._spritePipelines ) return; await this.compile();
 		const vertex = await this._shader( SPRITE_VERTEX, 'vertex', 'Sprite vertex' );
 		const fragment = await this._shader( SPRITE_PIXEL, 'fragment', 'Sprite fragment' );
 		this._spritePipelines = {};
@@ -361,7 +368,7 @@ export function prepareSpriteDraw( renderer, object, material, frame ) {
 export async function preparePrimitivePipelines( renderer, records ) {
 
 	const prepared = new Set();
-	if ( records.includes( null ) ) await renderer.primitivePipelines.compile();
+	if ( records.includes( null ) ) await renderer.primitivePipelines.compileSprite();
 	for ( const record of records ) {
 
 		if ( ! record ) continue;
