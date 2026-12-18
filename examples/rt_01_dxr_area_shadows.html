@@ -160,6 +160,14 @@
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
+			window.__casimirDebug = {
+				renderer, shadowPass, denoisePass, camera,
+				resources: {
+					frameTarget: () => renderer._frameTarget,
+					shadowOutput: () => shadowPass.outputResource,
+					denoisedOutput: () => denoisePass.outputResource,
+				},
+			};
 			let frameId = 0;
 			const renderFrame = () => {
 			

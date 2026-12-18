@@ -51,7 +51,7 @@
 				metrics: { nativePhysics: false, joltVersion: '', maxThreads: 0, totalBodies: 0, activeBodies: 0,
 					stepMs: 0, contactEvents: 0, peakImpulse: 0, blocksDisplaced: 0,
 					fps: 0, cpuFrameMs: 0, gpuFrameMs: 0, sceneDrawCalls: 3,
-					instancedBricks: 240, brickDrawCalls: 1 },
+					instancedBricks: 240, brickDrawCalls: 1, instancingEnabled: true },
 			};
 			window.__casimirExample = example;
 			
@@ -71,14 +71,23 @@
 			controls.target.set( 0, 2.1, 0 );
 			
 			// Step 2: A static arena carries a cylindrical tower of 240 dynamic masonry blocks.
+			const instancingEnabled = new URLSearchParams( window.location.search ).get( 'instancing' ) !== '0';
 			const stone = new MeshStandardMaterial( { color: 0xffffff, metalness: 0.06, roughness: 0.78 } );
 			const blockGeometry = new BoxGeometry( 0.46, 0.28, 0.38 );
-			// All 240 masonry bodies share one buffer and one draw. The per-instance colour
-			// buffer supplies warm terracotta/stone variation without separate materials.
-			const bricks = new InstancedMesh( blockGeometry, stone, 240 );
-			bricks.count = 0;
-			bricks.frustumCulled = false;
-			scene.add( bricks );
+			// The default path packs all 240 masonry bodies into one indexed draw. The
+			// ?instancing=0 teaching mode uses the same 240 Jolt bodies and geometry as
+			// 240 scene meshes, making the 245-draw engine stress comparison exact.
+			const bricks = instancingEnabled ? new InstancedMesh( blockGeometry, stone, 240 ) : null;
+			if ( bricks ) {
+
+				bricks.count = 0;
+				bricks.frustumCulled = false;
+				scene.add( bricks );
+
+			}
+			example.metrics.instancingEnabled = instancingEnabled;
+			example.metrics.instancedBricks = instancingEnabled ? 240 : 0;
+			example.metrics.brickDrawCalls = instancingEnabled ? 1 : 240;
 			const plinth = new Mesh( new BoxGeometry( 9, 0.32, 8 ), new MeshStandardMaterial( { color: 0x303943, metalness: 0.34, roughness: 0.46 } ) );
 			plinth.position.y = - 0.18;
 			scene.add( plinth );
@@ -86,6 +95,8 @@
 			const blocks = [];
 			let initialPositions = [];
 			const scratchColor = new Color();
+			window.__casimirDebug = { renderer, scene, camera, physics, bricks, blocks,
+				resources: { frameTarget: () => renderer._frameTarget } };
 			const steelBall = () => new Mesh( new SphereGeometry( 0.52, 48, 32 ), new MeshStandardMaterial( {
 				color: 0xd5dce2, metalness: 0.96, roughness: 0.1,
 			} ) );
@@ -94,25 +105,37 @@
 				for ( let layer = 0; layer < 20; layer ++ ) for ( let item = 0; item < 12; item ++ ) {
 			
 					const angle = item / 12 * Math.PI * 2 + layer * 0.08;
-					// The proxy is synced by PhysicsWorld but never added to the scene.
-					const block = new Mesh( blockGeometry, stone );
+					const warmth = 0.5 + 0.5 * Math.sin( layer * 1.73 + item * 2.41 );
+					scratchColor.setRGB( 0.54 + warmth * 0.2, 0.33 + warmth * 0.14, 0.22 + warmth * 0.1 );
+					// In instanced mode the synced mesh remains an off-scene physics proxy.
+					// In stress mode it is a real independently coloured scene draw.
+					const blockMaterial = instancingEnabled ? stone : stone.clone();
+					if ( ! instancingEnabled ) blockMaterial.color.copy( scratchColor );
+					const block = new Mesh( blockGeometry, blockMaterial );
 					block.position.set( Math.cos( angle ) * 1.02, 0.16 + layer * 0.285, Math.sin( angle ) * 1.02 );
 					block.rotation.y = - angle;
+					if ( ! instancingEnabled ) scene.add( block );
 					const entry = physics.addBody( block, { motionType: 'dynamic', mass: 1.2, friction: 0.65, restitution: 0.08 } );
 					blocks.push( entry );
 					const index = blocks.length - 1;
-					block.updateMatrixWorld( true );
-					bricks.setMatrixAt( index, block.matrixWorld );
-					const warmth = 0.5 + 0.5 * Math.sin( layer * 1.73 + item * 2.41 );
-					scratchColor.setRGB( 0.54 + warmth * 0.2, 0.33 + warmth * 0.14, 0.22 + warmth * 0.1 );
-					bricks.setColorAt( index, scratchColor );
+					if ( bricks ) {
+
+						block.updateMatrixWorld( true );
+						bricks.setMatrixAt( index, block.matrixWorld );
+						bricks.setColorAt( index, scratchColor );
+
+					}
 			
 				}
 			
 				initialPositions = blocks.map( ( entry ) => entry.object.position.clone() );
-				bricks.count = blocks.length;
-				bricks.instanceMatrix.needsUpdate = true;
-				if ( bricks.instanceColor ) bricks.instanceColor.needsUpdate = true;
+				if ( bricks ) {
+
+					bricks.count = blocks.length;
+					bricks.instanceMatrix.needsUpdate = true;
+					if ( bricks.instanceColor ) bricks.instanceColor.needsUpdate = true;
+
+				}
 			
 			};
 			
@@ -189,10 +212,10 @@
 				for ( let index = 0; index < blocks.length; index ++ ) {
 			
 					if ( blocks[ index ].object.position.distanceTo( initialPositions[ index ] ) > 0.12 ) displaced ++;
-					bricks.setMatrixAt( index, blocks[ index ].object.matrixWorld );
+					if ( bricks ) bricks.setMatrixAt( index, blocks[ index ].object.matrixWorld );
 			
 				}
-				bricks.instanceMatrix.needsUpdate = true;
+				if ( bricks ) bricks.instanceMatrix.needsUpdate = true;
 			
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
@@ -216,7 +239,9 @@
 				}
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-				example.metrics.sceneDrawCalls = blocks.length > 0 ? 3 : 2;
+				example.metrics.sceneDrawCalls = instancingEnabled
+					? ( blocks.length > 0 ? 3 : 2 )
+					: ( blocks.length + 1 + ( ball ? 1 : 0 ) );
 				example.metrics.totalBodies = physics.bodies.length;
 				example.metrics.activeBodies = Number( step.syncedBodies ?? step.activeBodies ?? physics.bodies.length );
 				example.metrics.stepMs = Number( step.stepMs ?? step.durationMs ?? step.elapsedMs ?? 0 );

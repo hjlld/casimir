@@ -87,7 +87,7 @@
 			add( new BoxGeometry( 1.65, 0.38, 1.45 ), white, [ 0, 0.19, 0.25 ] );
 			add( new SphereGeometry( 1.12, 80, 56 ), white, [ - 0.15, 1.35, 0.12 ] );
 			const reflectorMaterial = new MeshStandardMaterial( {
-				color: 0xffa52a, emissive: 0x3a2100, emissiveIntensity: 0.65,
+				color: 0xffa52a, emissive: 0x3a2100, emissiveIntensity: 1.0,
 				metalness: 0.04, roughness: 0.42,
 			} );
 			const reflector = add( new BoxGeometry( 2.8, 2.05, 0.14 ), reflectorMaterial, [ 2.2, 2.35, - 1.35 ] );
@@ -118,7 +118,13 @@
 			
 				reflectorTarget = Number( button.dataset.angle );
 				reflectorMaterial.color.setHex( Number( button.dataset.color ) );
-				reflectorMaterial.emissive.setHex( Number( button.dataset.color ) ).multiplyScalar( 0.24 );
+				reflectorMaterial.emissive.setHex( Number( button.dataset.color ) ).multiplyScalar( 1.25 );
+				// A different source colour is a new lighting regime. Discard old
+				// reservoirs so the previous amber/cyan indirect radiance cannot
+				// dominate the first denoised frames after switching.
+				giPass.sampleCount = 0;
+				giPass._historyValid = false;
+				giPass._frame = 0;
 				example.metrics.reflectorMode = button.dataset.mode;
 				example.metrics.reflectorColor = Number( button.dataset.color );
 				for ( const item of angleButtons ) item.classList.toggle( 'active', item === button );
@@ -145,6 +151,14 @@
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
+			window.__casimirDebug = {
+				renderer, giPass, denoisePass, camera,
+				resources: {
+					frameTarget: () => renderer._frameTarget,
+					giOutput: () => giPass.outputResource,
+					denoisedOutput: () => denoisePass.outputResource,
+				},
+			};
 			let frameId = 0;
 			const renderFrame = () => {
 			

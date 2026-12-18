@@ -2,6 +2,7 @@ import {
 	BlendMode, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
+import { packBuiltinDraw, packLegacyBuiltinUniforms } from './BuiltinUniformEncoder.mjs';
 
 /** @typedef {{ key: string; stride: number }} PipelineVariant */
 
@@ -97,7 +98,7 @@ cbuffer DrawUniforms : register(b0) {
 		float4x4 model;
 		float4x4 viewProj;
 		float4 baseColor;
-		float4 materialParams; // roughness, metalness, packed normal scale, instanceMatrixIndex
+		float4 materialParams; // roughness, metalness, packed normal scale, instanceMatrixIndex bits
 		float4 emissive;
 		float4 ambient;
 		float4 cameraPos;
@@ -158,8 +159,8 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
 		#if defined(BUILTIN_HAS_NORMAL)
 		localNormal = input.normal;
 		#endif
-		uint skinIndex = (uint)materialParams.z;
 		#if defined(BUILTIN_HAS_SKIN)
+		uint skinIndex = asuint(ambient.w);
 		if (skinIndex != 0u) {
 		StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(skinIndex)];
 		float4 skinned = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -175,7 +176,7 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
 		}
 		#endif
 		float4x4 world = model;
-		uint instanceIndex = (uint)materialParams.w;
+		uint instanceIndex = asuint(materialParams.w);
 		if (instanceIndex != 0u) {
 		StructuredBuffer<float4x4> instances = ResourceDescriptorHeap[NonUniformResourceIndex(instanceIndex)];
 		world = mul(instances[instanceId], world);
@@ -197,6 +198,12 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
 		inputColor = input.color;
 		#endif
 		#endif
+		uint instanceColorIndex = asuint(cameraPos.w);
+		if (instanceColorIndex != 0u) {
+		ByteAddressBuffer instanceColors = ResourceDescriptorHeap[NonUniformResourceIndex(instanceColorIndex)];
+		uint colorOffset = instanceId * 12u;
+		inputColor.rgb *= float3(asfloat(instanceColors.Load(colorOffset)), asfloat(instanceColors.Load(colorOffset + 4u)), asfloat(instanceColors.Load(colorOffset + 8u)));
+		}
 		output.uv = localUv;
 		output.color = inputColor;
 		return output;
@@ -534,8 +541,9 @@ export class BuiltinPipelines {
 
 		const cbuffer = shaderReflection?.cbuffers?.find( ( entry ) => entry.name === 'DrawUniforms' );
 		if ( ! cbuffer ) throw new Error( 'Builtin DrawUniforms reflection is unavailable' );
+		const packed = packLegacyBuiltinUniforms( values );
 		const packer = new CBufferPacker( shaderReflection, { cbuffer: cbuffer.name } );
-		for ( const [ name, value ] of Object.entries( values ) ) packer.set( name, value );
+		for ( const variable of cbuffer.vars ) if ( Object.hasOwn( packed, variable.name ) ) packer.set( variable.name, packed[ variable.name ] );
 		return packer.toUint8Array();
 
 	}
@@ -553,52 +561,7 @@ export class BuiltinPipelines {
 	 */
 	packInto( float32View, uint32View, baseWordOffset, mesh, material, frame, resources ) {
 
-		const model = mesh.matrixWorld.elements;
-		for ( let i = 0; i < 16; i ++ ) float32View[ baseWordOffset + i ] = model[ i ];
-		const viewProj = frame.viewProj;
-		for ( let i = 0; i < 16; i ++ ) float32View[ baseWordOffset + 16 + i ] = viewProj[ i ];
-		const base = material.color ?? { r: 1, g: 1, b: 1 };
-		const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
-		const offset = baseWordOffset;
-		float32View[ offset + 32 ] = base.r; float32View[ offset + 33 ] = base.g;
-		float32View[ offset + 34 ] = base.b; float32View[ offset + 35 ] = material.opacity ?? 1;
-		float32View[ offset + 36 ] = material.isMeshPhongMaterial
-			? Math.min( 1, Math.max( 0.04, 2 / Math.sqrt( ( material.shininess ?? 30 ) + 1 ) ) )
-			: material.roughness ?? 1;
-		float32View[ offset + 37 ] = material.isMeshStandardMaterial ? material.metalness ?? 0 : 0;
-		const normalScale = material.normalScale;
-		const packNormalScale = ( value ) => Math.min( 65535, Math.max( 0,
-			Math.round( Math.min( 7.999755859375, Math.max( - 8, Number( value ) || 0 ) ) * 4096 ) + 32768 ) );
-		uint32View[ offset + 38 ] = packNormalScale( normalScale?.x ?? normalScale ?? 1 ) |
-			( packNormalScale( normalScale?.y ?? normalScale ?? 1 ) << 16 );
-		uint32View[ offset + 39 ] = mesh.geometry?.instanceMatrix
-			? resources.cache.getDescriptorIndex( mesh.geometry.instanceMatrix, 'srv' ) : 0;
-		float32View[ offset + 40 ] = emissive.r; float32View[ offset + 41 ] = emissive.g;
-		float32View[ offset + 42 ] = emissive.b; float32View[ offset + 43 ] = material.alphaTest ?? 0;
-		float32View[ offset + 44 ] = frame.ambient[ 0 ]; float32View[ offset + 45 ] = frame.ambient[ 1 ];
-		float32View[ offset + 46 ] = frame.ambient[ 2 ]; float32View[ offset + 47 ] = 1;
-		float32View[ offset + 48 ] = frame.cameraPos[ 0 ]; float32View[ offset + 49 ] = frame.cameraPos[ 1 ];
-		float32View[ offset + 50 ] = frame.cameraPos[ 2 ]; float32View[ offset + 51 ] = 1;
-		float32View[ offset + 52 ] = material.shininess ?? 0;
-		float32View[ offset + 53 ] = material.clearcoat ?? 0;
-		float32View[ offset + 54 ] = material.clearcoatRoughness ?? 0;
-		float32View[ offset + 55 ] = material.ior ?? 1.5;
-		const renderer = resources.renderer;
-		uint32View[ offset + 56 ] = renderer._textureIndex( material.map );
-		uint32View[ offset + 57 ] = renderer._textureIndex( material.normalMap );
-		uint32View[ offset + 58 ] = renderer._textureIndex( material.roughnessMap );
-		uint32View[ offset + 59 ] = renderer._textureIndex( material.metalnessMap );
-		uint32View[ offset + 60 ] = renderer._textureIndex( material.emissiveMap );
-		uint32View[ offset + 61 ] = frame.lights.srvIndex;
-		const envIntensity = Math.min( 255.99609375, Math.max( 0,
-			Number( material.envMapIntensity ?? frame.scene.environmentIntensity ?? 1 ) || 0 ) );
-		uint32View[ offset + 62 ] = ( frame.lights.count & 0xffff ) |
-			( Math.round( envIntensity * 256 ) << 16 );
-		const envIndex = frame.environmentMapIndex ?? 0xffffffff;
-		const packedEnvIndex = envIndex === 0xffffffff || envIndex > 0xffff ? 0xffff : envIndex;
-		uint32View[ offset + 63 ] = ( resources.variantFlags & 0xffff ) |
-			( packedEnvIndex << 16 );
-		return this.uniformStride;
+		return packBuiltinDraw( float32View, uint32View, baseWordOffset, mesh, material, frame, resources );
 
 	}
 	/**

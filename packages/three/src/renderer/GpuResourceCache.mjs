@@ -50,7 +50,8 @@ function geometrySignature( owner, geometry ) {
 	const kind = owner?.isPoints ? 'points' : owner?.isLineSegments ? 'line-segments' :
 		owner?.isLineLoop ? 'line-loop' : owner?.isLine ? 'line' : 'mesh';
 	const instance = owner?.isInstancedMesh
-		? `:${owner.instanceMatrix?.version ?? 0}:${owner.instanceColor?.version ?? - 1}:${owner.count ?? 0}`
+		? `:m:${Boolean( owner.instanceMatrix )}:${owner.instanceMatrix?.array?.byteLength ?? 0}` +
+			`:c:${Boolean( owner.instanceColor )}:${owner.instanceColor?.array?.byteLength ?? 0}`
 		: '';
 	return `${kind}:${positionVersion}:${indexVersion}:${range}:${pointSize}${instance}`;
 
@@ -135,6 +136,7 @@ export class GpuResourceCache {
 
 			if ( cached.signature === signature ) {
 
+				this._updateInstanceData( object, cached );
 				this._updateMorphGeometry( object, cached );
 				return cached;
 
@@ -212,7 +214,8 @@ export class GpuResourceCache {
 
 		}
 
-		const record = { geometry, signature, attributes: new Map(), views: [], index: null, instanceMatrix: null, instanceColor: null, resources: [] };
+		const record = { geometry, signature, attributes: new Map(), views: [], index: null, instanceMatrix: null, instanceColor: null,
+			instanceMatrixVersion: object?.instanceMatrix?.version ?? - 1, instanceColorVersion: object?.instanceColor?.version ?? - 1, resources: [] };
 		const interleaved = new Map();
 		for ( const [ name, attribute ] of Object.entries( geometry.attributes || {} ) ) {
 
@@ -290,14 +293,16 @@ export class GpuResourceCache {
 
 			if ( object.instanceMatrix?.array?.byteLength ) {
 
-				record.instanceMatrix = this._buffer( { sizeBytes: object.instanceMatrix.array.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, bindless: true, label: 'instance matrices' }, bytesOf( object.instanceMatrix.array ) );
+				record.instanceMatrix = this._buffer( { sizeBytes: object.instanceMatrix.array.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+					structureStride: 64, bindless: true, label: 'instance matrices' }, bytesOf( object.instanceMatrix.array ) );
 				record.resources.push( record.instanceMatrix );
 
 			}
 
 			if ( object.instanceColor?.array?.byteLength ) {
 
-				record.instanceColor = this._buffer( { sizeBytes: object.instanceColor.array.byteLength, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST, label: 'instance colors' }, bytesOf( object.instanceColor.array ) );
+				record.instanceColor = this._buffer( { sizeBytes: object.instanceColor.array.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+					bindless: true, label: 'instance colors' }, bytesOf( object.instanceColor.array ) );
 				record.resources.push( record.instanceColor );
 
 			}
@@ -313,6 +318,49 @@ export class GpuResourceCache {
 		variants.set( family, record );
 		this.info.geometries = [ ...this._geometries.values() ].reduce( ( total, entries ) => total + entries.size, 0 );
 		return record;
+
+	}
+	_updateInstanceData( object, record ) {
+
+		if ( ! object?.isInstancedMesh ) return;
+		const upload = ( source, resource, versionKey ) => {
+
+			if ( ! resource || ! source?.array || source.version === record[ versionKey ] ) return;
+			if ( ! this.device.writeBuffer( resource, 0, bytesOf( source.array ) ) ) {
+
+				throw new Error( `GpuResourceCache failed to update ${versionKey === 'instanceMatrixVersion' ? 'instance matrices' : 'instance colors'}` );
+
+			}
+
+			record[ versionKey ] = source.version;
+
+		};
+
+		upload( object.instanceMatrix, record.instanceMatrix, 'instanceMatrixVersion' );
+		upload( object.instanceColor, record.instanceColor, 'instanceColorVersion' );
+
+	}
+	/**
+	 * Uploads a skeleton's current bone matrices and returns their bindless SRV index.
+	 * @param {import('@casimir-gpu/three').Skeleton} skeleton - Upstream Three.js skeleton.
+	 * @returns {number} Structured-buffer descriptor index, or zero when unavailable.
+	 */
+	ensureSkeletonMatrices( skeleton ) {
+
+		const bytes = bytesOf( skeleton?.boneMatrices );
+		if ( ! bytes.byteLength ) return 0;
+		let entry = this._derived.get( skeleton );
+		if ( ! entry || entry.resource.sizeBytes !== bytes.byteLength ) {
+
+			if ( entry?.resource ) this._retired.push( entry.resource );
+			const resource = this._buffer( { sizeBytes: bytes.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+				structureStride: 64, bindless: true, label: 'skeleton matrices' } );
+			entry = { resource }; this._derived.set( skeleton, entry );
+
+		}
+
+		if ( ! this.device.writeBuffer( entry.resource, 0, bytes ) ) throw new Error( 'GpuResourceCache failed to update skeleton matrices' );
+		return this.getDescriptorIndex( entry.resource, 'srv' );
 
 	}
 	_initMorphGeometry( object, geometry, record ) {
@@ -552,7 +600,13 @@ export class GpuResourceCache {
 		this.releaseRetired();
 		for ( const texture of [ ...this._textures.keys() ] ) this.releaseTexture( texture );
 		for ( const pipeline of this._pipelines.values() ) this.device.destroy( pipeline );
-		this._pipelines.clear(); this._descriptors.clear(); this.info.pipelines = 0;
+		for ( const entry of this._derived.values() ) {
+
+			this.device.destroy( entry.resource ); this.info.buffers = Math.max( 0, this.info.buffers - 1 );
+
+		}
+
+		this._derived.clear(); this._pipelines.clear(); this._descriptors.clear(); this.info.pipelines = 0;
 
 	}
 

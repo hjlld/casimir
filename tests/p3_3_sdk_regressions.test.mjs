@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { VertexFormat } from '@casimir-gpu/gpu';
 import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
 import { BuiltinPipelines } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
+import { packLegacyBuiltinUniforms } from '../packages/three/src/renderer/BuiltinUniformEncoder.mjs';
 import { nodeVertexFormat } from '../packages/three/src/renderer/NodeMaterialRuntime.mjs';
 import { isMeshletConeCulled } from '../packages/three/src/meshlet/MeshletAsset.mjs';
 import { GltfParser } from '../packages/three/addons/loaders/gltf-parser.mjs';
@@ -92,9 +93,9 @@ test( 'ray tracing and cinematic post sources retain typed, physical sampling co
 
 test( 'builtin uniform ring packs directly into caller-owned words', () => {
 
-	const cache = { getDescriptorIndex() {
+	const cache = { getDescriptorIndex( resource ) {
 
-		return 77;
+		return resource.handle === 91 ? 77 : 88;
 
 	} };
 	const pipelines = new BuiltinPipelines( {}, cache );
@@ -102,9 +103,8 @@ test( 'builtin uniform ring packs directly into caller-owned words', () => {
 	const uints = new Uint32Array( floats.buffer );
 	const matrix = new Float32Array( 16 );
 	for ( let index = 0; index < 16; index ++ ) matrix[ index ] = index + 1;
-	const mesh = { matrixWorld: { elements: matrix }, geometry: { instanceMatrix: {
-		handle: 91,
-	} } };
+	const mesh = { matrixWorld: { elements: matrix }, geometry: {} };
+	const geometryRecord = { instanceMatrix: { handle: 91 }, instanceColor: { handle: 92 } };
 	const material = { color: { r: 0.25, g: 0.5, b: 0.75 }, opacity: 0.8, roughness: 0.34,
 		metalness: 0.6, emissive: { r: 0.1, g: 0.2, b: 0.3 }, normalScale: { x: 0.7, y: 0.8 },
 		envMapIntensity: 1.25 };
@@ -114,13 +114,15 @@ test( 'builtin uniform ring packs directly into caller-owned words', () => {
 		lights: { srvIndex: 31, count: 2 }, environmentMapIndex: 0xffffffff,
 		scene: { environmentIntensity: 1 } };
 	let nextTexture = 40;
-	const resources = { renderer: { _textureIndex: () => nextTexture ++ }, cache, variantFlags: 8 };
+	const resources = { renderer: { _textureIndex: () => nextTexture ++ }, cache, variantFlags: 8,
+		geometryRecord, skeletonIndex: 55 };
 	const stride = pipelines.packInto( floats, uints, 0, mesh, material, frame, resources );
 	assert.equal( stride, 256 );
 	assert.deepEqual( Array.from( floats.slice( 0, 5 ) ), [ 1, 2, 3, 4, 5 ] );
 	assert.ok( Math.abs( floats[ 32 ] - 0.25 ) < 1e-6 );
 	assert.ok( Math.abs( floats[ 35 ] - 0.8 ) < 1e-6 );
-	assert.equal( uints[ 39 ], 77 ); assert.equal( uints[ 61 ], 31 );
+	assert.equal( uints[ 39 ], 77 ); assert.equal( uints[ 47 ], 55 ); assert.equal( uints[ 51 ], 88 );
+	assert.equal( uints[ 61 ], 31 );
 	assert.equal( uints[ 62 ] & 0xffff, 2 );
 	assert.equal( uints[ 62 ] >>> 16, 320 );
 	assert.equal( uints[ 63 ] >>> 16, 0xffff );
@@ -128,6 +130,87 @@ test( 'builtin uniform ring packs directly into caller-owned words', () => {
 	const normalYBits = uints[ 38 ] >>> 16;
 	assert.ok( Math.abs( ( normalXBits - 32768 ) / 4096 - 0.7 ) < 0.001 );
 	assert.ok( Math.abs( ( normalYBits - 32768 ) / 4096 - 0.8 ) < 0.001 );
+	const source = readFileSync( new URL( '../packages/three/src/renderer/BuiltinPipelines.mjs', import.meta.url ), 'utf8' );
+	assert.match( source, /uint instanceIndex = asuint\(materialParams\.w\)/ );
+	assert.match( source, /uint skinIndex = asuint\(ambient\.w\)/ );
+	assert.match( source, /uint instanceColorIndex = asuint\(cameraPos\.w\)/ );
+	assert.match( source, /ByteAddressBuffer instanceColors/ );
+
+} );
+
+test( 'instanced buffers update in place without per-frame allocation churn', () => {
+
+	const created = [], writes = [], destroyed = [];
+	let handle = 0;
+	const device = {
+		createBuffer( desc ) {
+
+			const resource = { handle: ++ handle, sizeBytes: desc.sizeBytes, label: desc.label };
+			created.push( { resource, desc } ); return resource;
+
+		},
+		writeBuffer( resource, offset, bytes ) {
+
+			writes.push( { resource, offset, bytes: bytes.slice() } ); return true;
+
+		},
+		destroy( resource ) {
+
+			destroyed.push( resource );
+
+		},
+	};
+	const matrix = new Float32Array( 16 * 3 ); matrix[ 0 ] = matrix[ 5 ] = matrix[ 10 ] = matrix[ 15 ] = 1;
+	const colors = new Float32Array( 3 * 3 ).fill( 0.5 );
+	const geometry = { isBufferGeometry: true, drawRange: { start: 0, count: Infinity },
+		attributes: {
+			position: { count: 3, itemSize: 3, array: new Float32Array( 9 ), version: 0 },
+		},
+		index: { count: 3, itemSize: 1, array: new Uint16Array( [ 0, 1, 2 ] ), version: 0 } };
+	const mesh = { isMesh: true, isInstancedMesh: true, count: 3, geometry,
+		instanceMatrix: { array: matrix, version: 0 }, instanceColor: { array: colors, itemSize: 3, version: 0 } };
+	const cache = new GpuResourceCache( device );
+	const record = cache.getGeometry( mesh );
+	const matrixBuffer = record.instanceMatrix, colorBuffer = record.instanceColor;
+	const matrixResource = created.find( ( entry ) => entry.desc.label === 'instance matrices' );
+	const colorResource = created.find( ( entry ) => entry.desc.label === 'instance colors' );
+	assert.equal( matrixResource.desc.structureStride, 64 );
+	assert.equal( matrixResource.desc.bindless, true );
+	assert.equal( colorResource.desc.bindless, true );
+	for ( let frame = 0; frame < 10; frame ++ ) {
+
+		matrix[ 12 ] = frame + 1; colors[ 0 ] = frame / 10;
+		mesh.instanceMatrix.version ++; mesh.instanceColor.version ++;
+		assert.equal( cache.getGeometry( mesh ).instanceMatrix, matrixBuffer );
+
+	}
+
+	assert.equal( created.filter( ( entry ) => entry.desc.label === 'instance matrices' ).length, 1 );
+	assert.equal( created.filter( ( entry ) => entry.desc.label === 'instance colors' ).length, 1 );
+	assert.equal( destroyed.length, 0 );
+	assert.equal( writes.filter( ( entry ) => entry.resource === matrixBuffer ).length, 11 );
+	assert.equal( writes.filter( ( entry ) => entry.resource === colorBuffer ).length, 11 );
+	assert.equal( record.instanceMatrixVersion, 10 ); assert.equal( record.instanceColorVersion, 10 );
+	cache.dispose();
+
+} );
+
+test( 'legacy builtin packing preserves raw descriptor bit conventions', () => {
+
+	const packed = packLegacyBuiltinUniforms( {
+		materialParams: [ 0.34, 0.6, 55, 77 ], ambient: [ 0.1, 0.2, 0.3, 1 ], cameraPos: [ 4, 5, 6, 1 ],
+		normalAndEnv: [ 0.7, 0.8, 1.25, 0 ], envMapIndex: 0x1122, lightCount: 2, flags: 8, instanceColorIndex: 88,
+	} );
+	const asFloat = ( word ) => new Float32Array( new Uint32Array( [ word ] ).buffer )[ 0 ];
+	const asWord = ( value ) => new Uint32Array( new Float32Array( [ value ] ).buffer )[ 0 ];
+	assert.equal( asWord( packed.materialParams[ 3 ] ), 77 );
+	assert.equal( asWord( packed.ambient[ 3 ] ), 55 );
+	assert.equal( asWord( packed.cameraPos[ 3 ] ), 88 );
+	assert.equal( packed.materialParams[ 3 ], asFloat( 77 ) );
+	assert.equal( packed.lightCount & 0xffff, 2 );
+	assert.equal( packed.lightCount >>> 16, 320 );
+	assert.equal( packed.flags & 0xffff, 8 );
+	assert.equal( packed.flags >>> 16, 0x1122 );
 
 } );
 

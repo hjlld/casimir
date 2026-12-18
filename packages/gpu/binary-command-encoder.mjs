@@ -64,43 +64,52 @@ class Writer {
 
 	constructor() {
 
-		this.parts = []; this.length = 0;
+		this.buffer = new ArrayBuffer( 320 ); this.view = new DataView( this.buffer );
+		this.bytesView = new Uint8Array( this.buffer ); this.length = 0;
+
+	}
+	_ensure( additional ) {
+
+		const required = this.length + additional;
+		if ( required <= this.buffer.byteLength ) return;
+		let capacity = this.buffer.byteLength;
+		while ( capacity < required ) capacity *= 2;
+		const replacement = new ArrayBuffer( capacity );
+		new Uint8Array( replacement ).set( this.bytesView.subarray( 0, this.length ) );
+		this.buffer = replacement; this.view = new DataView( replacement );
+		this.bytesView = new Uint8Array( replacement );
 
 	}
 	bytes( value ) {
 
 		const bytes = value instanceof Uint8Array ? value : new Uint8Array( value );
-		this.parts.push( bytes );
-		this.length += bytes.byteLength;
+		this._ensure( bytes.byteLength );
+		this.bytesView.set( bytes, this.length ); this.length += bytes.byteLength;
 		return this;
 
 	}
 	u32( value ) {
 
-		const bytes = new Uint8Array( 4 );
-		new DataView( bytes.buffer ).setUint32( 0, Number( value ) >>> 0, true );
-		return this.bytes( bytes );
+		this._ensure( 4 ); this.view.setUint32( this.length, Number( value ) >>> 0, true );
+		this.length += 4; return this;
 
 	}
 	i32( value ) {
 
-		const bytes = new Uint8Array( 4 );
-		new DataView( bytes.buffer ).setInt32( 0, Number( value ) | 0, true );
-		return this.bytes( bytes );
+		this._ensure( 4 ); this.view.setInt32( this.length, Number( value ) | 0, true );
+		this.length += 4; return this;
 
 	}
 	f32( value ) {
 
-		const bytes = new Uint8Array( 4 );
-		new DataView( bytes.buffer ).setFloat32( 0, Number( value ), true );
-		return this.bytes( bytes );
+		this._ensure( 4 ); this.view.setFloat32( this.length, Number( value ), true );
+		this.length += 4; return this;
 
 	}
 	u64( value ) {
 
-		const bytes = new Uint8Array( 8 );
-		new DataView( bytes.buffer ).setBigUint64( 0, BigInt( value ), true );
-		return this.bytes( bytes );
+		this._ensure( 8 ); this.view.setBigUint64( this.length, BigInt( value ), true );
+		this.length += 8; return this;
 
 	}
 	floats( values = [], length = values.length, fallback = 0 ) {
@@ -116,15 +125,7 @@ class Writer {
 	}
 	finish() {
 
-		const out = new Uint8Array( this.length );
-		let offset = 0;
-		for ( const part of this.parts ) {
-
-			out.set( part, offset ); offset += part.byteLength;
-
-		}
-
-		return out;
+		return this.bytesView.slice( 0, this.length );
 
 	}
 
@@ -268,20 +269,12 @@ export class BinaryCommandEncoder {
 			.u32( count( desc.indexOffsetBytes ) ).u32( count( desc.indexCount ?? desc.indexOrVertexCount ) )
 			.u32( count( desc.instanceCount, 1 ) ).u32( count( desc.firstIndex ?? desc.firstIndexOrVertex ) )
 			.i32( count( desc.baseVertex ) );
-		const cbvHandles = Array.from( { length: 8 }, ( _, index ) => handle( desc.cbvHandles?.[ index ] ) );
-		const cbvOffsets = Array.from( { length: 8 }, ( _, index ) => count( desc.cbvOffsets?.[ index ] ) );
-		if ( desc.instanceBuffer ) {
-
-			cbvHandles[ 3 ] = handle( desc.instanceBuffer );
-			cbvHandles[ 7 ] = handle( desc.instanceBuffer );
-			cbvOffsets[ 3 ] = count( desc.instanceBufferOffset );
-
-		}
-
-		for ( let index = 0; index < 8; index ++ ) payload.u32( cbvHandles[ index ] );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( cbvOffsets[ index ] );
-		const srvs = desc.srvs || desc.srvTextures || [];
-		for ( let index = 0; index < 16; index ++ ) payload.u32( handle( srvs[ index ] ) );
+		for ( let index = 0; index < 8; index ++ ) payload.u32( desc.instanceBuffer && ( index === 3 || index === 7 )
+			? handle( desc.instanceBuffer ) : handle( desc.cbvHandles?.[ index ] ) );
+		for ( let index = 0; index < 8; index ++ ) payload.u32( count( desc.instanceBuffer && index === 3
+			? desc.instanceBufferOffset : desc.cbvOffsets?.[ index ] ) );
+		const srvs = desc.srvs || desc.srvTextures;
+		for ( let index = 0; index < 16; index ++ ) payload.u32( handle( srvs?.[ index ] ) );
 		for ( let index = 0; index < 16; index ++ ) payload.u32( count( desc.samplerModes?.[ index ] ) );
 		return this._push( OP.DRAW_INDEXED, payload );
 

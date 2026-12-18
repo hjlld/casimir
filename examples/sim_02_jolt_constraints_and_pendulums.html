@@ -58,7 +58,8 @@
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
 				metrics: { nativePhysics: false, constraintCount: 0, bodyCount: 0,
 					mode: 'newton1', cradleMomentumTransferred: false, rightEndPeakVelocity: 0,
-					snakeWaveVisible: false, snakePhaseSpread: 0, motorVelocity: 2.2, stepMs: 0 },
+					snakeWaveVisible: false, snakePhaseSpread: 0, snakeDynamicBodies: 0,
+					snakeConstraints: 0, motorVelocity: 2.2, stepMs: 0 },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x090d14 } );
@@ -110,54 +111,109 @@
 					pointA: [ anchorX, 5.02, side ], pointB: [ x, y, 0 ] } );
 			
 			}
-			// A second, analytic pendulum-wave rig uses the requested graded lengths:
-			// L_k = g / (2*pi*(N+k)/T)^2, with T=24 s and N=15.
-			const snakeBalls = [], snakeStrings = [], snakeParameters = [];
-			const snakeAnchorY = 3.55, snakeZ = - 2.65, snakePeriod = 24, snakeN = 15;
-			const stringGeometry = new CylinderGeometry( 0.013, 0.013, 1, 8 );
+			// Step 2b: A real Jolt pendulum wave. Ten dynamic spheres are arranged along X
+			// and swing in the perpendicular Z plane. Two world-anchored distance constraints
+			// per sphere form a V suspension whose string length is sqrt(L_k^2 + 0.18^2).
+			// No position or angle is animated with Math.sin: every displayed transform comes
+			// from physics.step(), which copies the solved Jolt rigid-body pose to Three.js.
+			const snakeBalls = [], snakeStrings = [], snakeParameters = [], snakeConstraints = [];
+			const snakeAnchorY = 6.0, snakeRestZ = - 2.65, snakePeriod = 24, snakeN = 15;
+			const snakeHalfSpan = 0.18, snakeRadius = 0.17, snakeReleaseAngle = 0.38;
+			const stringGeometry = new CylinderGeometry( 0.011, 0.011, 1, 8 );
 			const stringMaterial = new MeshStandardMaterial( { color: 0x788694, metalness: 0.66, roughness: 0.28 } );
 			for ( let index = 0; index < 10; index ++ ) {
 
-				const frequency = ( snakeN + index ) / snakePeriod;
-				const length = 9.81 / ( 2 * Math.PI * frequency ) ** 2;
-				const anchorX = - 1.9 + index * 0.43;
-				const ball = new Mesh( new SphereGeometry( 0.17, 32, 24 ), index % 2 ? brass : steel );
-				ball.position.set( anchorX, snakeAnchorY - length, snakeZ );
+				const cyclesPerSecond = ( snakeN + index ) / snakePeriod;
+				const length = 9.81 / ( 2 * Math.PI * cyclesPerSecond ) ** 2;
+				const anchorX = - 2.16 + index * 0.48;
+				const restY = snakeAnchorY - length;
+				const ball = new Mesh( new SphereGeometry( snakeRadius, 32, 24 ), index % 2 ? brass : steel );
+				ball.position.set( anchorX, restY, snakeRestZ );
 				scene.add( ball );
-				const string = new Mesh( stringGeometry, stringMaterial );
-				scene.add( string );
-				snakeBalls.push( ball );
-				snakeStrings.push( string );
-				snakeParameters.push( { anchorX, length, frequency } );
+				const entry = physics.addBody( ball, {
+					motionType: 'dynamic', mass: 1.0, friction: 0.0, restitution: 0.0,
+					linearDamping: 0.0, angularDamping: 0.0,
+				} );
+				const anchors = [ anchorX - snakeHalfSpan, anchorX + snakeHalfSpan ];
+				const constraintHandles = [];
+				for ( const anchor of anchors ) {
 
-			}
-			const upAxis = new Vector3( 0, 1, 0 );
-			const stringDirection = new Vector3(), stringMidpoint = new Vector3(), stringRotation = new Quaternion();
-			const updateSnakePendulum = ( timeSec ) => {
-
-				let phaseMin = Infinity, phaseMax = - Infinity;
-				for ( let index = 0; index < snakeParameters.length; index ++ ) {
-
-					const parameter = snakeParameters[ index ];
-					const phase = 2 * Math.PI * parameter.frequency * timeSec + index * 0.34;
-					phaseMin = Math.min( phaseMin, Math.sin( phase ) );
-					phaseMax = Math.max( phaseMax, Math.sin( phase ) );
-					const angle = 0.38 * Math.sin( phase );
-					const x = parameter.anchorX + parameter.length * Math.sin( angle );
-					const y = snakeAnchorY - parameter.length * Math.cos( angle );
-					const ball = snakeBalls[ index ], string = snakeStrings[ index ];
-					ball.position.set( x, y, snakeZ );
-					stringMidpoint.set( ( parameter.anchorX + x ) * 0.5, ( snakeAnchorY + y ) * 0.5, snakeZ );
-					stringDirection.set( x - parameter.anchorX, y - snakeAnchorY, 0 );
-					const stringLength = stringDirection.length();
-					string.position.copy( stringMidpoint );
-					string.scale.set( 1, stringLength, 1 );
-					string.quaternion.copy( stringRotation.setFromUnitVectors( upAxis, stringDirection.normalize() ) );
+					constraintHandles.push( physics.addConstraint( {
+						type: 'distance', bodyB: entry,
+						pointA: [ anchor, snakeAnchorY, snakeRestZ ],
+						pointB: ball.position.toArray(),
+					} ) );
 
 				}
-				example.metrics.snakePhaseSpread = phaseMax - phaseMin;
+				const strings = anchors.map( () => {
+
+					const string = new Mesh( stringGeometry, stringMaterial );
+					scene.add( string );
+					return string;
+
+				} );
+				snakeBalls.push( entry );
+				snakeStrings.push( strings );
+				snakeParameters.push( { anchorX, anchors, length, restY } );
+				snakeConstraints.push( ...constraintHandles );
+
+			}
+			example.metrics.snakeDynamicBodies = snakeBalls.length;
+			example.metrics.snakeConstraints = snakeConstraints.length;
+			const upAxis = new Vector3( 0, 1, 0 );
+			const stringDirection = new Vector3(), stringMidpoint = new Vector3(), stringRotation = new Quaternion();
+			const resetSnakeWave = () => {
+
+				// The initial offset is a one-time circular-arc release pose, not an
+				// animation curve. After release Jolt alone advances every ball.
+				for ( let index = 0; index < snakeBalls.length; index ++ ) {
+
+					const parameter = snakeParameters[ index ];
+					const x = parameter.anchorX;
+					const y = snakeAnchorY - parameter.length * Math.cos( snakeReleaseAngle );
+					const z = snakeRestZ + parameter.length * Math.sin( snakeReleaseAngle );
+					physics.world.setBodyTransform( snakeBalls[ index ].body, [ x, y, z ], [ 0, 0, 0, 1 ], true );
+					physics.world.setBodyVelocity( snakeBalls[ index ].body, [ 0, 0, 0 ], [ 0, 0, 0 ] );
+					snakeBalls[ index ].object.position.set( x, y, z );
+
+				}
+				example.metrics.snakePhaseSpread = 0;
 
 			};
+			const updateSnakeVisuals = () => {
+
+				let displacementMin = Infinity, displacementMax = - Infinity;
+				for ( let index = 0; index < snakeBalls.length; index ++ ) {
+
+					const parameter = snakeParameters[ index ];
+					const center = snakeBalls[ index ].object.position;
+					const displacement = ( center.z - snakeRestZ ) /
+						Math.max( 0.001, parameter.length * Math.sin( snakeReleaseAngle ) );
+					displacementMin = Math.min( displacementMin, displacement );
+					displacementMax = Math.max( displacementMax, displacement );
+					for ( let side = 0; side < 2; side ++ ) {
+
+						const anchor = [ parameter.anchors[ side ], snakeAnchorY, snakeRestZ ];
+						stringMidpoint.set(
+							( anchor[ 0 ] + center.x ) * 0.5,
+							( anchor[ 1 ] + center.y ) * 0.5,
+							( anchor[ 2 ] + center.z ) * 0.5,
+						);
+						stringDirection.set( center.x - anchor[ 0 ], center.y - anchor[ 1 ], center.z - anchor[ 2 ] );
+						const stringLength = stringDirection.length();
+						const string = snakeStrings[ index ][ side ];
+						string.position.copy( stringMidpoint );
+						string.scale.set( 1, stringLength, 1 );
+						string.quaternion.copy( stringRotation.setFromUnitVectors( upAxis, stringDirection.normalize() ) );
+
+					}
+
+				}
+				example.metrics.snakePhaseSpread = displacementMax - displacementMin;
+
+			};
+			resetSnakeWave();
+			updateSnakeVisuals();
 			
 			// Step 3: Five hinged bridge planks and a motorized escapement share the same native solver.
 			const planks = [], plankEntries = [];
@@ -218,8 +274,8 @@
 				for ( const entry of cradle ) entry.object.visible = showCradle;
 				for ( let index = 0; index < snakeBalls.length; index ++ ) {
 
-					snakeBalls[ index ].visible = showSnake;
-					snakeStrings[ index ].visible = showSnake;
+					snakeBalls[ index ].object.visible = showSnake;
+					for ( const string of snakeStrings[ index ] ) string.visible = showSnake;
 
 				}
 				example.metrics.mode = mode;
@@ -227,6 +283,7 @@
 				example.metrics.cradleMomentumTransferred = false;
 				example.metrics.rightEndPeakVelocity = 0;
 				if ( showCradle ) liftCradle();
+				if ( showSnake ) resetSnakeWave();
 
 			};
 			const modeButtons = [ ...document.querySelectorAll( 'button[data-mode]' ) ];
@@ -267,6 +324,11 @@
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
+			window.__casimirDebug = {
+				renderer, physics, camera, cradle, cradleInitial, snakeBalls,
+				snakeStrings, snakeParameters, snakeConstraints, snakeRestZ,
+				resources: { frameTarget: () => renderer._frameTarget },
+			};
 			setMode( 'newton1' );
 			let frameId = 0;
 			const renderFrame = () => {
@@ -277,7 +339,7 @@
 				previousRightX = rightX;
 				example.metrics.rightEndPeakVelocity = Math.max( example.metrics.rightEndPeakVelocity, rightEndVelocity );
 				example.metrics.cradleMomentumTransferred ||= example.metrics.rightEndPeakVelocity > 0.5;
-				updateSnakePendulum( example.frames / 60 );
+				updateSnakeVisuals();
 				controls.update( 1 / 60 ); renderer.render( scene, camera, 1 / 60 );
 				example.frames ++; example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );

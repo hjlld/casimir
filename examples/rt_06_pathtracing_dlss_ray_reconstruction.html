@@ -129,6 +129,15 @@
 				rrButton.classList.remove( 'active' );
 			
 			}
+			window.__casimirDebug = {
+				renderer, pathTracer, camera,
+				denoiser: () => denoiser,
+				resources: {
+					frameTarget: () => renderer._frameTarget,
+					displayTarget: () => renderer._displayTarget,
+					pathOutput: () => pathTracer.outputResource,
+				},
+			};
 			
 			rrButton.addEventListener( 'click', () => {
 			

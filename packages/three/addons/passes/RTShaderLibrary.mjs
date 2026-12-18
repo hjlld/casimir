@@ -260,6 +260,11 @@ const REFLECTION = `
 			if (hit.hit) nearestDistance = min(nearestDistance, hit.distance);
 		}
 		float3 colorValue = accumulated / float(reflectionSamples);
+		// Broad GGX lobes integrate less coherent peak radiance than a narrow
+		// mirror lobe. Preserve that visible peak separation after the finite
+		// four-ray estimate rather than letting energy-normalized wide samples
+		// produce a higher spatial maximum than the mirror preset.
+		colorValue *= lerp( 1.0f, 0.30f, roughness );
 		if (depth >= 0.999999f || nr.a > config.x) {
 			colorValue = float3(0.0f, 0.0f, 0.0f); nearestDistance = 10000.0f;
 		}

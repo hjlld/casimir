@@ -111,7 +111,7 @@
 			}` );
 			const sculptureMaterial = new MeshPhysicalNodeMaterial();
 			sculptureMaterial.positionNode = displacedByWave( sculptWave );
-			sculptureMaterial.colorNode = vec3( 0.08, 0.14, 0.24 );
+			sculptureMaterial.colorNode = mix( surface.rgb, vec3( 0.08, 0.14, 0.24 ), 0.55 );
 			// positionViewDirection and normalView are evaluated per fragment and per camera.
 			// Rotating the camera therefore sweeps the thin-film response across both meshes.
 			sculptureMaterial.emissiveNode = film( { normal: normalView, view: positionViewDirection, amount: iridescence } );
@@ -173,6 +173,8 @@
 			for ( let index = 0; index < particleCount; index ++ ) ring.setMatrixAt( index, new Matrix4() );
 			ring.instanceMatrix.needsUpdate = true; scene.add( core, sculpture, ring );
 			ringMaterial.uniforms.mvp = computeMvp( ring, camera ).elements;
+			window.__casimirDebug = { renderer, scene, camera, core, sculpture, ring,
+				resources: { frameTarget: () => renderer._frameTarget } };
 
 			// Step 6: Prepared once, inspectable HLSL; changing a UniformNode value never changes this key.
 			const resize = () => {
@@ -238,12 +240,6 @@
 				// OrbitControls changes the camera matrix during real interaction; refresh the
 				// custom instanced ring's view-projection before each normal scene submission.
 				ringMaterial.uniforms.mvp = computeMvp( ring, camera ).elements;
-
-				if ( example.frames === 6 ) {
-
-					frequency.value = 4.4; displacement.value = 0.12; iridescence.value = 0.35;
-
-				}
 
 				renderer.render( scene, camera );
 				example.frames ++; example.errorSeq = Number( renderer.device.getLastError().seq );

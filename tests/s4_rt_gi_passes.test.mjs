@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AccelerationStructureManager } from '../packages/three/src/raytracing/AccelerationStructureManager.mjs';
 import {
-  BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Mesh,
+  BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, Scene, RenderGraph,
 } from '../packages/three/index.mjs';
 import { DXRShadowPass } from '../packages/three/addons/passes/DXRShadowPass.mjs';
@@ -226,6 +226,39 @@ test('scene table records match the 240-byte HLSL layout', () => {
   assert.equal(writes[0][60 + 8], 12);
   assert.equal(writes[0][60 + 11], 8);
   assert.equal(writes[0].length, 120);
+});
+
+test('scene table includes InstancedMesh world transforms and instance colors', () => {
+  const writes = [];
+  const gpu = {
+    createBuffer() { return { handle: 11 }; },
+    writeBuffer(buffer, offset, data) { writes.push(Array.from(data)); return true; },
+    getDescriptorIndex() { return 7; },
+  };
+  const record = {
+    attributes: new Map([['position', { resource: { handle: 1 }, offset: 0, stride: 12 }]]),
+    index: { resource: { handle: 2 }, offset: 0, count: 3 },
+  };
+  const renderer = { cache: {
+    getGeometry: () => record, ensureTexture: () => null, getDescriptorIndex: () => 7,
+  } };
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute([0,0,0, 1,0,0, 0,1,0], 3));
+  const material = new MeshBasicMaterial(); material.color.setRGB(0.5, 0.5, 0.5);
+  const object = new InstancedMesh(geometry, material, 1);
+  object.setMatrixAt(0, new Matrix4().makeTranslation(2, 3, 4));
+  object.setColorAt(0, new Color(0.25, 0.5, 0.75));
+  object.updateMatrixWorld(true);
+  const table = new RayTracingSceneTable(gpu, renderer);
+  table.update({ instances: [{ instanceId: 0, instanceIndex: 0, object, mask: 0xff,
+    flags: 0, transform: [1,0,0,0,0,1,0,0,0,0,1,0] }] });
+  const floats = new Float32Array(new Uint32Array(writes[0]).buffer);
+  assert.ok(Math.abs(floats[20] - 0.125) < 1e-6);
+  assert.ok(Math.abs(floats[21] - 0.25) < 1e-6);
+  assert.ok(Math.abs(floats[22] - 0.375) < 1e-6);
+  assert.equal(floats[32 + 3], 2);
+  assert.equal(floats[32 + 7], 3);
+  assert.equal(floats[32 + 11], 4);
 });
 
 function passHarness(pass) {

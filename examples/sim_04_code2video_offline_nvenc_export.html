@@ -113,6 +113,10 @@
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			let exporting = false, frameId = 0, lastCompletedExport = null;
+			window.__casimirDebug = {
+				renderer, scene, camera, exporter: () => lastCompletedExport,
+				resources: { frameTarget: () => renderer._frameTarget },
+			};
 			const exportPanel = document.getElementById( 'exportPanel' );
 			const exportTitle = document.getElementById( 'exportTitle' );
 			const exportDetail = document.getElementById( 'exportDetail' );

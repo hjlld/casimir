@@ -195,6 +195,14 @@
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
+			window.__casimirDebug = {
+				renderer, bloom, toneMap, camera,
+				resources: {
+					frameTarget: () => renderer._frameTarget,
+					displayTarget: () => renderer._displayTarget,
+					bloomOutput: () => bloom._output || bloom.outputResource,
+				},
+			};
 			let exposureReading = false, frameId = 0;
 			const readExposure = async () => {
 			

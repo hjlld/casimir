@@ -27,6 +27,29 @@ function writeMatrix( words, offset, matrix ) {
 
 }
 
+function multiplyMatrices( left, right ) {
+
+	const out = new Float32Array( 16 );
+	for ( let column = 0; column < 4; column ++ ) for ( let row = 0; row < 4; row ++ ) {
+
+		let value = 0; for ( let k = 0; k < 4; k ++ ) value += left[ k * 4 + row ] * right[ column * 4 + k ];
+		out[ column * 4 + row ] = value;
+
+	}
+
+	return out;
+
+}
+
+function instanceWorldMatrix( object, index ) {
+
+	const parent = object.matrixWorld?.elements || new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] );
+	if ( ! object.isInstancedMesh ) return parent;
+	const local = object.instanceMatrix?.array?.slice( index * 16, index * 16 + 16 );
+	return local?.length === 16 ? multiplyMatrices( parent, local ) : parent;
+
+}
+
 function textureIndex( renderer, texture ) {
 
 	if ( ! texture ) return 0;
@@ -79,6 +102,15 @@ export class RayTracingSceneTable {
 		const uv = record?.attributes.get( 'uv' );
 		const material = object.material || {};
 		const base = colour( material.color, 1 );
+		if ( object.isInstancedMesh && object.instanceColor?.array && entry.instanceIndex >= 0 ) {
+
+			const stride = object.instanceColor.itemSize || 3, offset = entry.instanceIndex * stride;
+			base[ 0 ] *= Number( object.instanceColor.array[ offset ] ?? 1 );
+			base[ 1 ] *= Number( object.instanceColor.array[ offset + 1 ] ?? 1 );
+			base[ 2 ] *= Number( object.instanceColor.array[ offset + 2 ] ?? 1 );
+
+		}
+
 		const emission = colour( material.emissive, 0 );
 		const mapBase = index * WORDS;
 		const put = ( slot, value ) => {
@@ -119,12 +151,12 @@ export class RayTracingSceneTable {
 		setFloat( words, mapBase + 29, material.metalness ?? 0 );
 		setFloat( words, mapBase + 30, material.alphaTest ?? 0 );
 		put( 31, entry.flags || 0 );
-		writeMatrix( words, mapBase + 32, object.matrixWorld?.elements ||
-		this._identity );
+		const world = instanceWorldMatrix( object, entry.instanceIndex );
+		writeMatrix( words, mapBase + 32, world );
 		let previous = this._previous.get( object )?.get( entry.instanceIndex );
 		if ( ! previous ) {
 
-			previous = object.matrixWorld?.elements || this._identity;
+			previous = Float32Array.from( world );
 			if ( ! this._previous.has( object ) ) this._previous.set( object, new Map() );
 			this._previous.get( object ).set( entry.instanceIndex, previous );
 
@@ -148,8 +180,13 @@ export class RayTracingSceneTable {
 
 			const object = entry.object;
 			const material = object.material || {};
+			const local = object.isInstancedMesh ? object.instanceMatrix?.array?.slice( entry.instanceIndex * 16, entry.instanceIndex * 16 + 16 ) : null;
+			const instanceColor = object.isInstancedMesh && object.instanceColor?.array
+				? object.instanceColor.array.slice( entry.instanceIndex * ( object.instanceColor.itemSize || 3 ),
+					entry.instanceIndex * ( object.instanceColor.itemSize || 3 ) + 3 ) : null;
 			parts.push( `${entry.blas?.handle || 0}:${entry.mask}:${entry.flags}:`,
 				object.matrixWorld?.elements?.join( ',' ) || '',
+				local?.join( ',' ) || '', instanceColor?.join( ',' ) || '',
 				material.uuid || material.id || '', material.alphaTest ?? 0,
 				material.roughness ?? 0, material.metalness ?? 0,
 				material.color?.r ?? 1, material.color?.g ?? 1,
@@ -219,7 +256,7 @@ export class RayTracingSceneTable {
 			const object = entry.object;
 			if ( ! this._previous.has( object ) ) this._previous.set( object, new Map() );
 			this._previous.get( object ).set( entry.instanceIndex,
-				Float32Array.from( object.matrixWorld?.elements || this._identity ) );
+				Float32Array.from( instanceWorldMatrix( object, entry.instanceIndex ) ) );
 
 		}
 
