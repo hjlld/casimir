@@ -88,15 +88,16 @@ export class BloomPass {
 		if ( this._resources && this._resources.width === width && this._resources.height === height ) return;
 		this.pool.dispose(); this.pool = new TransientTexturePool( this.device );
 		const dim = ( divisor ) => [ Math.max( 1, Math.ceil( width / divisor ) ), Math.max( 1, Math.ceil( height / divisor ) ) ];
-		const d0 = dim( 2 ), d1 = dim( 4 ), d2 = dim( 8 );
+		const d0 = dim( 2 ), d1 = dim( 4 ), d2 = dim( 8 ), d3 = dim( 16 );
 		const usage = TextureUsage.STORAGE | TextureUsage.SAMPLED;
 		const create = ( name, size, aliasGroup, start, end ) => this.pool.create( name, {
 			width: size[ 0 ], height: size[ 1 ], format: 'rgba16float', usage,
 			aliasGroup, lifetimeStartPass: start, lifetimeEndPass: end, bindless: true } );
-		this._resources = { width, height, d0: create( 'bloom.d0', d0, 1, 0, 1 ),
-			d1: create( 'bloom.d1', d1, 2, 1, 2 ), d2: create( 'bloom.d2', d2, 3, 2, 3 ),
-			u1: create( 'bloom.u1', d1, 1, 3, 4 ), u0: create( 'bloom.u0', d0, 2, 4, 5 ),
-			sizes: { d0, d1, d2 } };
+		this._resources = { width, height, d0: create( 'bloom.d0', d0, 1, 0, 6 ),
+			d1: create( 'bloom.d1', d1, 2, 1, 5 ), d2: create( 'bloom.d2', d2, 3, 2, 4 ),
+			d3: create( 'bloom.d3', d3, 4, 3, 4 ), u2: create( 'bloom.u2', d2, 5, 4, 5 ),
+			u1: create( 'bloom.u1', d1, 6, 5, 6 ), u0: create( 'bloom.u0', d0, 7, 6, 7 ),
+			sizes: { d0, d1, d2, d3 } };
 		if ( this._output?.handle ) this.device.destroy( this._output );
 		this._output = this.device.createTexture( { width, height, format: 'rgba16float',
 			usage, bindless: true, label: 'Bloom output' } );
@@ -116,6 +117,21 @@ export class BloomPass {
 
 		pipeline.record( encoder, { workgroups: DISPATCH( size[ 0 ], size[ 1 ] ),
 			constants: this._constants( input, output, size[ 0 ], size[ 1 ], a, b ) } );
+
+	}
+	_upsampleConstants( input, accum, output, size, lowerSize, radius, scatterWeight ) {
+
+		const constants = this._constants( input, output, size[ 0 ], size[ 1 ], radius, scatterWeight );
+		constants[ 8 ] = this.device.getDescriptorIndex( accum, 'srv' );
+		constants[ 10 ] = lowerSize[ 0 ]; constants[ 11 ] = lowerSize[ 1 ];
+		return constants;
+
+	}
+	_upsample( encoder, input, accum, output, size, lowerSize, radius, scatterWeight ) {
+
+		this._pipelines.up.record( encoder, { workgroups: DISPATCH( size[ 0 ], size[ 1 ] ),
+			constants: this._upsampleConstants( input, accum, output, size, lowerSize,
+				radius, scatterWeight ) } );
 
 	}
 	/**
@@ -139,10 +155,22 @@ export class BloomPass {
 		p.down.record( encoder, { workgroups: DISPATCH( ...r.sizes.d0 ),
 			constants: this._constants( input, r.d0, ...r.sizes.d0, this.threshold, 0.5 ) } );
 		acquire( 'bloom.d1' ); this._stage( encoder, p.down, r.d0, r.d1, r.sizes.d1, 0, 1e-5 );
-		release( 'bloom.d0' ); acquire( 'bloom.d2' );
-		this._stage( encoder, p.down, r.d1, r.d2, r.sizes.d2, 0, 1e-5 ); release( 'bloom.d1' );
-		acquire( 'bloom.u1' ); this._stage( encoder, p.up, r.d2, r.u1, r.sizes.d1, this.radius, 0 ); release( 'bloom.d2' );
-		acquire( 'bloom.u0' ); this._stage( encoder, p.up, r.u1, r.u0, r.sizes.d0, this.radius, 0 ); release( 'bloom.u1' );
+		acquire( 'bloom.d2' );
+		this._stage( encoder, p.down, r.d1, r.d2, r.sizes.d2, 0, 1e-5 );
+		acquire( 'bloom.d3' );
+		this._stage( encoder, p.down, r.d2, r.d3, r.sizes.d3, 0, 1e-5 );
+		acquire( 'bloom.u2' );
+		this._upsample( encoder, r.d3, r.d2, r.u2, r.sizes.d2, r.sizes.d3,
+			this.radius, 1 );
+		release( 'bloom.d3' ); release( 'bloom.d2' );
+		acquire( 'bloom.u1' );
+		this._upsample( encoder, r.u2, r.d1, r.u1, r.sizes.d1, r.sizes.d2,
+			this.radius, 1 );
+		release( 'bloom.u2' ); release( 'bloom.d1' );
+		acquire( 'bloom.u0' );
+		this._upsample( encoder, r.u1, r.d0, r.u0, r.sizes.d0, r.sizes.d1,
+			this.radius, 1 );
+		release( 'bloom.u1' ); release( 'bloom.d0' );
 		const constants = this._baseCombine( input, r.u0, width, height );
 		p.combine.record( encoder, { workgroups: DISPATCH( width, height ), constants } );
 		release( 'bloom.u0' ); state.colorTarget = this._output; this.frame ++;

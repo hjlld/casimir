@@ -17,7 +17,10 @@ export class ToneMappingPass extends PostPassBase {
 		this.isToneMappingPass = true;
 
 	}
-	/** Marks the renderer so its final composite does not encode the HDR result twice. */
+	/**
+	 * Marks the renderer so its final composite does not encode the HDR result twice.
+	 * @param {Record<string, unknown>} context - Render pass callback context.
+	 */
 	afterDispatch( context ) {
 
 		if ( context?.renderer ) context.renderer._toneMappingActive = true;

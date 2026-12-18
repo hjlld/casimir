@@ -169,20 +169,28 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   uint2 ResolvedScreenSize = uint2(gParams[0].z, gParams[0].w);
   Texture2D<float4> ResolvedInputTexture = ResourceDescriptorHeap[gParams[0].x];
   RWTexture2D<float4> ResolvedOutputTexture = ResourceDescriptorHeap[gParams[0].y];
+  Texture2D<float4> AccumTexture = ResourceDescriptorHeap[gParams[2].x];
   if (any(id.xy >= ScreenSize)) return;
-  int2 p = int2(id.xy);
   float radius = max(asfloat(gParams[4].x), 1.0);
-  int2 q = int2(float2(p) * 0.5);
-  float3 c = PostLoad(q).rgb * 4.0;
-  c += PostLoad(q + int2(-1,0)).rgb * 2.0;
-  c += PostLoad(q + int2(1,0)).rgb * 2.0;
-  c += PostLoad(q + int2(0,-1)).rgb * 2.0;
-  c += PostLoad(q + int2(0,1)).rgb * 2.0;
-  c += PostLoad(q + int2(-1,-1)).rgb;
-  c += PostLoad(q + int2(1,-1)).rgb;
-  c += PostLoad(q + int2(-1,1)).rgb;
-  c += PostLoad(q + int2(1,1)).rgb;
-  OutputTexture[id.xy] = float4(c / (16.0 * radius), 1.0);
+  int2 q = clamp(int2((float2(id.xy) + 0.5) * float2(gParams[2].z, gParams[2].w) /
+    float2(ScreenSize)), int2(0,0), int2(gParams[2].z, gParams[2].w)-1);
+  int2 stepRadius = int2(round(radius), round(radius));
+  int2 lowerMax = int2(gParams[2].z, gParams[2].w) - 1;
+  #define LoadLower(offset) ResolvedInputTexture.Load(int3(clamp(q + (offset), int2(0,0), lowerMax),0)).rgb
+  float3 c = LoadLower(int2(0,0)) * 4.0;
+  c += LoadLower(int2(-stepRadius.x,0)) * 2.0;
+  c += LoadLower(int2(stepRadius.x,0)) * 2.0;
+  c += LoadLower(int2(0,-stepRadius.y)) * 2.0;
+  c += LoadLower(int2(0,stepRadius.y)) * 2.0;
+  c += LoadLower(int2(-stepRadius.x,-stepRadius.y));
+  c += LoadLower(int2(stepRadius.x,-stepRadius.y));
+  c += LoadLower(int2(-stepRadius.x,stepRadius.y));
+  c += LoadLower(int2(stepRadius.x,stepRadius.y));
+  #undef LoadLower
+  float3 previousHighResMip = AccumTexture.Load(int3(id.xy,0)).rgb;
+  float3 tentUpsampled = c / 16.0;
+  OutputTexture[id.xy] = float4(previousHighResMip +
+    tentUpsampled * max(asfloat(gParams[4].y), 0.0), 1.0);
 }`;
 
 /**
@@ -198,7 +206,8 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   Texture2D<float4> EffectTexture = ResourceDescriptorHeap[gParams[1].z];
   if (any(id.xy >= ScreenSize)) return;
   float3 source = PostLoad(int2(id.xy)).rgb;
-  float3 glow = EffectTexture.Load(int3(id.xy,0)).rgb;
+  float2 uv = (float2(id.xy) + 0.5) / float2(ScreenSize);
+  float3 glow = EffectTexture.SampleLevel(CasimirLinearClampSampler, uv, 0).rgb;
   OutputTexture[id.xy] = float4(source + glow * max(asfloat(gParams[4].x),0.0), 1.0);
 }`;
 
@@ -219,16 +228,27 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   float fstop=max(asfloat(gParams[4].z),0.1), maxBlur=max(asfloat(gParams[4].w),0.0);
   float nearP=max(asfloat(gParams[5].x),1.0e-5), farP=max(asfloat(gParams[5].y),nearP+1.0e-5);
   float linearZ=(d >= 0.999999) ? farP : (nearP * farP) / max(farP - d * (farP - nearP), 1.0e-5);
-  float coc=saturate(abs(linearZ-focus)*focal / max(focus*fstop,1e-4)) * maxBlur;
+  float cocSigned=((linearZ-focus)/max(linearZ,1.0e-3f))*
+    ((focal*focal)/max(fstop*max(focus-focal,1.0e-3f),1.0e-5f))*
+    (float(ScreenSize.y)/0.024f);
+  float coc=clamp(abs(cocSigned),0.0f,maxBlur);
   float3 sum=PostLoad(p).rgb; float weight=1.0;
-  const float2 dirs[8]={float2(1,0),float2(-1,0),float2(0,1),float2(0,-1),
-    float2(.707,.707),float2(-.707,.707),float2(.707,-.707),float2(-.707,-.707)};
-  for(int i=0;i<8;i++) {
-    int2 q=p+int2(round(dirs[i]*coc));
+  float perPixelJitter=IgnNoise(float2(id.xy));
+  for(int i=0;i<24;i++) {
+    float sampleRadius=sqrt((float(i)+0.5f)/24.0f)*coc;
+    float angle=float(i)*2.39996323f+perPixelJitter*6.28318530718f;
+    float2 offset=float2(cos(angle),sin(angle))*sampleRadius;
+    int2 q=p+int2(round(offset));
+    q=clamp(q,int2(0,0),int2(ScreenSize)-1);
     float qd=SceneDepth.Load(int3(clamp(q,int2(0,0),int2(ScreenSize)-1),0));
     float qLinearZ=(qd >= 0.999999) ? farP : (nearP * farP) / max(farP - qd * (farP - nearP), 1.0e-5);
-    float qc=saturate(abs(qLinearZ-focus)*focal/max(qLinearZ*fstop,1e-4))*maxBlur;
-    float w=exp(-distance(float2(q),float2(p))/max(coc,1.0))*qc;
+    float qSigned=((qLinearZ-focus)/max(qLinearZ,1.0e-3f))*
+      ((focal*focal)/max(fstop*max(focus-focal,1.0e-3f),1.0e-5f))*
+      (float(ScreenSize.y)/0.024f);
+    float qCoc=clamp(abs(qSigned),0.0f,maxBlur);
+    // Background samples never bleed across a sharp foreground silhouette.
+    float foregroundGuard=qLinearZ < linearZ ? saturate((qCoc+0.5f)/max(coc,1.0f)) : 1.0f;
+    float w=foregroundGuard*exp(-sampleRadius/max(coc,1.0f));
     sum+=PostLoad(q).rgb*w; weight+=w;
   }
   OutputTexture[id.xy]=float4(sum/weight,1.0);
@@ -250,10 +270,12 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   int2 p=int2(id.xy); float2 v=MotionTexture.Load(int3(p,0))*asfloat(gParams[4].x);
   v=clamp(v,float2(-asfloat(gParams[4].y),-asfloat(gParams[4].y)),
     float2(asfloat(gParams[4].y),asfloat(gParams[4].y)));
-  int count=clamp(int(asfloat(gParams[4].z)),1,8);
+  int count=clamp(int(asfloat(gParams[4].z)),1,32);
   float centerD=SceneDepth.Load(int3(p,0)); float3 sum=0; float weight=0;
+  float jitter=(IgnNoise(float2(id.xy))-0.5f)/float(count);
   for(int i=0;i<count;i++) {
-    float t=(float(i)/max(float(count-1),1.0))-0.5;
+    float t=(float(i)/max(float(count-1),1.0))-0.5+jitter;
+    t=clamp(t,-0.5f,0.5f);
     int2 q=clamp(p+int2(round(v*t*ScreenSize)),int2(0,0),int2(ScreenSize)-1);
     float d=SceneDepth.Load(int3(q,0));
     float w=exp(-abs(d-centerD)*16.0);

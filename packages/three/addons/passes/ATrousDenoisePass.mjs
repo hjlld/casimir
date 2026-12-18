@@ -27,6 +27,20 @@ export class ATrousDenoisePass extends RTPassBase {
 		this.compose = options.compose !== false;
 		this.dependencies = Array.isArray( options.dependencies )
 			? options.dependencies.slice() : [ 'TransparentForwardPass' ];
+		const dependencies = new Set( this.dependencies );
+		for ( const key of [ 'inputPass', 'shadowPass', 'aoPass', 'reflectionPass',
+			'restirDiPass', 'restirGiPass' ] ) {
+
+			const pass = this[ key ];
+			if ( pass && ( pass.id || pass.name || pass.type ) ) {
+
+				dependencies.add( pass.id || pass.name || pass.type );
+
+			}
+
+		}
+
+		this.dependencies = [ ...dependencies ];
 		this._auxiliary = null;
 
 	}

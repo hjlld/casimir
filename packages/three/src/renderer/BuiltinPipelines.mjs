@@ -97,7 +97,7 @@ cbuffer DrawUniforms : register(b0) {
 		float4x4 model;
 		float4x4 viewProj;
 		float4 baseColor;
-		float4 materialParams; // roughness, metalness, skinMatrixIndex, instanceMatrixIndex
+		float4 materialParams; // roughness, metalness, packed normal scale, instanceMatrixIndex
 		float4 emissive;
 		float4 ambient;
 		float4 cameraPos;
@@ -108,10 +108,8 @@ cbuffer DrawUniforms : register(b0) {
 		uint metalnessMapIndex;
 		uint emissiveMapIndex;
 		uint lightsIndex;
-		uint lightCount;
-		uint flags;
-		float4 normalAndEnv; // normal scale x/y, environment intensity
-		uint envMapIndex;
+		uint lightCount; // low 16: count, high 16: environment intensity * 256
+		uint flags; // low 16: vertex flags, high 16: environment map descriptor index
 };
 struct LightData {
 		float4 positionRange;
@@ -233,22 +231,32 @@ float3 perturbNormal(VertexOutput input, float2 uv, float3 geometricNormal, floa
 		if (determinant <= 1.0e-6f) return geometricNormal;
 		return normalize(tangent * sampled.x + bitangent * sampled.y + geometricNormal * sampled.z);
 }
+float2 packedNormalScale() {
+		uint bits = asuint(materialParams.z);
+		return float2(
+		(float((bits & 0xffffu)) - 32768.0f) * 0.000244140625f,
+		(float((bits >> 16u)) - 32768.0f) * 0.000244140625f);
+}
+float packedEnvironmentIntensity() {
+		return float(lightCount >> 16u) * 0.00390625f;
+}
 float3 sampleEnvironmentDirection(uint index, float3 direction, float level) {
 		float2 eqUv = float2(atan2(direction.z, direction.x) * 0.15915494f + 0.5f,
 		acos(clamp(direction.y, -1.0f, 1.0f)) * 0.31830989f);
 		Texture2D<float4> envTex = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
 		return envTex.SampleLevel(CasimirLinearWrapSampler, eqUv, level).rgb *
-		max(normalAndEnv.z, 0.0f);
+		packedEnvironmentIntensity();
 }
 float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalness, float3 emission, float3 n) {
 		float3 view = normalize(cameraPos.xyz - input.worldPosition);
+		uint envMapIndex = flags >> 16u;
 		float3 result = emission + ambient.rgb * base * (1.0f - metalness * 0.75f);
 		float normalVisibility = max(dot(n, view), 0.0001f);
 		float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), base, metalness);
 		float3 iblFresnel = f0 + (max(float3(1.0f - roughness, 1.0f - roughness, 1.0f - roughness),
 		f0) - f0) * pow(1.0f - normalVisibility, 5.0f);
 		float3 reflection = reflect(-view, n);
-		if (envMapIndex == 0xffffffffu) {
+		if (envMapIndex == 0xffffu) {
 		float skyT = saturate(reflection.y * 0.5f + 0.5f);
 		float3 environment = lerp(float3(0.06f, 0.07f, 0.09f),
 		float3(0.38f, 0.44f, 0.54f), skyT) +
@@ -260,7 +268,7 @@ float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalnes
 		result += (1.0f - iblFresnel) * (1.0f - metalness) * base * envDiffuse +
 		iblFresnel * envSpecular * (1.0f - 0.5f * roughness);
 		}
-		uint count = min(lightCount, 128u);
+		uint count = min(lightCount & 0xffffu, 128u);
 		if (count == 0u || lightsIndex == 0u) return result;
 		StructuredBuffer<LightData> lights = ResourceDescriptorHeap[NonUniformResourceIndex(lightsIndex)];
 		[loop] for (uint i = 0u; i < count; ++i) {
@@ -319,7 +327,7 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
 		float3 emission = emissive.rgb;
 		if (emissiveMapIndex != 0u) emission *= loadRgb(emissiveMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
 		float3 normal = normalize(input.worldNormal);
-		if (normalMapIndex != 0u) normal = perturbNormal(input, input.uv, normal, normalAndEnv.xy);
+		if (normalMapIndex != 0u) normal = perturbNormal(input, input.uv, normal, packedNormalScale());
 		float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission, normal);
 		float clearcoat = saturate(extendedParams.y);
 		if (clearcoat > 0.0f) {
@@ -382,16 +390,14 @@ export class BuiltinPipelines {
 	}
 	async _pipeline( vs, fs, variant, state, label ) {
 
-		const errorBefore = Number( this.device.getLastError?.()?.seq ?? 0 );
-		const pipeline = this.device.createGraphicsPipeline( {
+		const errorBefore = Number( this.device.getLastError?.()?.seq ?? 0 ); const pipeline = this.device.createGraphicsPipeline( {
 			vertexShader: vs.shader, fragmentShader: fs.shader,
 			inputStreams: variant.streams.map( ( { attributeName: _attributeName, ...stream } ) => stream ),
 			colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
 			depthTest: 1, depthWrite: 1, depthFunc: DepthFunc.LESS_EQUAL,
 			cullMode: state.cullMode ?? CullMode.BACK, blendMode: state.blendMode ?? BlendMode.OPAQUE,
 		} );
-		await waitNextFrame( this.device );
-		const lastError = this.device.getLastError?.();
+		await waitNextFrame( this.device ); const lastError = this.device.getLastError?.();
 		if ( ! pipeline?.handle || Number( lastError?.seq ?? 0 ) > errorBefore ) {
 
 			throw new Error( `Builtin pipeline creation failed: ${label}${lastError?.message ? `: ${lastError.message}` : ''}` );
@@ -433,8 +439,7 @@ export class BuiltinPipelines {
 	}
 	async _ensureVariant( variant ) {
 
-		const compiled = await this.compile();
-		if ( compiled.variants.has( variant.key ) ) return compiled.variants.get( variant.key );
+		const compiled = await this.compile(); if ( compiled.variants.has( variant.key ) ) return compiled.variants.get( variant.key );
 		if ( this._variantPromises.has( variant.key ) ) return this._variantPromises.get( variant.key );
 		const promise = ( async () => {
 
@@ -492,8 +497,7 @@ export class BuiltinPipelines {
 		*/
 	async prepare( variants = [] ) {
 
-		await this.compile();
-		const unique = new Map( variants.map( ( variant ) => [ variant.key, variant ] ) );
+		await this.compile(); const unique = new Map( variants.map( ( variant ) => [ variant.key, variant ] ) );
 		for ( const variant of unique.values() ) await this._ensureVariant( variant );
 		return this._compiled;
 
@@ -502,6 +506,7 @@ export class BuiltinPipelines {
 		* Returns a compiled pipeline for a variant and material kind.
 		* @param {PipelineVariant} variant - Variant descriptor.
 		* @param {string} kind - Basic, standard, or transparent.
+		* @param {number} [cullMode] - Native cull-mode enum.
 		* @returns {import('@casimir-gpu/gpu').PipelineResource | null} Pipeline resource or null.
 		*/
 	pipeline( variant, kind, cullMode = CullMode.BACK ) {
@@ -532,6 +537,89 @@ export class BuiltinPipelines {
 		const packer = new CBufferPacker( shaderReflection, { cbuffer: cbuffer.name } );
 		for ( const [ name, value ] of Object.entries( values ) ) packer.set( name, value );
 		return packer.toUint8Array();
+
+	}
+	/**
+	 * Packs a standard draw into a caller-owned frame ring without allocating a
+	 * CBufferPacker or intermediate byte array.
+	 * @param {Float32Array} float32View - Ring view addressed in 32-bit words.
+	 * @param {Uint32Array} uint32View - Integer view over the same ring.
+	 * @param {number} baseWordOffset - Destination word offset for this draw.
+	 * @param {import('@casimir-gpu/three').Object3D} mesh - Draw object.
+	 * @param {import('@casimir-gpu/three').Material} material - Built-in material.
+	 * @param {Record<string, unknown>} frame - NativeRenderer frame context.
+	 * @param {Record<string, unknown>} resources - Renderer/cache and variant metadata.
+	 * @returns {number} Stride in bytes.
+	 */
+	packInto( float32View, uint32View, baseWordOffset, mesh, material, frame, resources ) {
+
+		const model = mesh.matrixWorld.elements;
+		for ( let i = 0; i < 16; i ++ ) float32View[ baseWordOffset + i ] = model[ i ];
+		const viewProj = frame.viewProj;
+		for ( let i = 0; i < 16; i ++ ) float32View[ baseWordOffset + 16 + i ] = viewProj[ i ];
+		const base = material.color ?? { r: 1, g: 1, b: 1 };
+		const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
+		const offset = baseWordOffset;
+		float32View[ offset + 32 ] = base.r; float32View[ offset + 33 ] = base.g;
+		float32View[ offset + 34 ] = base.b; float32View[ offset + 35 ] = material.opacity ?? 1;
+		float32View[ offset + 36 ] = material.isMeshPhongMaterial
+			? Math.min( 1, Math.max( 0.04, 2 / Math.sqrt( ( material.shininess ?? 30 ) + 1 ) ) )
+			: material.roughness ?? 1;
+		float32View[ offset + 37 ] = material.isMeshStandardMaterial ? material.metalness ?? 0 : 0;
+		const normalScale = material.normalScale;
+		const packNormalScale = ( value ) => Math.min( 65535, Math.max( 0,
+			Math.round( Math.min( 7.999755859375, Math.max( - 8, Number( value ) || 0 ) ) * 4096 ) + 32768 ) );
+		uint32View[ offset + 38 ] = packNormalScale( normalScale?.x ?? normalScale ?? 1 ) |
+			( packNormalScale( normalScale?.y ?? normalScale ?? 1 ) << 16 );
+		uint32View[ offset + 39 ] = mesh.geometry?.instanceMatrix
+			? resources.cache.getDescriptorIndex( mesh.geometry.instanceMatrix, 'srv' ) : 0;
+		float32View[ offset + 40 ] = emissive.r; float32View[ offset + 41 ] = emissive.g;
+		float32View[ offset + 42 ] = emissive.b; float32View[ offset + 43 ] = material.alphaTest ?? 0;
+		float32View[ offset + 44 ] = frame.ambient[ 0 ]; float32View[ offset + 45 ] = frame.ambient[ 1 ];
+		float32View[ offset + 46 ] = frame.ambient[ 2 ]; float32View[ offset + 47 ] = 1;
+		float32View[ offset + 48 ] = frame.cameraPos[ 0 ]; float32View[ offset + 49 ] = frame.cameraPos[ 1 ];
+		float32View[ offset + 50 ] = frame.cameraPos[ 2 ]; float32View[ offset + 51 ] = 1;
+		float32View[ offset + 52 ] = material.shininess ?? 0;
+		float32View[ offset + 53 ] = material.clearcoat ?? 0;
+		float32View[ offset + 54 ] = material.clearcoatRoughness ?? 0;
+		float32View[ offset + 55 ] = material.ior ?? 1.5;
+		const renderer = resources.renderer;
+		uint32View[ offset + 56 ] = renderer._textureIndex( material.map );
+		uint32View[ offset + 57 ] = renderer._textureIndex( material.normalMap );
+		uint32View[ offset + 58 ] = renderer._textureIndex( material.roughnessMap );
+		uint32View[ offset + 59 ] = renderer._textureIndex( material.metalnessMap );
+		uint32View[ offset + 60 ] = renderer._textureIndex( material.emissiveMap );
+		uint32View[ offset + 61 ] = frame.lights.srvIndex;
+		const envIntensity = Math.min( 255.99609375, Math.max( 0,
+			Number( material.envMapIntensity ?? frame.scene.environmentIntensity ?? 1 ) || 0 ) );
+		uint32View[ offset + 62 ] = ( frame.lights.count & 0xffff ) |
+			( Math.round( envIntensity * 256 ) << 16 );
+		const envIndex = frame.environmentMapIndex ?? 0xffffffff;
+		const packedEnvIndex = envIndex === 0xffffffff || envIndex > 0xffff ? 0xffff : envIndex;
+		uint32View[ offset + 63 ] = ( resources.variantFlags & 0xffff ) |
+			( packedEnvIndex << 16 );
+		return this.uniformStride;
+
+	}
+	/**
+	 * 256-byte-aligned byte stride of the reflected DrawUniforms constant buffer.
+	 * @type {number}
+	 */
+	get uniformStride() {
+
+		const reflection = this._compiled?.variants?.values().next().value?.vs?.reflection;
+		const cbuffer = reflection?.cbuffers?.find( ( entry ) => entry.name === 'DrawUniforms' );
+		if ( cbuffer ) {
+
+			const variableEnd = cbuffer.vars.reduce( ( maximum, variable ) => Math.max(
+				maximum, Number( variable.startOffset ) + Number( variable.sizeBytes ),
+			), 0 );
+			const logical = Math.max( Number( cbuffer.sizeBytes ) || 0, variableEnd );
+			return Math.ceil( Math.max( logical, 16 ) / 256 ) * 256;
+
+		}
+
+		return 256;
 
 	}
 	/** Destroys compiled shaders and pipelines. */

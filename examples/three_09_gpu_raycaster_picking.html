@@ -47,6 +47,7 @@
 				metrics: {
 					blasCount: 0, tlasReady: false, hitCount: 0,
 					lastPickedName: '', lastHitDistance: 0, lastFaceIndex: - 1,
+					lastHitX: 0, lastHitY: 0, lastHitZ: 0, pickedFrameCount: 0,
 				},
 			};
 			window.__casimirExample = example;
@@ -144,6 +145,9 @@
 				example.metrics.lastPickedName = hit.object.name;
 				example.metrics.lastHitDistance = hit.distance;
 				example.metrics.lastFaceIndex = hit.faceIndex;
+				example.metrics.lastHitX = hit.point.x;
+				example.metrics.lastHitY = hit.point.y;
+				example.metrics.lastHitZ = hit.point.z;
 				if ( selected && selected !== hit.object ) selected.material.emissive.setRGB( 0, 0, 0 );
 				if ( selected !== hit.object ) hit.object.material.emissive.setRGB( 0.2, 0.095, 0.025 );
 				selected = hit.object;
@@ -195,6 +199,7 @@
 				if ( example.frames === 1 || example.frames % 18 === 0 ) queuePick();
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;
+				if ( example.metrics.lastFaceIndex >= 0 ) example.metrics.pickedFrameCount ++;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const accelerationStats = renderer.accelerationStructures.stats;
@@ -203,7 +208,7 @@
 				example.ready = example.frames >= 8 && example.metrics.hitCount >= 1 && example.metrics.lastHitDistance > 0;
 			
 				// Step 5: Expose structure counts and the latest primitive hit as machine-readable telemetry.
-				status.innerHTML = `<strong>DXR Scene Picking</strong>${triangleCount.toLocaleString()} triangles · ${example.metrics.blasCount} BLAS · hit ${example.metrics.lastPickedName || 'scanning'} · face ${example.metrics.lastFaceIndex} · ${example.metrics.lastHitDistance.toFixed( 3 )} m`;
+				status.innerHTML = `<strong>DXR Scene Picking</strong>${triangleCount.toLocaleString()} triangles · hit ${example.metrics.lastPickedName || 'scanning'} · face ${example.metrics.lastFaceIndex} · world (${example.metrics.lastHitX.toFixed( 2 )}, ${example.metrics.lastHitY.toFixed( 2 )}, ${example.metrics.lastHitZ.toFixed( 2 )}) · ${example.metrics.lastHitDistance.toFixed( 3 )} m`;
 				frameId = requestAnimationFrame( renderFrame );
 			
 			};

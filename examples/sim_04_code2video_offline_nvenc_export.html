@@ -15,11 +15,20 @@
 			button { border: 1px solid #6ed5ff55; border-radius: 999px; padding: 10px 15px; color: #d3e7f1; background: #0c131be8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
 			button:hover { color: #07131c; background: #86dcff; }
 			button:disabled { opacity: .45; cursor: wait; }
+			#exportPanel { position: fixed; top: 70px; left: 50%; width: min(460px, calc(100vw - 28px)); padding: 14px 16px; border: 1px solid #6ed5ff66; border-radius: 13px; color: #d8edf7; background: #0a121bf2; font: 11px/1.55 "JetBrains Mono", monospace; transform: translateX(-50%); box-shadow: 0 18px 60px #000c; }
+			#exportPanel[hidden] { display: none; }
+			#exportPanel strong { display: block; margin-bottom: 5px; color: #fff; }
+			#downloadAgain { margin-top: 9px; padding: 6px 10px; border: 1px solid #6ed5ff66; border-radius: 999px; color: #d6ecf7; background: #111d28; font: inherit; cursor: pointer; }
 		</style>
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>Code2Video Export</strong>Preparing deterministic NVENC timeline</output>
+		<section id="exportPanel" hidden aria-live="polite">
+			<strong id="exportTitle">Preparing export</strong>
+			<span id="exportDetail">Waiting for the first frame</span><br>
+			<button id="downloadAgain" type="button" hidden>Download Again</button>
+		</section>
 		<div class="controls"><button id="h264">Export H.264 + WAV · 36 frames</button><button id="hevc">Export 10-bit HEVC · 24 frames</button></div>
 		<script type="importmap">
 			{
@@ -48,7 +57,8 @@
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
 				metrics: { nvencSupported: false, livePreviewFrames: 0, lastExportCodec: '', recordedFrames: 0,
-					audioTrackCount: 0, cameraRestored: false, exportOutputPath: '', exportGpuErrorSeq: 0 },
+					audioTrackCount: 0, cameraRestored: false, exportOutputPath: '', exportGpuErrorSeq: 0,
+					exportProgress: 0, exportFileName: '', autoDownloadTriggered: false, completedExports: 0 },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x05070b } );
@@ -102,7 +112,32 @@
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
-			let exporting = false, frameId = 0;
+			let exporting = false, frameId = 0, lastCompletedExport = null;
+			const exportPanel = document.getElementById( 'exportPanel' );
+			const exportTitle = document.getElementById( 'exportTitle' );
+			const exportDetail = document.getElementById( 'exportDetail' );
+			const downloadAgain = document.getElementById( 'downloadAgain' );
+			const triggerDownload = ( result ) => {
+
+				// Casimir Browser resolves the managed export name back to its authorized
+				// %TEMP%/Downloads export file and starts a real download through CEF.
+				if ( typeof globalThis.casimir?.downloadExport === 'function' ) {
+
+					return globalThis.casimir.downloadExport( result.fileName ) !== false;
+
+				}
+				if ( ! result?.outputPath ) return false;
+				const link = document.createElement( 'a' );
+				link.href = result.outputPath; link.download = result.fileName;
+				document.body.appendChild( link ); link.click(); link.remove();
+				return true;
+
+			};
+			downloadAgain.addEventListener( 'click', () => {
+
+				if ( lastCompletedExport ) triggerDownload( lastCompletedExport );
+
+			} );
 			const sameMatrix = ( left, right ) => Array.from( left.elements ).every( ( value, index ) => Math.abs( value - right.elements[ index ] ) < 1e-6 );
 			
 			// Step 3: The same export hook serves buttons and automation with a managed MP4 filename.
@@ -112,23 +147,54 @@
 				exporting = true;
 				const h264 = codec === 'h264', frames = h264 ? 36 : 24;
 				const fileName = h264 ? 'sim_04_h264_av.mp4' : 'sim_04_hevc10.mp4';
+				exportPanel.hidden = false;
+				downloadAgain.hidden = true;
+				exportTitle.textContent = h264 ? 'Rendering H.264 + WAV' : 'Rendering 10-bit HEVC';
+				exportDetail.textContent = `Frame 0 / ${frames}`;
+				example.metrics.exportProgress = 0;
+				example.metrics.autoDownloadTriggered = false;
+				document.getElementById( 'h264' ).disabled = true;
+				document.getElementById( 'hevc' ).disabled = true;
 				const liveWidth = renderer.width, liveHeight = renderer.height, liveProjection = camera.projectionMatrix.clone();
 				const exporter = new OfflineExporter( renderer, scene, camera, {
 					width: 640, height: 360, fps: 30, codec: h264 ? 'h264' : 'hevc-10bit',
 					bitrateMbps: 12, warmupFrames: 2, fileName,
-					audioTracks: [ { uri: './assets/studio_speech_cadence.wav', startSec: 0, volume: 1 } ],
+					audioTracks: [ { uri: './assets/director_speech_voice.wav', startSec: 0, volume: 1 } ],
 					onStep: ( frame ) => evaluateSceneAtTime( frame.timeSec ),
 				} );
 				try {
 			
-					const result = await exporter.renderRange( { frames } );
+					const result = await exporter.renderRange( {
+						frames,
+						onProgress: ( progress ) => {
+
+							example.metrics.exportProgress = progress.completedFrames / progress.totalFrames;
+							exportDetail.textContent = `Frame ${progress.completedFrames} / ${progress.totalFrames}`;
+
+						},
+					} );
 					example.metrics.lastExportCodec = codec;
 					example.metrics.recordedFrames = result.recordedFrames;
 					example.metrics.audioTrackCount = result.audioTrackCount;
 					example.metrics.exportFileName = result.fileName;
 					example.metrics.exportOutputPath = result.outputPath;
 					example.metrics.exportGpuErrorSeq = Number( result.gpuError?.seq ?? renderer.device.getLastError().seq );
+					example.metrics.exportProgress = 1;
+					// OfflineExporter requests the managed download during finalization when
+					// the Casimir bridge is present. Only use the page fallback on other hosts.
+					example.metrics.autoDownloadTriggered = result.browserDownloadRequested === true ||
+						triggerDownload( result );
+					lastCompletedExport = result;
+					example.metrics.completedExports ++;
+					exportTitle.textContent = `${result.fileName} is ready`;
+					exportDetail.textContent = `${result.recordedFrames} frames · ${result.audioTrackCount} audio track · ${example.metrics.autoDownloadTriggered ? 'download sent to Casimir Browser' : 'use Download Again'}`;
+					downloadAgain.hidden = false;
 					return result;
+				} catch ( error ) {
+
+					exportTitle.textContent = 'Export did not finish';
+					exportDetail.textContent = String( error?.message || error );
+					throw error;
 			
 				} finally {
 			
@@ -136,6 +202,8 @@
 					await exporter.dispose();
 					example.metrics.cameraRestored = renderer.width === liveWidth && renderer.height === liveHeight && sameMatrix( camera.projectionMatrix, liveProjection );
 					exporting = false;
+					document.getElementById( 'h264' ).disabled = false;
+					document.getElementById( 'hevc' ).disabled = false;
 			
 				}
 			

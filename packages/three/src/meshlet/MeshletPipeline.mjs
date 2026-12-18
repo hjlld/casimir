@@ -3,6 +3,7 @@ import {
 } from '@casimir-gpu/gpu';
 import { macroPrelude, waitNextFrame, waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
 import { MESHLET_SHADER_SOURCES } from './MeshletShaders.mjs';
+import { builtinCullMode } from '../renderer/BuiltinPipelines.mjs';
 
 function constantsFromReflection( reflection, values ) {
 
@@ -84,13 +85,15 @@ export class MeshletPipeline {
 		this.shaders = { amplification, mesh, pixel };
 		this.reflection = device.getShaderReflection( amplification );
 		const errorBefore = Number( device.getLastError?.()?.seq ?? 0 );
+		const isTransparent = this.material?.transparent === true;
 		this.pipeline = device.createMeshPipeline( {
 			asShader: amplification, meshShader: mesh, pixelShader: pixel,
 			colorFormats: [ GpuTextureFormat.RGBA16_FLOAT ],
 			depthFormat: GpuTextureFormat.D32_FLOAT,
-			depthWrite: true, depthCompare: DepthFunc.LESS_EQUAL, depthTest: true,
-			blendMode: this.material?.transparent ? BlendMode.ALPHA : BlendMode.OPAQUE,
-			cullMode: CullMode.NONE,
+			depthWrite: this.material?.depthWrite ?? ! isTransparent,
+			depthCompare: DepthFunc.LESS_EQUAL, depthTest: true,
+			blendMode: isTransparent ? BlendMode.ALPHA : BlendMode.OPAQUE,
+			cullMode: builtinCullMode( null, this.material ),
 		} );
 		await waitNextFrame( device );
 		const lastError = device.getLastError?.();

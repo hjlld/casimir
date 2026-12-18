@@ -499,7 +499,14 @@ export class OfflineExporter {
 
 			}
 
-			return { ...stats, fileName: this.fileName, gpuError };
+			const browserDownloadRequested =
+				typeof window !== 'undefined' &&
+				typeof globalThis.casimir?.downloadExport === 'function' &&
+				globalThis.casimir.downloadExport( this.fileName ) === true;
+			return {
+				...stats, fileName: this.fileName, gpuError,
+				browserDownloadRequested,
+			};
 
 		} catch ( error ) {
 

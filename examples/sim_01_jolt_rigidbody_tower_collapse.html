@@ -38,8 +38,8 @@
 			
 			import { getPhysicsCapabilities, requestPhysics } from '@casimir-gpu/jolt-physics';
 			import {
-				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial, NativeRenderer,
-				PerspectiveCamera, PointLight, Scene, SphereGeometry,
+				AmbientLight, BoxGeometry, Color, DirectionalLight, InstancedMesh, Mesh,
+				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
 			} from 'three';
 			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
@@ -49,7 +49,9 @@
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
 				metrics: { nativePhysics: false, joltVersion: '', maxThreads: 0, totalBodies: 0, activeBodies: 0,
-					stepMs: 0, contactEvents: 0, peakImpulse: 0, blocksDisplaced: 0 },
+					stepMs: 0, contactEvents: 0, peakImpulse: 0, blocksDisplaced: 0,
+					fps: 0, cpuFrameMs: 0, gpuFrameMs: 0, sceneDrawCalls: 3,
+					instancedBricks: 240, brickDrawCalls: 1 },
 			};
 			window.__casimirExample = example;
 			
@@ -69,14 +71,21 @@
 			controls.target.set( 0, 2.1, 0 );
 			
 			// Step 2: A static arena carries a cylindrical tower of 240 dynamic masonry blocks.
-			const stone = new MeshStandardMaterial( { color: 0xad9b83, metalness: 0.06, roughness: 0.78 } );
+			const stone = new MeshStandardMaterial( { color: 0xffffff, metalness: 0.06, roughness: 0.78 } );
 			const blockGeometry = new BoxGeometry( 0.46, 0.28, 0.38 );
+			// All 240 masonry bodies share one buffer and one draw. The per-instance colour
+			// buffer supplies warm terracotta/stone variation without separate materials.
+			const bricks = new InstancedMesh( blockGeometry, stone, 240 );
+			bricks.count = 0;
+			bricks.frustumCulled = false;
+			scene.add( bricks );
 			const plinth = new Mesh( new BoxGeometry( 9, 0.32, 8 ), new MeshStandardMaterial( { color: 0x303943, metalness: 0.34, roughness: 0.46 } ) );
 			plinth.position.y = - 0.18;
 			scene.add( plinth );
 			physics.addBody( plinth, { motionType: 'static', friction: 0.82 } );
 			const blocks = [];
 			let initialPositions = [];
+			const scratchColor = new Color();
 			const steelBall = () => new Mesh( new SphereGeometry( 0.52, 48, 32 ), new MeshStandardMaterial( {
 				color: 0xd5dce2, metalness: 0.96, roughness: 0.1,
 			} ) );
@@ -85,16 +94,25 @@
 				for ( let layer = 0; layer < 20; layer ++ ) for ( let item = 0; item < 12; item ++ ) {
 			
 					const angle = item / 12 * Math.PI * 2 + layer * 0.08;
+					// The proxy is synced by PhysicsWorld but never added to the scene.
 					const block = new Mesh( blockGeometry, stone );
 					block.position.set( Math.cos( angle ) * 1.02, 0.16 + layer * 0.285, Math.sin( angle ) * 1.02 );
 					block.rotation.y = - angle;
-					scene.add( block );
 					const entry = physics.addBody( block, { motionType: 'dynamic', mass: 1.2, friction: 0.65, restitution: 0.08 } );
 					blocks.push( entry );
+					const index = blocks.length - 1;
+					block.updateMatrixWorld( true );
+					bricks.setMatrixAt( index, block.matrixWorld );
+					const warmth = 0.5 + 0.5 * Math.sin( layer * 1.73 + item * 2.41 );
+					scratchColor.setRGB( 0.54 + warmth * 0.2, 0.33 + warmth * 0.14, 0.22 + warmth * 0.1 );
+					bricks.setColorAt( index, scratchColor );
 			
 				}
 			
 				initialPositions = blocks.map( ( entry ) => entry.object.position.clone() );
+				bricks.count = blocks.length;
+				bricks.instanceMatrix.needsUpdate = true;
+				if ( bricks.instanceColor ) bricks.instanceColor.needsUpdate = true;
 			
 			};
 			
@@ -160,34 +178,57 @@
 			await renderer.ready( scene );
 			fire();
 			let frameId = 0;
+			let perfStart = performance.now(), perfFrames = 0, lastGpuMs = 0;
 			const renderFrame = () => {
 			
 				// Step 4: One fixed native step synchronizes every active rigid-body transform before drawing.
+				const cpuStart = performance.now();
 				const step = physics.step( 1 / 60, 1 );
 				dropped += Number( step.droppedContacts ?? 0 );
 				let displaced = 0;
 				for ( let index = 0; index < blocks.length; index ++ ) {
 			
 					if ( blocks[ index ].object.position.distanceTo( initialPositions[ index ] ) > 0.12 ) displaced ++;
+					bricks.setMatrixAt( index, blocks[ index ].object.matrixWorld );
 			
 				}
+				bricks.instanceMatrix.needsUpdate = true;
 			
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
+				const cpuFrameMs = performance.now() - cpuStart;
 				example.frames ++;
+				perfFrames ++;
+				const now = performance.now(), perfElapsed = now - perfStart;
+				if ( perfElapsed >= 500 ) {
+
+					example.metrics.fps = perfFrames * 1000 / perfElapsed;
+					perfFrames = 0;
+					perfStart = now;
+
+				}
+				if ( example.frames % 12 === 0 ) {
+
+					const gpuPasses = renderer.inspectRenderGraph().passes;
+					const gpuTotal = gpuPasses.reduce( ( sum, pass ) => sum + ( Number.isFinite( pass.gpuTimeMs ) ? pass.gpuTimeMs : 0 ), 0 );
+					if ( gpuTotal > 0 ) lastGpuMs = gpuTotal;
+
+				}
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-				example.metrics.sceneChildren = scene.children.length;
+				example.metrics.sceneDrawCalls = blocks.length > 0 ? 3 : 2;
 				example.metrics.totalBodies = physics.bodies.length;
 				example.metrics.activeBodies = Number( step.syncedBodies ?? step.activeBodies ?? physics.bodies.length );
 				example.metrics.stepMs = Number( step.stepMs ?? step.durationMs ?? step.elapsedMs ?? 0 );
+				example.metrics.cpuFrameMs = cpuFrameMs;
+				example.metrics.gpuFrameMs = lastGpuMs;
 				example.metrics.contactEvents = delivered;
 				example.metrics.peakImpulse = peakImpulse;
 				example.metrics.blocksDisplaced = displaced;
 			
 				// Step 5: Public telemetry reports native capability, drain health, step cost, and collapse evidence.
 				example.ready = example.frames >= 8 && delivered > 0 && displaced > 10;
-				status.innerHTML = `<strong>Native Jolt Demolition</strong>${example.metrics.joltVersion} · ${example.metrics.maxThreads} threads · ${example.metrics.activeBodies} bodies · ${displaced} displaced · ${delivered} contacts`;
+				status.innerHTML = `<strong>Native Jolt Demolition</strong>${example.metrics.fps.toFixed( 1 )} FPS · CPU ${cpuFrameMs.toFixed( 2 )} ms · GPU ${lastGpuMs.toFixed( 2 )} ms · ${blocks.length} bricks / ${example.metrics.sceneDrawCalls} draws · ${displaced} displaced`;
 				frameId = requestAnimationFrame( renderFrame );
 			
 			};

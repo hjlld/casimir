@@ -31,8 +31,9 @@
 			const example = {
 				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0, lastError: '',
 				metrics: {
-					videoTextureHandle: 0, assetLoaded: false, videoSteps: 0,
+					videoTextureHandle: 0, videoDecodeReady: false, assetLoaded: false, videoSteps: 0,
 					assetBytes: 0, directStorageBackend: 'unavailable',
+					rendererWidth: 0, rendererHeight: 0, createErrorSeq: 0, createErrorMessage: '',
 				},
 			};
 			Object.assign( window, { __casimirExample: example } );
@@ -45,11 +46,13 @@
 			} else {
 
 				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-				const renderWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-				const renderHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				let renderWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
+				let renderHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
 				canvas.width = renderWidth;
 				canvas.height = renderHeight;
 				device.setTargetCanvasSize( renderWidth, renderHeight );
+				example.metrics.rendererWidth = renderWidth;
+				example.metrics.rendererHeight = renderHeight;
 				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
 				const resources = [];
 				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
@@ -79,15 +82,20 @@
 				const video = keep( device.createVideoTexture( uri, {
 					width: 640, height: 360, frameIndex: 0, loop: true, autoplay: true, muted: true,
 				} ) );
-				// The decoder lease needs a few native frame pumps before stepping is valid.
+				// Let the asynchronous mount lease resolve. Do not present a standalone
+				// clear here: session ownership changes reset GPU resources, and the first
+				// real draw below drains the queued decoder creation in the same session.
 				for ( let warmup = 0; warmup < 3; warmup ++ ) {
 
-					device.pumpFrame();
 					await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
 
 				}
 
 				example.metrics.videoTextureHandle = video.handle;
+				const createError = device.getLastError();
+				example.metrics.createErrorSeq = Number( createError.seq || 0 );
+				example.metrics.createErrorMessage = String( createError.message || '' );
+				example.metrics.videoDecodeReady = video.handle > 0 && example.metrics.createErrorSeq === 0;
 				const vertices = keep( device.createBuffer( {
 					sizeBytes: 48, usage: BufferUsage.VERTEX,
 					data: new Float32Array( [ - 1, - 1, 0, 1, 3, - 1, 2, 1, - 1, 3, 0, - 1 ] ),
@@ -99,6 +107,10 @@
 				const videoSlotBuffer = keep( device.createBuffer( {
 					sizeBytes: 256, usage: BufferUsage.STORAGE, data: new Uint32Array( [ videoSlot ] ),
 				} ) );
+				const byteSlot = device.getDescriptorIndex( asset, 'srv' );
+				const mediaData = new Uint32Array( [ videoSlot, byteSlot, 0 ] );
+				const mediaFloats = new Float32Array( mediaData.buffer );
+				device.writeBuffer( videoSlotBuffer, 0, mediaData );
 				const vertexShader = keep( device.createShaderModule( {
 					stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
 					source: `
@@ -109,12 +121,23 @@
 				const pixelShader = keep( device.createShaderModule( {
 					stage: 'fragment', entryPoint: 'PSMain', target: 'ps_6_6',
 					source: `
-			            cbuffer Media : register( b0 ) { uint videoSlot; };
+			            cbuffer Media : register( b0 ) { uint videoSlot; uint byteSlot; float time; };
 			            struct PixelInput { float4 position : SV_POSITION; float2 uv : TEXCOORD; };
 			            float4 PSMain( PixelInput input ) : SV_TARGET {
-			              Texture2D<float4> frame = ResourceDescriptorHeap[ NonUniformResourceIndex( videoSlot ) ];
-			              int2 pixel = min( int2( input.uv * float2( 640.0, 360.0 ) ), int2( 639, 359 ) );
-			              return float4( frame.Load( int3( pixel, 0 ) ).rgb, 1.0 );
+			              if ( input.uv.y < 0.78 ) {
+			                Texture2D<float4> frame = ResourceDescriptorHeap[ NonUniformResourceIndex( videoSlot ) ];
+			                float2 videoUv = float2( input.uv.x, input.uv.y / 0.78 );
+			                int2 pixel = min( int2( videoUv * float2( 640.0, 360.0 ) ), int2( 639, 359 ) );
+			                return float4( frame.Load( int3( pixel, 0 ) ).rgb, 1.0 );
+			              }
+			              // Inspect the streamed bytes themselves in the lower compositor band.
+			              Buffer<uint> bytes = ResourceDescriptorHeap[ NonUniformResourceIndex( byteSlot ) ];
+			              uint column = uint( frac( saturate( input.uv.x ) + time * 0.08 ) * 127.0 );
+			              uint row = uint( saturate( ( input.uv.y - 0.78 ) / 0.22 ) * 23.0 );
+			              uint byteIndex = row * 128u + column;
+			              uint packed = bytes.Load( byteIndex >> 2u );
+			              float value = float( ( packed >> ( ( byteIndex & 3u ) * 8u ) ) & 255u ) / 255.0;
+			              return float4( lerp( float3( 0.025, 0.12, 0.22 ), float3( 0.2, 0.92, 1.0 ), value ), 1.0 );
 			            }`,
 				} ) );
 				await device.waitForShader( vertexShader );
@@ -127,17 +150,44 @@
 					],
 					rootSignature: { bindless: true },
 				} ) );
-				const presentTarget = keep( device.createTexture( {
+				let presentTarget = keep( device.createTexture( {
 					width: renderWidth, height: renderHeight, format: 'rgba8unorm', bindless: true,
 					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
 					label: 'Hardware video presentation surface',
 				} ) );
+				const resize = () => {
+
+					const nextWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || 960 ) * ratio ) );
+					const nextHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || 600 ) * ratio ) );
+					if ( nextWidth === renderWidth && nextHeight === renderHeight ) return;
+					renderWidth = nextWidth;
+					renderHeight = nextHeight;
+					canvas.width = renderWidth;
+					canvas.height = renderHeight;
+					device.setTargetCanvasSize( renderWidth, renderHeight );
+					const previous = presentTarget;
+					presentTarget = device.createTexture( {
+						width: renderWidth, height: renderHeight, format: 'rgba8unorm', bindless: true,
+						usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+						label: 'Hardware video presentation surface',
+					} );
+					const previousIndex = resources.indexOf( previous );
+					if ( previousIndex >= 0 ) resources.splice( previousIndex, 1 );
+					previous.destroy();
+					resources.push( presentTarget );
+					example.metrics.rendererWidth = renderWidth;
+					example.metrics.rendererHeight = renderHeight;
+
+				};
+				window.addEventListener( 'resize', resize );
 
 				let stopped = false;
 				const frame = () => {
 
 					if ( stopped ) return;
 					const step = example.frames;
+					mediaFloats[ 2 ] = step / 30;
+					device.writeBuffer( videoSlotBuffer, 0, mediaData );
 					const accepted = device.createCommandEncoder()
 						.stepVideoTexture( video, { frameIndex: step, loop: true, playbackTimeSec: step / 30 } )
 						.beginRenderPass( { colors: [ { texture: presentTarget, loadOp: 'clear', clear: [ 0.02, 0.03, 0.05, 1 ] } ] } )
@@ -157,6 +207,7 @@
 					}
 
 					example.backend = String( device.backend );
+					example.metrics.directStorageBackend = String( device.getAdapterInfo().directStorageBackend || 'unavailable' );
 					const lastError = device.getLastError();
 					example.errorSeq = lastError.seq;
 					example.lastError = lastError.message;

@@ -47,8 +47,8 @@ float3 TransformWorldNormal(float3 normal) {
 
 const AMPLIFICATION = `
 ${UNIFORMS}
-groupshared uint gSurvivors[32];
 groupshared uint gSurvivorCount;
+groupshared MeshPayload s_Payload;
 
 bool SphereOutsidePlane(float4 plane, float3 center, float radius) {
 		float lengthSquared = dot(plane.xyz, plane.xyz);
@@ -71,29 +71,37 @@ void ASMain(uint3 groupId : SV_GroupID, uint lane : SV_GroupThreadID) {
 		float scaleX = length(float3(model[0].x, model[0].y, model[0].z));
 		float scaleY = length(float3(model[1].x, model[1].y, model[1].z));
 		float scaleZ = length(float3(model[2].x, model[2].y, model[2].z));
+		float worldRadius = meshlet.bounds.w * max(scaleX, max(scaleY, scaleZ));
 		if ((cullingFlags & 1u) != 0u) {
-		float radius = meshlet.bounds.w * max(scaleX, max(scaleY, scaleZ));
 		float4 row0 = float4(viewProj[0][0], viewProj[0][1], viewProj[0][2], viewProj[0][3]);
 		float4 row1 = float4(viewProj[1][0], viewProj[1][1], viewProj[1][2], viewProj[1][3]);
 		float4 row2 = float4(viewProj[2][0], viewProj[2][1], viewProj[2][2], viewProj[2][3]);
 		float4 row3 = float4(viewProj[3][0], viewProj[3][1], viewProj[3][2], viewProj[3][3]);
-		keep = !SphereOutsidePlane(row3 + row0, worldCenter.xyz, radius);
-		keep = keep && !SphereOutsidePlane(row3 - row0, worldCenter.xyz, radius);
-		keep = keep && !SphereOutsidePlane(row3 + row1, worldCenter.xyz, radius);
-		keep = keep && !SphereOutsidePlane(row3 - row1, worldCenter.xyz, radius);
-		keep = keep && !SphereOutsidePlane(row2, worldCenter.xyz, radius);
-		keep = keep && !SphereOutsidePlane(row3 - row2, worldCenter.xyz, radius);
+		keep = !SphereOutsidePlane(row3 + row0, worldCenter.xyz, worldRadius);
+		keep = keep && !SphereOutsidePlane(row3 - row0, worldCenter.xyz, worldRadius);
+		keep = keep && !SphereOutsidePlane(row3 + row1, worldCenter.xyz, worldRadius);
+		keep = keep && !SphereOutsidePlane(row3 - row1, worldCenter.xyz, worldRadius);
+		keep = keep && !SphereOutsidePlane(row2, worldCenter.xyz, worldRadius);
+		keep = keep && !SphereOutsidePlane(row3 - row2, worldCenter.xyz, worldRadius);
 		}
 		if (keep && (cullingFlags & 2u) != 0u) {
-		float3 toCamera = normalize(cameraPos.xyz - worldCenter.xyz);
+		// Only reject a cluster when its entire bounding sphere lies behind the
+		// backed-off cone plane. The radius guard is essential at close range where
+		// perspective rays can still hit front-facing triangles.
+		float3 away = worldCenter.xyz - cameraPos.xyz;
+		float distanceToCamera = length(away);
+		if (meshlet.cone.w > -1.0f && meshlet.cone.w < 0.999f && distanceToCamera > 0.0001f) {
 		float3 coneAxis = TransformWorldNormal(meshlet.cone.xyz);
-		keep = dot(coneAxis, toCamera) + meshlet.cone.w >= 0.0f;
+		bool behindCone = dot(coneAxis, away) >
+			meshlet.cone.w * distanceToCamera + worldRadius;
+		keep = !behindCone;
+		}
 		}
 		}
 		if (keep) {
-		uint slot;
+		uint slot = 0u;
 		InterlockedAdd(gSurvivorCount, 1u, slot);
-		gSurvivors[slot] = meshletIndex;
+		s_Payload.meshletIndices[slot] = meshletIndex;
 		if (statisticsIndex != 0u) {
 		RWStructuredBuffer<uint> statistics =
 			ResourceDescriptorHeap[NonUniformResourceIndex(statisticsIndex)];
@@ -101,13 +109,15 @@ void ASMain(uint3 groupId : SV_GroupID, uint lane : SV_GroupThreadID) {
 		}
 		}
 		GroupMemoryBarrierWithGroupSync();
-		MeshPayload payload;
-		payload.count = gSurvivorCount;
+		if (lane == 0u) {
+		s_Payload.count = gSurvivorCount;
 		[unroll]
 		for (uint i = 0u; i < 32u; ++i) {
-		payload.meshletIndices[i] = i < gSurvivorCount ? gSurvivors[i] : 0u;
+		if (i >= gSurvivorCount) s_Payload.meshletIndices[i] = 0u;
 		}
-		DispatchMesh(payload.count, 1, 1, payload);
+		}
+		GroupMemoryBarrierWithGroupSync();
+		DispatchMesh(gSurvivorCount, 1, 1, s_Payload);
 }`;
 
 const MESH = `

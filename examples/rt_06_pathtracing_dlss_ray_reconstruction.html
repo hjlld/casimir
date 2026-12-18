@@ -77,7 +77,8 @@
 			const plaster = new MeshStandardMaterial( { color: 0xe3ddd0, roughness: 0.92, metalness: 0 } );
 			add( new BoxGeometry( 9, 0.3, 7 ), plaster, [ 0, - 0.15, 0 ] );
 			add( new BoxGeometry( 9, 5.2, 0.3 ), plaster, [ 0, 2.4, - 3.5 ] );
-			add( new BoxGeometry( 9, 5.2, 0.3 ), plaster, [ 0, 2.4, 3.5 ] );
+			// The audience side stays open. With a camera at z = 8.2, the first paths now
+			// reach the chrome and ceramic forms instead of a wall at z = 3.5.
 			add( new BoxGeometry( 0.3, 5.2, 7 ), new MeshStandardMaterial( { color: 0xc21f2d, roughness: 0.9 } ), [ - 4.5, 2.4, 0 ] );
 			add( new BoxGeometry( 0.3, 5.2, 7 ), new MeshStandardMaterial( { color: 0x0a75b8, roughness: 0.9 } ), [ 4.5, 2.4, 0 ] );
 			add( new BoxGeometry( 9, 0.3, 7 ), plaster, [ 0, 4.95, 0 ] );
@@ -144,7 +145,6 @@
 				controls.update( 0 );
 			
 			} );
-			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
 			

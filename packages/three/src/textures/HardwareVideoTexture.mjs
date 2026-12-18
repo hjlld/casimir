@@ -37,6 +37,7 @@ export class HardwareVideoTexture extends Texture {
 		this.handle = this.gpuResource.handle;
 		this._pendingFrame = null; this._disposed = false; this._playbackRemainder = 0;
 		this._ready = false;
+		this.error = null;
 
 	}
 	/**
@@ -49,6 +50,15 @@ export class HardwareVideoTexture extends Texture {
 
 		if ( this._disposed ) throw new Error( 'HardwareVideoTexture is disposed' );
 		if ( this._ready ) return true;
+		if ( this.error ) throw this.error;
+
+		if ( ! ( Number( this.handle ) > 0 ) || this.gpuResource?.valid === false ) {
+
+			this.error = new Error( 'HardwareVideoTexture native resource handle is invalid' );
+			throw this.error;
+
+		}
+
 		const limit = Math.max( 1, Math.trunc( Number( maxFrames ) || 60 ) );
 		const initialErrorSeq = Number( this.device.getErrorHistory?.().errorSeq || 0 );
 		let pumped = 0;
@@ -61,12 +71,36 @@ export class HardwareVideoTexture extends Texture {
 			const errorSeq = Number( this.device.getErrorHistory?.().errorSeq || 0 );
 			if ( errorSeq !== initialErrorSeq ) {
 
-				throw new Error( `HardwareVideoTexture lease failed at GPU error sequence ${errorSeq}` );
+				this.error = new Error( `HardwareVideoTexture lease failed at GPU error sequence ${errorSeq}` );
+				throw this.error;
 
 			}
 
-			if ( this.device.getAdapterInfo?.()?.apiSupport?.videoDecode === true ||
-			pumped >= 3 ) {
+			const status = this.device.getVideoTextureStatus?.( this.gpuResource ) ??
+				this.gpuResource?.status ?? null;
+			const statusReady = status === true || status === 1 ||
+				( status && typeof status === 'object' && (
+					status.ready === true || status.valid === true ||
+					Number( status.decodedFrames ) > 0 ||
+					Number( status.status ) === 1 ) );
+			const statusFailed = status && typeof status === 'object' && (
+				status.ready === false || status.valid === false || status.failed === true ||
+				Number( status.status ) === 2 );
+			if ( statusFailed || this.gpuResource?.valid === false || ! ( Number( this.handle ) > 0 ) ) {
+
+				this.error = new Error( 'HardwareVideoTexture decoder reported an invalid native frame' );
+				throw this.error;
+
+			}
+
+			// Older native hosts expose decoder capability and a stable resource
+			// handle but no per-frame status query. A clean GPU error history after
+			// the decoder warm-up is the strongest validity signal they provide.
+			const adapter = this.device.getAdapterInfo?.() || {};
+			const decodeSupported = adapter.apiSupport?.videoDecode === true ||
+				adapter.features?.videoDecode === true;
+			const nativeWarm = status == null && pumped >= 3 && decodeSupported;
+			if ( ( statusReady && pumped > 0 ) || nativeWarm ) {
 
 				this._ready = true;
 				return true;
@@ -75,7 +109,13 @@ export class HardwareVideoTexture extends Texture {
 
 		}
 
-		throw new Error( `HardwareVideoTexture did not become ready within ${limit} frames` );
+		const adapter = this.device.getAdapterInfo?.() || {};
+		const decodeSupported = adapter.apiSupport?.videoDecode === true ||
+			adapter.features?.videoDecode === true;
+		this.error = new Error( decodeSupported
+			? `HardwareVideoTexture did not become ready within ${limit} frames`
+			: 'HardwareVideoTexture requires native hardware video decoding; videoDecode is unavailable' );
+		throw this.error;
 
 	}
 	/**

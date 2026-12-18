@@ -46,7 +46,9 @@
 			const toggle = document.getElementById( 'culling' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { meshletCount: 0, triangleCount: 0, survivingClusters: 0, coneCulling: true },
+				metrics: { meshletCount: 0, triangleCount: 0, survivingClusters: 0, survivingMeshlets: 0,
+					coneCulling: true, alphaShellEnabled: true, alphaShellDraws: 1,
+					skippedRenderFrames: 0, pumpFrameCalls: 0 },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x080b10 } );
@@ -89,6 +91,17 @@
 				frustumCulled: true, coneCulling: true, statistics: true,
 			} );
 			scene.add( sculpture );
+			// A concentric translucent shell exercises alpha blending over the opaque core.
+			const shell = new MeshletMesh(
+				MeshletAsset.fromGeometry( geometry, { maxVertices: 64, maxTriangles: 124 } ),
+				new MeshStandardMaterial( {
+					color: 0x63c9ff, metalness: 0.15, roughness: 0.18,
+					transparent: true, opacity: 0.38, depthWrite: false,
+				} ),
+				{ frustumCulled: true, coneCulling: true, statistics: false },
+			);
+			shell.scale.setScalar( 1.07 );
+			scene.add( shell );
 			scene.add( new AmbientLight( 0x8296b5, 0.48 ) );
 			const key = new DirectionalLight( 0xffe2bd, 4.1 );
 			key.position.set( - 3, 4, 4 );
@@ -117,63 +130,53 @@
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
 			sculpture.resetStatistics();
-			let statisticsInFlight = false, frameId = 0;
-			const nextFrame = () => new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+			let frameId = 0;
 			const publishState = () => {
 			
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-				example.ready = example.frames >= 8 && example.metrics.survivingClusters > 0;
+				example.ready = example.frames >= 8 && example.metrics.survivingMeshlets > 0;
 				status.innerHTML = `<strong>Meshlet Geometry</strong>${example.metrics.survivingClusters} / ${asset.meshletCount} clusters · ${asset.triangleCount.toLocaleString()} triangles · cone culling ${sculpture.coneCulling ? 'on' : 'off'}`;
 			
 			};
 			
-			const measureStatistics = async () => {
+			const sampleStatistics = async () => {
 			
-				if ( statisticsInFlight ) return;
-				statisticsInFlight = true;
-				try {
+				// Keep exactly one asynchronous readback chain alive without a guard that
+				// can pause rendering. The chain starts after the first submitted frame,
+				// resets only after consuming a result, and yields one rAF between reads.
+				for ( ; example.ready || example.frames >= 1; ) {
 			
-					sculpture.resetStatistics();
-					renderer.device.pumpFrame();
-					await nextFrame();
-					renderer.device.pumpFrame();
-					await nextFrame();
-					renderer.render( scene, camera, 1 / 60 );
-					example.frames ++;
-					await nextFrame();
-					await nextFrame();
-					const statistics = await sculpture.readStatisticsAsync();
-					example.metrics.survivingClusters = statistics.surviving;
+					try {
 			
-				} finally {
+						// Let the just-submitted presentation command reach the executor before
+						// queueing the independent readback, then consume exactly one frame's
+						// accumulated survivor count.
+						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+						const statistics = await sculpture.readStatisticsAsync();
+						example.metrics.survivingClusters = statistics.surviving;
+						example.metrics.survivingMeshlets = statistics.surviving;
+						sculpture.resetStatistics();
+						publishState();
 			
-					statisticsInFlight = false;
+					} catch ( error ) {
+			
+						example.lastError = String( error?.message || error );
+						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+			
+					}
 			
 				}
-			
-				publishState();
 			
 			};
 			
-			await measureStatistics();
-			
 			const renderFrame = () => {
-			
-				if ( statisticsInFlight ) {
-			
-					frameId = requestAnimationFrame( renderFrame );
-					return;
-			
-				}
 			
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;
 				publishState();
-			
-				// Step 4: A sampled frame is isolated while its counter is cleared and read.
-				if ( example.frames % 24 === 0 ) measureStatistics();
+				if ( example.frames === 1 ) void sampleStatistics();
 			
 				// Step 5: Live survivor counts remain proportional to the current camera view.
 				frameId = requestAnimationFrame( renderFrame );
@@ -186,6 +189,7 @@
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				sculpture.dispose();
+				shell.dispose();
 				renderer.dispose();
 			
 			}, { once: true } );

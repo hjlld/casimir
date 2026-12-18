@@ -42,7 +42,7 @@
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, HardwareVideoTexture,
 				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer, PerspectiveCamera,
-				PlaneGeometry, PointLight, Scene,
+				PlaneGeometry, PointLight, Scene, SpotLight,
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			
@@ -93,6 +93,28 @@
 				} ) );
 				floor.position.set( - 0.8, - 0.35, 0.9 );
 				scene.add( floor );
+				// Tiered seating sits between the projector and the audience camera. A screen-
+				// coloured spot and two aisle strips make the decoded picture visibly light the room.
+				const seatMaterial = new MeshStandardMaterial( { color: 0x632b37, metalness: 0.08, roughness: 0.68 } );
+				for ( let row = 0; row < 4; row ++ ) {
+
+					for ( const column of [ - 2.35, - 1.55, 1.55, 2.35 ] ) {
+
+						const seat = new Mesh( new BoxGeometry( 0.62, 0.2 + row * 0.07, 0.52 ), seatMaterial );
+						seat.position.set( column, - 0.19 + row * 0.07, 0.8 + row * 0.92 );
+						scene.add( seat );
+
+					}
+
+				}
+				const aisleMaterial = new MeshBasicMaterial( { color: 0x63c7ff } );
+				for ( const side of [ - 1, 1 ] ) {
+
+					const aisle = new Mesh( new BoxGeometry( 0.08, 0.025, 4.6 ), aisleMaterial );
+					aisle.position.set( side * 0.92, - 0.245, 1.45 );
+					scene.add( aisle );
+
+				}
 				for ( const side of [ - 1, 1 ] ) {
 			
 					const sconce = new Mesh( new CylinderGeometry( 0.13, 0.2, 1.25, 32 ), new MeshBasicMaterial( {
@@ -107,10 +129,14 @@
 			
 				}
 			
-				scene.add( new AmbientLight( 0xae9cbf, 0.18 ) );
-				const projector = new DirectionalLight( 0xffe4ce, 2.4 );
+				scene.add( new AmbientLight( 0xae9cbf, 0.32 ) );
+				const projector = new DirectionalLight( 0xffe4ce, 2.8 );
 				projector.position.set( 0.5, 4, 3 );
 				scene.add( projector );
+				const screenWash = new SpotLight( 0x8ad8ff, 85, 11, Math.PI * 0.32, 0.72, 1.4 );
+				screenWash.position.set( 0, 1.76, - 0.02 );
+				screenWash.target.position.set( 0, 0, 2.4 );
+				scene.add( screenWash, screenWash.target );
 				const camera = new PerspectiveCamera( 44, 1, 0.05, 50 );
 				camera.position.set( 0.45, 1.65, 5.7 );
 				const controls = new OrbitControls( camera, canvas );

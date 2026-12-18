@@ -1,6 +1,6 @@
 import {
 	AnimationClip, Bone, BufferGeometry, Group, Matrix4, Mesh, MeshBasicMaterial,
-	MeshStandardMaterial, Quaternion, QuaternionKeyframeTrack, Scene, Skeleton,
+	MeshStandardMaterial, NumberKeyframeTrack, Quaternion, QuaternionKeyframeTrack, Scene, Skeleton,
 	SkinnedMesh, Texture, Vector3, Vector3KeyframeTrack, DoubleSide,
 } from '@casimir-gpu/three';
 import { KTX2Loader } from './KTX2Loader.mjs';
@@ -65,6 +65,31 @@ export class GltfParser {
 			if ( joints.has( index ) ) nodes[ index ] = this._nodeBase( new Bone(), node, index );
 			else if ( node.mesh !== undefined ) nodes[ index ] = this._nodeBase( this._mesh( node.mesh, node.skin, materials ), node, index );
 			else nodes[ index ] = this._nodeBase( new Group(), node, index );
+
+		}
+
+		for ( let index = 0; index < ( json.nodes?.length || 0 ); index ++ ) {
+
+			const weights = json.nodes[ index ].weights;
+			if ( ! Array.isArray( weights ) ) continue;
+			const object = nodes[ index ];
+			const apply = ( mesh ) => {
+
+				if ( ! mesh.isMesh || ! mesh.morphTargetInfluences ) return;
+				for ( let target = 0; target < mesh.morphTargetInfluences.length; target ++ ) {
+
+					mesh.morphTargetInfluences[ target ] = Number( weights[ target ] ) || 0;
+
+				}
+
+			};
+
+			if ( object?.isMesh ) apply( object );
+			object?.traverse?.( ( child ) => {
+
+				if ( child !== object ) apply( child );
+
+			} );
 
 		}
 
@@ -161,6 +186,23 @@ export class GltfParser {
 		}
 
 		if ( primitive.indices !== undefined ) geometry.setIndex( readIndices( this.json, this.buffers, primitive.indices ) );
+		if ( Array.isArray( primitive.targets ) && primitive.targets.length ) {
+
+			geometry.morphAttributes.position = [];
+			geometry.morphAttributes.normal = [];
+			for ( const target of primitive.targets ) {
+
+				geometry.morphAttributes.position.push( target.POSITION !== undefined
+					? readAttribute( this.json, this.buffers, target.POSITION ) : null );
+				geometry.morphAttributes.normal.push( target.NORMAL !== undefined
+					? readAttribute( this.json, this.buffers, target.NORMAL ) : null );
+
+			}
+
+			geometry.morphTargetsRelative = true;
+
+		}
+
 		if ( geometry.attributes.position && ! geometry.attributes.normal ) geometry.computeVertexNormals();
 		geometry.computeBoundingBox();
 		geometry.computeBoundingSphere();
@@ -182,6 +224,18 @@ export class GltfParser {
 				? new SkinnedMesh( geometry, material ) : new Mesh( geometry, material );
 			mesh.name = definition.name || `mesh_${meshIndex}_${index}`;
 			mesh.userData = { ...( primitive.extras || {} ), gltfMesh: meshIndex };
+			const targetNames = definition.extras?.targetNames || [];
+			const targetCount = Math.max( primitive.targets?.length || 0, targetNames.length,
+				definition.weights?.length || 0 );
+			if ( targetCount ) {
+
+				mesh.morphTargetInfluences = Array.from( { length: targetCount },
+					( _, target ) => Number( definition.weights?.[ target ] ) || 0 );
+				mesh.morphTargetDictionary = Object.fromEntries( Array.from( { length: targetCount },
+					( _, target ) => [ targetNames[ target ] || `target_${target}`, target ] ) );
+
+			}
+
 			return mesh;
 
 		} );
@@ -321,6 +375,36 @@ export class GltfParser {
 				if ( channel.target.path === 'rotation' ) tracks.push( new QuaternionKeyframeTrack( `${name}.quaternion`, times, values ) );
 				else if ( channel.target.path === 'translation' ) tracks.push( new Vector3KeyframeTrack( `${name}.position`, times, values ) );
 				else if ( channel.target.path === 'scale' ) tracks.push( new Vector3KeyframeTrack( `${name}.scale`, times, values ) );
+				else if ( channel.target.path === 'weights' ) {
+
+					const targets = [];
+					const root = nodes[ channel.target.node ];
+					if ( root?.isMesh ) targets.push( root );
+					root?.traverse?.( ( object ) => {
+
+						if ( object !== root && object.isMesh && object.morphTargetInfluences?.length ) targets.push( object );
+
+					} );
+					const targetCount = targets[ 0 ]?.morphTargetInfluences?.length || 0;
+					for ( const object of targets ) {
+
+						for ( let target = 0; target < targetCount; target ++ ) {
+
+							const targetValues = new Float32Array( times.length );
+							for ( let key = 0; key < times.length; key ++ ) {
+
+								targetValues[ key ] = Number( values[ key * targetCount + target ] ) || 0;
+
+							}
+
+							tracks.push( new NumberKeyframeTrack(
+								`${object.name}.morphTargetInfluences[${target}]`, times, targetValues ) );
+
+						}
+
+					}
+
+				}
 
 			}
 

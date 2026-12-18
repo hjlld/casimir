@@ -18,6 +18,11 @@ const CONTACT_NAMES = [];
 CONTACT_NAMES[ ContactEventType.ADDED ] = 'added';
 CONTACT_NAMES[ ContactEventType.PERSISTED ] = 'persisted';
 CONTACT_NAMES[ ContactEventType.REMOVED ] = 'removed';
+const scratchPosition = new Vector3();
+const scratchRotation = new Quaternion();
+const scratchParentPosition = new Vector3();
+const scratchParentRotation = new Quaternion();
+const scratchParentInverse = new Quaternion();
 
 function handleId( value ) {
 
@@ -94,16 +99,15 @@ function parentLocalPose( object, position, rotation ) {
 	}
 
 	object.parent.updateWorldMatrix?.( true, false );
-	const parentPosition = new Vector3();
-	const parentRotation = new Quaternion();
-	object.parent.getWorldPosition( parentPosition );
-	object.parent.getWorldQuaternion( parentRotation );
-	const local = new Quaternion().copy( parentRotation ).conjugate();
-	local.multiply( rotation );
-	const worldOffset = position.clone().sub( parentPosition );
-	worldOffset.applyQuaternion( new Quaternion().copy( parentRotation ).conjugate() );
-	object.position?.copy?.( worldOffset );
-	object.quaternion?.copy?.( local );
+	scratchParentPosition.set( 0, 0, 0 ); scratchParentRotation.set( 0, 0, 0, 1 );
+	object.parent.getWorldPosition?.( scratchParentPosition );
+	object.parent.getWorldQuaternion?.( scratchParentRotation );
+	scratchParentInverse.copy( scratchParentRotation ).conjugate();
+	scratchRotation.copy( scratchParentInverse ).multiply( rotation );
+	scratchPosition.copy( position ).sub( scratchParentPosition );
+	scratchPosition.applyQuaternion( scratchParentInverse );
+	object.position?.copy?.( scratchPosition );
+	object.quaternion?.copy?.( scratchRotation );
 
 }
 
@@ -131,6 +135,11 @@ export class PhysicsWorld {
 		this._physics = options.physics || requestPhysics();
 		this._world = options.world || this._physics.createWorld( options );
 		this._bodies = new Map();
+		// A dense, stable list avoids rebuilding an Array and typed arrays on every
+		// frame. Only dynamic bodies need transform synchronization.
+		this._activeBodies = [];
+		this._syncIds = new Uint32Array( 16 );
+		this._syncTransforms = new Float32Array( 16 * 7 );
 		this._constraints = new Map();
 		this._characters = new Map();
 		this._contactCallbacks = new Set();
@@ -233,6 +242,13 @@ export class PhysicsWorld {
 			sensor: bodyDesc.isSensor,
 		};
 		if ( handleId( body ) > 0 ) this._bodies.set( handleId( body ), entry );
+		if ( motion.type === MotionType.DYNAMIC ) {
+
+			this._activeBodies.push( entry );
+			this._resizeSyncBuffers( this._activeBodies.length );
+
+		}
+
 		return entry;
 
 	}
@@ -249,9 +265,26 @@ export class PhysicsWorld {
 		const record = this._bodies.get( id );
 		if ( ! record ) return false;
 		this._bodies.delete( id );
+		const activeIndex = this._activeBodies.indexOf( record );
+		if ( activeIndex >= 0 ) {
+
+			const last = this._activeBodies.pop();
+			if ( activeIndex < this._activeBodies.length ) this._activeBodies[ activeIndex ] = last;
+			this._resizeSyncBuffers( this._activeBodies.length );
+
+		}
+
 		record.body?.destroy?.();
 		record.shape?.destroy?.();
 		return true;
+
+	}
+
+	_resizeSyncBuffers( length ) {
+
+		if ( this._syncIds.length === length ) return;
+		this._syncIds = new Uint32Array( length );
+		this._syncTransforms = new Float32Array( length * 7 );
 
 	}
 
@@ -400,6 +433,13 @@ export class PhysicsWorld {
 
 	_dispatchContacts() {
 
+		if ( this._contactCallbacks.size === 0 ) {
+
+			this.lastContacts = [];
+			return { count: 0, droppedCount: 0, events: [] };
+
+		}
+
 		const drain = this._world.drainContactEvents();
 		const events = [];
 		for ( let i = 0; i < drain.count; i ++ ) {
@@ -475,25 +515,40 @@ export class PhysicsWorld {
 		const dt = Number( deltaSeconds );
 		if ( ! Number.isFinite( dt ) || dt < 0 ) throw new RangeError( 'deltaSeconds must be finite and nonnegative' );
 		this.lastStepStats = this._world.step( dt, Math.max( 1, Math.trunc( collisionSteps ) || 1 ) );
-		const entries = Array.from( this._bodies.values() );
-		const ids = new Uint32Array( entries.length );
-		for ( let i = 0; i < entries.length; i ++ ) ids[ i ] = handleId( entries[ i ].body );
-		const transforms = new Float32Array( entries.length * 7 );
-		const count = this._world.readActiveTransforms( ids, transforms );
+		const length = this._activeBodies.length;
+		const ids = this._syncIds;
+		const transforms = this._syncTransforms;
+		for ( let i = 0; i < length; i ++ ) ids[ i ] = handleId( this._activeBodies[ i ].body );
+		const count = length ? this._world.readActiveTransforms( ids, transforms ) : 0;
 		for ( let i = 0; i < count; i ++ ) {
 
 			const offset = i * 7;
 			const entry = this._bodies.get( handleId( ids[ i ] ) );
 			if ( ! entry || ! finitePose( transforms, offset ) ) continue;
-			const position = new Vector3(
+			scratchPosition.set(
 				transforms[ offset ], transforms[ offset + 1 ], transforms[ offset + 2 ],
 			);
-			const rotation = new Quaternion(
+			scratchRotation.set(
 				transforms[ offset + 3 ], transforms[ offset + 4 ],
 				transforms[ offset + 5 ], transforms[ offset + 6 ],
 			).normalize();
-			parentLocalPose( entry.object, position, rotation );
-			entry.object.matrixWorldNeedsUpdate = true;
+			const object = entry.object;
+			const parent = object.parent;
+			if ( ! parent || parent.isScene ) {
+
+				object.position?.copy?.( scratchPosition );
+				object.quaternion?.copy?.( scratchRotation );
+				object.matrixWorld?.compose?.( scratchPosition, scratchRotation, object.scale );
+				object.matrixWorldNeedsUpdate = false;
+
+			} else {
+
+				// Parented bodies still require one parent-chain transform, but reuse
+				// the module scratch objects instead of allocating vectors per body.
+				parentLocalPose( object, scratchPosition, scratchRotation );
+				object.matrixWorldNeedsUpdate = true;
+
+			}
 
 		}
 
@@ -521,6 +576,7 @@ export class PhysicsWorld {
 		}
 
 		this._bodies.clear();
+		this._activeBodies.length = 0;
 		for ( const record of this._characters.values() ) record.handle?.destroy?.();
 		this._characters.clear();
 		this._contactCallbacks.clear();

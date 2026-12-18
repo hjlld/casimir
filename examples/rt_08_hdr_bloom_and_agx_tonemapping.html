@@ -14,11 +14,19 @@
 			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min( 920px, 94vw ); transform: translateX(-50%); }
 			button { border: 1px solid #ffbf6c4d; border-radius: 999px; padding: 9px 13px; color: #f1dfca; background: #17110de8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(14px); }
 			button.active, button:hover { color: #211308; background: #ffd083; }
+			.tuning { position: fixed; top: 18px; right: 18px; display: grid; gap: 8px; width: 190px; padding: 12px; border: 1px solid #ffbf6c4d; border-radius: 12px; color: #f1dfca; background: #17110de8; font: 10px "JetBrains Mono", monospace; backdrop-filter: blur(14px); }
+			.tuning label { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 8px; }
+			.tuning input { width: 100%; accent-color: #ffbd65; }
 		</style>
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>HDR Light Gallery</strong>Adapting exposure</output>
+		<div class="tuning" aria-label="HDR bloom and exposure controls">
+			<label>Bloom Strength <input id="bloomStrength" type="range" min="0.1" max="2" step="0.05" value="0.85"></label>
+			<label>Threshold <input id="bloomThreshold" type="range" min="0.5" max="3" step="0.05" value="1.1"></label>
+			<label>AgX Exposure <input id="agxExposure" type="range" min="0.25" max="3" step="0.05" value="1"></label>
+		</div>
 		<div class="controls">
 			<button data-tone="agx" class="active">AgX</button>
 			<button data-tone="aces">ACES Filmic</button>
@@ -55,7 +63,8 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { toneMode: 'agx', liveExposure: 1, bloomEnabled: true, hdrPassesExecuted: 0 },
+				metrics: { toneMode: 'agx', liveExposure: 1, exposureOverride: 'auto', bloomEnabled: true,
+					bloomStrength: 0.85, bloomThreshold: 1.1, bloomHandle: 0, hdrPassesExecuted: 0 },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x020306 } );
@@ -75,9 +84,9 @@
 			scene.add( stage );
 			const metal = new MeshStandardMaterial( { color: 0x29333e, metalness: 0.88, roughness: 0.22 } );
 			const neonMaterials = [
-				new MeshStandardMaterial( { color: 0x111111, emissive: 0xff285d, emissiveIntensity: 14, roughness: 0.3 } ),
-				new MeshStandardMaterial( { color: 0x111111, emissive: 0x20b8ff, emissiveIntensity: 12, roughness: 0.3 } ),
-				new MeshStandardMaterial( { color: 0x111111, emissive: 0xffb321, emissiveIntensity: 16, roughness: 0.3 } ),
+				new MeshStandardMaterial( { color: 0x111111, emissive: 0xff285d, emissiveIntensity: 22, roughness: 0.3 } ),
+				new MeshStandardMaterial( { color: 0x111111, emissive: 0x20b8ff, emissiveIntensity: 27, roughness: 0.3 } ),
+				new MeshStandardMaterial( { color: 0x111111, emissive: 0xffb321, emissiveIntensity: 19, roughness: 0.3 } ),
 			];
 			for ( let index = 0; index < 3; index ++ ) {
 			
@@ -85,13 +94,14 @@
 				arch.position.set( - 2.3 + index * 1.95, 1.55, - 0.4 + index * 0.15 );
 				arch.rotation.set( 0.14 * index, 0.3 * index, index * 0.12 );
 				scene.add( arch );
-				const filament = new Mesh( new TorusGeometry( 0.56, 0.055, 20, 96 ), neonMaterials[ index ] );
+				const filament = new Mesh( new TorusGeometry( 0.56, 0.1, 24, 96 ), neonMaterials[ index ] );
 				filament.position.copy( arch.position );
 				filament.rotation.copy( arch.rotation );
 				scene.add( filament );
 			
 			}
 			
+			// The emissive core is the brightest HDR source and feeds every bloom mip.
 			const core = new Mesh( new SphereGeometry( 0.7, 64, 48 ), neonMaterials[ 1 ] );
 			core.position.set( 0.25, 1.45, - 0.45 );
 			scene.add( core );
@@ -112,7 +122,7 @@
 			
 			// Step 2: Exposure adapts from luminance history; bloom and tone mapping consume the HDR chain in order.
 			const autoExposure = new AutoExposurePass( { adaptationSpeed: 2.2, minExposure: 0.3, maxExposure: 4.0 } );
-			const bloom = new BloomPass( { threshold: 1.05, strength: 0.55 } );
+			const bloom = new BloomPass( { threshold: 1.1, strength: 0.85 } );
 			const toneMap = new ToneMappingPass( { mode: 'agx', exposure: autoExposure } );
 			autoExposure.attach( renderer );
 			bloom.attach( renderer );
@@ -138,6 +148,31 @@
 			};
 			
 			bloomButton.addEventListener( 'click', () => window.__setTutorialEffect( ! bloom.enabled ) );
+			const bloomStrengthInput = document.getElementById( 'bloomStrength' );
+			const bloomThresholdInput = document.getElementById( 'bloomThreshold' );
+			const exposureInput = document.getElementById( 'agxExposure' );
+			bloomStrengthInput.addEventListener( 'input', ( event ) => {
+
+				bloom.strength = Number( event.target.value );
+				example.metrics.bloomStrength = bloom.strength;
+
+			} );
+			bloomThresholdInput.addEventListener( 'input', ( event ) => {
+
+				bloom.threshold = Number( event.target.value );
+				example.metrics.bloomThreshold = bloom.threshold;
+
+			} );
+			exposureInput.addEventListener( 'input', ( event ) => {
+
+				const value = Number( event.target.value );
+				// A scalar override makes the AgX slider deterministic; returning it to one
+				// restores automatic luminance adaptation for the default studio regime.
+				if ( Math.abs( value - 1 ) < 0.001 ) toneMap.setExposure( autoExposure );
+				else toneMap.setExposure( value );
+				example.metrics.exposureOverride = Math.abs( value - 1 ) < 0.001 ? 'auto' : value;
+
+			} );
 			const energyButton = document.getElementById( 'energy' );
 			let energy = 1;
 			energyButton.addEventListener( 'click', () => {
@@ -194,10 +229,11 @@
 				// Step 4: Non-blocking exposure readback exposes the current GPU-adapted scalar.
 				if ( example.frames === 1 || example.frames % 18 === 0 ) readExposure();
 				example.metrics.hdrPassesExecuted = [ 'AutoExposurePass', 'BloomPass', 'ToneMappingPass' ].filter( ( id ) => names.has( id ) ).length;
+				example.metrics.bloomHandle = bloom.outputResource?.handle || bloom._output?.handle || 0;
 				example.ready = example.frames >= 8 && example.metrics.hdrPassesExecuted === 3;
 			
 				// Step 5: Tone mode, live exposure, and bloom state form the HUD and public metrics.
-				status.innerHTML = `<strong>HDR Light Gallery</strong>${toneMap.mode.toUpperCase()} · exposure ${example.metrics.liveExposure.toFixed( 2 )} · bloom ${bloom.enabled ? 'on' : 'off'} · ${example.metrics.hdrPassesExecuted}/3 HDR passes`;
+				status.innerHTML = `<strong>HDR Light Gallery</strong>${toneMap.mode.toUpperCase()} · exposure ${example.metrics.exposureOverride === 'auto' ? example.metrics.liveExposure.toFixed( 2 ) : `${example.metrics.exposureOverride}×`} · bloom ${bloom.enabled ? 'on' : 'off'} · strength ${bloom.strength.toFixed( 2 )}`;
 				frameId = requestAnimationFrame( renderFrame );
 			
 			};

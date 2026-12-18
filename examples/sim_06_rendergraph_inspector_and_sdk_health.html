@@ -12,7 +12,11 @@
 			output { position: fixed; top: 18px; left: 20px; color: #edf1f4; font-size: 12px; line-height: 1.65; pointer-events: none; }
 			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
 			#panel { position: fixed; top: 16px; right: 16px; width: 340px; max-height: 62vh; overflow: hidden; border: 1px solid #74d9ff33; border-radius: 15px; padding: 13px; color: #cfe6f1; background: #07111ce8; box-shadow: 0 16px 50px #0008; font: 10px/1.55 "JetBrains Mono", monospace; backdrop-filter: blur(16px); }
-			#panel h2 { margin: 0 0 8px; color: #fff; font-size: 12px; letter-spacing: .08em; }
+			.panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+			#panel h2 { margin: 0; color: #fff; font-size: 11px; letter-spacing: .07em; white-space: nowrap; }
+			#panelToggle { padding: 3px 7px; border-radius: 7px; font-size: 9px; white-space: nowrap; }
+			#panel.collapsed { width: auto; max-width: calc(100vw - 24px); padding: 7px 9px; }
+			#panel.collapsed .panel-content { display: none; }
 			.row { display: grid; grid-template-columns: 1fr auto auto; gap: 7px; padding: 3px 0; border-top: 1px solid #ffffff0c; }
 			.ok { color: #75efbd; } .muted { color: #677f91; }
 			.controls { position: fixed; left: 20px; bottom: 20px; display: flex; gap: 6px; }
@@ -23,7 +27,10 @@
 	<body>
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>Native Inspector</strong>Binding SDK RuntimeHealth</output>
-		<aside id="panel"><h2>RENDER GRAPH · SCHEMA 2.0.0</h2><div id="passes"></div><div id="summary"></div></aside>
+		<aside id="panel">
+			<div class="panel-header"><h2>RENDER GRAPH · SCHEMA 2.0.0</h2><button id="panelToggle" type="button" aria-expanded="true">− Collapse</button></div>
+			<div class="panel-content"><div id="passes"></div><div id="summary"></div></div>
+		</aside>
 		<div class="controls"><button data-pass="pulse" class="active">Compute Pulse</button><button data-pass="shadows" class="active">DXR Shadows</button><button data-pass="bloom" class="active">HDR Bloom</button></div>
 		<script type="importmap">
 			{
@@ -58,7 +65,8 @@
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
 				metrics: { sdkNative: false, healthSchemaVersion: '', healthRevision: 0, executedPassCount: 0,
-					activePasses: 0, gBufferActive: false, activeResourceCount: 0 },
+					activePasses: 0, gBufferActive: false, activeResourceCount: 0,
+					viewportWidth: window.innerWidth, inspectorCollapsed: false },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x05070b } );
@@ -119,11 +127,26 @@
 				button.classList.toggle( 'active', kind === 'pulse' ? pulsePass.enabled : kind === 'shadows' ? shadow.enabled : bloom.enabled );
 			
 			} );
+			const panel = document.getElementById( 'panel' );
+			const panelToggle = document.getElementById( 'panelToggle' );
+			const setPanelCollapsed = ( collapsed ) => {
+
+				panel.classList.toggle( 'collapsed', collapsed );
+				panelToggle.textContent = collapsed ? '+ Inspector' : '− Collapse';
+				panelToggle.setAttribute( 'aria-expanded', String( ! collapsed ) );
+				example.metrics.inspectorCollapsed = collapsed;
+
+			};
+			// In the website's 374 x 345 floating workbench, the inspector starts as one
+			// compact header line and leaves the complete 3D stage unobstructed.
+			setPanelCollapsed( window.innerWidth < 560 );
+			panelToggle.addEventListener( 'click', () => setPanelCollapsed( ! panel.classList.contains( 'collapsed' ) ) );
 			window.addEventListener( 'resize', () => {
 			
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
+				example.metrics.viewportWidth = window.innerWidth;
 			
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );

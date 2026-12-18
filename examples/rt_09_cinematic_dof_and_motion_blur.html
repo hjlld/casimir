@@ -14,16 +14,20 @@
 			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; transform: translateX(-50%); }
 			button { border: 1px solid #e4c9854d; border-radius: 999px; padding: 9px 14px; color: #e7dfce; background: #12100ce8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(14px); }
 			button.active, button:hover { color: #21180b; background: #efd18c; }
+			.focus-slider { display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid #e4c9854d; border-radius: 999px; color: #e7dfce; background: #12100ce8; font: 10px "JetBrains Mono", monospace; }
+			.focus-slider input { width: 92px; accent-color: #efd18c; }
 		</style>
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>Precision Optics</strong>Preparing depth and motion guides</output>
 		<div class="controls">
-			<button data-focus="4.4">Focus Near</button>
+			<button data-focus="4.2">Focus Near</button>
 			<button data-focus="7.0" class="active">Focus Mid</button>
-			<button data-focus="11.5">Focus Far</button>
+			<button data-focus="12.5">Focus Far</button>
+			<label class="focus-slider">Focus <input id="focus" type="range" min="2" max="15" step="0.05" value="7"></label>
 			<button id="motion" class="active">Motion Blur: On</button>
+			<button id="pan" class="active">Camera Pan: On</button>
 		</div>
 		<script type="importmap">
 			{
@@ -52,7 +56,8 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { focusDistance: 5.0, gBufferActive: false, dofExecuted: false, motionBlurExecuted: false },
+				metrics: { focusDistance: 7.0, apertureFStop: 1.8, motionSamples: 20,
+					cameraPan: true, gBufferActive: false, dofExecuted: false, motionBlurExecuted: false },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x05070a } );
@@ -104,11 +109,11 @@
 			
 			};
 			
-			const foreground = makeGear( 1.38, 2.55, 0, gold, 20 );
-			makeGear( 0.83, - 4.25, - 1.6, cyan, 14 );
-			makeGear( 0.66, - 4.55, 1.5, gold, 12 );
+			const foreground = makeGear( 1.38, 2.8, 0, gold, 20 );
+			makeGear( 0.83, - 5.5, - 1.6, cyan, 14 );
+			makeGear( 0.66, - 5.72, 1.5, gold, 12 );
 			const turbine = new Group();
-			turbine.position.set( 0, 0.55, 0.1 );
+			turbine.position.set( 0, 0.55, 0 );
 			const axle = new Mesh( new CylinderGeometry( 0.22, 0.22, 0.72, 40 ), steel );
 			axle.rotation.x = Math.PI * 0.5;
 			turbine.add( axle );
@@ -138,19 +143,27 @@
 			}
 			
 			// Step 2: Both passes request G-Buffer depth; motion blur also consumes hardware motion vectors.
-			const dof = new DepthOfFieldPass( { id: 'OpticsDepthOfField', focusDistance: 5.0, focalLength: 55, fStop: 1.4, maxBlur: 14 } );
-			const motionBlur = new MotionBlurPass( { id: 'OpticsMotionBlur', velocityScale: 1.8, maxVelocity: 0.14, sampleCount: 10 } );
+			const dof = new DepthOfFieldPass( { id: 'OpticsDepthOfField', focusDistance: 7.0, focalLength: 70, fStop: 1.8, maxBlur: 18 } );
+			const motionBlur = new MotionBlurPass( { id: 'OpticsMotionBlur', velocityScale: 1.8, maxVelocity: 0.14, sampleCount: 20 } );
 			dof.attach( renderer );
 			motionBlur.attach( renderer );
 			
 			// Step 3: Rack focus interpolates the lens plane while motion blur has an independent A/B switch.
-			let targetFocus = 7.0, userCamera = false, simulatedTime = 0;
+			let targetFocus = 7.0, userCamera = false, cameraPan = true, simulatedTime = 0;
+			const focusInput = document.getElementById( 'focus' );
 			const focusButtons = [ ...document.querySelectorAll( 'button[data-focus]' ) ];
 			for ( const button of focusButtons ) button.addEventListener( 'click', () => {
 			
 				targetFocus = Number( button.dataset.focus );
+				focusInput.value = String( targetFocus );
 				for ( const item of focusButtons ) item.classList.toggle( 'active', item === button );
 			
+			} );
+			focusInput.addEventListener( 'input', ( event ) => {
+
+				targetFocus = Number( event.target.value );
+				for ( const item of focusButtons ) item.classList.remove( 'active' );
+
 			} );
 			const motionButton = document.getElementById( 'motion' );
 			window.__setTutorialEffect = ( enabled ) => {
@@ -162,6 +175,15 @@
 			};
 			
 			motionButton.addEventListener( 'click', () => window.__setTutorialEffect( ! motionBlur.enabled ) );
+			const panButton = document.getElementById( 'pan' );
+			panButton.addEventListener( 'click', () => {
+
+				cameraPan = ! cameraPan;
+				panButton.classList.toggle( 'active', cameraPan );
+				panButton.textContent = `Camera Pan: ${cameraPan ? 'On' : 'Off'}`;
+				example.metrics.cameraPan = cameraPan;
+
+			} );
 			canvas.addEventListener( 'pointerdown', () => {
 			
 				userCamera = true;
@@ -182,11 +204,11 @@
 			const renderFrame = () => {
 			
 				simulatedTime += 1 / 60;
-				turbine.rotation.z += 0.115;
+				turbine.rotation.z += 0.148;
 				turbine.rotation.x = Math.sin( simulatedTime * 1.4 ) * 0.16;
 				foreground.rotation.z -= 0.018;
 				dof.focusDistance += ( targetFocus - dof.focusDistance ) * 0.065;
-				if ( ! userCamera ) camera.position.x = Math.sin( simulatedTime * 1.55 ) * 0.2;
+				if ( ! userCamera ) camera.position.x = cameraPan ? Math.sin( simulatedTime * 1.55 ) * 0.2 : 0;
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;
@@ -197,6 +219,8 @@
 			
 				// Step 4: Inspect the on-demand guide activation and both post-pass execution records.
 				example.metrics.focusDistance = dof.focusDistance;
+				example.metrics.apertureFStop = dof.fStop;
+				example.metrics.motionSamples = motionBlur.sampleCount;
 				example.metrics.gBufferActive = graph.gBufferActive;
 				example.metrics.dofExecuted = executed.has( 'OpticsDepthOfField' );
 				example.metrics.motionBlurExecuted = executed.has( 'OpticsMotionBlur' );

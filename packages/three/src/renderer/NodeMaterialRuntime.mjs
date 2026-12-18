@@ -21,7 +21,22 @@ const vertexFormats = {
 	float: VertexFormat.FLOAT, float2: VertexFormat.FLOAT2, float3: VertexFormat.FLOAT3, float4: VertexFormat.FLOAT4,
 	int: VertexFormat.SINT, int2: VertexFormat.SINT2, int3: VertexFormat.SINT3, int4: VertexFormat.SINT4,
 	uint: VertexFormat.UINT, uint2: VertexFormat.UINT2, uint3: VertexFormat.UINT3, uint4: VertexFormat.UINT4,
+	vec2: VertexFormat.FLOAT2, vec3: VertexFormat.FLOAT3, vec4: VertexFormat.FLOAT4,
+	ivec2: VertexFormat.INT2, ivec3: VertexFormat.INT3, ivec4: VertexFormat.INT4,
+	uvec2: VertexFormat.UINT2, uvec3: VertexFormat.UINT3, uvec4: VertexFormat.UINT4,
+	color: VertexFormat.FLOAT3, mat4: VertexFormat.FLOAT4,
 };
+
+/**
+ * Resolves a reflected NodeAttribute vector spelling to its vertex format.
+ * @param {string} type - TSL node attribute type.
+ * @returns {number} Native vertex format.
+ */
+export function nodeVertexFormat( type ) {
+
+	return vertexFormats[ type ] ?? VertexFormat.FLOAT;
+
+}
 
 AmbientLight.registerNode( AmbientLightNode );
 DirectionalLight.registerNode( DirectionalLightNode );
@@ -50,7 +65,7 @@ function streamsFor( builder, geometry ) {
 		if ( ! view ) throw new Error( `NodeMaterial geometry is missing ${attribute.name}` );
 		return {
 			semanticName: attribute.semanticName, semanticIndex: attribute.semanticIndex ?? 0,
-			format: vertexFormats[ attribute.type ] ?? VertexFormat.FLOAT, inputSlot, alignedByteOffset: 0,
+			format: nodeVertexFormat( attribute.type ), inputSlot, alignedByteOffset: 0,
 			stride: view.stride, stepRate: view.instance ? 1 : 0, attributeName: attribute.name,
 		};
 
@@ -95,6 +110,44 @@ export function packComputeRootConstants( reflection, values ) {
 
 }
 
+/**
+ * Combines the stage-specialized reflections of a NodeMaterial. DXC removes
+ * stage-unused cbuffer members, so neither stage alone is a complete packing
+ * description for a buffer shared by VS and PS.
+ * @param {Record<string, unknown>} vertexReflection - Vertex shader reflection.
+ * @param {Record<string, unknown>} fragmentReflection - Fragment shader reflection.
+ * @returns {Record<string, unknown>} Reflection whose CasimirNodeUniforms descriptor contains the union.
+ */
+export function mergeNodeMaterialReflections( vertexReflection, fragmentReflection ) {
+
+	const vertex = vertexReflection?.cbuffers?.find( ( entry ) => entry.name === 'CasimirNodeUniforms' );
+	const fragment = fragmentReflection?.cbuffers?.find( ( entry ) => entry.name === 'CasimirNodeUniforms' );
+	const source = [ vertex, fragment ].filter( Boolean );
+	if ( source.length === 0 ) return fragmentReflection || vertexReflection || {};
+	const vars = new Map();
+	for ( const cbuffer of source ) {
+
+		for ( const variable of cbuffer.vars || [] ) {
+
+			const key = `${variable.startOffset || 0}:${variable.name}`;
+			if ( ! vars.has( key ) ) vars.set( key, variable );
+
+		}
+
+	}
+
+	const cbuffer = {
+		...( fragment || vertex ), name: 'CasimirNodeUniforms',
+		sizeBytes: Math.max( ...source.map( ( entry ) => Number( entry.sizeBytes ) || 0 ) ),
+		vars: [ ...vars.values() ].sort( ( a, b ) => Number( a.startOffset || 0 ) - Number( b.startOffset || 0 ) ),
+	};
+	return { ...( fragmentReflection || vertexReflection || {} ),
+		ok: fragmentReflection?.ok !== false && vertexReflection?.ok !== false,
+		cbuffers: [ ...( ( fragmentReflection || vertexReflection )?.cbuffers || [] )
+			.filter( ( entry ) => entry.name !== 'CasimirNodeUniforms' ), cbuffer ] };
+
+}
+
 /** Runtime compiler, structural PSO cache, and reflected uniform packer for NodeMaterial. */
 export class NodeMaterialRuntime {
 
@@ -133,6 +186,8 @@ export class NodeMaterialRuntime {
 			await waitShaderDiagnostic( this.device, vertexShader, `${material.type} vertex` );
 			await waitShaderDiagnostic( this.device, fragmentShader, `${material.type} fragment` );
 			const reflectedInputs = this.device.getShaderReflection( vertexShader )?.inputs || [];
+			const vertexReflection = this.device.getShaderReflection( vertexShader );
+			const fragmentReflection = this.device.getShaderReflection( fragmentShader );
 			const streams = inputStreams.filter( ( stream ) => reflectedInputs.length === 0 || reflectedInputs.some( ( input ) =>
 				String( input.semanticName || '' ).toUpperCase() === String( stream.semanticName ).toUpperCase() &&
 				Number( input.semanticIndex || 0 ) === stream.semanticIndex ) ).map( ( stream, inputSlot ) => ( { ...stream, inputSlot } ) );
@@ -152,8 +207,9 @@ export class NodeMaterialRuntime {
 
 			}
 
-			const reflection = this.device.getShaderReflection( fragmentShader ) || this.device.getShaderReflection( vertexShader );
+			const reflection = mergeNodeMaterialReflections( vertexReflection, fragmentReflection );
 			pipeline = { key, pipeline: gpuPipeline, vertexShader, fragmentShader, reflection, streams,
+				vertexReflection, fragmentReflection,
 				vertexSource: builder.vertexShader, fragmentSource: builder.fragmentShader, structural };
 			this.pipelines.set( key, pipeline ); this.compiledShaders ++;
 
@@ -196,7 +252,8 @@ export class NodeMaterialRuntime {
 	getShader( material ) {
 
 		const compiled = this.materials.get( material );
-		return compiled ? { vertexShader: compiled.vertexSource, fragmentShader: compiled.fragmentSource, pipelineKey: compiled.key } : null;
+		return compiled ? { vertexShader: compiled.vertexSource, fragmentShader: compiled.fragmentSource,
+			pipelineKey: compiled.key, vertexStride: compiled.streams.reduce( ( total, stream ) => total + stream.stride, 0 ) } : null;
 
 	}
 

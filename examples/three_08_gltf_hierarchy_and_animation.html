@@ -42,7 +42,8 @@
 			
 			import {
 				AmbientLight, AnimationMixer, BoxGeometry, Clock, CylinderGeometry, DirectionalLight,
-				Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene, Vector3,
+				DataTexture, DoubleSide, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera,
+				PointLight, RepeatWrapping, Scene, Vector3,
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { GLTFLoader } from '@casimir-gpu/three/addons/loaders/GLTFLoader.mjs';
@@ -71,22 +72,91 @@
 			assembly.rotation.y = 0.25;
 			scene.add( assembly );
 			for ( const node of gltf.nodes ) if ( node.name.includes( 'Joint' ) ) node.userData.isJoint = true;
+			// Step 2a: Build small procedural textures. Their red/green channels carry
+			// brushed-metal and architectural-grid detail without an external image fetch.
+			const makeSurfaceMap = ( primary, secondary, grid, brushed ) => {
+
+				const size = 128, pixels = new Uint8Array( size * size * 4 );
+				for ( let y = 0; y < size; y ++ ) for ( let x = 0; x < size; x ++ ) {
+
+					const seam = x % 32 < 2 || y % 32 < 2;
+					const grain = 0.5 + 0.5 * Math.sin( y * 1.9 + Math.sin( x * 0.17 ) * 2.2 );
+					const mixValue = seam ? grid : brushed ? 0.28 + grain * 0.46 : 0.44 + grain * 0.16;
+					const offset = ( y * size + x ) * 4;
+					pixels[ offset ] = Math.round( ( primary[ 0 ] * ( 1 - mixValue ) + secondary[ 0 ] * mixValue ) * 255 );
+					pixels[ offset + 1 ] = Math.round( ( primary[ 1 ] * ( 1 - mixValue ) + secondary[ 1 ] * mixValue ) * 255 );
+					pixels[ offset + 2 ] = Math.round( ( primary[ 2 ] * ( 1 - mixValue ) + secondary[ 2 ] * mixValue ) * 255 );
+					pixels[ offset + 3 ] = 255;
+
+				}
+				const texture = new DataTexture( pixels, size, size );
+				texture.wrapS = texture.wrapT = RepeatWrapping;
+				texture.repeat.set( 4, 4 );
+				texture.needsUpdate = true;
+				return texture;
+
+			};
+			const brushedMap = makeSurfaceMap( [ 0.27, 0.35, 0.45 ], [ 0.68, 0.77, 0.86 ], [ 0.16, 0.25, 0.36 ], true );
+			const gridMap = makeSurfaceMap( [ 0.15, 0.22, 0.31 ], [ 0.42, 0.53, 0.68 ], [ 0.74, 0.83, 0.94 ], false );
+			const makeNormalMap = ( brushed ) => {
+
+				const size = 128, pixels = new Uint8Array( size * size * 4 );
+				for ( let y = 0; y < size; y ++ ) for ( let x = 0; x < size; x ++ ) {
+
+					const seamX = x % 32 < 2, seamY = y % 32 < 2;
+					const nx = brushed ? Math.sin( y * 1.9 + x * 0.07 ) * 0.11 : ( seamX ? - 0.34 : 0.03 );
+					const ny = brushed ? Math.sin( x * 0.13 + y * 0.31 ) * 0.06 : ( seamY ? - 0.3 : 0.02 );
+					const inverseLength = 1 / Math.hypot( nx, ny, 1 );
+					const offset = ( y * size + x ) * 4;
+					pixels[ offset ] = Math.round( ( nx * inverseLength * 0.5 + 0.5 ) * 255 );
+					pixels[ offset + 1 ] = Math.round( ( ny * inverseLength * 0.5 + 0.5 ) * 255 );
+					pixels[ offset + 2 ] = Math.round( ( inverseLength * 0.5 + 0.5 ) * 255 );
+					pixels[ offset + 3 ] = 255;
+
+				}
+				const texture = new DataTexture( pixels, size, size );
+				texture.wrapS = texture.wrapT = RepeatWrapping;
+				texture.repeat.set( 4, 4 );
+				texture.needsUpdate = true;
+				return texture;
+
+			};
+			const brushedNormal = makeNormalMap( true ), gridNormal = makeNormalMap( false );
 			const workshop = new Mesh( new CylinderGeometry( 2.15, 2.3, 0.25, 64 ), new MeshStandardMaterial( {
-				color: 0x1b2027, metalness: 0.62, roughness: 0.34,
+				color: 0x8fa3b8, map: brushedMap, roughnessMap: brushedMap, normalMap: brushedNormal,
+				metalness: 0.72, roughness: 0.42,
 			} ) );
 			workshop.position.set( 0.2, - 0.94, 0 );
 			scene.add( workshop );
-			const backWall = new Mesh( new BoxGeometry( 7, 3.8, 0.18 ), new MeshStandardMaterial( {
-				color: 0x1a232d, metalness: 0.15, roughness: 0.74,
+			const turntable = new Mesh( new CylinderGeometry( 1.72, 1.82, 0.12, 64 ), new MeshStandardMaterial( {
+				color: 0x66798e, map: gridMap, roughnessMap: gridMap, normalMap: gridNormal,
+				metalness: 0.48, roughness: 0.38,
 			} ) );
-			backWall.position.set( 0.3, 0.8, - 1.55 );
+			turntable.position.set( 0.2, - 0.76, 0 );
+			scene.add( turntable );
+			// The studio wall is a large inward-facing cylinder, so its lighting wraps around
+			// the pedestal instead of ending as a flat rectangular card.
+			const backWall = new Mesh( new CylinderGeometry( 8, 8, 4.8, 64, 1, true ), new MeshStandardMaterial( {
+				color: 0x6f8399, map: gridMap, roughnessMap: gridMap, normalMap: gridNormal,
+				metalness: 0.24, roughness: 0.6,
+				side: DoubleSide,
+			} ) );
+			backWall.position.set( 0.3, 1.1, - 0.7 );
 			scene.add( backWall );
-			scene.add( new AmbientLight( 0x9db0c9, 0.55 ) );
-			const key = new DirectionalLight( 0xffd7aa, 4.4 );
+			const accent = new Mesh( new CylinderGeometry( 1.94, 1.94, 0.035, 64, 1, true ), new MeshStandardMaterial( {
+				color: 0x8fe5ff, emissive: 0x4cc8ff, emissiveIntensity: 2.8, roughness: 0.25,
+			} ) );
+			accent.position.set( 0.2, - 0.71, 0 );
+			scene.add( accent );
+			scene.add( new AmbientLight( 0x9db0c9, 0.78 ) );
+			const key = new DirectionalLight( 0xffd7aa, 4.8 );
 			key.position.set( - 3, 4.5, 4 );
 			scene.add( key );
+			const fill = new DirectionalLight( 0xa8d9ff, 2.1 );
+			fill.position.set( 3.5, 2.2, 3.5 );
+			scene.add( fill );
 			const rim = new PointLight( 0x4daaff, 22, 11, 2 );
-			rim.position.set( 3.2, 1.1, - 1.2 );
+			rim.position.set( 2.8, 1.4, - 1.65 );
 			scene.add( rim );
 			const camera = new PerspectiveCamera( 40, 1, 0.05, 50 );
 			camera.position.set( 3.7, 2.25, 5.2 );

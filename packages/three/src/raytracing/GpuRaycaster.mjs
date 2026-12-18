@@ -1,5 +1,5 @@
 import { BufferUsage } from '@casimir-gpu/gpu';
-import { Vector3 } from '../math.mjs';
+import { Quaternion, Vector3 } from '../math.mjs';
 import { Layers } from '../scene.mjs';
 import { waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
 
@@ -69,7 +69,7 @@ function directionFromCamera( camera, ndc ) {
 
 	camera.updateMatrixWorld?.();
 	const elements = camera.matrixWorld?.elements ?? camera.matrix?.elements;
-	const quaternion = camera.getWorldQuaternion?.();
+	const quaternion = camera.getWorldQuaternion?.( new Quaternion() );
 	let local;
 	if ( camera.isOrthographicCamera ) {
 
@@ -216,26 +216,25 @@ export class GpuRaycaster {
 			const layerMask = Math.max( 1, Number( this.mask ?? this.layers.mask ?? 0xff ) ) & 0xff;
 			const near = Number.isFinite( rays[ 0 ]?.near ) ? rays[ 0 ].near : this.near;
 			const far = Number.isFinite( rays[ 0 ]?.far ) ? rays[ 0 ].far : this.far || 3.402823466e38;
-			const encoder = device.createCommandEncoder();
-			encoder.dispatchCompute( {
-				pipeline: compiled.pipeline,
-				workgroups: [ Math.ceil( rays.length / 64 ), 1, 1 ],
-				constants: [
-					acceleration.srvIndex, device.getDescriptorIndex( rayBuffer, 'srv' ),
-					device.getDescriptorIndex( hitBuffer, 'uav' ), rays.length,
-					floatBits( near ), floatBits( far ), layerMask, 0,
-				],
+			const resultBytes = rays.length * RESULT_BYTES;
+			const requestId = ( ( Math.random() * 0xFFFFFFFF ) >>> 0 ) || 1;
+			const frameTask = device._enqueueFrameTask( ( encoder ) => {
+
+				encoder.dispatchCompute( {
+					pipeline: compiled.pipeline,
+					workgroups: [ Math.ceil( rays.length / 64 ), 1, 1 ],
+					constants: [
+						acceleration.srvIndex, device.getDescriptorIndex( rayBuffer, 'srv' ),
+						device.getDescriptorIndex( hitBuffer, 'uav' ), rays.length,
+						floatBits( near ), floatBits( far ), layerMask, 0,
+					],
+				} );
+				encoder.readbackBuffer( hitBuffer, {
+					offsetBytes: 0, dataBytes: resultBytes, requestId,
+				} );
+
 			} );
-			if ( ! encoder.submit( true ) ) throw new Error( 'GpuRaycaster dispatch submission failed' );
-			for ( let drain = 0; drain < 2; drain ++ ) {
-
-				device.pumpFrame?.();
-				await new Promise( ( resolve ) => typeof requestAnimationFrame === 'function'
-					? requestAnimationFrame( () => resolve() ) : setTimeout( resolve, 16 ) );
-
-			}
-
-			const bytes = await device.readbackBufferAsync( hitBuffer, 0, rays.length * RESULT_BYTES );
+			const bytes = await device._waitBufferReadbackAsync( requestId, resultBytes, { frameTask } );
 			const view = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
 			const results = [];
 			this.lastGpuHits = [];

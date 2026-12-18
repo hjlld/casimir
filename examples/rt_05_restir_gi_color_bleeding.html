@@ -20,9 +20,9 @@
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>ReSTIR GI</strong>Compiling diffuse bounce reservoirs</output>
 		<div class="controls">
-			<button data-angle="-0.6">Reflector · Left</button>
-			<button data-angle="0.15" class="active">Reflector · Center</button>
-			<button data-angle="0.72">Reflector · Right</button>
+			<button data-mode="left" data-angle="-0.96" data-color="0xe3263d">Reflector · Crimson Left</button>
+			<button data-mode="center" data-angle="-0.55" data-color="0xffa52a" class="active">Reflector · Amber Center</button>
+			<button data-mode="right" data-angle="-0.14" data-color="0x08c7d4">Reflector · Cyan Right</button>
 			<button id="effect" class="active">ReSTIR GI: On</button>
 		</div>
 		<script type="importmap">
@@ -41,8 +41,8 @@
 			
 			
 			import {
-				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
-				NativeRenderer, PerspectiveCamera, Scene, SphereGeometry,
+				AmbientLight, BoxGeometry, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, Scene, SphereGeometry, SpotLight,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { ReSTIRGIPass } from '@casimir-gpu/three/addons/passes/ReSTIRGIPass.mjs';
@@ -52,7 +52,8 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { giHandle: 0, giSampleCount: 0, maxDistance: 10, giExecuted: false },
+				metrics: { giHandle: 0, giSampleCount: 0, maxDistance: 10, giExecuted: false,
+					reflectorMode: 'center', reflectorColor: 0xffa52a },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b0b0a } );
@@ -67,8 +68,8 @@
 			
 			// Step 1: Saturated side walls surround neutral diffuse volumes in an open-front chamber.
 			const white = new MeshStandardMaterial( { color: 0xe9e5dc, metalness: 0, roughness: 0.96 } );
-			const red = new MeshStandardMaterial( { color: 0xd51620, metalness: 0, roughness: 0.93 } );
-			const green = new MeshStandardMaterial( { color: 0x06b982, metalness: 0, roughness: 0.93 } );
+			const red = new MeshStandardMaterial( { color: 0xd9d3ca, metalness: 0, roughness: 0.93 } );
+			const green = new MeshStandardMaterial( { color: 0xd9d3ca, metalness: 0, roughness: 0.93 } );
 			const add = ( geometry, material, position ) => {
 			
 				const mesh = new Mesh( geometry, material );
@@ -85,13 +86,20 @@
 			add( new BoxGeometry( 8, 4.2, 0.3 ), new MeshStandardMaterial( { color: 0xd7d3cc, roughness: 0.94 } ), [ 0, 2.05, - 3.5 ] );
 			add( new BoxGeometry( 1.65, 0.38, 1.45 ), white, [ 0, 0.19, 0.25 ] );
 			add( new SphereGeometry( 1.12, 80, 56 ), white, [ - 0.15, 1.35, 0.12 ] );
-			const reflector = add( new BoxGeometry( 2.25, 0.12, 1.25 ),
-				new MeshStandardMaterial( { color: 0xf5efe2, metalness: 0.22, roughness: 0.46 } ), [ 2.15, 2.85, - 0.55 ] );
-			reflector.rotation.z = 0.15;
-			scene.add( new AmbientLight( 0x9ca9ba, 0.15 ) );
-			const beam = new DirectionalLight( 0xfff0d5, 7.2 );
-			beam.position.set( - 2.8, 5.2, 4.8 );
-			scene.add( beam );
+			const reflectorMaterial = new MeshStandardMaterial( {
+				color: 0xffa52a, emissive: 0x3a2100, emissiveIntensity: 0.65,
+				metalness: 0.04, roughness: 0.42,
+			} );
+			const reflector = add( new BoxGeometry( 2.8, 2.05, 0.14 ), reflectorMaterial, [ 2.2, 2.35, - 1.35 ] );
+			reflector.rotation.y = - 0.55;
+			reflector.rotation.z = - 0.12;
+			// Almost all direct light is a focused shaft aimed at the high-albedo coloured
+			// reflector. The neutral sculptures then show the colour of the reflected bounce.
+			scene.add( new AmbientLight( 0x9ca9ba, 0.025 ) );
+			const beam = new SpotLight( 0xfff0d5, 115, 15, 0.34, 0.62, 1.25 );
+			beam.position.set( - 3.6, 4.35, 3.2 );
+			beam.target = reflector;
+			scene.add( beam, beam.target );
 			
 			// Step 2: Diffuse ray bounces populate a temporal reservoir, then the denoiser composes the filtered bounce channel.
 			const giPass = new ReSTIRGIPass( {
@@ -104,11 +112,15 @@
 			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
 			
 			// Step 3: Reflector presets change the dominant indirect-light direction without baking maps.
-			let reflectorTarget = 0.15;
-			const angleButtons = [ ...document.querySelectorAll( 'button[data-angle]' ) ];
+			let reflectorTarget = - 0.55;
+			const angleButtons = [ ...document.querySelectorAll( 'button[data-mode]' ) ];
 			for ( const button of angleButtons ) button.addEventListener( 'click', () => {
 			
 				reflectorTarget = Number( button.dataset.angle );
+				reflectorMaterial.color.setHex( Number( button.dataset.color ) );
+				reflectorMaterial.emissive.setHex( Number( button.dataset.color ) ).multiplyScalar( 0.24 );
+				example.metrics.reflectorMode = button.dataset.mode;
+				example.metrics.reflectorColor = Number( button.dataset.color );
 				for ( const item of angleButtons ) item.classList.toggle( 'active', item === button );
 			
 			} );
@@ -136,8 +148,8 @@
 			let frameId = 0;
 			const renderFrame = () => {
 			
-				reflector.rotation.z += ( reflectorTarget - reflector.rotation.z ) * 0.045;
-				reflector.position.x = 2.15 + Math.sin( reflector.rotation.z ) * 0.55;
+				reflector.rotation.y += ( reflectorTarget - reflector.rotation.y ) * 0.065;
+				reflector.position.x = 2.2 + Math.sin( reflector.rotation.y + 0.55 ) * 0.32;
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;
@@ -152,7 +164,7 @@
 				example.ready = example.frames >= 8 && example.metrics.giExecuted && example.metrics.giHandle > 0;
 			
 				// Step 5: Report live bounce state alongside the shared maximum path length.
-				status.innerHTML = `<strong>ReSTIR GI</strong>bounce range ${giPass.maxDistance} m · temporal sample ${giPass.sampleCount} · reflector ${reflector.rotation.z.toFixed( 2 )} rad`;
+				status.innerHTML = `<strong>ReSTIR GI</strong>${example.metrics.reflectorMode} bounce reflector · range ${giPass.maxDistance} m · temporal sample ${giPass.sampleCount}`;
 				frameId = requestAnimationFrame( renderFrame );
 			
 			};

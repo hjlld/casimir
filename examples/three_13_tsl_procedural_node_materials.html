@@ -8,8 +8,10 @@
 			:root { color-scheme: dark; font-family: JetBrains Mono, monospace; }
 			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d18; }
 			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-			aside { position: fixed; left: 18px; top: 16px; width: 230px; padding: 14px; border: 1px solid #ffffff24;
+			aside { position: fixed; left: 12px; top: 12px; width: min(190px, calc(100vw - 24px)); max-width: 190px; padding: 10px; border: 1px solid #ffffff24;
 				border-radius: 10px; color: #e8edf5; font-size: 11px; background: #0b1322d9; }
+			aside.collapsed .panel-body { display: none; }
+			#panelToggle { width: 100%; padding: 2px 0; border: 0; color: #e8edf5; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 			label { display: grid; grid-template-columns: 88px 1fr; gap: 8px; margin-top: 10px; }
 			input { width: 100%; accent-color: #67d7e8; }
 			output { position: fixed; right: 18px; bottom: 16px; color: #a9bad0; font-size: 11px; }
@@ -17,11 +19,13 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<aside>
-			<strong>Native TSL Studio</strong>
-			<label>Frequency <input id="frequency" type="range" min="1" max="8" step="0.1" value="3.2"></label>
-			<label>Displacement <input id="displacement" type="range" min="0" max="0.3" step="0.01" value="0.08"></label>
-			<label>Iridescence <input id="iridescence" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+		<aside id="panel">
+			<button id="panelToggle" type="button" aria-expanded="true">▾ Native TSL Studio</button>
+			<div class="panel-body">
+				<label>Frequency <input id="frequency" type="range" min="1" max="8" step="0.1" value="3.2"></label>
+				<label>Displacement <input id="displacement" type="range" min="0" max="0.3" step="0.01" value="0.08"></label>
+				<label>Iridescence <input id="iridescence" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+			</div>
 		</aside>
 		<output id="status">Loading native KTX2 texture</output>
 		<script type="importmap">
@@ -42,19 +46,33 @@
 				PerspectiveCamera, Scene, SphereGeometry, StorageBuffer, TorusKnotGeometry,
 			} from '@casimir-gpu/three';
 			import {
-				Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, cameraPosition, cos, float, hlslFn,
-				instanceIndex, mix, normalWorld, positionLocal, sin, smoothstep, storage, texture, uniform, uv, vec3, vec4,
+				Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, cos, float, hlslFn,
+				instanceIndex, mix, normalView, normalWorld, positionLocal, positionViewDirection, sin,
+				smoothstep, storage, texture, uniform, uv, vec3, vec4,
 			} from '@casimir-gpu/three/tsl';
 			import { KTX2Loader } from '@casimir-gpu/three/addons/loaders/KTX2Loader.mjs';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { VertexFormat } from '@casimir-gpu/gpu';
 
 			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
 			const frequencyInput = document.getElementById( 'frequency' );
 			const displacementInput = document.getElementById( 'displacement' );
 			const iridescenceInput = document.getElementById( 'iridescence' );
+			const panel = document.getElementById( 'panel' );
+			const panelToggle = document.getElementById( 'panelToggle' );
+			const setPanelCollapsed = ( collapsed ) => {
+
+				panel.classList.toggle( 'collapsed', collapsed );
+				panelToggle.setAttribute( 'aria-expanded', String( ! collapsed ) );
+				panelToggle.textContent = `${collapsed ? '▸' : '▾'} Native TSL Studio`;
+
+			};
+			setPanelCollapsed( window.innerWidth < 600 );
+			panelToggle.addEventListener( 'click', () => setPanelCollapsed( ! panel.classList.contains( 'collapsed' ) ) );
 			const example = {
 				ready: false, frames: 0, errorSeq: 0, compiledShaders: 0, recompilations: 0,
 				computeDispatches: 0, hlslPreviewLength: 0,
+				metrics: { vertexStride: 0, frequency: 3.2, displacement: 0.08, iridescence: 0.7 },
 			};
 			window.__casimirExample = example;
 
@@ -62,6 +80,8 @@
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x080d18 } );
 			const scene = new Scene(), camera = new PerspectiveCamera( 42, 1, 0.05, 100 );
 			camera.position.set( 0, 0.5, 6.2 ); camera.lookAt( 0, 0, 0 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true; controls.target.set( 0, 0, 0 );
 			scene.add( new AmbientLight( 0x7da9d8, 0.6 ) );
 			const key = new DirectionalLight( 0xffd9bc, 4 ); key.position.set( 4, 5, 6 ); scene.add( key );
 			const rim = new DirectionalLight( 0x5cd7ff, 3 ); rim.position.set( - 5, 1, - 3 ); scene.add( rim );
@@ -73,8 +93,12 @@
 
 			// Step 3: Vertex displacement and shader math are ordinary r187 TSL nodes, not a separate toy AST.
 			const wave = sin( positionLocal.y.mul( frequency ).add( positionLocal.x.mul( 2.3 ) ) );
+			const sculptWave = sin( positionLocal.y.mul( frequency.mul( 1.35 ) ).sub( positionLocal.z.mul( 1.7 ) ).add( 0.8 ) );
+			const displacedByWave = ( waveNode ) => positionLocal.add(
+				positionLocal.normalize().mul( waveNode.mul( displacement ) ),
+			);
 			const coreMaterial = new MeshStandardNodeMaterial();
-			coreMaterial.positionNode = positionLocal.add( positionLocal.normalize().mul( wave.mul( displacement ) ) );
+			coreMaterial.positionNode = displacedByWave( wave );
 			coreMaterial.colorNode = mix( surface.rgb, vec3( 0.03, 0.22, 0.3 ), 0.35 );
 			coreMaterial.roughnessNode = smoothstep( 0.15, 0.85, surface.r );
 			coreMaterial.metalnessNode = float( 0.25 ); coreMaterial.emissiveNode = surface.rgb.mul( 0.08 );
@@ -86,8 +110,14 @@
 				return lerp( float3( 0.08, 0.28, 0.85 ), float3( 0.95, 0.3, 0.65 ), fresnel ) * amount;
 			}` );
 			const sculptureMaterial = new MeshPhysicalNodeMaterial();
+			sculptureMaterial.positionNode = displacedByWave( sculptWave );
 			sculptureMaterial.colorNode = vec3( 0.08, 0.14, 0.24 );
-			sculptureMaterial.emissiveNode = film( { normal: normalWorld, view: cameraPosition, amount: iridescence } );
+			// positionViewDirection and normalView are evaluated per fragment and per camera.
+			// Rotating the camera therefore sweeps the thin-film response across both meshes.
+			sculptureMaterial.emissiveNode = film( { normal: normalView, view: positionViewDirection, amount: iridescence } );
+			coreMaterial.emissiveNode = surface.rgb.mul( 0.08 ).add(
+				film( { normal: normalView, view: positionViewDirection, amount: iridescence.mul( 0.9 ) } ).mul( 0.8 ),
+			);
 			sculptureMaterial.clearcoatNode = iridescence; sculptureMaterial.clearcoatRoughnessNode = uniform( 0.12 );
 			sculptureMaterial.iorNode = uniform( 1.48 );
 			const sculpture = new Mesh( new TorusKnotGeometry( 0.72, 0.25, 160, 24 ), sculptureMaterial );
@@ -157,6 +187,7 @@
 			await renderer.ready( scene );
 			const preview = renderer.debug.getNodeMaterialShader( sculptureMaterial );
 			example.hlslPreviewLength = ( preview?.vertexShader.length ?? 0 ) + ( preview?.fragmentShader.length ?? 0 );
+			example.metrics.vertexStride = Number( preview?.vertexStride || 0 );
 			frequencyInput.oninput = ( event ) => {
 
 				frequency.value = Number( event.target.value );
@@ -176,20 +207,37 @@
 			};
 
 			window.addEventListener( 'resize', resize );
-			await renderer.compute( computeKernel ); example.computeDispatches ++;
-			await new Promise( ( resolve ) => setTimeout( resolve, 100 ) ); await renderer.device.pumpFrame();
-			const particleReadback = await particles.readbackAsync();
-			const particleValues = new Float32Array( particleReadback.buffer, particleReadback.byteOffset, particleReadback.byteLength / 4 );
-			example.computeReadbackNonZero = particleValues.some( ( value ) => Math.abs( value ) > 0.001 );
-			example.firstParticleRadius = Math.hypot( particleValues[ 0 ], particleValues[ 1 ] );
-			example.firstParticle = Array.from( particleValues.subarray( 0, 4 ) );
+			const verifyParticles = async () => {
+
+				try {
+
+					// The compute node is submitted into the first real scene frame. Read it
+					// back afterwards while that frame loop keeps presenting.
+					const particleReadback = await particles.readbackAsync();
+					const particleValues = new Float32Array( particleReadback.buffer, particleReadback.byteOffset, particleReadback.byteLength / 4 );
+					example.computeReadbackNonZero = particleValues.some( ( value ) => Math.abs( value ) > 0.001 );
+					example.firstParticleRadius = Math.hypot( particleValues[ 0 ], particleValues[ 1 ] );
+					example.firstParticle = Array.from( particleValues.subarray( 0, 4 ) );
+
+				} catch ( error ) {
+
+					example.errorMessage = String( error?.message || error );
+
+				}
+
+			};
 			const started = performance.now();
+			let particleVerificationStarted = false;
 			const render = async () => {
 
 				core.rotation.y += 0.004; sculpture.rotation.y -= 0.006;
 				ringTime.value = ( performance.now() - started ) * 0.001;
+				controls.update( 1 / 60 );
 				ringMaterial.uniforms.mvp = computeMvp( ring, camera ).elements;
 				await renderer.compute( computeKernel, { submit: false } ); example.computeDispatches ++;
+				// OrbitControls changes the camera matrix during real interaction; refresh the
+				// custom instanced ring's view-projection before each normal scene submission.
+				ringMaterial.uniforms.mvp = computeMvp( ring, camera ).elements;
 
 				if ( example.frames === 6 ) {
 
@@ -199,8 +247,17 @@
 
 				renderer.render( scene, camera );
 				example.frames ++; example.errorSeq = Number( renderer.device.getLastError().seq );
+				if ( ! particleVerificationStarted ) {
+
+					particleVerificationStarted = true;
+					void verifyParticles();
+
+				}
 				example.compiledShaders = renderer.nodeMaterials.compiledShaders;
 				example.recompilations = renderer.nodeMaterials.recompilations;
+				example.metrics.frequency = Number( frequency.value );
+				example.metrics.displacement = Number( displacement.value );
+				example.metrics.iridescence = Number( iridescence.value );
 				example.ready = example.frames >= 12 && example.errorSeq === 0;
 				status.textContent = `${example.frames} frames · ${example.compiledShaders} shaders · ${example.computeDispatches} dispatch`;
 				requestAnimationFrame( render );
@@ -208,6 +265,12 @@
 			};
 
 			requestAnimationFrame( render );
+			window.addEventListener( 'pagehide', () => {
+
+				controls.dispose();
+				renderer.dispose();
+
+			}, { once: true } );
 		</script>
 	</body>
 </html>

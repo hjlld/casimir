@@ -101,6 +101,38 @@ export function installDeviceBindings( device, context ) {
 
 	Object.assign( device, {
 
+		// Readback polling uses this to tell an active render loop from a
+		// headless caller that must service the queue itself.
+		_presentGeneration: 0,
+		_frameTaskQueue: [],
+		_enqueueFrameTask( task ) {
+
+			const entry = { task, consumed: false, cancelled: false, error: null };
+			device._frameTaskQueue.push( entry );
+			return entry;
+
+		},
+		_executeFrameTask( entry, encoder ) {
+
+			if ( ! entry || entry.consumed || entry.cancelled ) return;
+			try {
+
+				entry.task( encoder ); entry.consumed = true;
+
+			} catch ( error ) {
+
+				entry.error = error;
+
+			}
+
+		},
+		_drainFrameTasks( encoder ) {
+
+			const pending = device._frameTaskQueue.splice( 0 );
+			for ( const entry of pending ) device._executeFrameTask( entry, encoder );
+
+		},
+
 		getMemoryStats() {
 
 			if ( context.raw && typeof context.raw.getMemoryStats === 'function' ) return context.raw.getMemoryStats();
@@ -339,28 +371,15 @@ export function installDeviceBindings( device, context ) {
 		},
 
 
-		async readbackBufferAsync( buffer, offsetBytes = 0, sizeBytes = 0, options = {} ) {
+		async _waitBufferReadbackAsync( requestId, nativeSize, options = {} ) {
 
-			const nativeBuffer = unwrap( buffer );
-			const nativeOffset = Math.max( 0, Math.trunc( Number( offsetBytes ) || 0 ) );
-			const nativeSize = Math.max( 0, Math.trunc( Number( sizeBytes ) || 0 ) );
 			const maxAttempts = Math.max( 1, Math.trunc( Number( options.maxAttempts ) || 180 ) );
 			const intervalMs = Math.max( 0, Number( options.intervalMs ) || 16 );
-			const requestId = Number( options.requestId ) || ( ( Math.random() * 0xFFFFFFFF ) >>> 0 ) || 1;
-			if ( ! context.raw || ! nativeBuffer || ! nativeSize ||
-			typeof context.raw.submitBinaryCommands !== 'function' ) {
-
-				throw new Error( 'Buffer readback requires an initialized native GPU device' );
-
-			}
-
-			const encoder = new BinaryCommandEncoder(
-				( bytes, active ) => context.raw.submitBinaryCommands( bytes, active ) );
-			encoder.readbackBuffer( nativeBuffer, { offsetBytes: nativeOffset, dataBytes: nativeSize, requestId } );
-			if ( ! encoder.submit( true ) ) throw new Error( 'Native GPU rejected the readback command' );
-			device.pumpFrame();
+			let previousGeneration = device._presentGeneration;
+			let idlePolls = 0;
 			for ( let attempt = 0; attempt < maxAttempts; attempt ++ ) {
 
+				if ( options.frameTask?.error ) throw options.frameTask.error;
 				const result = context.raw.getBufferReadback();
 				if ( result && Number( result.requestId ) === requestId ) {
 
@@ -377,12 +396,63 @@ export function installDeviceBindings( device, context ) {
 
 				}
 
-				device.pumpFrame();
-				await new Promise( ( resolve ) => setTimeout( resolve, intervalMs ) );
+				await new Promise( ( resolve ) => typeof requestAnimationFrame === 'function'
+					? requestAnimationFrame( () => resolve() ) : setTimeout( resolve, intervalMs ) );
+				// An active render loop advances the queue by itself. Only a headless
+				// caller, which never submits frames, needs to service it here.
+				if ( device._presentGeneration === previousGeneration ) idlePolls ++;
+				else {
+
+					previousGeneration = device._presentGeneration; idlePolls = 0;
+
+				}
+
+				if ( idlePolls >= 2 ) {
+
+					const entry = options.frameTask;
+					if ( entry && ! entry.consumed && ! entry.cancelled ) {
+
+						const encoder = new BinaryCommandEncoder(
+							( bytes, active ) => context.raw.submitBinaryCommands( bytes, active ) );
+						device._executeFrameTask( entry, encoder );
+						if ( ! entry.consumed || ! encoder.submit( false ) ) {
+
+							throw entry.error || new Error( 'Native GPU rejected the fallback readback command' );
+
+						}
+
+					}
+
+					device.pumpFrame(); idlePolls = 0; previousGeneration = device._presentGeneration;
+
+				}
 
 			}
 
 			throw new Error( `Buffer readback request ${requestId} timed out` );
+
+		},
+
+		async readbackBufferAsync( buffer, offsetBytes = 0, sizeBytes = 0, options = {} ) {
+
+			const nativeBuffer = unwrap( buffer );
+			const nativeOffset = Math.max( 0, Math.trunc( Number( offsetBytes ) || 0 ) );
+			const nativeSize = Math.max( 0, Math.trunc( Number( sizeBytes ) || 0 ) );
+			const requestId = Number( options.requestId ) || ( ( Math.random() * 0xFFFFFFFF ) >>> 0 ) || 1;
+			if ( ! context.raw || ! nativeBuffer || ! nativeSize ||
+			typeof context.raw.submitBinaryCommands !== 'function' ) {
+
+				throw new Error( 'Buffer readback requires an initialized native GPU device' );
+
+			}
+
+			const frameTask = device._enqueueFrameTask( ( frameEncoder ) =>
+				frameEncoder.readbackBuffer( nativeBuffer, {
+					offsetBytes: nativeOffset, dataBytes: nativeSize, requestId,
+				} ) );
+			return device._waitBufferReadbackAsync( requestId, nativeSize, {
+				...options, frameTask,
+			} );
 
 		},
 
@@ -453,6 +523,14 @@ export function installDeviceBindings( device, context ) {
 			}
 
 			return context.raw ? !! context.raw.destroy( unwrap( resource ) ) : false;
+
+		},
+
+		/** Returns decoder readiness when the native device exposes frame status. */
+		getVideoTextureStatus( resource ) {
+
+			if ( ! context.raw || typeof context.raw.getVideoTextureStatus !== 'function' ) return null;
+			return context.raw.getVideoTextureStatus( unwrap( resource ) );
 
 		},
 
@@ -540,7 +618,10 @@ export function installDeviceBindings( device, context ) {
 			if ( ! isArrayBuffer && ! isView ) return false;
 			const deferred = active === 'defer';
 			const accepted = !! context.raw.submitBinaryCommands( commands, active !== false );
-			if ( accepted && ! deferred ) device.pumpFrame();
+			if ( accepted && active !== false ) device._presentGeneration ++;
+			// Inactive side-queue submissions (readback/picking) must not service
+			// the canvas. The next active render frame drains them naturally.
+			if ( accepted && ! deferred && active !== false ) device.pumpFrame();
 			return accepted;
 
 		},

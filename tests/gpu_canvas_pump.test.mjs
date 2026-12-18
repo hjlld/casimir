@@ -44,7 +44,7 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     assert.deepEqual(textureFormats, ['depth32float']);
     assert.equal(device.submitCommands([], true), true);
     assert.equal(device.createCommandEncoder().submit(false), true);
-    assert.equal(gl.calls.filter((call) => call[0] === 'clear').length, 2);
+    assert.equal(gl.calls.filter((call) => call[0] === 'clear').length, 1);
     for (const call of gl.calls.filter((entry) => entry[0] === 'clear')) {
       assert.equal(call[1], gl.COLOR_BUFFER_BIT);
     }

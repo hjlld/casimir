@@ -31,6 +31,10 @@ float4 RTLoad4(uint index, int2 pixel) {
 		Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
 		return texture.Load(int3(pixel, 0));
 }
+float2 RTLoad2(uint index, int2 pixel) {
+		Texture2D<float2> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
+		return texture.Load(int3(pixel, 0));
+}
 void RTStore(uint index, uint2 pixel, float4 value) {
 		RWTexture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
 		texture[pixel] = value;
@@ -110,6 +114,16 @@ float3 RTSky(float3 direction) {
 		return lerp(float3(0.035f, 0.055f, 0.085f),
 		float3(0.18f, 0.28f, 0.42f), t);
 }
+float3 RTGlossyEnvironment(float3 direction) {
+		float3 color = RTSky(direction);
+		float overhead = pow(saturate(direction.y), 8.0f);
+		float azimuth = atan2(direction.z, direction.x);
+		float3 ringColor = lerp(float3(1.0f, 0.16f, 0.06f),
+			float3(0.08f, 0.35f, 1.0f), saturate(azimuth / 3.14159265f + 0.5f));
+		color += ringColor * overhead *
+			(0.35f + 0.65f * smoothstep(0.65f, 0.98f, direction.y));
+		return color;
+}
 RTSurface RTScreenSurface(uint2 pixel, out float3 origin) {
 		float2 size = float2(g2.z, g2.w);
 		float2 uv = (float2(pixel) + 0.5f) / size;
@@ -183,18 +197,40 @@ const REFLECTION = `
 		float3 normal = normalize(nr.xyz * 2.0f - 1.0f);
 		float3 position = RTReconstruct(depth,uv);
 		float3 viewDirection = normalize(cameraPosition.xyz - position);
-		float3 direction = reflect(-viewDirection, normal);
+		float roughness = clamp(nr.a, 0.01f, max(config.x, 0.01f));
 		RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[g0.x];
 		StructuredBuffer<RTSceneRecord> table = ResourceDescriptorHeap[g0.y];
-		RTHit hit = RTTrace(tlas,table,position + normal * config.y,direction,
-		10000.0f,0x01u);
-		float3 color=RTSky(direction);
-		if(hit.hit){
-		color=hit.surface.emission;
-		if(g3.x>0u&&g1.w!=0u){
-		StructuredBuffer<LightData> lights=ResourceDescriptorHeap[g1.w];
-		uint count=min(g3.x,8u);
-		for(uint i=0u;i<count;i++){
+		float3 helper = abs(normal.y) < 0.95f ? float3(0.0f, 1.0f, 0.0f) :
+			float3(1.0f, 0.0f, 0.0f);
+		float3 tangent = normalize(cross(helper, normal));
+		float3 bitangent = cross(normal, tangent);
+		float alpha = max(roughness * roughness, 1.0e-4f);
+		float alpha2 = alpha * alpha;
+		float3 accumulated = float3(0.0f, 0.0f, 0.0f);
+		float nearestDistance = 10000.0f;
+		const uint reflectionSamples = 4u;
+		uint baseSeed = id.x + id.y * g2.z + g3.w * 1973u + 17u;
+		for (uint sampleIndex = 0u; sampleIndex < reflectionSamples; sampleIndex ++) {
+			uint seed = baseSeed + sampleIndex * 0x9e3779b9u;
+			float xi0 = max(RTUnit(seed), 1.0e-5f);
+			float xi1 = max(RTUnit(seed + 19u), 1.0e-5f);
+			float phi = 6.28318530718f * xi0;
+			float cosTheta = sqrt(saturate((1.0f - xi1) /
+				max(1.0f + (alpha2 - 1.0f) * xi1, 1.0e-5f)));
+			float sinTheta = sqrt(saturate(1.0f - cosTheta * cosTheta));
+			float3 halfDirection = normalize(tangent * (cos(phi) * sinTheta) +
+				bitangent * (sin(phi) * sinTheta) + normal * cosTheta);
+			float3 direction = reflect(-viewDirection, halfDirection);
+			if (dot(direction, normal) <= 0.0f) direction = reflect(-viewDirection, normal);
+			RTHit hit = RTTrace(tlas, table, position + normal * config.y,
+				direction, 10000.0f, 0x01u);
+			float3 color = RTGlossyEnvironment(direction);
+			if(hit.hit){
+			color=hit.surface.emission;
+			if(g3.x>0u&&g1.w!=0u){
+			StructuredBuffer<LightData> lights=ResourceDescriptorHeap[g1.w];
+			uint count=min(g3.x,8u);
+			for(uint i=0u;i<count;i++){
 			LightData light=lights[i];
 			float3 L=light.directionIntensity.xyz;
 			float attenuation=1.0f;
@@ -213,16 +249,21 @@ const REFLECTION = `
 				light.colorType.rgb*light.directionIntensity.w*
 				attenuation*saturate(dot(hit.surface.normal,L));
 			}
+			}
+			color+=hit.surface.baseColor*0.08f+RTGlossyEnvironment(direction)*0.04f;
+			}else{
+			color+=hit.surface.baseColor*max(dot(hit.surface.normal,-direction),0.0f)
+				/3.14159265f+RTGlossyEnvironment(direction)*0.08f;
+			}
+			}
+			accumulated += color;
+			if (hit.hit) nearestDistance = min(nearestDistance, hit.distance);
 		}
-		color+=hit.surface.baseColor*0.08f+RTSky(direction)*0.04f;
-		}else{
-		color+=hit.surface.baseColor*max(dot(hit.surface.normal,-direction),0.0f)
-			/3.14159265f+RTSky(direction)*0.08f;
+		float3 colorValue = accumulated / float(reflectionSamples);
+		if (depth >= 0.999999f || nr.a > config.x) {
+			colorValue = float3(0.0f, 0.0f, 0.0f); nearestDistance = 10000.0f;
 		}
-		}
-		float nrDistance = hit.hit ? hit.distance : 10000.0f;
-		if (depth >= 0.999999f || nr.a > config.x) color = float3(0.0f,0.0f,0.0f);
-		RTStore(g1.z, id.xy, float4(color, nrDistance));
+		RTStore(g1.z, id.xy, float4(colorValue, nearestDistance));
 }`;
 
 const AO = `
@@ -244,8 +285,24 @@ const AO = `
 		}
 		float ao=depth<0.999999f?1.0f-saturate(occlusion/float(samples)*config.z):1.0f;
 		float4 value=float4(ao,ao,ao,1.0f);
-		if(g2.x!=0u&&g3.y>1u){float4 old=RTLoad4(g2.x,id.xy);
-		value=lerp(value,old,config.w);}
+		if(g2.x!=0u&&g3.y>1u){
+		float2 motion=RTLoad2(g1.y,id.xy);
+		float2 previousUv=uv-motion;
+		if(all(previousUv>=0.0f)&&all(previousUv<1.0f)){
+		int2 previousPixel=clamp(int2(previousUv*float2(g2.z,g2.w)),
+			0,int2(g2.z,g2.w)-1);
+		float previousDepth=RTLoadDepth(g0.z,previousPixel);
+		float3 previousNormal=normalize(RTLoad4(g0.w,previousPixel).xyz*2.0f-1.0f);
+		float3 currentNormal=normalize(RTLoad4(g0.w,id.xy).xyz*2.0f-1.0f);
+		bool consistent=previousDepth<0.999999f&&
+			abs(previousDepth-depth)<=max(0.01f,0.03f*abs(depth))&&
+			dot(previousNormal,currentNormal)>=0.9f;
+		if(consistent){
+		float4 old=RTLoad4(g2.x,previousPixel);
+		value=lerp(value,old,config.w);
+		}
+		}
+		}
 		RTStore(g1.z,id.xy,value);
 }`;
 

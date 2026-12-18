@@ -14,15 +14,18 @@
 			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min( 760px, 92vw ); transform: translateX(-50%); }
 			button { border: 1px solid #ffffff30; border-radius: 999px; padding: 9px 14px; color: #d9dfdd; background: #14191fe8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
 			button.active, button:hover { border-color: #d9ae6e; color: #17120b; background: #efd09a; }
+			.radius-control { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid #ffffff30; border-radius: 999px; color: #d9dfdd; background: #14191fe8; font: 10px "JetBrains Mono", monospace; }
+			.radius-control input { width: 105px; accent-color: #d9ae6e; }
 		</style>
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>Area Shadows</strong>Compiling ray-query shadow pass</output>
 		<div class="controls">
-			<button data-radius="0.005">Sharp Sun · 0.005</button>
-			<button data-radius="0.045" class="active">Soft Sky · 0.045</button>
-			<button data-radius="0.11">Broad Penumbra · 0.11</button>
+			<button data-radius="0.01">Razor Contact · 0.01</button>
+			<button data-radius="0.12" class="active">Area Sun · 0.12</button>
+			<button data-radius="0.45">Broad Penumbra · 0.45</button>
+			<label class="radius-control">Radius <input id="radius" type="range" min="0.01" max="0.45" step="0.01" value="0.12"></label>
 			<button id="effect" class="active">DXR Shadows: On</button>
 		</div>
 		<script type="importmap">
@@ -52,7 +55,7 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { shadowHandle: 0, denoisedHandle: 0, gBufferActive: false, lightRadius: 0.045, shadowEnabled: true },
+				metrics: { shadowHandle: 0, denoisedHandle: 0, gBufferActive: false, lightRadius: 0.12, shadowEnabled: true },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x15191d } );
@@ -94,18 +97,19 @@
 			ring.rotation.x = Math.PI * 0.5;
 			colonnade.add( ring );
 			scene.add( colonnade );
-			scene.add( new AmbientLight( 0x91a4b8, 0.42 ) );
-			const sun = new DirectionalLight( 0xffdfb4, 5.6 );
+			// Keep the sky fill low so the directional area-light shadow carries the contrast.
+			scene.add( new AmbientLight( 0x91a4b8, 0.2 ) );
+			const sun = new DirectionalLight( 0xffdfb4, 7.4 );
 			sun.position.set( - 6, 9, 4 );
 			scene.add( sun );
-			const bounce = new PointLight( 0x6aa4ff, 12, 12, 2 );
+			const bounce = new PointLight( 0x6aa4ff, 1.2, 9, 2 );
 			bounce.position.set( 4.5, 2.2, 3.8 );
 			scene.add( bounce );
 			
 			// Step 2: The ray-query producer writes stratified sun visibility; composing filters it into the lit image.
 			const shadowPass = new DXRShadowPass( {
 				id: 'AreaShadows', mode: 'rayquery', lightIndex: 0, samplesPerPixel: 4,
-				lightRadius: 0.045, bias: 0.004,
+				lightRadius: 0.12, bias: 0.004,
 			} );
 			const denoisePass = new ATrousDenoisePass( {
 				id: 'ShadowDenoise', iterations: 3, compose: true, shadowPass, bias: 0.004,
@@ -113,12 +117,25 @@
 			renderer.renderGraph.insertPassBefore( 'CompositePass', shadowPass );
 			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
 			const radiusButtons = [ ...document.querySelectorAll( 'button[data-radius]' ) ];
+			const radiusInput = document.getElementById( 'radius' );
 			for ( const button of radiusButtons ) button.addEventListener( 'click', () => {
 			
 				shadowPass.lightRadius = Number( button.dataset.radius );
+				radiusInput.value = String( shadowPass.lightRadius );
 				example.metrics.lightRadius = shadowPass.lightRadius;
 				for ( const item of radiusButtons ) item.classList.toggle( 'active', item === button );
 			
+			} );
+			radiusInput.addEventListener( 'input', ( event ) => {
+
+				shadowPass.lightRadius = Number( event.target.value );
+				example.metrics.lightRadius = shadowPass.lightRadius;
+				for ( const item of radiusButtons ) {
+
+					item.classList.toggle( 'active', Math.abs( Number( item.dataset.radius ) - shadowPass.lightRadius ) < 0.0001 );
+
+				}
+
 			} );
 			const effectButton = document.getElementById( 'effect' );
 			window.__setTutorialEffect = ( enabled ) => {

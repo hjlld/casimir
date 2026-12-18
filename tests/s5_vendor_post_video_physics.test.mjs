@@ -113,6 +113,7 @@ test('HardwareVideoTexture waits for readiness, loops and records handle-stable 
   const device = mockDevice(), texture = new HardwareVideoTexture(device, 'clip.mp4',
     { fps: 30, loop: true, frameCount: 12 });
   let pumped = 0; device.pumpFrame = () => { pumped++; };
+  device.getAdapterInfo = () => ({ apiSupport: { videoDecode: true }, features: { videoDecode: true } });
   assert.equal(texture.update(0, { stepVideoTexture() { throw new Error('earlier than ready'); } }), false);
   await texture.ready(3);
   assert.equal(pumped, 3);

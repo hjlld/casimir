@@ -86,6 +86,22 @@ export class UpscalerPass {
 		this.renderer = renderer;
 		if ( ! this._registered ) {
 
+			const dependencies = new Set( this.dependencies );
+			for ( const declaration of renderer.renderGraph.passes || [] ) {
+
+				const pass = declaration.pass;
+				if ( pass === this || declaration.id === this.id ) continue;
+				if ( pass?.isRayTracingPass || pass?.needsGBuffer ||
+					pass?.type === 'PathTracingPass' || pass?.type === 'ATrousDenoisePass' ||
+					pass?.isTemporalDenoiser ) {
+
+					dependencies.add( declaration.id || pass.id || pass.name || pass.type );
+
+				}
+
+			}
+
+			this.dependencies = [ ...dependencies ];
 			try {
 
 				renderer.renderGraph.insertPassBefore( 'CompositePass', { id: this.id, name: this.name,
@@ -193,6 +209,19 @@ export class UpscalerPass {
 		if ( ! this.isSupported() ) throw new UnsupportedCapabilityError( this.type, this.unsupportedReason() );
 		const state = context.renderState;
 		if ( ! state?.colorTarget ) return;
+		const dimensions = [
+			Number( this.renderer.renderWidth || this.renderer.width || 0 ),
+			Number( this.renderer.renderHeight || this.renderer.height || 0 ),
+			Number( state.displayTarget?.width || 0 ),
+			Number( state.displayTarget?.height || 0 ),
+		];
+		if ( this._lastDimensions?.some( ( value, index ) => value !== dimensions[ index ] ) ) {
+
+			this._resetHistory = true;
+
+		}
+
+		this._lastDimensions = dimensions;
 		const guides = this.guides( context, state );
 		const mvec = guides.mvec || guides.motion;
 		if ( ! state.displayTarget || ! guides.depth || ! mvec ) return;

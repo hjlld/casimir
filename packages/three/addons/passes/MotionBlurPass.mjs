@@ -14,7 +14,7 @@ export class MotionBlurPass extends PostPassBase {
 
 		super( { ...options, needsGBuffer: true }, 'MotionBlurPass', MOTION_BLUR_SOURCE );
 		this.velocityScale = Number( options.velocityScale ?? 1 );
-		this.sampleCount = Math.max( 1, Math.min( 8, Math.trunc( options.sampleCount ?? 6 ) ) );
+		this.sampleCount = Math.max( 1, Math.min( 32, Math.trunc( options.sampleCount ?? 20 ) ) );
 		this.maxVelocity = Number( options.maxVelocity ?? 0.05 );
 
 	}

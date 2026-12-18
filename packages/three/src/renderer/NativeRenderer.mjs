@@ -91,10 +91,16 @@ export class NativeRenderer {
 		this.gBuffer = null; this.gBufferEnabled = false;
 		this.renderGraph = new RenderGraph( this.device, { name: 'NativeRenderer' } );
 		this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null;
+		this._uniformRingBuffer = null; this._uniformFloatView = null; this._uniformUintView = null;
+		this._uniformRingCapacity = 0; this._uniformStride = 256;
+		this._uniformOffsets = new WeakMap(); this._builtinVariants = new WeakMap();
+		this._uniformPackResources = { renderer: this, cache: this.cache, variantFlags: 0 };
+		this._uniformRingDrawCount = 0;
 		this._displayTarget = null; this._depthTarget = null; this._lightsBuffer = null;
 		this._retiredTargets = [];
 		this._lastPresentedTarget = null;
 		this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
+		this._elapsedSeconds = 0;
 		this.renderGraph.addPass( { id: 'OpaqueForwardPass', name: 'OpaqueForwardPass', callback: ( encoder, context ) => this._forwardPass( encoder, 'opaque', context ) } );
 		this.renderGraph.addPass( { id: 'TransparentForwardPass', name: 'TransparentForwardPass', dependencies: [ 'OpaqueForwardPass' ], callback: ( encoder, context ) => this._forwardPass( encoder, 'transparent', context ) } );
 		this.renderGraph.addPass( { id: 'CompositePass', name: 'CompositePass', dependencies: [ 'TransparentForwardPass' ], callback: ( encoder ) => {
@@ -431,6 +437,8 @@ export class NativeRenderer {
 		if ( this._disposed ) throw new Error( 'NativeRenderer is disposed' );
 		if ( ! this.isNative ) return false;
 		if ( ! this._ready ) throw new Error( 'NativeRenderer is not ready; await renderer.ready(scene) before rendering' );
+		const frameDeltaSeconds = Math.max( 0, Number( deltaSeconds ) || 0 );
+		this._elapsedSeconds += frameDeltaSeconds;
 		scene.updateMatrixWorld(); camera.updateMatrixWorld();
 		this._toneMappingActive = false;
 		const objects = []; scene.traverseVisible( ( object ) => {
@@ -486,9 +494,13 @@ export class NativeRenderer {
 		const cameraPos = camera.getWorldPosition( new Vector3() );
 		this.info.render.calls = 0; this.info.render.triangles = 0;
 		this._currentFrame = { objects, camera, scene, lights: lights || { count: 0, srvIndex: 0 },
+			time: this._elapsedSeconds, deltaSeconds: frameDeltaSeconds,
 			viewProj: viewProj.elements, cameraPos: [ cameraPos.x, cameraPos.y, cameraPos.z ],
 			ambient: lights?.ambient || [ 0.06, 0.06, 0.06 ],
 			textureIndexer: ( texture ) => this._textureIndex( texture ) };
+		// Pack and upload every standard draw into one persistent ring before any
+		// render pass is recorded. Draw calls only contribute offsets thereafter.
+		this._packBuiltinUniforms( this._currentFrame );
 		this._renderState = {
 			renderer: this, camera, scene, frame: this.info.render.frame,
 			colorTarget: this._frameTarget, displayTarget: this._displayTarget,
@@ -512,7 +524,9 @@ export class NativeRenderer {
 		this.renderGraph.record( encoder, { objects, camera, scene, frameTarget: this._frameTarget,
 			displayTarget: this._displayTarget, gBuffer: this.gBuffer, lights,
 			renderState: this._renderState, previousCamera: this._previousCamera,
-			viewport: { width: this.renderWidth, height: this.renderHeight }, renderer: this } );
+			viewport: { width: this.renderWidth, height: this.renderHeight }, renderer: this } ); this.device._drainFrameTasks?.( encoder );
+		// Readback and picking tasks ride this submitted frame, so they observe
+		// its completed draws without presenting an empty side frame.
 		this._previousCamera = {
 			view: camera.matrixWorldInverse.clone(), projection: camera.projectionMatrix.clone(),
 			position: camera.getWorldPosition( new Vector3() ), time: Number( performance.now?.() ?? Date.now() ),
@@ -545,6 +559,7 @@ export class NativeRenderer {
 	/**
 		* Compiles and dispatches a native TSL compute node.
 		* @param {import('../upstream/nodes/gpgpu/ComputeNode.mjs').default} computeNode - Upstream ComputeNode returned by `.compute()`.
+		* @param {Record<string, unknown>} [options] - Native dispatch options.
 		* @returns {Promise<boolean>} Whether the dispatch was submitted.
 		*/
 	compute( computeNode, options = {} ) {
@@ -678,6 +693,82 @@ export class NativeRenderer {
 		return this.cache.getDescriptorIndex( resource, 'srv' );
 
 	}
+	_builtinVariant( object, geometry ) {
+
+		let variant = this._builtinVariants.get( object );
+		if ( ! variant ) {
+
+			variant = builtinVariant( geometry );
+			this._builtinVariants.set( object, variant );
+
+		}
+
+		return variant;
+
+	}
+	_packBuiltinUniforms( frame ) {
+
+		let drawCount = 0;
+		for ( const object of frame.objects ) {
+
+			if ( object.isMeshletMesh ) continue;
+			const material = materialList( object.material ).find( ( entry ) => entry?.isMaterial && entry.visible !== false );
+			if ( material && isBasicRasterMaterial( material ) && ! material.isNodeMaterial &&
+				! material.isHLSLMaterial && ! material.isSpriteMaterial ) drawCount ++;
+
+		}
+
+		this._uniformRingDrawCount = drawCount;
+		if ( ! drawCount ) return;
+		this._uniformStride = this.builtins.uniformStride;
+		if ( ! this._uniformRingBuffer || this._uniformRingCapacity < drawCount ) {
+
+			let capacity = Math.max( 512, this._uniformRingCapacity || 0 );
+			while ( capacity < drawCount ) capacity *= 2;
+			if ( this._uniformRingBuffer ) this.device.destroy( this._uniformRingBuffer );
+			const buffer = this.device.createBuffer( { sizeBytes: capacity * this._uniformStride,
+				usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: 'Per-frame built-in uniform ring' } );
+			if ( ! buffer?.handle ) throw new Error( 'NativeRenderer could not allocate its uniform ring' );
+			this._uniformRingBuffer = buffer;
+			this._uniformRingCapacity = capacity;
+			this._uniformFloatView = new Float32Array( buffer.sizeBytes ?? capacity * this._uniformStride );
+			this._uniformUintView = new Uint32Array( this._uniformFloatView.buffer );
+
+		}
+
+		if ( frame.environmentMapIndex === undefined ) {
+
+			frame.environmentMapIndex = frame.scene.environment ? this._textureIndex( frame.scene.environment ) : 0xffffffff;
+
+		}
+
+		const strideWords = this._uniformStride / 4;
+		let drawIndex = 0;
+		for ( const object of frame.objects ) {
+
+			if ( object.isMeshletMesh ) continue;
+			const material = materialList( object.material ).find( ( entry ) => entry?.isMaterial && entry.visible !== false );
+			if ( ! material || ! isBasicRasterMaterial( material ) || material.isNodeMaterial ||
+				material.isHLSLMaterial || material.isSpriteMaterial ) continue;
+			const geometry = this.cache.getGeometry( object );
+			const variant = this._builtinVariant( object, geometry );
+			const baseWordOffset = drawIndex * strideWords;
+			this._uniformPackResources.variantFlags = variant.flags;
+			this.builtins.packInto( this._uniformFloatView, this._uniformUintView, baseWordOffset,
+				object, material, frame, this._uniformPackResources );
+			this._uniformOffsets.set( object, baseWordOffset * 4 );
+			drawIndex ++;
+
+		}
+
+		const frameBytes = new Uint8Array( this._uniformFloatView.buffer, 0, drawIndex * this._uniformStride );
+		if ( ! this.device.writeBuffer( this._uniformRingBuffer, 0, frameBytes ) ) {
+
+			throw new Error( 'NativeRenderer uniform-ring upload failed' );
+
+		}
+
+	}
 	_drawObject( encoder, object, frame ) {
 
 		if ( object.isMeshletMesh ) {
@@ -693,6 +784,7 @@ export class NativeRenderer {
 		if ( ! material ) return;
 		const geometry = this.cache.getGeometry( object );
 		let pipeline, cbvHandles = [], vertexInputs = null, nodeVertexBuffers = null;
+		let uniformRingOffset = 0, uniformRingSize = 0;
 		if ( material.isNodeMaterial ) {
 
 			const prepared = this.nodeMaterials.prepareDraw( this, object, material, geometry, frame );
@@ -718,55 +810,13 @@ export class NativeRenderer {
 			const kind = material.isMeshBasicMaterial || material.isLineBasicMaterial || material.isLineDashedMaterial ||
 				material.isPointsMaterial ? 'basic' : material.isMeshNormalMaterial ? 'normal' :
 					material.isMeshDepthMaterial ? 'depth' : material.transparent ? 'transparent' : 'standard';
-			const variant = builtinVariant( geometry );
+			const variant = this._builtinVariant( object, geometry );
 			pipeline = this.builtins.pipeline( variant, kind, builtinCullMode( object, material ) );
 			if ( ! pipeline ) throw new Error( `Builtin pipeline variant is not ready; await renderer.ready(scene)` );
 			vertexInputs = variant.streams;
-			const base = material.color ?? { r: 1, g: 1, b: 1 }; const emissive = material.emissive ?? { r: 0, g: 0, b: 0 };
-			if ( frame.environmentMapIndex === undefined ) {
-
-				frame.environmentMapIndex = frame.scene.environment ? this._textureIndex( frame.scene.environment ) : 0xffffffff;
-
-			}
-
-			const normalScale = material.normalScale;
-			const values = {
-				model: object.matrixWorld.elements, viewProj: frame.viewProj,
-				baseColor: [ base.r, base.g, base.b, material.opacity ?? 1 ],
-				materialParams: [ material.isMeshPhongMaterial ? Math.min( 1, Math.max( 0.04,
-					2 / Math.sqrt( ( material.shininess ?? 30 ) + 1 ) ) ) : material.roughness ?? 1,
-				material.isMeshStandardMaterial ? material.metalness ?? 0 : 0, 0,
-				geometry.instanceMatrix ? this.cache.getDescriptorIndex( geometry.instanceMatrix, 'srv' ) : 0 ],
-				emissive: [ emissive.r, emissive.g, emissive.b, material.alphaTest ?? 0 ], ambient: [ ...frame.ambient, 1 ],
-				cameraPos: [ ...frame.cameraPos, 1 ],
-				extendedParams: [ material.shininess ?? 0, material.clearcoat ?? 0,
-					material.clearcoatRoughness ?? 0, material.ior ?? 1.5 ],
-				baseMapIndex: this._textureIndex( material.map ), normalMapIndex: this._textureIndex( material.normalMap ),
-				roughnessMapIndex: this._textureIndex( material.roughnessMap ), metalnessMapIndex: this._textureIndex( material.metalnessMap ),
-				emissiveMapIndex: this._textureIndex( material.emissiveMap ), lightsIndex: frame.lights.srvIndex,
-				lightCount: frame.lights.count, flags: variant.flags,
-				normalAndEnv: [ Number( normalScale?.x ?? normalScale ?? 1 ), Number( normalScale?.y ?? normalScale ?? 1 ),
-					material.envMapIntensity ?? frame.scene.environmentIntensity ?? 1, 0 ],
-				envMapIndex: frame.environmentMapIndex,
-			};
-			const bytes = this.builtins.pack( values );
-			let entry = this._uniforms.get( object )?.get( material );
-			if ( ! entry || entry.bytes < bytes.byteLength ) {
-
-				if ( entry?.buffer ) {
-
-					this.device.destroy( entry.buffer ); this._uniformEntries.delete( entry.buffer );
-
-				}
-
-				entry = { buffer: this.device.createBuffer( { sizeBytes: bytes.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${material.type} draw uniforms` } ), bytes: bytes.byteLength };
-				if ( ! this._uniforms.has( object ) ) this._uniforms.set( object, new Map() ); this._uniforms.get( object ).set( material, entry );
-				this._uniformEntries.add( entry.buffer );
-
-			}
-
-			if ( ! this.device.writeBuffer( entry.buffer, 0, bytes ) ) throw new Error( 'NativeRenderer uniform upload failed' );
-			cbvHandles = [ entry.buffer ];
+			uniformRingOffset = this._uniformOffsets.get( object ) ?? 0;
+			uniformRingSize = this._uniformStride;
+			cbvHandles = [ this._uniformRingBuffer ];
 
 		} else {
 
@@ -823,7 +873,8 @@ export class NativeRenderer {
 		if ( ! index || ! instanceCount ) return;
 		encoder.drawIndexed( { pipeline, vertexBuffers, indexBuffer: index.resource, indexFormat: index.format,
 			indexCount: index.count, indexOffsetBytes: index.offset || 0, instanceCount, firstIndex: 0,
-			cbvHandles, cbvOffsets: [ 0, 0, 0, 0, 0, 0, 0, 0 ] } );
+			cbvHandles, cbvOffsets: [ uniformRingOffset, 0, 0, 0, 0, 0, 0, 0 ],
+			cbvSizes: [ uniformRingSize, 0, 0, 0, 0, 0, 0, 0 ] } );
 		this.info.render.calls ++;
 		this.info.render.triangles += ( object.isLine || object.isPoints ? 0 : Math.floor( index.count / 3 ) ) * instanceCount;
 
@@ -878,6 +929,8 @@ export class NativeRenderer {
 		this.primitivePipelines.dispose(); this.builtins.dispose(); this.cache.dispose();
 		for ( const buffer of this._uniformEntries ) this.device.destroy( buffer );
 		this._uniformEntries.clear();
+		if ( this._uniformRingBuffer ) this.device.destroy( this._uniformRingBuffer );
+		this._uniformRingBuffer = this._uniformFloatView = this._uniformUintView = null;
 		if ( this._frameTarget ) this.device.destroy( this._frameTarget ); this._frameTarget = null;
 		for ( const entry of this._retiredTargets ) if ( entry.resource?.handle ) this.device.destroy( entry.resource );
 		this._retiredTargets.length = 0;

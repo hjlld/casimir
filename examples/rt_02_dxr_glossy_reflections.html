@@ -20,9 +20,9 @@
 		<canvas id="canvas"></canvas>
 		<output id="status"><strong>Glossy Reflections</strong>Building reflective BLAS geometry</output>
 		<div class="controls">
-			<button data-roughness="0.15">Mirror · 0.15</button>
-			<button data-roughness="0.45" class="active">Satin · 0.45</button>
-			<button data-roughness="0.70">Brushed · 0.70</button>
+			<button data-floor="0.015" data-max="0.25">Mirror</button>
+			<button data-floor="0.14" data-max="0.45" class="active">Satin</button>
+			<button data-floor="0.34" data-max="0.75">Brushed</button>
 			<button id="effect" class="active">DXR Reflections: On</button>
 		</div>
 		<script type="importmap">
@@ -52,23 +52,25 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { reflectionHandle: 0, maxRoughness: 0.45, reflectionExecuted: false, activeBlasCount: 0 },
+				metrics: { reflectionHandle: 0, floorRoughness: 0.14, maxRoughness: 0.45,
+					activePreset: 'satin', reflectionExecuted: false, activeBlasCount: 0 },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x05070b } );
 			const scene = new Scene();
 			const camera = new PerspectiveCamera( 38, 1, 0.05, 80 );
-			camera.position.set( 7.4, 3.25, 8.2 );
+			camera.position.set( 0, 2.35, 8.8 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
-			controls.target.set( 0, 1.25, 0 );
+			controls.target.set( 0, 0.45, - 1.2 );
 			controls.minDistance = 5;
 			controls.maxDistance = 15;
 			
 			// Step 1: A nearly planar floor reflects colored geometry that stays outside the direct camera frustum.
-			const floor = new Mesh( new BoxGeometry( 16, 0.18, 11 ), new MeshStandardMaterial( {
-				color: 0x172129, metalness: 0.86, roughness: 0.075,
-			} ) );
+			const floorMaterial = new MeshStandardMaterial( {
+				color: 0x293744, metalness: 0.88, roughness: 0.14,
+			} );
+			const floor = new Mesh( new BoxGeometry( 32, 0.18, 28 ), floorMaterial );
 			floor.position.y = - 0.16;
 			scene.add( floor );
 			const roughness = [ 0.04, 0.14, 0.28, 0.48 ];
@@ -93,8 +95,10 @@
 			for ( let index = 0; index < 4; index ++ ) {
 			
 				const arch = new Mesh( new TorusGeometry( 0.68, 0.13, 28, 88 ), new MeshBasicMaterial( { color: emitterColors[ index ] } ) );
-				arch.position.set( - 2.7 + index * 1.8, 4.1 + index % 2 * 0.38, - 2.8 );
-				arch.rotation.set( 0.12 * index, 0.16 * index, 0.2 );
+				// Four compact coloured rings float above the hero row and remain visible in
+				// both the direct view and the glossy floor reflection.
+				arch.position.set( - 3.55 + index * 2.37, 2.52 + index % 2 * 0.24, - 1.65 - index * 0.28 );
+				arch.rotation.set( Math.PI * 0.5 + 0.08 * index, 0.08 * index, 0 );
 				emitters.add( arch );
 			
 			}
@@ -117,11 +121,16 @@
 			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
 			
 			// Step 3: Roughness presets alter ray-cone acceptance without rebuilding the pipeline.
-			const roughnessButtons = [ ...document.querySelectorAll( 'button[data-roughness]' ) ];
+			const roughnessButtons = [ ...document.querySelectorAll( 'button[data-max]' ) ];
 			for ( const button of roughnessButtons ) button.addEventListener( 'click', () => {
 			
-				reflectionPass.maxRoughness = Number( button.dataset.roughness );
+				// The material supplies the sharp specular lobe while the pass budget controls
+				// the widest accepted ray cone. Updating both makes the presets visibly distinct.
+				floorMaterial.roughness = Number( button.dataset.floor );
+				reflectionPass.maxRoughness = Number( button.dataset.max );
+				example.metrics.floorRoughness = floorMaterial.roughness;
 				example.metrics.maxRoughness = reflectionPass.maxRoughness;
+				example.metrics.activePreset = button.textContent.trim().toLowerCase();
 				for ( const item of roughnessButtons ) item.classList.toggle( 'active', item === button );
 			
 			} );
@@ -166,7 +175,7 @@
 			
 				// Step 5: Publish the live ray budget and BLAS count for inspection.
 				example.ready = example.frames >= 8 && example.metrics.reflectionExecuted && example.metrics.reflectionHandle > 0;
-				status.innerHTML = `<strong>Glossy Reflections</strong>roughness ≤ ${reflectionPass.maxRoughness.toFixed( 2 )} · ${example.metrics.activeBlasCount} BLAS · denoised handle ${denoisePass.outputResource?.handle || 0}`;
+				status.innerHTML = `<strong>Glossy Reflections</strong>${example.metrics.activePreset} · floor ${floorMaterial.roughness.toFixed( 3 )} · max ${reflectionPass.maxRoughness.toFixed( 2 )} · ${example.metrics.activeBlasCount} BLAS`;
 				frameId = requestAnimationFrame( renderFrame );
 			
 			};

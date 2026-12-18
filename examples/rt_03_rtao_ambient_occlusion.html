@@ -52,7 +52,8 @@
 			const status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
-				metrics: { aoHandle: 0, aoSampleCount: 0, radius: 1.35, aoExecuted: false },
+				metrics: { aoHandle: 0, aoSampleCount: 0, radius: 1.35, aoExecuted: false,
+					orbitFrames: 0, orbitStressActive: false },
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0xd8d4ca } );
@@ -138,9 +139,27 @@
 			} );
 			window.dispatchEvent( new Event( 'resize' ) );
 			await renderer.ready( scene );
-			let frameId = 0;
+			let frameId = 0, orbitAngle = 0, orbitStress = false;
+			// Automated live checks may rotate the real camera for hundreds of frames. This
+			// exercises TLAS ring rotation, AO temporal rejection, and resize-free continuity.
+			window.__setTutorialOrbit = ( enabled = true, radiansPerFrame = 0.085 ) => {
+
+				orbitStress = enabled !== false;
+				example.metrics.orbitStressActive = orbitStress;
+				window.__tutorialOrbitSpeed = Number( radiansPerFrame );
+
+			};
 			const renderFrame = () => {
 			
+				if ( orbitStress ) {
+
+					const radius = Math.hypot( camera.position.x - controls.target.x, camera.position.z - controls.target.z );
+					orbitAngle += Number( window.__tutorialOrbitSpeed ) || 0.085;
+					camera.position.x = controls.target.x + Math.sin( orbitAngle ) * radius;
+					camera.position.z = controls.target.z + Math.cos( orbitAngle ) * radius;
+					example.metrics.orbitFrames ++;
+
+				}
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;

@@ -41,6 +41,8 @@ export class RTPassBase {
 		this.maxBounces = Math.max( 1, Math.trunc( Number( options.maxBounces ) || 3 ) );
 		this.fireflyClamp = Number( options.fireflyClamp ?? 8 );
 		this.toneMap = options.toneMap !== false;
+		this.dependencies = Array.isArray( options.dependencies )
+			? options.dependencies.slice() : [ 'TransparentForwardPass' ];
 		this._device = null;
 		this._renderer = null;
 		this._compiled = null;
@@ -50,6 +52,7 @@ export class RTPassBase {
 		this._signature = '';
 		this._frame = 0;
 		this.sampleCount = 0;
+		this._sampleIndex = 0;
 		this.outputResource = null;
 		this._reservoirs = null;
 		this._reservoirIndex = 0;
@@ -164,7 +167,11 @@ export class RTPassBase {
 
 	_sceneSignature( context, acceleration, table ) {
 
-		const camera = context.camera?.matrixWorld?.elements || [];
+		// AO and ReSTIR GI reproject their history through motion vectors, so a
+		// camera orbit must not discard the accumulated signal. Accumulation-based
+		// path tracing still resets whenever the camera changes.
+		const reprojected = this._passKind === 'ao' || this._passKind === 'gi';
+		const camera = reprojected ? [] : context.camera?.matrixWorld?.elements || [];
 		return `${acceleration?.tlas?.handle || 0}|${table.signature}|` +
 		`${Array.from( camera ).join( ',' )}|${context.lights?.count || 0}|` +
 		`${context.lights?.srvIndex || 0}`;
@@ -234,7 +241,7 @@ export class RTPassBase {
 		const changed = signature !== this._signature;
 		if ( changed ) {
 
-			this.sampleCount = this._passKind === 'path' ? 1 : 0;
+			this.sampleCount = 0;
 			this._historyValid = false;
 			this._signature = signature;
 
@@ -247,7 +254,7 @@ export class RTPassBase {
 			entry.enabled && entry.pass?.enabled !== false &&
 			( entry.pass?.isTemporalUpscaler === true || entry.pass?.isTemporalDenoiser === true ) );
 		if ( this._passKind === 'path' ) this.sampleCount = changed ? 1 : this.sampleCount + 1;
-		else if ( this.sampleCount === 0 ) this.sampleCount = 1;
+		else this.sampleCount = changed ? 1 : this.sampleCount + 1;
 		const constants = new Uint32Array( 64 );
 		const floats = new Float32Array( constants.buffer );
 		const previous = this._historyValid ? this._history : null;
@@ -286,7 +293,9 @@ export class RTPassBase {
 
 			}
 
-			constants[ 5 ] = bindless( this._device, previous, 'srv' );
+			// g1.y stays bound to the RG16_FLOAT motion-vector guide so AO and
+			// ReSTIR GI can reproject history. Previous radiance/reservoir data
+			// lives in g2.x (constants[8]).
 
 		}
 
@@ -350,6 +359,7 @@ export class RTPassBase {
 		}
 
 		this._historyValid = true;
+		this._sampleIndex ++;
 		this.lastRecord = { sampleCount: this.sampleCount, reset: changed };
 		return this;
 

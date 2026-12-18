@@ -33,6 +33,28 @@ function dot( a, b ) {
 
 }
 
+/**
+ * Conservative CPU mirror of the mesh-shader backface-cone rejection. The
+ * cluster is rejected only when its complete bounding sphere is behind the
+ * cone's backed-off plane, which prevents close-perspective false culling.
+ * @param {number[]} coneAxis - Unit mean outward normal.
+ * @param {number} coneCutoff - Minimum dot(axis, faceNormal).
+ * @param {number[]} center - World-space bounding-sphere center.
+ * @param {number} radius - World-space bounding-sphere radius.
+ * @param {number[]} cameraPosition - World-space camera position.
+ * @returns {boolean} Whether the cluster can be culled safely.
+ */
+export function isMeshletConeCulled( coneAxis, coneCutoff, center, radius, cameraPosition ) {
+
+	if ( ! ( coneCutoff > - 1 && coneCutoff < 0.999 ) || radius < 0 ) return false;
+	const away = [ center[ 0 ] - cameraPosition[ 0 ], center[ 1 ] - cameraPosition[ 1 ], center[ 2 ] - cameraPosition[ 2 ] ];
+	const distance = Math.hypot( ...away );
+	if ( distance <= 1e-4 ) return false;
+	const axis = normalized( coneAxis );
+	return dot( axis, away ) > coneCutoff * distance + radius;
+
+}
+
 function bytesFor( array ) {
 
 	return new Uint8Array( array.buffer, array.byteOffset, array.byteLength );

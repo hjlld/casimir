@@ -113,22 +113,37 @@
 				}
 			
 				geometry.setIndex( indices );
+				// Vertex colours follow the same terraces as the uploaded heights, giving the
+				// streamed canyon clear relief and richer contrast under the studio key light.
+				const colors = new Float32Array( columns * rows * 3 );
+				for ( let row = 0; row < rows; row ++ ) for ( let column = 0; column < columns; column ++ ) {
+
+					const x = ( column / ( columns - 1 ) - 0.5 ) * 8;
+					const z = ( row / ( rows - 1 ) - 0.5 ) * 5;
+					const ridge = Math.max( 0, Math.min( 1, ( terrainHeight( x, z ) + 0.24 ) * 1.85 ) );
+					const offset = ( row * columns + column ) * 3;
+					colors[ offset ] = 0.1 + ridge * 0.62;
+					colors[ offset + 1 ] = 0.28 + ridge * 0.42;
+					colors[ offset + 2 ] = 0.3 + ridge * 0.2;
+
+				}
+				geometry.setAttribute( 'color', new BufferAttribute( colors, 3 ) );
 				const terrain = new Mesh( geometry, new MeshStandardMaterial( {
-					color: 0x5aa68e, metalness: 0.08, roughness: 0.58,
+					color: 0xffffff, vertexColors: true, metalness: 0.16, roughness: 0.46,
 				} ) );
 				terrain.scale.set( 0.72, 0.78, 0.72 );
 				const scene = new Scene();
 				scene.add( terrain );
 				const surround = new Mesh( new BoxGeometry( 8.6, 0.16, 5.4 ), new MeshStandardMaterial( {
-					color: 0x161b20, metalness: 0.24, roughness: 0.72,
+					color: 0x2b3740, metalness: 0.36, roughness: 0.52,
 				} ) );
 				surround.position.y = - 0.08;
 				scene.add( surround );
-				scene.add( new AmbientLight( 0x86a3a0, 0.55 ) );
-				const sun = new DirectionalLight( 0xffe0b0, 4.2 );
+				scene.add( new AmbientLight( 0x86a3a0, 0.72 ) );
+				const sun = new DirectionalLight( 0xffe0b0, 6.4 );
 				sun.position.set( - 4, 6, 4 );
 				scene.add( sun );
-				const rim = new PointLight( 0x4caeff, 18, 10, 2 );
+				const rim = new PointLight( 0x4caeff, 28, 10, 2 );
 				rim.position.set( 3, 2, - 2 );
 				scene.add( rim );
 				const camera = new PerspectiveCamera( 42, 1, 0.1, 50 );
@@ -150,23 +165,42 @@
 			window.dispatchEvent( new Event( 'resize' ) );
 				await renderer.ready( scene );
 			
-				// Step 3: Time the native transfer, pump its queue, and verify the copied magic header.
+				// Step 3: Time the native transfer. Header verification runs after the first
+				// normal scene frame so the readback piggybacks on an active presentation loop.
 				example.metrics.transferMs = ( performance.now() - transferStarted ) * 0.001;
-				for ( let frame = 0; frame < 3; frame ++ ) await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
-				const headerBytesRead = await device.readbackBufferAsync( streamed, 0, headerBytes );
-				const header = new DataView( headerBytesRead.buffer, headerBytesRead.byteOffset, headerBytesRead.byteLength );
-				example.metrics.verifiedHeader = Math.abs( header.getFloat32( 0, true ) - 1337.25 ) < 0.001 &&
-					header.getFloat32( 4, true ) === columns && header.getFloat32( 8, true ) === rows && header.getFloat32( 12, true ) === 1;
 				example.metrics.streamedBytes = streamedBytes;
 				example.metrics.gpuBufferHandle = streamed.handle;
+				const verifyHeader = async () => {
+
+					try {
+
+						const headerBytesRead = await device.readbackBufferAsync( streamed, 0, headerBytes );
+						const header = new DataView( headerBytesRead.buffer, headerBytesRead.byteOffset, headerBytesRead.byteLength );
+						example.metrics.verifiedHeader = Math.abs( header.getFloat32( 0, true ) - 1337.25 ) < 0.001 &&
+							header.getFloat32( 4, true ) === columns && header.getFloat32( 8, true ) === rows && header.getFloat32( 12, true ) === 1;
+
+					} catch ( error ) {
+
+						example.errorMessage = String( error?.message || error );
+						example.errorSeq = Number( device.getLastError?.().seq || 0 );
+
+					}
+
+				};
 			
 				// Step 4: Render the vented relief and report only measured transfer facts.
-				let frameId = 0;
+				let frameId = 0, verificationStarted = false;
 				const renderFrame = () => {
 			
 					controls.update( 1 / 60 );
 					renderer.render( scene, camera, 1 / 60 );
 					example.frames ++;
+					if ( ! verificationStarted ) {
+
+						verificationStarted = true;
+						void verifyHeader();
+
+					}
 					example.ready = example.frames >= 2 && example.metrics.verifiedHeader;
 					example.backend = String( renderer.backend );
 					example.errorSeq = Number( device.getLastError().seq );
@@ -184,7 +218,7 @@
 				// Step 5: A missing grant remains a readable, one-line state instead of a dead page.
 				example.errorMessage = String( error?.message || error );
 				example.errorSeq = Number( device.getLastError?.().seq || 0 );
-				status.innerHTML = '<strong>DirectStorage Sculptures</strong>Authorize the open-sdk-assets mount for this origin, then reload the page.';
+				status.innerHTML = `<strong>DirectStorage Sculptures</strong>${example.errorMessage}`;
 			
 			}
 		</script>

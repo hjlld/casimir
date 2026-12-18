@@ -45,15 +45,15 @@ float Load1(uint index, int2 pixel) {
   float roughness = saturate(nr.a);
   float3 albedo = am.rgb;
   float metalness = saturate(am.a);
-  float shadow = q.y != 0u ? saturate(Load1(q.y, pixel)) : 1.0f;
-  float ao = q.z != 0u ? saturate(Load1(q.z, pixel)) : 1.0f;
+  float shadow = q.y != 0u ? saturate(Load4(q.y, pixel).x) : 1.0f;
+  float ao = q.z != 0u ? saturate(Load4(q.z, pixel).x) : 1.0f;
   float3 di = Load4(q.w, pixel).rgb;
   float3 gi = Load4(r.z, pixel).rgb;
   float3 reflection = Load4(r.w, pixel).rgb;
   float3 direct = q.w != 0u
       ? di + base.rgb * 0.15f
-      : base.rgb * (q.y != 0u ? lerp(0.18f, 1.0f, shadow) : 1.0f);
-  if (q.w != 0u && q.y != 0u) direct *= lerp(0.25f, 1.0f, shadow);
+      : base.rgb * (q.y != 0u ? lerp(0.10f, 1.0f, shadow) : 1.0f);
+  if (q.w != 0u && q.y != 0u) direct *= lerp(0.10f, 1.0f, shadow);
   direct *= lerp(0.25f, 1.0f, ao);
   float3 color = direct + gi * albedo * (1.0f - metalness) *
       lerp(0.5f, 1.0f, ao);
