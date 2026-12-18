@@ -50,7 +50,7 @@
 				metrics: {
 					curveVertices: 0, extrusionVertices: 0, nonIndexed: false, lineSegments: 0,
 					axesVisible: false, boxVisible: false, points: 0, raycastHits: 0, transformMode: 'translate',
-					selectedName: '', drawCalls: 0, triangles: 0,
+					selectedName: '', drawCalls: 0, triangles: 0, poseUpdated: false,
 				},
 			};
 			window.__casimirExample = example;
@@ -196,6 +196,7 @@
 				translate: ( x, y, z ) => {
 
 					selected.position.add( new Vector3( x, y, z ) ); box.setFromObject( selected );
+					example.metrics.poseUpdated = true;
 
 				},
 			};

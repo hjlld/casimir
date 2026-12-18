@@ -397,55 +397,73 @@ export interface NativeGBufferPipeline {
 
 /** Base for parametric curves consumed by upstream geometry classes. */
 export class Curve<T> {
+  /** Creates an empty parametric curve. */
   constructor();
+  /** Samples a point at normalized curve position. */
   getPoint(t: number, optionalTarget?: T): T;
 }
 
 /** Catmull-Rom spline through an ordered list of 3D points. */
 export class CatmullRomCurve3 extends Curve<Vector3> {
+  /** Creates a spline through points with the requested parameterization. */
   constructor(points?: Vector3[], closed?: boolean, curveType?: 'centripetal' | 'chordal' | 'catmullrom', tension?: number);
+  /** Control points defining the spline. */
   points: Vector3[];
+  /** Whether the final point connects back to the first. */
   closed: boolean;
 }
 
 /** Closed 2D path used by extrusion and shape geometry. */
 export class Shape {
+  /** Creates an empty two-dimensional shape. */
   constructor(points?: Vector2[]);
+  /** Moves the current contour to a position. */
   moveTo(x: number, y: number): this;
+  /** Adds a straight segment to the contour. */
   lineTo(x: number, y: number): this;
+  /** Closes the current contour. */
   closePath(): this;
 }
 
 /** Tube mesh sampled along a curve. */
 export class TubeGeometry extends BufferGeometry {
+  /** Sweeps a circular cross-section along a curve. */
   constructor(path: Curve<Vector3>, tubularSegments?: number, radius?: number, radialSegments?: number, closed?: boolean);
+  /** Parameters used to build the mesh. */
   parameters: { path: Curve<Vector3>; tubularSegments: number; radius: number; radialSegments: number; closed: boolean };
 }
 
 /** Mesh produced by extruding a 2D shape. */
 export class ExtrudeGeometry extends BufferGeometry {
+  /** Extrudes two-dimensional shapes with optional bevels. */
   constructor(shapes: Shape | Shape[], options?: { depth?: number; bevelEnabled?: boolean; bevelSize?: number; bevelThickness?: number; bevelSegments?: number });
 }
 
 /** Infinite-looking reference grid represented as LineSegments. */
 export class GridHelper extends LineSegments {
+  /** Creates a colored grid as line segments. */
   constructor(size?: number, divisions?: number, color1?: Color | number, color2?: Color | number);
 }
 
 /** Three colored world-axis LineSegments. */
 export class AxesHelper extends LineSegments {
+  /** Creates three axis segments with the requested length. */
   constructor(size?: number);
 }
 
 /** Updating world-space box outline around an Object3D. */
 export class BoxHelper extends LineSegments {
+  /** Creates an outline around an object. */
   constructor(object?: Object3D, color?: Color | number);
+  /** Recomputes the outline from an object hierarchy. */
   setFromObject(object: Object3D): this;
+  /** Updates the outline from its remembered object. */
   update(): void;
 }
 
 /** Material that visualizes world normals instead of lighting them. */
 export class MeshNormalMaterial extends Material {
+  /** Creates an unlit material displaying world normals. */
   constructor(parameters?: MaterialParameters);
 }
 

@@ -115,6 +115,47 @@ export class GpuResourceCache {
 			geometry = { isBufferGeometry: true, attributes, index: { count: source.count * 6, itemSize: 1, array: indices },
 				drawRange: { start: 0, count: Infinity }, userData: geometry.userData || {} };
 
+		} else if ( object?.isLine && ! object?.isMesh && geometry.attributes?.position ) {
+
+			const source = geometry.attributes.position, indexed = geometry.index;
+			const sourceIndices = indexed ? indexed.array : Array.from( { length: source.count }, ( _, index ) => index );
+			const segments = object.isLineSegments ? Math.floor( sourceIndices.length / 2 ) :
+				object.isLineLoop ? sourceIndices.length : Math.max( 0, sourceIndices.length - 1 );
+			const positions = new Float32Array( segments * 12 );
+			const indices = new ( segments * 4 > 65535 ? Uint32Array : Uint16Array )( segments * 6 );
+			const sourceColor = geometry.attributes.color, colors = sourceColor ? new Float32Array( segments * 12 ) : null;
+			for ( let segment = 0; segment < segments; segment ++ ) {
+
+				const firstIndex = sourceIndices[ object.isLineSegments ? segment * 2 : segment ];
+				const secondIndex = sourceIndices[ object.isLineSegments ? segment * 2 + 1 : ( segment + 1 ) % sourceIndices.length ];
+				const a = [ ...source.array.slice( firstIndex * 3, firstIndex * 3 + 3 ) ];
+				const b = [ ...source.array.slice( secondIndex * 3, secondIndex * 3 + 3 ) ];
+				const d = [ b[ 0 ] - a[ 0 ], b[ 1 ] - a[ 1 ], b[ 2 ] - a[ 2 ] ];
+				const length = Math.hypot( ...d ) || 1, reference = Math.abs( d[ 2 ] / length ) < 0.9 ? [ 0, 0, 1 ] : [ 0, 1, 0 ];
+				const side = [ d[ 1 ] * reference[ 2 ] - d[ 2 ] * reference[ 1 ],
+					d[ 2 ] * reference[ 0 ] - d[ 0 ] * reference[ 2 ], d[ 0 ] * reference[ 1 ] - d[ 1 ] * reference[ 0 ] ];
+				const sideLength = Math.hypot( ...side ) || 1, width = 0.018;
+				const offset = side.map( ( value ) => value / sideLength * width );
+				positions.set( [ a[ 0 ] - offset[ 0 ], a[ 1 ] - offset[ 1 ], a[ 2 ] - offset[ 2 ],
+					b[ 0 ] - offset[ 0 ], b[ 1 ] - offset[ 1 ], b[ 2 ] - offset[ 2 ],
+					b[ 0 ] + offset[ 0 ], b[ 1 ] + offset[ 1 ], b[ 2 ] + offset[ 2 ],
+					a[ 0 ] + offset[ 0 ], a[ 1 ] + offset[ 1 ], a[ 2 ] + offset[ 2 ] ], segment * 12 );
+				indices.set( [ segment * 4, segment * 4 + 1, segment * 4 + 2,
+					segment * 4, segment * 4 + 2, segment * 4 + 3 ], segment * 6 );
+				if ( colors ) for ( const [ corner, vertex ] of [ firstIndex, secondIndex, secondIndex, firstIndex ].entries() ) {
+
+					colors.set( [ sourceColor.array[ vertex * sourceColor.itemSize ], sourceColor.array[ vertex * sourceColor.itemSize + 1 ],
+						sourceColor.array[ vertex * sourceColor.itemSize + 2 ] ], segment * 12 + corner * 3 );
+
+				}
+
+			}
+
+			const attributes = { position: { count: segments * 4, itemSize: 3, array: positions } };
+			if ( colors ) attributes.color = { count: segments * 4, itemSize: 3, array: colors };
+			geometry = { isBufferGeometry: true, attributes, index: { count: segments * 6, itemSize: 1, array: indices },
+				drawRange: { start: 0, count: Infinity }, userData: geometry.userData || {} };
+
 		}
 
 		const key = object ?? geometry;

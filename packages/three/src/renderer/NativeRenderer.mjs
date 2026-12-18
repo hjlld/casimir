@@ -44,6 +44,12 @@ function isForwardObject( object ) {
 
 }
 
+function isBasicRasterMaterial( material ) {
+
+	return isBuiltinMaterial( material ) || material?.isLineBasicMaterial || material?.isLineDashedMaterial || material?.isPointsMaterial;
+
+}
+
 /** Three-compatible renderer that records scenes into an explicit native render graph. */
 export class NativeRenderer {
 
@@ -336,20 +342,7 @@ export class NativeRenderer {
 
 				}
 
-				if ( object.isLine || object.isPoints ) {
-
-					const material = materialList( object.material )[ 0 ];
-					if ( material?.isLineBasicMaterial || material?.isLineDashedMaterial || material?.isPointsMaterial ) {
-
-						primitiveVariants.push( this.cache.getGeometry( object ) );
-
-					}
-
-					return;
-
-				}
-
-				const materials = materialList( object.material ).filter( isBuiltinMaterial );
+				const materials = materialList( object.material ).filter( isBasicRasterMaterial );
 				if ( materials.length ) variants.push( builtinVariant( this.cache.getGeometry( object ) ) );
 
 			} );
@@ -624,16 +617,12 @@ export class NativeRenderer {
 			const prepared = prepareSpriteDraw( this, object, material, frame );
 			pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
 
-		} else if ( material.isLineBasicMaterial || material.isLineDashedMaterial || material.isPointsMaterial ) {
-
-			const prepared = preparePrimitiveDraw( this, object, material, frame, geometry );
-			pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
-
-		} else if ( isBuiltinMaterial( material ) ) {
+		} else if ( isBasicRasterMaterial( material ) ) {
 
 			const built = this.builtins.ready();
-			const kind = material.isMeshBasicMaterial ? 'basic' : material.isMeshNormalMaterial ? 'normal' :
-				material.isMeshDepthMaterial ? 'depth' : material.transparent ? 'transparent' : 'standard';
+			const kind = material.isMeshBasicMaterial || material.isLineBasicMaterial || material.isLineDashedMaterial ||
+				material.isPointsMaterial ? 'basic' : material.isMeshNormalMaterial ? 'normal' :
+					material.isMeshDepthMaterial ? 'depth' : material.transparent ? 'transparent' : 'standard';
 			const variant = builtinVariant( geometry );
 			pipeline = this.builtins.pipeline( variant, kind );
 			if ( ! pipeline ) throw new Error( `Builtin pipeline variant is not ready; await renderer.ready(scene)` );

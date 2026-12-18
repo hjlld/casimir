@@ -1,5 +1,5 @@
 import { BlendMode, BufferUsage, CullMode, DepthFunc, GpuTextureFormat, VertexFormat } from '@casimir-gpu/gpu';
-import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
+import { waitShaderDiagnostic } from './UniformPacker.mjs';
 
 const VERTEX = `
 cbuffer DrawUniforms : register(b0) {
@@ -107,6 +107,14 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
 		return color;
 }`;
 
+async function settlePipeline( device ) {
+
+	device.pumpFrame?.();
+	await new Promise( ( resolve ) => requestAnimationFrame( () => resolve() ) );
+	device.pumpFrame?.();
+
+}
+
 function variantOf( record ) {
 
 	const position = record.attributes.get( 'position' ); const color = record.attributes.get( 'color' );
@@ -152,17 +160,17 @@ export class PrimitivePipelines {
 			`${descriptor.colorFloat3 ? '#define PRIMITIVE_COLOR_FLOAT3 1\n' : ''}`;
 		const vertex = await this._shader( defines + VERTEX, 'vertex', 'Primitive vertex' );
 		const pipelines = {};
-		for ( const topology of [ 'line-list', 'triangle-list' ] ) {
+		for ( const topology of [ 'triangle-list' ] ) {
 
 			for ( const blend of [ BlendMode.OPAQUE, BlendMode.ALPHA ] ) {
 
 				const errorBefore = Number( this.device.getLastError?.().seq ?? 0 );
 				const pipeline = this.device.createGraphicsPipeline( { vertexShader: vertex, fragmentShader: this._fragment,
 					inputStreams: descriptor.streams.map( ( { attributeName: _attributeName, ...stream } ) => stream ),
-					topology, colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
+					colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
 					depthTest: 1, depthWrite: blend === BlendMode.OPAQUE ? 1 : 0, depthFunc: DepthFunc.LESS_EQUAL,
-					cullMode: CullMode.NONE, blendMode: blend } );
-				await waitNextFrame( this.device );
+					cullMode: CullMode.FRONT, blendMode: blend } );
+				await settlePipeline( this.device );
 				const lastError = this.device.getLastError?.();
 				if ( ! pipeline?.handle || Number( lastError?.seq ?? 0 ) > errorBefore ) {
 
@@ -202,8 +210,8 @@ export class PrimitivePipelines {
 					alignedByteOffset: 0, stride: 8, stepRate: 0 } ],
 				topology: 'triangle-list', colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
 				depthTest: 1, depthWrite: blend === BlendMode.OPAQUE ? 1 : 0, depthFunc: DepthFunc.LESS_EQUAL,
-				cullMode: CullMode.NONE, blendMode: blend } );
-			await waitNextFrame( this.device );
+				cullMode: CullMode.FRONT, blendMode: blend } );
+			await settlePipeline( this.device );
 			if ( ! pipeline?.handle || Number( this.device.getLastError?.().seq ?? 0 ) > errorBefore ) throw new Error( 'Sprite pipeline creation failed' );
 			this._spritePipelines[ blend === BlendMode.ALPHA ? 'alpha' : 'opaque' ] = pipeline;
 
@@ -281,7 +289,7 @@ export function primitiveViewProjection( camera ) {
 export function preparePrimitiveDraw( renderer, object, material, frame, geometry ) {
 
 	const variant = variantOf( geometry ), blend = material.transparent ? 'alpha' : 'opaque';
-	const topology = object.isPoints ? 'triangle-list' : 'line-list';
+	const topology = 'triangle-list';
 	const compiled = renderer.primitivePipelines._variants.get( variant.key );
 	const pipeline = compiled?.pipelines[ `${topology}:${blend}` ];
 	if ( ! pipeline ) throw new Error( 'Primitive pipeline is not ready; await renderer.ready(scene)' );
