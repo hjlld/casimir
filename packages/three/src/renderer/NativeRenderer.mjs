@@ -482,6 +482,8 @@ export class NativeRenderer {
 
 		}
 
+		this.cache.releaseRetired();
+
 		this.info.render.frame ++; Object.assign( this.info.memory, this.cache.info, { geometries: this.cache.info.geometries, textures: this.cache.info.textures } );
 		return true;
 

@@ -78,7 +78,9 @@ test( 'GpuResourceCache skips per-frame ribbon, point, and sprite allocations on
 
 	assert.equal( allocations, 0 );
 	const points = owners[ 2 ], previous = first[ 2 ]; points.material.size = 4;
-	assert.notEqual( cache.getGeometry( points ), previous ); assert.ok( device.destroyed.has( previous.views[ 0 ].resource ) );
+	assert.notEqual( cache.getGeometry( points ), previous );
+	assert.equal( device.destroyed.has( previous.views[ 0 ].resource ), false );
+	cache.releaseRetired(); assert.ok( device.destroyed.has( previous.views[ 0 ].resource ) );
 	geometry.attributes.position.needsUpdate = true;
 	assert.notEqual( cache.getGeometry( owners[ 0 ] ), first[ 0 ] );
 

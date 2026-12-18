@@ -61,6 +61,7 @@ export class GpuResourceCache {
 	constructor( device ) {
 
 		this.device = device; this._geometries = new Map(); this._textures = new Map(); this._derived = new Map();
+		this._retired = [];
 		this._pipelines = new Map(); this._descriptors = new Map(); this._disposed = false;
 		this.info = { geometries: 0, textures: 0, buffers: 0, pipelines: 0 };
 
@@ -115,7 +116,8 @@ export class GpuResourceCache {
 		if ( cached ) {
 
 			if ( cached.signature === signature ) return cached;
-			this.releaseGeometry( key );
+			for ( const resource of cached.resources ) this._retired.push( resource );
+			this._geometries.delete( key ); this.info.geometries = this._geometries.size;
 
 		}
 
@@ -278,6 +280,18 @@ export class GpuResourceCache {
 		this._geometries.set( key, record ); this.info.geometries = this._geometries.size; return record;
 
 	}
+	/** Releases retired geometry resources after the renderer has submitted its current frame. */
+	releaseRetired() {
+
+		for ( const resource of this._retired ) {
+
+			this.device.destroy( resource ); this.info.buffers = Math.max( 0, this.info.buffers - 1 );
+
+		}
+
+		this._retired.length = 0;
+
+	}
 	/**
 		* Uploads or reuses a texture resource.
 		* @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["ensureTexture"]>[0]} texture - Texture definition or a texture with a native resource.
@@ -379,6 +393,7 @@ export class GpuResourceCache {
 
 		if ( this._disposed ) return; this._disposed = true;
 		for ( const geometry of [ ...this._geometries.keys() ] ) this.releaseGeometry( geometry );
+		this.releaseRetired();
 		for ( const texture of [ ...this._textures.keys() ] ) this.releaseTexture( texture );
 		for ( const pipeline of this._pipelines.values() ) this.device.destroy( pipeline );
 		this._pipelines.clear(); this._descriptors.clear(); this.info.pipelines = 0;
