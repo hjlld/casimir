@@ -277,6 +277,7 @@ export function primitiveViewProjection( camera ) {
 	for ( let column = 0; column < 4; column ++ ) {
 
 		const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
+		clip[ y ] = - clip[ y ];
 		clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
 
 	}

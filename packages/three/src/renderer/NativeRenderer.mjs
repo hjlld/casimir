@@ -386,8 +386,10 @@ export class NativeRenderer {
 
 			}
 
-			if ( this.gBufferEnabled || this.renderGraph.passes.some( ( entry ) =>
-				entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true ) ) {
+			const adapterFeatures = this.device.getAdapterInfo?.()?.features || {};
+			if ( this.gBufferEnabled || adapterFeatures.dxr === true ||
+				this.renderGraph.passes.some( ( entry ) =>
+					entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true ) ) {
 
 				await this.gBufferPipeline.compile();
 
@@ -467,7 +469,8 @@ export class NativeRenderer {
 		const clip = projection.elements;
 		for ( let column = 0; column < 4; column ++ ) {
 
-			const zIndex = column * 4 + 2, wIndex = column * 4 + 3;
+			const yIndex = column * 4 + 1, zIndex = column * 4 + 2, wIndex = column * 4 + 3;
+			clip[ yIndex ] = - clip[ yIndex ];
 			clip[ zIndex ] = 0.5 * ( clip[ zIndex ] + clip[ wIndex ] );
 
 		}

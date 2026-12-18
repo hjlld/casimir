@@ -242,9 +242,11 @@ export class RTPassBase {
 
 		this._frame ++;
 		const jitter = renderer.gBufferPipeline?._jitter || [ 0, 0 ];
-		const temporalJitterActive = Math.abs( jitter[ 0 ] ) > 1.0e-6 || Math.abs( jitter[ 1 ] ) > 1.0e-6;
-		if ( this._passKind === 'path' ) this.sampleCount = changed || temporalJitterActive ? 1 :
-			this.sampleCount + 1;
+		const jitterActive = Math.abs( jitter[ 0 ] ) > 1.0e-6 || Math.abs( jitter[ 1 ] ) > 1.0e-6;
+		const temporalJitterActive = jitterActive && renderer.renderGraph?.passes?.some( ( entry ) =>
+			entry.enabled && entry.pass?.enabled !== false &&
+			( entry.pass?.isTemporalUpscaler === true || entry.pass?.isTemporalDenoiser === true ) );
+		if ( this._passKind === 'path' ) this.sampleCount = changed ? 1 : this.sampleCount + 1;
 		else if ( this.sampleCount === 0 ) this.sampleCount = 1;
 		const constants = new Uint32Array( 64 );
 		const floats = new Float32Array( constants.buffer );
@@ -293,7 +295,7 @@ export class RTPassBase {
 		constants[ 12 ] = context.lights?.count || 0;
 		constants[ 13 ] = this._passKind === 'shadow'
 			? Math.max( 1, Math.min( 8, this.samplesPerPixel || 1 ) )
-			: this.sampleCount;
+			: ( this._passKind === 'path' && temporalJitterActive ? 1 : this.sampleCount );
 		constants[ 14 ] = reservoirs
 			? ( this._historyValid ? 1 : 0 )
 			: ( this._passKind === 'path'

@@ -62,8 +62,7 @@ bool DIConsistent(uint2 pixel, uint2 otherPixel, float centerDepth,
 		float otherDepth = RTLoadDepth(g0.z, otherPixel);
 		float3 otherNormal = normalize(RTLoad4(g0.w, otherPixel).xyz *
 		2.0f - 1.0f);
-		float otherNormalW = RTLoad4(g0.w, otherPixel).w;
-		return otherDepth < 0.999999f && otherNormalW > 0.0f &&
+		return otherDepth < 0.999999f &&
 		abs(otherDepth - centerDepth) <=
 			max(0.05f, 0.1f * abs(centerDepth)) &&
 		dot(centerNormal, otherNormal) >= 0.5f;

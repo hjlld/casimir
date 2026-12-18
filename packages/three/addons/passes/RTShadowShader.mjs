@@ -44,8 +44,7 @@ void RayGen() {
 		Texture2D<float> depthTexture = ResourceDescriptorHeap[g0.z];
 		float depth = depthTexture.Load(int3(pixel, 0));
 		Texture2D<float4> normalTexture = ResourceDescriptorHeap[g0.w];
-		float normalW = normalTexture.Load(int3(pixel, 0)).w;
-		if (depth >= 0.999999f || normalW <= 0.0f || g3.x == 0u) {
+		if (depth >= 0.999999f || g3.x == 0u) {
 		output[pixel] = float4(1.0f, 1.0f, 1.0f, 1.0f);
 		return;
 		}

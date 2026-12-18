@@ -69,7 +69,7 @@ test('upscaler mode ids match the native Streamline and FFX contracts', () => {
 });
 
 test('DLSS and FSR3 own scale/jitter lifecycle and emit native denoiser records', () => {
-  const device = mockDevice(), renderer = mockRenderer(device); let calls = 0, reset = false;
+  const device = mockDevice(), renderer = mockRenderer(device); let calls = 0, reset = false, denoiserCalls = 0;
   device.getDescriptorIndex = () => ++calls;
   const dlss = new DLSS({ mode: 'quality' }).attach(renderer);
   assert.equal(renderer.renderScale, 0.67);
@@ -80,6 +80,7 @@ test('DLSS and FSR3 own scale/jitter lifecycle and emit native denoiser records'
     depth: { handle: 22 }, motionVectors: { handle: 23 },
     normalRoughness: { handle: 24 }, albedoMetallic: { handle: 25 } };
   const encoder = { runDenoiserPass(desc) {
+    denoiserCalls ++;
     assert.equal(desc.backend, 'dlss_sr'); assert.equal(desc.colorIn, color);
     assert.equal(desc.colorOut, display); assert.equal(desc.mvec, guides.motionVectors);
     assert.equal(desc.dlssMode, 2); reset = desc.resetHistory;
@@ -88,6 +89,7 @@ test('DLSS and FSR3 own scale/jitter lifecycle and emit native denoiser records'
     gBuffer: guides }, gBuffer: guides, camera: { matrixWorldInverse: history, projectionMatrix: projection,
     position: { x: 0, y: 0, z: 1 } }, previousCamera: null });
   assert.equal(reset, true);
+  assert.equal(denoiserCalls, 1);
   dlss.setRayReconstruction(true).record({ runDenoiserPass(desc) {
     assert.equal(desc.backend, 'dlss_rr'); assert.equal(desc.diffAlbedo, guides.albedoMetallic);
   } }, { renderer, renderState: { colorTarget: color, displayTarget: display, gBuffer: guides },

@@ -56,6 +56,7 @@ export class UpscalerPass {
 		this.type = type; this.id = options.id || type; this.name = options.name || this.id;
 		this.mode = options.mode || 'quality'; this.sharpness = Number( options.sharpness ?? 0 );
 		this.renderer = null; this.needsGBuffer = true; this.dependencies = [ 'TransparentForwardPass' ];
+		this.isUpscalerPass = true; this.isTemporalUpscaler = true;
 		this.enabled = options.enabled !== false; this._registered = false; this._frame = 0;
 		this._resetHistory = true; this._applied = false;
 
@@ -193,12 +194,13 @@ export class UpscalerPass {
 		const state = context.renderState;
 		if ( ! state?.colorTarget ) return;
 		const guides = this.guides( context, state );
-		if ( ! state.displayTarget || ! guides.depth || ! guides.motion ) return;
+		const mvec = guides.mvec || guides.motion;
+		if ( ! state.displayTarget || ! guides.depth || ! mvec ) return;
 		const camera = context.camera;
 		const previous = context.previousCamera;
 		encoder.runDenoiserPass( {
 			backend: this.backend, colorIn: state.colorTarget, colorOut: state.displayTarget,
-			...guides, jitterX: this.lastJitter?.[ 0 ] || 0, jitterY: this.lastJitter?.[ 1 ] || 0,
+			...guides, mvec, jitterX: this.lastJitter?.[ 0 ] || 0, jitterY: this.lastJitter?.[ 1 ] || 0,
 			frameTimeDeltaMs: Number( context.deltaSeconds || 1 / 60 ) * 1000,
 			dlssMode: this.settings.dlssMode, sharpness: this.sharpness,
 			viewMatrix: camera?.matrixWorldInverse?.elements, projMatrix: camera?.projectionMatrix?.elements,

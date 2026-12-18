@@ -48,8 +48,10 @@ float3 SampleHalfVector(float3 N, float alpha, float2 random) {
 		bitangent * sin(phi) * sine + N * cosine);
 }
 float3 TracePathSample(uint2 pixel, uint2 size, uint sampleSeed) {
-		float2 uv = (float2(pixel) + float2(RTUnit(sampleSeed),
-		RTUnit(sampleSeed + 17u)) + jitter.xy) / float2(size);
+		float2 sampleOffset = abs(jitter.x) + abs(jitter.y) > 1.0e-6f
+		? float2(0.5f, 0.5f) + jitter.xy
+		: float2(RTUnit(sampleSeed), RTUnit(sampleSeed + 17u));
+		float2 uv = (float2(pixel) + sampleOffset) / float2(size);
 		float4 nearH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,
 		1.0f - uv.y * 2.0f, 0.0f, 1.0f));
 		float4 farH = mul(invViewProj, float4(uv.x * 2.0f - 1.0f,

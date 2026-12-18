@@ -317,6 +317,26 @@ test('path tracer accumulates static frames and resets on camera motion', () => 
   assert.equal(harness.pass.sampleCount, 1);
 });
 
+test('path tracer keeps progressing while temporal upscaling requests fresh radiance', () => {
+  const harness = passHarness(new PathTracingPass({ takeover: false }));
+  const camera = { matrixWorld: { elements: new Array(16).fill(0).map(
+    (_, index) => index % 5 === 0 ? 1 : 0) } };
+  harness.renderer.gBufferPipeline._jitter = [0.25, -0.25];
+  harness.renderer.renderGraph = { passes: [{
+    enabled: true, pass: { enabled: true, isTemporalUpscaler: true },
+  }] };
+  harness.record({ camera });
+  assert.equal(harness.pass.sampleCount, 1);
+  assert.equal(harness.dispatches.at(-1).constants[13], 1);
+  harness.record({ camera });
+  assert.equal(harness.pass.sampleCount, 2);
+  assert.equal(harness.dispatches.at(-1).constants[13], 1);
+  harness.renderer.renderGraph.passes[0].enabled = false;
+  harness.record({ camera });
+  assert.equal(harness.pass.sampleCount, 3);
+  assert.equal(harness.dispatches.at(-1).constants[13], 3);
+});
+
 test('insertPassBefore adds the target dependency for multi-hop ordering', () => {
   const graph = new RenderGraph({});
   graph.addPass({ id: 'Opaque', callback() {} });

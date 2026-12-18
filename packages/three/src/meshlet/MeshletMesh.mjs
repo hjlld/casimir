@@ -33,7 +33,8 @@ function cameraMatrices( camera ) {
 	const clip = projection.elements;
 	for ( let column = 0; column < 4; column ++ ) {
 
-		const z = column * 4 + 2, w = column * 4 + 3;
+		const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
+		clip[ y ] = - clip[ y ];
 		clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
 
 	}

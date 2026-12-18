@@ -9,6 +9,7 @@ import {
 } from '@casimir-gpu/gpu';
 import { BuiltinPipelines, builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
 import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
+import { primitiveViewProjection } from '../packages/three/src/renderer/PrimitivePipelines.mjs';
 import {
   BufferGeometry, ComputePass, DataTexture, Euler, Group, HLSLMaterial, InstancedMesh, Layers, Matrix4,
   Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RenderGraph,
@@ -58,6 +59,18 @@ test('CPU math, hierarchy, camera projection and duck flags', () => {
   assert.ok(Number.isFinite(camera.projectionMatrixInverse.elements[15]));
   close(camera.projectionMatrix.elements[5], 1 / Math.tan(Math.PI / 6));
   const layers = new Layers(); layers.set(4); assert.equal(layers.mask, 1 << 4);
+});
+
+test('raster clipping flips Y for the shared canvas presentation contract', () => {
+  const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
+  camera.position.set(0, 0, 5);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const viewProjection = new Matrix4().fromArray(primitiveViewProjection(camera));
+  const top = new Vector3(0, 1, 0).applyMatrix4(viewProjection);
+  const bottom = new Vector3(0, -1, 0).applyMatrix4(viewProjection);
+  assert.equal(top.y < 0, true, 'world +Y must land at the target bottom before canvas presentation flip');
+  assert.equal(bottom.y > 0, true, 'world -Y must land at the target top before canvas presentation flip');
 });
 
 test('resource cache pads sub-dword index uploads to D3D12 copy alignment', () => {
@@ -159,7 +172,7 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
   const pipelines = new BuiltinPipelines(device);
   await pipelines.prepare([float4Physical, float3PositionOnly]);
 
-  const physicalDescriptions = pipelineDescriptions.slice(0, 5);
+  const physicalDescriptions = pipelineDescriptions.slice(0, 15);
   for (const description of physicalDescriptions) {
     assert.deepEqual(description.inputStreams.map((stream) => stream.semanticName), ['POSITION', 'NORMAL']);
     assert.deepEqual(description.inputStreams.map((stream) => stream.inputSlot), [0, 1]);
@@ -168,8 +181,10 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
     assert.equal(description.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
     assert.equal(description.depthFormat, GpuTextureFormat.D32_FLOAT);
     assert.equal(description.depthFunc, DepthFunc.LESS_EQUAL);
-    assert.equal(description.cullMode, CullMode.FRONT);
+    assert.equal([ CullMode.BACK, CullMode.FRONT, CullMode.NONE ].includes(description.cullMode), true);
   }
+  assert.deepEqual(new Set(physicalDescriptions.map((description) => description.cullMode)),
+    new Set([ CullMode.BACK, CullMode.FRONT, CullMode.NONE ]));
   assert.equal(float4Physical.flags & 1, 0, 'missing vertex color must be explicit');
   assert.equal(float4Physical.flags & 2, 2);
   const physicalVs = shaderSources.find((source) => source.includes('#define BUILTIN_HAS_NORMAL 1'));
@@ -181,8 +196,8 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
   assert.ok(positionOnlyVs && !/#define BUILTIN_HAS_(NORMAL|UV|COLOR|SKIN) 1/.test(positionOnlyVs));
   assert.ok(positionOnlyVs.includes('float3 localNormal = float3(0.0f, 0.0f, 1.0f)'));
   assert.notEqual(pipelines.pipeline(float4Physical, 'standard'), pipelines.pipeline(float3PositionOnly, 'standard'));
-  const positionOnly = pipelineDescriptions.slice(5);
-  assert.equal(positionOnly.length, 5);
+  const positionOnly = pipelineDescriptions.slice(15);
+  assert.equal(positionOnly.length, 15);
   for (const description of positionOnly) {
     assert.equal(description.inputStreams.length, 1);
     assert.equal(description.inputStreams[0].format, VertexFormat.FLOAT3);
