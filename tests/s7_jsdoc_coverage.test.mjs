@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
+import { isVendoredThreeFile } from './lib/vendor_paths.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const packageRoots = [
@@ -148,6 +149,7 @@ test('S7 source JSDoc covers public API with English, typed documentation', asyn
   const byFile = [];
 
   for (const file of files) {
+    if (isVendoredThreeFile(path.join(root, file))) continue;
     const text = await readFile(path.join(root, file), 'utf8');
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     const issueStart = issues.length;
@@ -223,6 +225,7 @@ test('S7 JavaScript modules stay below 500 effective source lines', async () => 
   const baselineExempt = new Set(['packages/three/src/math.mjs']);
   const violations = [];
   for (const file of files) {
+    if (isVendoredThreeFile(path.join(root, file))) continue;
     if (baselineExempt.has(file)) continue;
     const source = await readFile(path.join(root, file), 'utf8');
     const effective = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '');

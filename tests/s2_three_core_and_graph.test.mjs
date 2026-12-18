@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isVendoredThreeFile } from './lib/vendor_paths.mjs';
 import {
   BinaryCommandEncoder, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
@@ -388,6 +389,7 @@ test('packages/three stays native-only, self-contained and modular', () => {
   };
   let rendererLines = 0;
   for (const file of files) {
+    if (isVendoredThreeFile(file)) continue;
     const text = fs.readFileSync(file, 'utf8');
     const logical = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
       .split(/\r?\n/).filter((line) => {

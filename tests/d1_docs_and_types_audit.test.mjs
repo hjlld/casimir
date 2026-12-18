@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
+import { isVendoredThreeFile } from './lib/vendor_paths.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const website = 'F:/Code/casimir-website';
@@ -56,6 +57,7 @@ function noFenceLines(text) {
 test('D1 JavaScript JSDoc uses block tags and concrete type annotations', async () => {
   const modules = await walk(path.join(root, 'packages'), (file) => file.endsWith('.mjs'));
   for (const file of modules) {
+    if (isVendoredThreeFile(file)) continue;
     const text = await readFile(file, 'utf8');
     for (const match of text.matchAll(/\/\*\*[\s\S]*?\*\//g)) {
       const comment = match[0];
@@ -187,6 +189,7 @@ test('D1 source comments and generators use the 0.2.0 product name', async () =>
     ...await walk(path.join(root, 'scripts'), (file) => file.endsWith('.mjs')),
   ];
   for (const file of sources) {
+    if (isVendoredThreeFile(file)) continue;
     const text = await readFile(file, 'utf8');
     assert.doesNotMatch(text, /\b(OpenSDK\s*v2|v2|casimir-opensdk-v2)\b/i, `${path.relative(root, file)} retains the retired release name`);
   }

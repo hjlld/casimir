@@ -1,6 +1,13 @@
-The CPU data-model API follows the public API and MIT-licensed source of
-Three.js (Copyright © 2010-2026 three.js authors), while this package contains
-an independent, compact native-first implementation.
+The upstream CPU data model, selected addons, and Node/TSL AST files are
+vendored from Three.js r187 (npm `three@0.187.0`, Copyright © 2010-2026
+three.js authors). Their paths, byte-level npm integrity, deterministic
+transformations, exclusions, and preserved Casimir native overrides are
+recorded in `UPSTREAM_THREE.json`. Run `node scripts/sync_upstream_three.mjs`
+from the repository root to reproduce the sync.
+
+The existing compact native-first implementation remains in `src/` while the
+native renderer migration is incomplete. The two implementations are kept
+separate so a partial migration is never presented as API parity.
 
 The MIT License
 

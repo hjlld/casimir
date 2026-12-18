@@ -13,9 +13,13 @@ async function modulesBelow(directory) {
 }
 
 const root = process.cwd();
+const threeManifest = JSON.parse(await readFile(path.join(root, 'packages/three/UPSTREAM_THREE.json'), 'utf8'));
+const vendored = new Set(threeManifest.outputs.map((file) =>
+  path.resolve(root, 'packages/three', file).toLowerCase()));
 const files = [
   path.join(root, 'packages/jsdoc-types.d.ts'),
-  ...await modulesBelow(path.join(root, 'packages')),
+  ...(await modulesBelow(path.join(root, 'packages')))
+    .filter((file) => !vendored.has(path.resolve(file).toLowerCase())),
 ];
 const program = ts.createProgram(files, {
   allowJs: true,
@@ -48,9 +52,11 @@ function isInsideJsDoc(diagnostic) {
 const failures = [];
 for (const sourceFile of program.getSourceFiles()) {
   if (!sourceFile.fileName.endsWith('.mjs')) continue;
+  if (vendored.has(path.resolve(sourceFile.fileName).toLowerCase())) continue;
   for (const diagnostic of program.getSyntacticDiagnostics(sourceFile)) failures.push(diagnostic);
 }
 for (const diagnostic of program.getSemanticDiagnostics()) {
+  if (diagnostic.file && vendored.has(path.resolve(diagnostic.file.fileName).toLowerCase())) continue;
   if (isInsideJsDoc(diagnostic)) failures.push(diagnostic);
 }
 

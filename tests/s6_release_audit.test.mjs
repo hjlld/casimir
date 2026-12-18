@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { isVendoredThreeFile } from './lib/vendor_paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function walk(directory, predicate, output = []) {
@@ -34,7 +35,7 @@ test('release packages and Track A examples are aligned to 0.2.0', () => {
 });
 
 test('all repository mjs modules stay below 500 lines and Layer 2 stays encapsulated', () => {
-  const files = walk(ROOT, (file) => file.endsWith('.mjs'));
+  const files = walk(ROOT, (file) => file.endsWith('.mjs') && !isVendoredThreeFile(file));
   const ranked = files.map((file) => ({
     file,
     lines: fs.readFileSync(file, 'utf8')
@@ -59,6 +60,6 @@ test('all repository mjs modules stay below 500 lines and Layer 2 stays encapsul
 test('public addon mjs files have adjacent declarations', () => {
   const addons = path.join(ROOT, 'packages', 'three', 'addons');
   const missing = walk(addons, (file) => file.endsWith('.mjs'))
-    .filter((file) => !fs.existsSync(file.replace(/\.mjs$/, '.d.ts')));
+    .filter((file) => !isVendoredThreeFile(file) && !fs.existsSync(file.replace(/\.mjs$/, '.d.ts')));
   assert.deepEqual(missing, []);
 });

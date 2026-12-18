@@ -9,6 +9,7 @@
     ".": { "types": "./index.d.ts", "import": "./index.mjs" },
     "./renderer": { "types": "./renderer.d.ts", "import": "./renderer.mjs" },
     "./renderer.mjs": { "types": "./renderer.d.ts", "import": "./renderer.mjs" },
+    "./upstream": { "import": "./src/upstream/index.mjs" },
     "./addons/*": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" },
     "./addons/*.mjs": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" }
   },
@@ -17,6 +18,7 @@
     "index.d.ts",
     "renderer.mjs",
     "renderer.d.ts",
+    "UPSTREAM_THREE.json",
     "src",
     "addons",
     "LICENSE.THREE.md"

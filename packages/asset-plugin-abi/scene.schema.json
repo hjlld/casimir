@@ -77,7 +77,7 @@
   "$defs": {
     "URI": {
       "type": "string",
-      "pattern": "^casimir-asset://[A-Za-z0-9._-]+/[^\\\\:]+$"
+      "pattern": "^(?:\\.\\.?/|https?://)[^\\\\:]+$"
     },
     "Vec3": {
       "type": "array",
