@@ -166,6 +166,16 @@ function preserveNodeStorageHooks( output, target ) {
 
 	}
 
+	if ( target === 'src/upstream/nodes/math/OperatorNode.mjs' ) {
+
+		output = output.replace( '\t\tconst fnOpSnippet = builder.getFunctionOperator( op );',
+			'\t\tconst fnOpSnippet = builder.getFunctionOperator( op );\n' +
+			'\t\tconst typedFnOpSnippet = builder.getTypedFunctionOperator?.( op, typeA, typeB ) ?? fnOpSnippet;' );
+		return output.replace( '\t\t\t} else if ( fnOpSnippet ) {\n\n\t\t\t\treturn builder.format( `${ fnOpSnippet }( ${ a }, ${ b } )`, type, output );',
+			'\t\t\t} else if ( typedFnOpSnippet ) {\n\n\t\t\t\treturn builder.format( `${ typedFnOpSnippet }( ${ a }, ${ b } )`, type, output );' );
+
+	}
+
 	return output;
 
 }
@@ -230,6 +240,7 @@ Object.defineProperty( Object3D.prototype, 'receiveShadow', {
 `;
 
 		}
+
 		output = preserveNodeStorageHooks( output, target );
 
 	}

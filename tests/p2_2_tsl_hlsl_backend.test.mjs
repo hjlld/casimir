@@ -1,15 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	BoxGeometry, BufferGeometry, DataTexture, Float32BufferAttribute, Mesh, PerspectiveCamera,
-	PlaneGeometry, RGBAFormat, UnsignedByteType, Vector3,
+	AmbientLight, BoxGeometry, BufferGeometry, DataTexture, DirectionalLight, Float32BufferAttribute, Mesh,
+	PerspectiveCamera, PlaneGeometry, RGBAFormat, Scene, UnsignedByteType, Vector3,
 } from '@casimir-gpu/three';
 import {
 	Fn, HLSLNodeBuilder, HLSLNodeParser, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial,
 	MeshStandardNodeMaterial, float, hlslFn, instanceIndex, storage, texture, uniform, uv, vec4,
 } from '@casimir-gpu/three/tsl';
 import StorageBufferAttribute from '../packages/three/src/upstream/renderers/common/StorageBufferAttribute.mjs';
+import LightsNode from '../packages/three/src/upstream/nodes/lighting/LightsNode.mjs';
 import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
+import { NodeMaterialRuntime } from '../packages/three/src/renderer/NodeMaterialRuntime.mjs';
+import { expandScalarSplats } from '../packages/three/src/tsl/HLSLNodeBuilder.mjs';
 
 function graphicsDevice() {
 
@@ -141,5 +144,47 @@ test( 'compute nodes lower storage access to HLSL LoadN and StoreN operations', 
 	assert.match( builder.computeShader, /RWByteAddressBuffer nodeUniform\d+ = ResourceDescriptorHeap/ );
 	assert.match( builder.computeShader, /\.Load4\(/ ); assert.match( builder.computeShader, /\.Store4\(/ );
 	assert.equal( new Vector3( 1, 2, 3 ).length(), Math.sqrt( 14 ) );
+
+} );
+
+test( 'nested scalar splats and RG16F procedural textures lower on native contracts', () => {
+
+	assert.equal( expandScalarSplats( 'float3( max( a, b ) )' ),
+		'float3( max( a, b ), max( a, b ), max( a, b ) )' );
+	let created = null, upload = null;
+	const cache = new GpuResourceCache( {
+		createTexture( description ) {
+
+			created = description; return { handle: 1 };
+
+		},
+		writeTexture( resource, description, data ) {
+
+			upload = { description, length: data.byteLength }; return true;
+
+		},
+		destroy() {
+
+			return true;
+
+		},
+	} );
+	cache.ensureTexture( { isTexture: true, width: 16, height: 16, type: 1016, format: 1030, image: { data: new Uint16Array( 512 ) } } );
+	assert.equal( created.format, 'rg16float' ); assert.equal( upload.description.bytesPerRow, 64 );
+	assert.equal( upload.length, 1024 );
+
+} );
+
+test( 'native scene lights lower through upstream PhysicalLightingModel', () => {
+
+	assert.equal( typeof NodeMaterialRuntime, 'function' );
+	const scene = new Scene(), ambient = new AmbientLight( 0xffffff, 1 ), directional = new DirectionalLight( 0xffffff, 3 );
+	directional.castShadow = false; scene.add( ambient, directional );
+	const material = new MeshPhysicalNodeMaterial(); material.colorNode = uniform( 0.4 );
+	const builder = new HLSLNodeBuilder( new Mesh( new BoxGeometry(), material ), { lighting: { enabled: true } } );
+	builder.camera = new PerspectiveCamera(); builder.lightsNode = new LightsNode().setLights( [ ambient, directional ] );
+	builder.build();
+	assert.match( builder.fragmentShader, /multiScattering/ );
+	assert.match( builder.fragmentShader, /directSpecular/ ); assert.match( builder.fragmentShader, /totalSpecular/ );
 
 } );

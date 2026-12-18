@@ -175,8 +175,6 @@ export class KTX2Loader {
 		const texture = new CompressedTexture( mipmaps, width, height, format );
 		texture.gpuResource = resource;
 		texture.format = format;
-		texture.width = width;
-		texture.height = height;
 		texture.mipmaps = mipmaps;
 		texture.isCompressedTexture = true;
 		texture.name = encodeURIComponent( this.options.name || 'KTX2' );

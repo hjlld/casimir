@@ -78,6 +78,7 @@ export class NativeRenderer {
 		this._shadingRate = null;
 		this._previousCamera = null;
 		this.info = { render: { frame: 0, calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0, buffers: 0 } };
+		this.lighting = { enabled: true };
 		this.cache = new GpuResourceCache( this.device ); this.builtins = new BuiltinPipelines( this.device, this.cache );
 		this.primitivePipelines = new PrimitivePipelines( this.device );
 		this.accelerationStructures = new AccelerationStructureManager( this.device, this.cache );

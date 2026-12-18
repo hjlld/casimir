@@ -2,6 +2,17 @@ import {
 	BlendMode, BufferUsage, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
 import { PerspectiveCamera } from '../upstream/cameras/PerspectiveCamera.mjs';
+import { AmbientLight } from '../upstream/lights/AmbientLight.mjs';
+import { DirectionalLight } from '../upstream/lights/DirectionalLight.mjs';
+import { HemisphereLight } from '../upstream/lights/HemisphereLight.mjs';
+import { PointLight } from '../upstream/lights/PointLight.mjs';
+import { SpotLight } from '../upstream/lights/SpotLight.mjs';
+import LightsNode from '../upstream/nodes/lighting/LightsNode.mjs';
+import AmbientLightNode from '../upstream/nodes/lighting/AmbientLightNode.mjs';
+import DirectionalLightNode from '../upstream/nodes/lighting/DirectionalLightNode.mjs';
+import HemisphereLightNode from '../upstream/nodes/lighting/HemisphereLightNode.mjs';
+import PointLightNode from '../upstream/nodes/lighting/PointLightNode.mjs';
+import SpotLightNode from '../upstream/nodes/lighting/SpotLightNode.mjs';
 import { StorageBuffer } from './StorageBuffer.mjs';
 import { HLSLNodeBuilder } from '../tsl/HLSLNodeBuilder.mjs';
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
@@ -11,6 +22,12 @@ const vertexFormats = {
 	int: VertexFormat.SINT, int2: VertexFormat.SINT2, int3: VertexFormat.SINT3, int4: VertexFormat.SINT4,
 	uint: VertexFormat.UINT, uint2: VertexFormat.UINT2, uint3: VertexFormat.UINT3, uint4: VertexFormat.UINT4,
 };
+
+AmbientLight.registerNode( AmbientLightNode );
+DirectionalLight.registerNode( DirectionalLightNode );
+HemisphereLight.registerNode( HemisphereLightNode );
+PointLight.registerNode( PointLightNode );
+SpotLight.registerNode( SpotLightNode );
 
 function hashSource( source ) {
 
@@ -67,7 +84,14 @@ export class NodeMaterialRuntime {
 	async _compile( object, material, scene, camera ) {
 
 		const builder = new HLSLNodeBuilder( object, this.renderer );
-		builder.scene = scene; builder.camera = camera; builder.build();
+		const lights = []; scene?.traverseVisible?.( ( entry ) => {
+
+			if ( entry.isLight === true ) lights.push( entry );
+
+		} );
+		builder.scene = scene; builder.camera = camera;
+		if ( material.lights === true ) builder.lightsNode = new LightsNode().setLights( lights );
+		builder.build();
 		const source = `${ builder.vertexShader }\n${ builder.fragmentShader }`;
 		const structural = hashSource( source );
 		const state = `${ material.transparent ? 't' : 'o'}:${ material.side ?? 0 }:${
@@ -205,6 +229,7 @@ export class NodeMaterialRuntime {
 		uniforms.lightsIndex = frame.lights?.srvIndex ?? 0; uniforms.lightCount = frame.lights?.count ?? 0;
 		const cbuffer = builder.getUniforms();
 		if ( ! cbuffer.includes( 'CasimirNodeUniforms' ) ) return new Uint8Array( 0 );
+		if ( ! builder._reflection?.cbuffers?.some( ( entry ) => entry.name === 'CasimirNodeUniforms' ) ) return new Uint8Array( 256 );
 		const packer = new CBufferPacker( builder._reflection, { cbuffer: 'CasimirNodeUniforms', alignment: 256 } );
 		for ( const [ name, value ] of Object.entries( uniforms ) ) {
 

@@ -90,10 +90,12 @@ uint2 CasimirTextureSize( uint srvIndex, uint level ) {
 
 function createFacade( renderer ) {
 
+	const backend = {};
 	return new Proxy( renderer || {}, {
 		get( target, property ) {
 
 			if ( property === 'contextNode' ) return target.contextNode?.isContextNode ? target.contextNode : context( {} );
+			if ( property === 'backend' ) return backend;
 			if ( property === 'library' ) return target.library || { fromMaterial: ( material ) => material?.isNodeMaterial ? material : null };
 			if ( property === 'lighting' ) return target.lighting || { enabled: false };
 			if ( property === 'coordinateSystem' ) return WebGPUCoordinateSystem;
@@ -102,6 +104,7 @@ function createFacade( renderer ) {
 			if ( property === 'isRenderer' ) return target.isRenderer ?? true;
 			if ( property === 'getRenderTarget' ) return typeof target.getRenderTarget === 'function' ? target.getRenderTarget.bind( target ) : () => null;
 			if ( property === 'hasCompatibility' ) return typeof target.hasCompatibility === 'function' ? target.hasCompatibility.bind( target ) : () => false;
+			if ( property === 'shadowMap' ) return target.shadowMap || { enabled: false };
 			if ( property === 'reversedDepthBuffer' ) return target.reversedDepthBuffer ?? false;
 			if ( property === 'logarithmicDepthBuffer' ) return target.logarithmicDepthBuffer ?? false;
 			if ( property === 'outputColorSpace' ) return target.outputColorSpace || 'srgb';
@@ -113,10 +116,53 @@ function createFacade( renderer ) {
 
 }
 
-function expandScalarSplats( source ) {
+export function expandScalarSplats( source ) {
 
-	return source.replace( /\b(float|int|uint|bool)([234])\(\s*(\([^()]+\)|[A-Za-z_]\w*(?:\.\w+)?|[0-9.]+[uUlL]?)\s*\)/g,
-		( _, type, length, value ) => `${ type }${ length }( ${ Array( Number( length ) ).fill( value ).join( ', ' ) } )` );
+	const expression = /\b(float|int|uint|bool)([234])\(/g;
+	let cursor = 0, output = '', match;
+	while ( ( match = expression.exec( source ) ) !== null ) {
+
+		const open = expression.lastIndex, start = match.index;
+		let depth = 1, close = open;
+		while ( ++ close < source.length && depth > 0 ) {
+
+			if ( source[ close ] === '(' ) depth ++;
+			else if ( source[ close ] === ')' ) depth --;
+
+		}
+
+		if ( depth !== 0 ) break;
+		const body = source.slice( open, close - 1 ), argumentsList = [];
+		let argumentStart = 0, argumentDepth = 0, commas = 0;
+		for ( let index = 0; index < body.length; index ++ ) {
+
+			if ( body[ index ] === '(' ) argumentDepth ++;
+			else if ( body[ index ] === ')' ) argumentDepth --;
+			else if ( body[ index ] === ',' && argumentDepth === 0 ) {
+
+				argumentsList.push( body.slice( argumentStart, index ).trim() ); argumentStart = index + 1; commas ++;
+
+			}
+
+		}
+
+		argumentsList.push( body.slice( argumentStart ).trim() );
+		if ( commas === 0 ) {
+
+			const value = expandScalarSplats( argumentsList[ 0 ] );
+			output += source.slice( cursor, start ) + `${ match[ 1 ] }${ match[ 2 ] }( ${
+				Array( Number( match[ 2 ] ) ).fill( value ).join( ', ' ) } )`;
+			cursor = close; expression.lastIndex = cursor;
+
+		} else {
+
+			expression.lastIndex = open + 1;
+
+		}
+
+	}
+
+	return output + source.slice( cursor );
 
 }
 
@@ -176,7 +222,13 @@ class HLSLNodeBuilderImplementation extends NodeBuilder {
 
 	getFunctionOperator( operator ) {
 
-		return operator === '*' ? 'CasimirMul' : null;
+		return null;
+
+	}
+
+	getTypedFunctionOperator( operator, typeA, typeB ) {
+
+		return operator === '*' && ( this.isMatrix( typeA ) || this.isMatrix( typeB ) ) ? 'CasimirMul' : null;
 
 	}
 
@@ -405,6 +457,7 @@ class HLSLNodeBuilderImplementation extends NodeBuilder {
 		const declaration = [ 'cbuffer CasimirNodeUniforms : register( b0 ) {' ];
 		for ( const name of this.builtinNames ) {
 
+			if ( uniforms.some( ( uniform ) => uniform.name === name ) ) continue;
 			const type = /Matrix$/.test( name ) ? 'float4x4' : /Position$/.test( name ) || /ambientColor$/.test( name ) ? 'float4' : 'float';
 			declaration.push( `\t${ type } ${ name };` );
 

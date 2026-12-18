@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width,initial-scale=1">
+		<title>TSL Procedural Node Materials</title>
+		<style>
+			:root { color-scheme: dark; font-family: JetBrains Mono, monospace; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d18; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			aside { position: fixed; left: 18px; top: 16px; width: 230px; padding: 14px; border: 1px solid #ffffff24;
+				border-radius: 10px; color: #e8edf5; font-size: 11px; background: #0b1322d9; }
+			label { display: grid; grid-template-columns: 88px 1fr; gap: 8px; margin-top: 10px; }
+			input { width: 100%; accent-color: #67d7e8; }
+			output { position: fixed; right: 18px; bottom: 16px; color: #a9bad0; font-size: 11px; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<aside>
+			<strong>Native TSL Studio</strong>
+			<label>Frequency <input id="frequency" type="range" min="1" max="8" step="0.1" value="3.2"></label>
+			<label>Displacement <input id="displacement" type="range" min="0" max="0.3" step="0.01" value="0.08"></label>
+			<label>Iridescence <input id="iridescence" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+		</aside>
+		<output id="status">Loading native KTX2 texture</output>
+		<script type="importmap">
+			{
+				"imports": {
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/tsl": "../packages/three/tsl.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			import {
+				AmbientLight, DirectionalLight, Mesh, MeshBasicNodeMaterial, NativeRenderer, PerspectiveCamera,
+				Points, Scene, SphereGeometry, StorageBuffer, TorusGeometry, TorusKnotGeometry,
+			} from '@casimir-gpu/three';
+			import {
+				Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, cameraPosition, cos, float, hlslFn,
+				instanceIndex, mix, normalWorld, positionLocal, sin, smoothstep, storage, texture, uniform, uv, vec3, vec4,
+			} from '@casimir-gpu/three/tsl';
+			import { KTX2Loader } from '@casimir-gpu/three/addons/loaders/KTX2Loader.mjs';
+
+			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
+			const example = {
+				ready: false, frames: 0, errorSeq: 0, compiledShaders: 0, recompilations: 0,
+				computeDispatches: 0, hlslPreviewLength: 0,
+			};
+			window.__casimirExample = example;
+
+			// Step 1: Create native renderer, camera, and the three scene lights used by the physical material.
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x080d18 } );
+			const scene = new Scene(), camera = new PerspectiveCamera( 42, 1, 0.05, 100 );
+			camera.position.set( 0, 0.5, 6.2 ); camera.lookAt( 0, 0, 0 );
+			scene.add( new AmbientLight( 0x7da9d8, 0.6 ) );
+			const key = new DirectionalLight( 0xffd9bc, 4 ); key.position.set( 4, 5, 6 ); scene.add( key );
+			const rim = new DirectionalLight( 0x5cd7ff, 3 ); rim.position.set( - 5, 1, - 3 ); scene.add( rim );
+
+			// Step 2: Load the compressed texture over HTTP. The texture node carries a reflected SRV index.
+			const map = await new KTX2Loader( renderer.device ).loadAsync( './assets/kodim23.ktx2' );
+			const frequency = uniform( 3.2 ), displacement = uniform( 0.08 ), iridescence = uniform( 0.7 );
+			const surface = texture( map, uv() );
+
+			// Step 3: Vertex displacement and shader math are ordinary r187 TSL nodes, not a separate toy AST.
+			const wave = sin( positionLocal.y.mul( frequency ).add( positionLocal.x.mul( 2.3 ) ) );
+			const coreMaterial = new MeshStandardNodeMaterial();
+			coreMaterial.positionNode = positionLocal.add( positionLocal.normalize().mul( wave.mul( displacement ) ) );
+			coreMaterial.colorNode = mix( surface.rgb, vec3( 0.03, 0.22, 0.3 ), 0.35 );
+			coreMaterial.roughnessNode = smoothstep( 0.15, 0.85, surface.r );
+			coreMaterial.metalnessNode = float( 0.25 ); coreMaterial.emissiveNode = surface.rgb.mul( 0.08 );
+			const core = new Mesh( new SphereGeometry( 1.05, 64, 48 ), coreMaterial ); core.position.x = - 2.15;
+
+			// Step 4: An inline SM 6.6 function can be called from TSL and receive live TSL nodes as arguments.
+			const film = hlslFn( `float3 film( float3 normal, float3 view, float amount ) {
+				float fresnel = pow( 1.0 - saturate( dot( normalize( normal ), normalize( view ) ) ), 3.0 );
+				return lerp( float3( 0.08, 0.28, 0.85 ), float3( 0.95, 0.3, 0.65 ), fresnel ) * amount;
+			}` );
+			const sculptureMaterial = new MeshPhysicalNodeMaterial();
+			sculptureMaterial.colorNode = vec3( 0.08, 0.14, 0.24 );
+			sculptureMaterial.emissiveNode = film( { normal: normalWorld, view: cameraPosition, amount: iridescence } );
+			sculptureMaterial.clearcoatNode = iridescence; sculptureMaterial.clearcoatRoughnessNode = uniform( 0.12 );
+			sculptureMaterial.iorNode = uniform( 1.48 );
+			const sculpture = new Mesh( new TorusKnotGeometry( 0.72, 0.25, 160, 24 ), sculptureMaterial );
+
+			// Step 5: The compute kernel shares a real bindless storage buffer with the animation workspace.
+			const particleCount = 96, particles = new StorageBuffer( particleCount * 16, {
+				device: renderer.device, stride: 16, itemSize: 4, count: particleCount, bindless: true,
+			} );
+			const particleAttribute = particles.asBufferAttribute();
+			const computeKernel = Fn( () => {
+
+				const angle = float( instanceIndex ).div( particleCount ).mul( Math.PI * 2 );
+				const ringPosition = vec4( cos( angle ).mul( 2.55 ), sin( angle ).mul( 0.42 ).add( 0.45 ), 1.15, float( 1 ) );
+				storage( particleAttribute, 'vec4', particleCount ).element( instanceIndex ).assign( ringPosition );
+
+			} )().compute( particleCount );
+			const ringMaterial = new MeshBasicNodeMaterial(); ringMaterial.colorNode = vec3( 0.25, 0.82, 0.95 );
+			const ring = new Points( new TorusGeometry( 1.35, 0.06, 12, 96 ), ringMaterial );
+			ring.rotation.x = Math.PI * 0.42; ring.position.y = - 0.25; scene.add( core, sculpture, ring );
+
+			// Step 6: Prepared once, inspectable HLSL; changing a UniformNode value never changes this key.
+			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+			camera.aspect = canvas.clientWidth / Math.max( 1, canvas.clientHeight ); camera.updateProjectionMatrix();
+			await renderer.ready( scene );
+			const preview = renderer.debug.getNodeMaterialShader( sculptureMaterial );
+			example.hlslPreviewLength = ( preview?.vertexShader.length ?? 0 ) + ( preview?.fragmentShader.length ?? 0 );
+			frequency.oninput = ( event ) => {
+
+				frequency.value = Number( event.target.value );
+
+			};
+
+			displacement.oninput = ( event ) => {
+
+				displacement.value = Number( event.target.value );
+
+			};
+
+			iridescence.oninput = ( event ) => {
+
+				iridescence.value = Number( event.target.value );
+
+			};
+
+			window.addEventListener( 'resize', () => {
+
+				renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
+				camera.aspect = canvas.clientWidth / Math.max( 1, canvas.clientHeight ); camera.updateProjectionMatrix();
+
+			} );
+			await renderer.compute( computeKernel ); example.computeDispatches ++;
+			const render = async () => {
+
+				core.rotation.y += 0.004; sculpture.rotation.y -= 0.006;
+
+				if ( example.frames === 6 ) {
+
+					frequency.value = 4.4; displacement.value = 0.12; iridescence.value = 0.35;
+
+				}
+
+				renderer.render( scene, camera );
+				example.frames ++; example.errorSeq = Number( renderer.device.getLastError().seq );
+				example.compiledShaders = renderer.nodeMaterials.compiledShaders;
+				example.recompilations = renderer.nodeMaterials.recompilations;
+				example.ready = example.frames >= 12 && example.errorSeq === 0;
+				status.textContent = `${example.frames} frames · ${example.compiledShaders} shaders · ${example.computeDispatches} dispatch`;
+				requestAnimationFrame( render );
+
+			};
+
+			requestAnimationFrame( render );
+		</script>
+	</body>
+</html>

@@ -1,7 +1,10 @@
 import {
-	AmbientLight, BoxGeometry, Mesh, NativeRenderer, PerspectiveCamera, Scene, DirectionalLight, StorageBuffer,
+	AmbientLight, BoxGeometry, DataTexture, DirectionalLight, Mesh, NativeRenderer, PerspectiveCamera,
+	RGBAFormat, Scene, StorageBuffer, UnsignedByteType,
 } from '@casimir-gpu/three';
-import { Fn, MeshStandardNodeMaterial, float, instanceIndex, storage, uniform, vec3, vec4 } from '@casimir-gpu/three/tsl';
+import {
+	Fn, hlslFn, MeshPhysicalNodeMaterial, float, instanceIndex, storage, texture, uniform, uv, vec3, vec4,
+} from '@casimir-gpu/three/tsl';
 
 const result = { frames: 0, error: null, running: true };
 globalThis.__s5Shader = result;
@@ -13,7 +16,15 @@ try {
 	camera.position.set( 2, 2, 4 ); camera.lookAt( 0, 0, 0 );
 	scene.add( new AmbientLight( 0xffffff, 1 ) );
 	const light = new DirectionalLight( 0xffffff, 3 ); light.position.set( 2, 3, 4 ); scene.add( light );
-	const material = new MeshStandardNodeMaterial(); material.colorNode = vec3( uniform( 0.2 ), 0.6, 0.8 );
+	const gain = uniform( 0.2 );
+	const mapA = new DataTexture( new Uint8Array( [ 255, 64, 32, 255 ] ), 1, 1, RGBAFormat, UnsignedByteType );
+	const mapB = new DataTexture( new Uint8Array( [ 32, 192, 255, 255 ] ), 1, 1, RGBAFormat, UnsignedByteType );
+	const albedo = texture( mapA, uv() );
+	const wave = hlslFn( 'float3 wave( float3 color, float amount ) { return color * amount; }' );
+	const material = new MeshPhysicalNodeMaterial();
+	material.colorNode = albedo.mul( vec3( gain, 0.6, 0.8 ) );
+	material.clearcoatNode = gain; material.clearcoatRoughnessNode = uniform( 0.2 ); material.iorNode = uniform( 1.45 );
+	material.emissiveNode = wave( { color: vec3( 0.1, 0.2, 0.3 ), amount: gain } );
 	scene.add( new Mesh( new BoxGeometry(), material ) );
 	await renderer.ready( scene );
 	const inspect = renderer.debug.getNodeMaterialShader( material );
@@ -40,10 +51,21 @@ try {
 	result.computeTail = renderer.nodeMaterials.lastCompute.shader.slice( - 420 );
 	const render = () => {
 
+		if ( result.frames === 6 ) {
+
+			gain.value = 0.8; albedo.value = mapB;
+
+		}
+
 		renderer.render( scene, camera ); result.frames ++;
-		result.errorSeq = Number( renderer.device.getLastError().seq );
+		const lastError = renderer.device.getLastError();
+		result.errorSeq = Number( lastError.seq );
+		result.lastError = lastError.message || '';
 		if ( result.frames >= 12 ) {
 
+			result.liveUpdates = { gain: gain.value, textureCount: renderer.cache.info.textures,
+				graphicsPipelines: renderer.nodeMaterials.pipelines.size,
+				recompilations: renderer.nodeMaterials.recompilations };
 			result.running = false; return;
 
 		}

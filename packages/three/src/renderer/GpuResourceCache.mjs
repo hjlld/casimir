@@ -7,7 +7,7 @@ function textureFormat( texture ) {
 
 	if ( texture.colorSpace === 'srgb' ) return 'rgba8unorm-srgb';
 	if ( texture.type === FloatType ) return 'rgba32float';
-	if ( texture.type === 1016 ) return 'rgba16float';
+	if ( texture.type === 1016 ) return texture.format === 1030 ? 'rg16float' : 'rgba16float';
 	if ( texture.format === RGBFormat ) return 'rgba8unorm';
 	return 'rgba8unorm';
 

@@ -280,6 +280,7 @@ class OperatorNode extends Node {
 		const b = bNode ? bNode.build( builder, typeB ) : null;
 
 		const fnOpSnippet = builder.getFunctionOperator( op );
+		const typedFnOpSnippet = builder.getTypedFunctionOperator?.( op, typeA, typeB ) ?? fnOpSnippet;
 
 		if ( output !== 'void' ) {
 
@@ -337,9 +338,9 @@ class OperatorNode extends Node {
 
 				return builder.format( `( ${op} ${a} )`, typeA, output );
 
-			} else if ( fnOpSnippet ) {
+			} else if ( typedFnOpSnippet ) {
 
-				return builder.format( `${ fnOpSnippet }( ${ a }, ${ b } )`, type, output );
+				return builder.format( `${ typedFnOpSnippet }( ${ a }, ${ b } )`, type, output );
 
 			} else {
 
