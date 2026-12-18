@@ -1,4 +1,4 @@
-import { BlendMode, BufferUsage, CBufferPacker, CullMode, DepthFunc, GpuTextureFormat, VertexFormat } from '@casimir-gpu/gpu';
+import { BlendMode, BufferUsage, CullMode, DepthFunc, GpuTextureFormat, VertexFormat } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 
 const VERTEX = `
@@ -152,17 +152,22 @@ export class PrimitivePipelines {
 			`${descriptor.colorFloat3 ? '#define PRIMITIVE_COLOR_FLOAT3 1\n' : ''}`;
 		const vertex = await this._shader( defines + VERTEX, 'vertex', 'Primitive vertex' );
 		const pipelines = {};
-		for ( const topology of [ 'line-list', 'line-strip', 'point-list' ] ) {
+		for ( const topology of [ 'line-list', 'point-list' ] ) {
 
 			for ( const blend of [ BlendMode.OPAQUE, BlendMode.ALPHA ] ) {
 
+				const errorBefore = Number( this.device.getLastError?.().seq ?? 0 );
 				const pipeline = this.device.createGraphicsPipeline( { vertexShader: vertex, fragmentShader: this._fragment,
 					inputStreams: descriptor.streams.map( ( { attributeName: _attributeName, ...stream } ) => stream ),
 					topology, colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
 					depthTest: 1, depthWrite: blend === BlendMode.OPAQUE ? 1 : 0, depthFunc: DepthFunc.LESS_EQUAL,
 					cullMode: CullMode.NONE, blendMode: blend } );
 				await waitNextFrame( this.device );
-				if ( ! pipeline?.handle ) throw new Error( `Primitive pipeline creation failed: ${topology}` );
+				if ( ! pipeline?.handle || Number( this.device.getLastError?.().seq ?? 0 ) > errorBefore ) {
+
+					throw new Error( `Primitive pipeline creation failed: ${topology} (${blend})` );
+
+				}
 				pipelines[ `${topology}:${blend === BlendMode.ALPHA ? 'alpha' : 'opaque'}` ] = pipeline;
 
 			}
@@ -181,6 +186,7 @@ export class PrimitivePipelines {
 		this._spritePipelines = {};
 		for ( const blend of [ BlendMode.OPAQUE, BlendMode.ALPHA ] ) {
 
+			const errorBefore = Number( this.device.getLastError?.().seq ?? 0 );
 			const pipeline = this.device.createGraphicsPipeline( { vertexShader: vertex, fragmentShader: fragment,
 				inputStreams: [ { semanticName: 'POSITION', semanticIndex: 0, format: VertexFormat.FLOAT3, inputSlot: 0,
 					alignedByteOffset: 0, stride: 12, stepRate: 0 },
@@ -190,7 +196,7 @@ export class PrimitivePipelines {
 				depthTest: 1, depthWrite: blend === BlendMode.OPAQUE ? 1 : 0, depthFunc: DepthFunc.LESS_EQUAL,
 				cullMode: CullMode.NONE, blendMode: blend } );
 			await waitNextFrame( this.device );
-			if ( ! pipeline?.handle ) throw new Error( 'Sprite pipeline creation failed' );
+			if ( ! pipeline?.handle || Number( this.device.getLastError?.().seq ?? 0 ) > errorBefore ) throw new Error( 'Sprite pipeline creation failed' );
 			this._spritePipelines[ blend === BlendMode.ALPHA ? 'alpha' : 'opaque' ] = pipeline;
 
 		}
@@ -207,9 +213,20 @@ export class PrimitivePipelines {
 	/** Packs model, projection, color, and opacity for one primitive draw. */
 	pack( variant, values ) {
 
-		const packer = new CBufferPacker( this.device.getShaderReflection( variant.vertex ), { cbuffer: 'DrawUniforms' } );
-		for ( const [ name, value ] of Object.entries( values ) ) packer.set( name, value );
-		return packer.toUint8Array();
+		const bytes = new Uint8Array( 256 ), view = new DataView( bytes.buffer );
+		for ( let index = 0; index < 16; index ++ ) {
+
+			view.setFloat32( index * 4, values.model[ index ], true );
+			view.setFloat32( 64 + index * 4, values.viewProj[ index ], true );
+
+		}
+		for ( let index = 0; index < 4; index ++ ) {
+
+			view.setFloat32( 128 + index * 4, values.baseColor[ index ], true );
+			view.setFloat32( 144 + index * 4, values.materialParams[ index ], true );
+
+		}
+		return bytes;
 
 	}
 	/** Releases every pipeline and shader owned by this cache. */
@@ -254,7 +271,7 @@ export function primitiveViewProjection( camera ) {
 export function preparePrimitiveDraw( renderer, object, material, frame, geometry ) {
 
 	const variant = variantOf( geometry ), blend = material.transparent ? 'alpha' : 'opaque';
-	const topology = object.isPoints ? 'point-list' : object.isLineSegments ? 'line-list' : 'line-strip';
+	const topology = object.isPoints ? 'point-list' : 'line-list';
 	const compiled = renderer.primitivePipelines._variants.get( variant.key );
 	const pipeline = compiled?.pipelines[ `${topology}:${blend}` ];
 	if ( ! pipeline ) throw new Error( 'Primitive pipeline is not ready; await renderer.ready(scene)' );
@@ -293,14 +310,27 @@ export function prepareSpriteDraw( renderer, object, material, frame ) {
 	const camera = frame.camera; camera.updateMatrixWorld();
 	const right = camera.matrixWorld.elements, base = material.color ?? { r: 1, g: 1, b: 1 };
 	const mapIndex = material.map ? renderer._textureIndex( material.map ) : 0;
-	const packer = new CBufferPacker( renderer.device.getShaderReflection( renderer.primitivePipelines._spriteVertex ),
-		{ cbuffer: 'DrawUniforms' } );
 	const values = { model: object.matrixWorld.elements, viewProj: primitiveViewProjection( camera ),
 		baseColor: [ base.r, base.g, base.b, material.opacity ?? 1 ], materialParams: [ material.rotation ?? 0, 0, 0, 0 ],
 		cameraRight: [ right[ 0 ], right[ 1 ], right[ 2 ], 0 ], cameraUp: [ right[ 4 ], right[ 5 ], right[ 6 ], 0 ],
 		baseMapIndex: mapIndex };
-	for ( const [ name, value ] of Object.entries( values ) ) packer.set( name, value );
-	const bytes = packer.toUint8Array(); let entry = renderer._uniforms.get( object )?.get( material );
+	const bytes = new Uint8Array( 256 ), view = new DataView( bytes.buffer );
+	for ( let index = 0; index < 16; index ++ ) {
+
+		view.setFloat32( index * 4, values.model[ index ], true );
+		view.setFloat32( 64 + index * 4, values.viewProj[ index ], true );
+
+	}
+	for ( let index = 0; index < 4; index ++ ) {
+
+		view.setFloat32( 128 + index * 4, values.baseColor[ index ], true );
+		view.setFloat32( 144 + index * 4, values.materialParams[ index ], true );
+		view.setFloat32( 160 + index * 4, values.cameraRight[ index ], true );
+		view.setFloat32( 176 + index * 4, values.cameraUp[ index ], true );
+
+	}
+	view.setUint32( 192, values.baseMapIndex, true );
+	let entry = renderer._uniforms.get( object )?.get( material );
 	if ( ! entry || entry.bytes < bytes.byteLength ) {
 
 		if ( entry?.buffer ) {
@@ -330,7 +360,7 @@ export async function preparePrimitivePipelines( renderer, records ) {
 	for ( const record of records ) {
 
 		if ( ! record ) continue;
-		const key = primitiveVariant( record ).key;
+		const key = variantOf( record ).key;
 		if ( prepared.has( key ) ) continue;
 		prepared.add( key ); await renderer.primitivePipelines.prepare( record );
 

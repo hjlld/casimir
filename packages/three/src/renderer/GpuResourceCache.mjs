@@ -146,11 +146,19 @@ export class GpuResourceCache {
 			const positions = geometry.attributes.position || geometry.attributes.get?.( 'position' );
 			if ( positions?.count > 0 ) {
 
+				const linear = object?.isLine && ! object?.isLineSegments;
+				const indices = [];
+				if ( linear ) {
+
+					const segments = object.isLineLoop ? positions.count : positions.count - 1;
+					for ( let segment = 0; segment < segments; segment ++ ) indices.push( segment, ( segment + 1 ) % positions.count );
+
+				} else for ( let index = 0; index < positions.count; index ++ ) indices.push( index );
 				const width = positions.count > 65535 ? 4 : 2;
-				const bytes = width === 4 ? new Uint32Array( positions.count ) : new Uint16Array( positions.count );
-				for ( let index = 0; index < bytes.length; index ++ ) bytes[ index ] = index;
+				const bytes = width === 4 ? new Uint32Array( indices ) : new Uint16Array( indices );
 				const range = geometry.drawRange || { start: 0, count: Infinity };
-				const start = Math.max( 0, Math.min( bytes.length, Math.floor( range.start || 0 ) ) );
+				const rangeStart = Math.max( 0, Math.floor( range.start || 0 ) );
+				const start = Math.max( 0, Math.min( bytes.length, linear ? rangeStart * 2 : rangeStart ) );
 				const count = Math.min( bytes.length - start, Math.max( 0, Math.floor( range.count ?? Infinity ) ) );
 				const resource = this._buffer( { sizeBytes: bytes.byteLength, usage: BufferUsage.INDEX | BufferUsage.COPY_DST, bindless: true, label: 'synthesized indices' }, bytes );
 				record.index = { attribute: null, resource, format: width === 4 ? 'uint32' : 'uint16', offset: start * width, count, synthesized: true };

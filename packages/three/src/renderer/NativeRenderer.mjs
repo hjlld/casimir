@@ -705,6 +705,7 @@ export class NativeRenderer {
 			throw new Error( `NativeRenderer has no pipeline for material type: ${material.type}` );
 
 		}
+		if ( ! pipeline?.handle ) throw new Error( `NativeRenderer pipeline is missing for ${object.name || object.type} (${material.type})` );
 
 		if ( ! vertexInputs ) throw new Error( `No vertex input layout is available for material type: ${material.type}` );
 		let vertexBuffers;
