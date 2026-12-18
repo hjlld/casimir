@@ -64,7 +64,7 @@ export class DirectAssetLoader {
 
 	/**
 		* Loads a relative or HTTP(S) asset into an existing GPU buffer.
-		* @param {string} uri - Asset URI.
+		* @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// asset URI.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>[1]} destination - Native buffer resource.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>[2]} [options] - Offset, size, compression, and buffer-offset settings.
 		* @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToBuffer"]>} Destination buffer.
@@ -87,7 +87,7 @@ export class DirectAssetLoader {
 
 	/**
 		* Loads a relative or HTTP(S) asset into an existing GPU texture.
-		* @param {string} uri - Asset URI.
+		* @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// texture URI.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[1]} destination - Native texture resource.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[2]} [options] - Transfer range and texture-subresource settings.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadAssetToTexture"]>[3]} [textureDescriptor] - Native texture metadata.
@@ -118,7 +118,7 @@ export class DirectAssetLoader {
 
 	/**
 		* Allocates a buffer and loads an asset into it.
-		* @param {string} uri - Asset URI.
+		* @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// storage URI.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToStorageBuffer"]>[1]} [options] - Buffer descriptor and transfer settings.
 		* @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToStorageBuffer"]>} Loaded buffer.
 		* @throws {Error} When allocation or transfer fails.
@@ -154,7 +154,7 @@ export class DirectAssetLoader {
 
 	/**
 		* Allocates a texture and loads an asset into it.
-		* @param {string} uri - Asset URI.
+		* @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// texture URI.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToTexture"]>[1]} [descriptor] - Texture descriptor.
 		* @param {Parameters<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToTexture"]>[2]} [options] - Transfer settings.
 		* @returns {ReturnType<import('@casimir-gpu/three/addons/loaders/DirectAssetLoader').DirectAssetLoader["loadToTexture"]>} Loaded texture.

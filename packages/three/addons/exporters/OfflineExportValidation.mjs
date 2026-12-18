@@ -1,3 +1,5 @@
+import { resolveAssetUrl } from '@casimir-gpu/gpu';
+
 /**
 		* Default recording frame rate.
 		* @type {number}
@@ -144,6 +146,26 @@ function normalizeAudioUri( value, label ) {
 	if ( ! requested || requested.includes( '\0' ) || requested.includes( '\\' ) ) {
 
 		throw new TypeError( `${label} must be a relative or HTTP(S) audio URL` );
+
+	}
+	if ( requested.startsWith( 'casimir-asset://' ) ) {
+
+		let resolved;
+		try {
+
+			resolved = resolveAssetUrl( requested );
+
+		} catch {
+
+			throw new TypeError( `${label} must be a canonical casimir-asset:// WAV or MP3 URI` );
+
+		}
+		if ( ! /\.(?:wav|mp3)$/i.test( resolved ) ) {
+
+			throw new TypeError( `${label} must end in .wav or .mp3` );
+
+		}
+		return resolved;
 
 	}
 

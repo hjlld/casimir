@@ -7,7 +7,7 @@ export class HardwareVideoTexture extends Texture {
 	/**
 		* Creates a video texture.
 		* @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[0]} device - Native graphics device, or asset URI for the overloaded form.
-		* @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[1]} assetUri - Relative or HTTP(S) video URL, or options in the overloaded form.
+		* @param {ConstructorParameters<typeof import('@casimir-gpu/three').HardwareVideoTexture>[1]} assetUri - Relative, HTTP(S), or canonical casimir-asset:// video URI, or options in the overloaded form.
 		* @param {import('@casimir-gpu/three').HardwareVideoTextureOptions} [options] - Frame rate, looping, playback, dimensions, and decoding settings.
 		* @throws {TypeError} When the device lacks video-texture support.
 		* @throws {Error} When resource creation fails.

@@ -1,5 +1,5 @@
 import { makeHardwareRecorder, makeResource, normalizeTextureFormat, unwrap } from './helpers.mjs';
-import { normalizeExportFileName, resolveHttpAssetUrl } from './asset-contract.mjs';
+import { normalizeExportFileName, resolveAssetUrl } from './asset-contract.mjs';
 
 function textureResource( raw, handle, descriptor ) {
 
@@ -67,7 +67,7 @@ export function installResourceBindings( device, context ) {
 
 			if ( ! context.raw || typeof context.raw.loadAssetToBuffer !== 'function' ) return false;
 			return !! context.raw.loadAssetToBuffer(
-				resolveHttpAssetUrl( assetUri ),
+				resolveAssetUrl( assetUri ),
 				unwrap( dstBuffer ),
 				{
 					bufferOffset: options.bufferOffset || 0,
@@ -85,7 +85,7 @@ export function installResourceBindings( device, context ) {
 
 			if ( ! context.raw || typeof context.raw.loadAssetToTexture !== 'function' ) return false;
 			return !! context.raw.loadAssetToTexture(
-				resolveHttpAssetUrl( assetUri ),
+				resolveAssetUrl( assetUri ),
 				unwrap( dstTexture ),
 				{
 					mipLevel: options.mipLevel || 0,
@@ -144,7 +144,7 @@ export function installResourceBindings( device, context ) {
 
 			if ( ! context.raw || typeof context.raw.addRecorderAudioTrack !== 'function' ) return false;
 			return !! context.raw.addRecorderAudioTrack( unwrap( recorder ), {
-				assetUri: resolveHttpAssetUrl( desc.assetUri ?? desc.uri ),
+				assetUri: resolveAssetUrl( desc.assetUri ?? desc.uri ),
 				startSec: Number( desc.startSec ?? 0 ),
 				volume: Number( desc.volume ?? 1 ),
 				loop: desc.loop === true,
@@ -233,7 +233,7 @@ export function installResourceBindings( device, context ) {
 			}
 
 			const h = context.raw && typeof context.raw.createVideoTexture === 'function'
-				? context.raw.createVideoTexture( resolveHttpAssetUrl( assetUri ), descriptor )
+				? context.raw.createVideoTexture( resolveAssetUrl( assetUri ), descriptor )
 				: 0;
 			return {
 				...makeResource( context.raw, 'texture', h ),

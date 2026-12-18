@@ -257,7 +257,13 @@ test('OfflineExporter validates portable relative and HTTP(S) audio URLs', () =>
     make('https://assets.example/tone.mp3?version=2').audioTracks[0].assetUri,
     'https://assets.example/tone.mp3?version=2',
   );
+  assert.equal(
+    make('casimir-asset://RE2-MOD/bgm/theme.wav').audioTracks[0].assetUri,
+    'casimir-asset://re2-mod/bgm/theme.wav',
+  );
   assert.throws(() => make('file:///C:/tone.wav'), /HTTP or HTTPS/);
   assert.throws(() => make('../tone.wav'), /traverse/);
   assert.throws(() => make('./tone.ogg'), /end in/);
+  assert.throws(() => make('casimir-asset://re2-mod/../theme.wav'), /casimir-asset/);
+  assert.throws(() => make('casimir-asset://re2-mod/theme.ogg'), /end in/);
 });

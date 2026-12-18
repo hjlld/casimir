@@ -1779,7 +1779,7 @@ export interface NativeGpuDevice {
   destroy(resource: ResourceRef): boolean;
   /**
    * Load asset to buffers data into NativeGpuDevice.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// authorized asset URI.
    * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
    * @param {AssetBufferTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {boolean} Returns true when the native operation accepts the request.
@@ -1787,7 +1787,7 @@ export interface NativeGpuDevice {
   loadAssetToBuffer(uri: string, buffer: ResourceRef<BufferResource>, options?: AssetBufferTransferOptions): boolean;
   /**
    * Load asset to textures data into NativeGpuDevice.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// authorized asset URI.
    * @param {ResourceRef<TextureResource>} texture - Native texture GPU resource used by this operation.
    * @param {AssetTextureTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {boolean} Returns true when the native operation accepts the request.
@@ -1795,7 +1795,7 @@ export interface NativeGpuDevice {
   loadAssetToTexture(uri: string, texture: ResourceRef<TextureResource>, options?: AssetTextureTransferOptions): boolean;
   /**
    * Creates a video texture for NativeGpuDevice.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// authorized video URI.
    * @param {VideoDecoderDescriptor} [descriptor] - Descriptor for the object or operation.
    * @returns {TextureResource}
    */
@@ -2734,8 +2734,12 @@ export class BinaryCommandEncoder {
  */
 
 export function isNativeGpuSupported(): boolean;
-/** Resolves a relative or HTTP(S) asset URL against the current browser page. */
+/** Resolves a relative, HTTP(S), or canonical casimir-asset:// asset URI. */
 export function resolveAssetUrl(value: string): string;
+/** Resolves only relative or HTTP(S) asset URLs against the current browser page. */
+export function resolveHttpAssetUrl(value: string): string;
+/** Validates and canonicalizes a public casimir-asset:// virtual-mount URI. */
+export function resolveVirtualAssetUrl(value: string): string;
 /**
  * Exported package constant.
  */

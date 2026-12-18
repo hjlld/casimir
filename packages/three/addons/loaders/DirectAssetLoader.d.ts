@@ -132,7 +132,7 @@ export class DirectAssetLoader {
   readonly device: NativeGpuDevice;
   /**
    * Load asset to buffers data into DirectAssetLoader.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// asset URI.
    * @param {BufferResource} destination - Native destination GPU resource used by this operation.
    * @param {DirectTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {BufferResource}
@@ -140,7 +140,7 @@ export class DirectAssetLoader {
   loadAssetToBuffer(uri: string, destination: BufferResource, options?: DirectTransferOptions): BufferResource;
   /**
    * Load asset to textures data into DirectAssetLoader.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// texture URI.
    * @param {TextureResource} destination - Native destination GPU resource used by this operation.
    * @param {DirectTextureOptions} [options] - Native tuning and limit overrides applied to the call.
    * @param {TextureDescriptor} [descriptor] - Descriptor for the object or operation.
@@ -150,14 +150,14 @@ export class DirectAssetLoader {
     options?: DirectTextureOptions, descriptor?: TextureDescriptor): TextureResource;
   /**
    * Load to storage buffers data into DirectAssetLoader.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// storage URI.
    * @param {DirectTransferOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {BufferResource}
    */
   loadToStorageBuffer(uri: string, options?: DirectTransferOptions): BufferResource;
   /**
    * Load to textures data into DirectAssetLoader.
-   * @param {string} uri - Authorized asset URI.
+   * @param {string} uri - Relative, HTTP(S), or canonical casimir-asset:// texture URI.
    * @param {TextureDescriptor} descriptor - Descriptor for the object or operation.
    * @param {DirectTextureOptions} [options] - Native tuning and limit overrides applied to the call.
    * @returns {TextureResource}

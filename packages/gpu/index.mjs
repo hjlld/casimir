@@ -9,7 +9,11 @@ export { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
 
 export { CBufferPacker } from '@casimir-gpu/gpu/cbuffer-packer';
 export * from './src/constants.mjs';
-export { resolveHttpAssetUrl as resolveAssetUrl } from './src/asset-contract.mjs';
+export {
+	resolveAssetUrl,
+	resolveHttpAssetUrl,
+	resolveVirtualAssetUrl,
+} from './src/asset-contract.mjs';
 
 import { CANVAS_COLOR_FALLBACK, CANVAS_DEPTH_FALLBACK, getRawGpu } from './src/helpers.mjs';
 import { installAdapterBindings } from './src/adapter-bindings.mjs';
