@@ -38,14 +38,15 @@
 		</script>
 		<script type="module">
 			import {
-				AmbientLight, DirectionalLight, Mesh, MeshBasicNodeMaterial, NativeRenderer, PerspectiveCamera,
-				Points, Scene, SphereGeometry, StorageBuffer, TorusGeometry, TorusKnotGeometry,
+				AmbientLight, DirectionalLight, HLSLMaterial, InstancedMesh, Matrix4, Mesh, NativeRenderer,
+				PerspectiveCamera, Scene, SphereGeometry, StorageBuffer, TorusKnotGeometry,
 			} from '@casimir-gpu/three';
 			import {
 				Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, cameraPosition, cos, float, hlslFn,
 				instanceIndex, mix, normalWorld, positionLocal, sin, smoothstep, storage, texture, uniform, uv, vec3, vec4,
 			} from '@casimir-gpu/three/tsl';
 			import { KTX2Loader } from '@casimir-gpu/three/addons/loaders/KTX2Loader.mjs';
+			import { VertexFormat } from '@casimir-gpu/gpu';
 
 			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
 			const example = {
@@ -88,21 +89,52 @@
 			sculptureMaterial.iorNode = uniform( 1.48 );
 			const sculpture = new Mesh( new TorusKnotGeometry( 0.72, 0.25, 160, 24 ), sculptureMaterial );
 
-			// Step 5: The compute kernel shares a real bindless storage buffer with the animation workspace.
-			const particleCount = 96, particles = new StorageBuffer( particleCount * 16, {
+			// Step 5: The compute kernel writes float4 positions straight into the visible instanced ring.
+			const particleCount = 97, particles = new StorageBuffer( particleCount * 16, {
 				device: renderer.device, stride: 16, itemSize: 4, count: particleCount, bindless: true,
 			} );
-			const particleAttribute = particles.asBufferAttribute();
+			const particleAttribute = particles.asBufferAttribute( 3, 0, 16 );
+			const ringTime = uniform( 0 );
 			const computeKernel = Fn( () => {
 
-				const angle = float( instanceIndex ).div( particleCount ).mul( Math.PI * 2 );
-				const ringPosition = vec4( cos( angle ).mul( 2.55 ), sin( angle ).mul( 0.42 ).add( 0.45 ), 1.15, float( 1 ) );
+				const angle = float( instanceIndex ).div( particleCount - 1 ).mul( Math.PI * 2 );
+				const radius = float( 2.55 ).add( sin( angle.mul( 3 ).add( ringTime ) ).mul( 0.12 ) );
+				const ringPosition = vec4( cos( angle ).mul( radius ), sin( angle ).mul( 2.35 ).add( 0.25 ),
+					sin( angle.mul( 2 ).add( ringTime ) ).mul( 0.38 ), float( 1 ) );
 				storage( particleAttribute, 'vec4', particleCount ).element( instanceIndex ).assign( ringPosition );
 
 			} )().compute( particleCount );
-			const ringMaterial = new MeshBasicNodeMaterial(); ringMaterial.colorNode = vec3( 0.25, 0.82, 0.95 );
-			const ring = new Points( new TorusGeometry( 1.35, 0.06, 12, 96 ), ringMaterial );
-			ring.rotation.x = Math.PI * 0.42; ring.position.y = - 0.25; scene.add( core, sculpture, ring );
+			const ringMaterial = new HLSLMaterial( {
+				name: 'TSLComputedRing',
+				cbufferName: 'RingParams',
+				vertexSource: `
+					cbuffer RingParams : register( b0 ) { uint positionsIndex; float4x4 mvp; };
+					struct RingInput { float3 position : POSITION; uint instanceId : SV_InstanceID; };
+					float4 VSMain( RingInput input ) : SV_Position {
+						RWStructuredBuffer<float4> positions = ResourceDescriptorHeap[ positionsIndex ];
+						float3 center = positions[ input.instanceId ].xyz;
+						return mul( mvp, float4( center + input.position * 0.055, 1.0 ) );
+					}`,
+				fragmentSource: `
+					cbuffer RingParams : register( b0 ) { uint positionsIndex; float4x4 mvp; };
+					float4 PSMain() : SV_Target0 { return float4( 0.25, 0.82, 0.95, 1.0 ); }`,
+				inputStreams: [ { semanticName: 'POSITION', semanticIndex: 0, format: VertexFormat.FLOAT3,
+					inputSlot: 0, alignedByteOffset: 0, stride: 12, stepRate: 0 } ],
+				uniforms: { positionsIndex: 0, mvp: new Matrix4().elements },
+			} );
+			ringMaterial.uniforms.positionsIndex = particles.uavIndex;
+			const projection = camera.projectionMatrix.clone(), clip = projection.elements;
+			for ( let column = 0; column < 4; column ++ ) {
+
+				const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
+				clip[ y ] = - clip[ y ]; clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
+
+			}
+
+			ringMaterial.uniforms.mvp = projection.multiply( camera.matrixWorldInverse ).elements;
+			const ring = new InstancedMesh( new SphereGeometry( 0.055, 12, 8 ), ringMaterial, particleCount );
+			for ( let index = 0; index < particleCount; index ++ ) ring.setMatrixAt( index, new Matrix4() );
+			ring.instanceMatrix.needsUpdate = true; scene.add( core, sculpture, ring );
 
 			// Step 6: Prepared once, inspectable HLSL; changing a UniformNode value never changes this key.
 			renderer.setSize( canvas.clientWidth || 1, canvas.clientHeight || 1, false );
@@ -135,9 +167,18 @@
 
 			} );
 			await renderer.compute( computeKernel ); example.computeDispatches ++;
+			await new Promise( ( resolve ) => setTimeout( resolve, 100 ) ); await renderer.device.pumpFrame();
+			const particleReadback = await particles.readbackAsync();
+			const particleValues = new Float32Array( particleReadback.buffer, particleReadback.byteOffset, particleReadback.byteLength / 4 );
+			example.computeReadbackNonZero = particleValues.some( ( value ) => Math.abs( value ) > 0.001 );
+			example.firstParticleRadius = Math.hypot( particleValues[ 0 ], particleValues[ 1 ] );
+			example.firstParticle = Array.from( particleValues.subarray( 0, 4 ) );
+			const started = performance.now();
 			const render = async () => {
 
 				core.rotation.y += 0.004; sculpture.rotation.y -= 0.006;
+				ringTime.value = ( performance.now() - started ) * 0.001;
+				await renderer.compute( computeKernel ); example.computeDispatches ++;
 
 				if ( example.frames === 6 ) {
 

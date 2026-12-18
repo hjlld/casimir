@@ -38,7 +38,12 @@ function mechanismPass( row ) {
 	if ( row.file.startsWith( 'three_07_' ) ) return metrics.streamedBytes > 0 && metrics.verifiedHeader === true;
 	if ( row.file.startsWith( 'three_08_' ) ) return metrics.clipCount >= 1 && metrics.mixerTime > 0 && metrics.jointMovedDistance > 0;
 	if ( row.file.startsWith( 'three_09_' ) ) return metrics.tlasReady === true && metrics.hitCount >= 1 && metrics.lastHitDistance > 0;
-	return metrics.videoHandle > 0 && metrics.framesRendered >= 8;
+	if ( row.file.startsWith( 'three_10_' ) ) return metrics.videoHandle > 0 && metrics.framesRendered >= 8;
+	if ( row.file.startsWith( 'three_11_' ) ) return metrics.lineSegments >= 3 && metrics.raycastHits >= 1 && metrics.drawCalls >= 10;
+	if ( row.file.startsWith( 'three_12_' ) ) return Array.isArray( row.state?.loadedFormats ) && row.state.loadedFormats.length === 4;
+	if ( row.file.startsWith( 'three_13_' ) ) return row.state.computeReadbackNonZero === true &&
+		row.state.firstParticleRadius > 2 && row.state.computeDispatches >= 12 && row.state.recompilations === 0;
+	return false;
 
 }
 
@@ -57,6 +62,7 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 		console.log( JSON.stringify( { file, pass: row.pass, luminance: row.frame?.meanLuminance ?? null, error: row.error ?? null } ) );
 
 	}
+
 	const result = {
 		startedAt: new Date().toISOString(), freshBrowserPerExample: true, samples: rows,
 		pass: rows.length === 10 && rows.every( ( row ) => row.pass ),
@@ -84,9 +90,11 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 				last = error;
 
 			}
+
 			await sleep( 100 );
 
 		}
+
 		throw new Error( `${label} timed out${last ? `: ${last.message}` : ''}` );
 
 	}
@@ -108,6 +116,7 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 			if ( value > 0.01 ) nonBlack ++;
 
 		}
+
 		return { width, height, meanLuminance: luminance / ( width * height ), nonBlackRatio: nonBlack / ( width * height ), nanCount: 0 };
 
 	}
@@ -124,6 +133,7 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 			return;
 
 		}
+
 		const extension = path.extname( file );
 		const type = extension === '.html' ? 'text/html; charset=utf-8' : extension === '.mjs'
 			? 'text/javascript; charset=utf-8' : extension === '.glb' ? 'model/gltf-binary' : 'application/octet-stream';
@@ -149,6 +159,7 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 		return answer.result.value;
 
 	};
+
 	const results = { startedAt: new Date().toISOString(), samples: [], pass: false, remainingOwnedProcesses: 1 };
 	try {
 
@@ -208,6 +219,7 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 			}
 
 		}
+
 		for ( const file of files ) {
 
 			consoleErrors.length = 0;
@@ -221,7 +233,7 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 					return location.pathname.endsWith( '/${file}' ) && state?.ready === true &&
 						state.frames >= 8 && state.errorSeq === 0;
 				})()` ), Number( process.env.CASIMIR_D3_TIMEOUT_MS ?? 45000 ), file );
-				row.state = await evaluate( 'structuredClone(globalThis.__casimirExample)' );
+				row.state = await evaluate( 'JSON.parse(JSON.stringify(globalThis.__casimirExample))' );
 				const dump = await callCasimirPipe( { method: 'dump_frame' }, 20000 );
 				if ( ! dump.ok ) throw new Error( JSON.stringify( dump ) );
 				const bmp = `${String( dump.prefix ).replaceAll( '\\\\', '\\' )}_out.bmp`;
@@ -240,10 +252,12 @@ if ( process.env.CASIMIR_D3_CHILD !== '1' && ! only ) {
 				row.consoleErrors = [ ...consoleErrors ];
 
 			}
+
 			results.samples.push( row );
 			console.log( JSON.stringify( { file, pass: row.pass, luminance: row.frame?.meanLuminance ?? null, error: row.error ?? null } ) );
 
 		}
+
 		results.pass = results.samples.length === files.length && results.samples.every( ( row ) => row.pass );
 
 	} catch ( error ) {

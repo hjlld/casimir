@@ -122,7 +122,8 @@ export class GpuResourceCache {
 		}
 
 		let geometry = sourceGeometry;
-		if ( object?.isPoints && geometry.attributes?.position ) {
+		if ( object?.isPoints && geometry.attributes?.position &&
+			geometry.attributes.position.gpuBuffer?.isStorageBuffer !== true ) {
 
 			const source = geometry.attributes.position, size = Math.max( Number( object.material?.size ) || 1, 0.1 ) * 0.025;
 			const positions = new Float32Array( source.count * 12 ), indices = new ( source.count * 4 > 65535 ? Uint32Array : Uint16Array )( source.count * 6 );

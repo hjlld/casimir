@@ -11,7 +11,7 @@ import {
 import StorageBufferAttribute from '../packages/three/src/upstream/renderers/common/StorageBufferAttribute.mjs';
 import LightsNode from '../packages/three/src/upstream/nodes/lighting/LightsNode.mjs';
 import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
-import { NodeMaterialRuntime } from '../packages/three/src/renderer/NodeMaterialRuntime.mjs';
+import { NodeMaterialRuntime, packComputeRootConstants } from '../packages/three/src/renderer/NodeMaterialRuntime.mjs';
 import { expandScalarSplats } from '../packages/three/src/tsl/HLSLNodeBuilder.mjs';
 
 function graphicsDevice() {
@@ -143,9 +143,24 @@ test( 'compute nodes lower storage access to HLSL LoadN and StoreN operations', 
 	const builder = new HLSLNodeBuilder( null, {} ); builder.compute = kernel; builder.build();
 	assert.match( builder.computeShader, /\[ numthreads\( 64, 1, 1 \) \]/ );
 	assert.match( builder.computeShader, /SV_DispatchThreadID/ );
-	assert.match( builder.computeShader, /RWByteAddressBuffer nodeUniform\d+ = ResourceDescriptorHeap/ );
-	assert.match( builder.computeShader, /\.Load4\(/ ); assert.match( builder.computeShader, /\.Store4\(/ );
+	assert.match( builder.computeShader, /RWStructuredBuffer<float4> nodeUniform\d+ = ResourceDescriptorHeap/ );
+	assert.match( builder.computeShader, /nodeUniform\d+\[ casimirDispatchThreadId\.x \] = .*float4\(/ );
+	assert.doesNotMatch( builder.computeShader, /\.Store4\(/ );
+	assert.doesNotMatch( builder.computeShader, /float4x4 (?:model|view|projection|modelView|normal)Matrix/ );
 	assert.equal( new Vector3( 1, 2, 3 ).length(), Math.sqrt( 14 ) );
+
+} );
+
+test( 'compute root constants fit the 64-word dispatch limit and reject overflow', () => {
+
+	const reflection = ( count ) => ( { ok: true, cbuffers: [ { name: 'CasimirNodeUniforms', bindPoint: 0,
+		sizeBytes: count * 4, vars: Array.from( { length: count }, ( _, index ) => ( {
+			name: `word${index}`, startOffset: index * 4, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1, elements: 1,
+		} ) ) } ] } );
+	const fitted = packComputeRootConstants( reflection( 2 ), { word0: 17, word1: 16 } );
+	assert.ok( fitted.byteLength <= 64 ); assert.ok( fitted.byteLength <= 256 );
+	assert.throws( () => packComputeRootConstants( reflection( 65 ),
+		Object.fromEntries( Array.from( { length: 65 }, ( _, index ) => [ `word${index}`, index ] ) ) ), RangeError );
 
 } );
 

@@ -69,6 +69,32 @@ function vectorValue( value ) {
 
 }
 
+/**
+	* Packs root constants with a strict 64-word D3D12 dispatch limit.
+	* @param {import('@casimir-gpu/gpu').ShaderReflection} reflection - Compute shader reflection.
+	* @param {Record<string, unknown>} values - Reflected cbuffer values keyed by field name.
+	* @returns {Uint8Array} Unpadded to 16-byte logical packed bytes, at most 256 bytes.
+	*/
+export function packComputeRootConstants( reflection, values ) {
+
+	const packer = new CBufferPacker( reflection, { cbuffer: 'CasimirNodeUniforms', alignment: 16 } );
+	for ( const [ name, value ] of Object.entries( values ) ) {
+
+		if ( value !== undefined && value !== null ) packer.set( name, value );
+
+	}
+
+	const bytes = packer.toUint8Array();
+	if ( bytes.byteLength > 256 ) {
+
+		throw new RangeError( `TSL compute root constants require ${bytes.byteLength} bytes; D3D12 dispatchCompute accepts at most 256 bytes (64 uint32 words).` );
+
+	}
+
+	return bytes;
+
+}
+
 /** Runtime compiler, structural PSO cache, and reflected uniform packer for NodeMaterial. */
 export class NodeMaterialRuntime {
 
@@ -189,7 +215,8 @@ export class NodeMaterialRuntime {
 		if ( storage?.ensure ) return this.device.getDescriptorIndex( storage.ensure( this.device ), 'uav' );
 		if ( value?.isStorageBufferAttribute ) {
 
-			value.gpuBuffer ??= new StorageBuffer( value.array, { device: this.device, stride: Math.max( 4, value.itemSize * 4 ),
+			const structured = /^(?:float|int|uint|[iu]?vec[24])$/.test( uniform.node.nodeType );
+			value.gpuBuffer ??= new StorageBuffer( value.array, { device: this.device, stride: structured ? value.itemSize * 4 : 0,
 				itemSize: value.itemSize, count: value.count, bindless: true, label: 'NodeMaterial storage' } );
 			return this.device.getDescriptorIndex( value.gpuBuffer.ensure( this.device ), 'uav' );
 
@@ -263,24 +290,24 @@ export class NodeMaterialRuntime {
 
 	async compute( computeNode ) {
 
-		const compiled = await this.compileCompute( computeNode ), packer = new CBufferPacker( compiled.reflection,
-			{ cbuffer: 'CasimirNodeUniforms', alignment: 256 } );
+		const compiled = await this.compileCompute( computeNode ), values = {};
 		for ( const uniform of compiled.builder._getAllUniforms() ) {
 
 			if ( uniform.type === 'buffer' || uniform.type === 'storageBuffer' || uniform.type === 'indirectStorageBuffer' ) {
 
-				packer.set( `${ uniform.name }_srvIndex`, this._bufferIndex( uniform ) );
+				values[ `${ uniform.name }_srvIndex` ] = this._bufferIndex( uniform );
 
 			} else {
 
 				const value = vectorValue( uniform.node.value );
-				if ( value !== undefined && value !== null ) packer.set( uniform.name, value );
+				if ( value !== undefined && value !== null ) values[ uniform.name ] = value;
 
 			}
 
 		}
 
-		const bytes = packer.toUint8Array(), constants = new Uint32Array( Math.ceil( bytes.byteLength / 4 ) );
+		const bytes = packComputeRootConstants( compiled.reflection, values );
+		const constants = new Uint32Array( Math.ceil( bytes.byteLength / 4 ) );
 		new Uint8Array( constants.buffer ).set( bytes );
 		const count = Number( computeNode.count ?? computeNode.countNode?.value ?? 0 );
 		const groupSize = computeNode.workgroupSize || [ 64, 1, 1 ];

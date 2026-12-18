@@ -43,8 +43,9 @@ try {
 
 	} )().compute( 16 );
 	await renderer.compute( kernel );
-	await renderer.device.pumpFrame();
-	const values = new Float32Array( await nativeStorage.readbackAsync() );
+	await new Promise( ( resolve ) => setTimeout( resolve, 100 ) ); await renderer.device.pumpFrame();
+	const readback = await nativeStorage.readbackAsync();
+	const values = new Float32Array( readback.buffer, readback.byteOffset, readback.byteLength / 4 );
 	result.computeDispatches = renderer.nodeMaterials.computeDispatches;
 	result.computeValues = Array.from( values.subarray( 0, 8 ) );
 	result.computeConstants = renderer.nodeMaterials.lastCompute.constants;
