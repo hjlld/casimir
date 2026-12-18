@@ -61,7 +61,7 @@ test('CPU math, hierarchy, camera projection and duck flags', () => {
   const layers = new Layers(); layers.set(4); assert.equal(layers.mask, 1 << 4);
 });
 
-test('raster clipping flips Y for the shared canvas presentation contract', () => {
+test('raster clipping stays top-down and preserves CCW front faces for WebGL presentation flip', () => {
   const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 100);
   camera.position.set(0, 0, 5);
   camera.lookAt(0, 0, 0);
@@ -69,8 +69,13 @@ test('raster clipping flips Y for the shared canvas presentation contract', () =
   const viewProjection = new Matrix4().fromArray(primitiveViewProjection(camera));
   const top = new Vector3(0, 1, 0).applyMatrix4(viewProjection);
   const bottom = new Vector3(0, -1, 0).applyMatrix4(viewProjection);
-  assert.equal(top.y < 0, true, 'world +Y must land at the target bottom before canvas presentation flip');
-  assert.equal(bottom.y > 0, true, 'world -Y must land at the target top before canvas presentation flip');
+  assert.equal(top.y > 0, true, 'world +Y must remain D3D12 top row');
+  assert.equal(bottom.y < 0, true, 'world -Y must remain D3D12 bottom row');
+  const a = new Vector3(-1, -1, 0).applyMatrix4(viewProjection);
+  const b = new Vector3(1, -1, 0).applyMatrix4(viewProjection);
+  const c = new Vector3(0, 1, 0).applyMatrix4(viewProjection);
+  const signedArea = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  assert.equal(signedArea > 0, true, 'Three.js CCW front face must remain CCW in D3D12 top-down clip space');
 });
 
 test('resource cache pads sub-dword index uploads to D3D12 copy alignment', () => {

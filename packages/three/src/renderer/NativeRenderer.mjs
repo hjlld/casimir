@@ -469,8 +469,7 @@ export class NativeRenderer {
 		const clip = projection.elements;
 		for ( let column = 0; column < 4; column ++ ) {
 
-			const yIndex = column * 4 + 1, zIndex = column * 4 + 2, wIndex = column * 4 + 3;
-			clip[ yIndex ] = - clip[ yIndex ];
+			const zIndex = column * 4 + 2, wIndex = column * 4 + 3;
 			clip[ zIndex ] = 0.5 * ( clip[ zIndex ] + clip[ wIndex ] );
 
 		}

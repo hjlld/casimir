@@ -284,8 +284,7 @@ export class GBufferPipeline {
 		const clip = projection.elements;
 		for ( let c = 0; c < 4; c ++ ) {
 
-			const y = c * 4 + 1, z = c * 4 + 2, w = c * 4 + 3;
-			clip[ y ] = - clip[ y ];
+			const z = c * 4 + 2, w = c * 4 + 3;
 			clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
 
 		}
