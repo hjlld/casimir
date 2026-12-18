@@ -152,7 +152,7 @@ export class PrimitivePipelines {
 			`${descriptor.colorFloat3 ? '#define PRIMITIVE_COLOR_FLOAT3 1\n' : ''}`;
 		const vertex = await this._shader( defines + VERTEX, 'vertex', 'Primitive vertex' );
 		const pipelines = {};
-		for ( const topology of [ 'line-list', 'point-list' ] ) {
+		for ( const topology of [ 'line-list', 'triangle-list' ] ) {
 
 			for ( const blend of [ BlendMode.OPAQUE, BlendMode.ALPHA ] ) {
 
@@ -274,7 +274,7 @@ export function primitiveViewProjection( camera ) {
 export function preparePrimitiveDraw( renderer, object, material, frame, geometry ) {
 
 	const variant = variantOf( geometry ), blend = material.transparent ? 'alpha' : 'opaque';
-	const topology = object.isPoints ? 'point-list' : 'line-list';
+	const topology = object.isPoints ? 'triangle-list' : 'line-list';
 	const compiled = renderer.primitivePipelines._variants.get( variant.key );
 	const pipeline = compiled?.pipelines[ `${topology}:${blend}` ];
 	if ( ! pipeline ) throw new Error( 'Primitive pipeline is not ready; await renderer.ready(scene)' );

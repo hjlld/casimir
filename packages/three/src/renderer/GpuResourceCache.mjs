@@ -92,8 +92,29 @@ export class GpuResourceCache {
 			}, index: { count: 6, itemSize: 1, array: new Uint16Array( [ 0, 1, 2, 0, 2, 3 ] ) },
 			drawRange: { start: 0, count: Infinity }, userData: {},
 		} : null;
-		const geometry = object?.geometry ?? quad ?? owner;
+		let geometry = object?.geometry ?? quad ?? owner;
 		if ( geometry?.isBufferGeometry !== true ) throw new TypeError( 'getGeometry requires a BufferGeometry' );
+		if ( object?.isPoints && geometry.attributes?.position ) {
+
+			const source = geometry.attributes.position, size = Math.max( Number( object.material?.size ) || 1, 0.1 ) * 0.025;
+			const positions = new Float32Array( source.count * 12 ), indices = new ( source.count * 4 > 65535 ? Uint32Array : Uint16Array )( source.count * 6 );
+			const sourceColor = geometry.attributes.color, colors = sourceColor ? new Float32Array( source.count * 12 ) : null;
+			for ( let index = 0; index < source.count; index ++ ) {
+
+				const x = source.array[ index * 3 ], y = source.array[ index * 3 + 1 ], z = source.array[ index * 3 + 2 ];
+				positions.set( [ x - size, y - size, z, x + size, y - size, z, x + size, y + size, z, x - size, y + size, z ], index * 12 );
+				indices.set( [ index * 4, index * 4 + 1, index * 4 + 2, index * 4, index * 4 + 2, index * 4 + 3 ], index * 6 );
+				if ( colors ) for ( let corner = 0; corner < 4; corner ++ ) colors.set( [
+					sourceColor.array[ index * sourceColor.itemSize ], sourceColor.array[ index * sourceColor.itemSize + 1 ],
+					sourceColor.array[ index * sourceColor.itemSize + 2 ] ], index * 12 + corner * 3 );
+
+			}
+			const attributes = { position: { count: source.count * 4, itemSize: 3, array: positions } };
+			if ( colors ) attributes.color = { count: source.count * 4, itemSize: 3, array: colors };
+			geometry = { isBufferGeometry: true, attributes, index: { count: source.count * 6, itemSize: 1, array: indices },
+				drawRange: { start: 0, count: Infinity }, userData: geometry.userData || {} };
+
+		}
 		const key = object ?? geometry;
 		if ( this._geometries.has( key ) ) return this._geometries.get( key );
 		const record = { geometry, attributes: new Map(), views: [], index: null, instanceMatrix: null, instanceColor: null, resources: [] };
