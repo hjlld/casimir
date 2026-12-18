@@ -284,12 +284,38 @@ export class GltfParser {
 
 			const tracks = [];
 			let duration = 0;
-			for ( const channel of definition.channels || [] ) {
+			for ( const [ channelIndex, channel ] of ( definition.channels || [] ).entries() ) {
 
 				const sampler = definition.samplers?.[ channel.sampler ];
 				if ( ! sampler || channel.target?.node === undefined ) continue;
+				const inputAccessor = this.json.accessors?.[ sampler.input ];
+				const outputAccessor = this.json.accessors?.[ sampler.output ];
+				const location = `animation ${animationIndex} channel ${channelIndex}`;
+				if ( inputAccessor?.type !== 'SCALAR' ) {
+
+					throw new Error( `Invalid glTF sampler input in ${location}: accessor ${sampler.input} must be SCALAR, received ${inputAccessor?.type || 'missing'}` );
+
+				}
+
+				if ( ! outputAccessor || outputAccessor.count < inputAccessor.count ) {
+
+					throw new Error( `Invalid glTF sampler output in ${location}: output count must be at least input count ${inputAccessor.count}` );
+
+				}
+
 				const times = readAccessor( this.json, this.buffers, sampler.input ).array;
 				const values = readAccessor( this.json, this.buffers, sampler.output ).array;
+				for ( let index = 0; index < times.length; index ++ ) {
+
+					if ( ! Number.isFinite( times[ index ] ) ) throw new Error( `Invalid glTF sampler timestamps in ${location}: timestamp ${index} is not finite` );
+					if ( index > 0 && times[ index ] < times[ index - 1 ] ) {
+
+						throw new Error( `Invalid glTF sampler timestamps in ${location}: timestamps must be monotonically non-decreasing` );
+
+					}
+
+				}
+
 				duration = Math.max( duration, Number( times[ times.length - 1 ] ) || 0 );
 				const name = nodes[ channel.target.node ]?.name || `node_${channel.target.node}`;
 				if ( channel.target.path === 'rotation' ) tracks.push( new QuaternionKeyframeTrack( `${name}.quaternion`, times, values ) );

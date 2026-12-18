@@ -159,7 +159,7 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
   const pipelines = new BuiltinPipelines(device);
   await pipelines.prepare([float4Physical, float3PositionOnly]);
 
-  const physicalDescriptions = pipelineDescriptions.slice(0, 3);
+  const physicalDescriptions = pipelineDescriptions.slice(0, 5);
   for (const description of physicalDescriptions) {
     assert.deepEqual(description.inputStreams.map((stream) => stream.semanticName), ['POSITION', 'NORMAL']);
     assert.deepEqual(description.inputStreams.map((stream) => stream.inputSlot), [0, 1]);
@@ -181,8 +181,8 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
   assert.ok(positionOnlyVs && !/#define BUILTIN_HAS_(NORMAL|UV|COLOR|SKIN) 1/.test(positionOnlyVs));
   assert.ok(positionOnlyVs.includes('float3 localNormal = float3(0.0f, 0.0f, 1.0f)'));
   assert.notEqual(pipelines.pipeline(float4Physical, 'standard'), pipelines.pipeline(float3PositionOnly, 'standard'));
-  const positionOnly = pipelineDescriptions.slice(3);
-  assert.equal(positionOnly.length, 3);
+  const positionOnly = pipelineDescriptions.slice(5);
+  assert.equal(positionOnly.length, 5);
   for (const description of positionOnly) {
     assert.equal(description.inputStreams.length, 1);
     assert.equal(description.inputStreams[0].format, VertexFormat.FLOAT3);

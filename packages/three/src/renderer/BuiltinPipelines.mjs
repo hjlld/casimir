@@ -8,6 +8,15 @@ import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 const VERTEX_FLAGS = Object.freeze( {
 	HAS_VERTEX_COLOR: 1, HAS_NORMAL: 2, HAS_UV: 4, HAS_SKIN: 8,
 } );
+/** Whether a material is handled by the built-in mesh pipeline family. */
+export function isBuiltinMaterial( material ) {
+
+	return material?.isMeshBasicMaterial || material?.isMeshStandardMaterial || material?.isMeshPhysicalMaterial ||
+		material?.isMeshLambertMaterial || material?.isMeshPhongMaterial || material?.isMeshNormalMaterial ||
+		material?.isMeshDepthMaterial;
+
+}
+
 function vertexInputElement( semantic, slot, format, view, stepRate = 0 ) {
 
 	return { semanticName: semantic, semanticIndex: 0, format, inputSlot: slot, alignedByteOffset: 0,
@@ -83,6 +92,7 @@ cbuffer DrawUniforms : register(b0) {
 		float4 emissive;
 		float4 ambient;
 		float4 cameraPos;
+		float4 extendedParams; // phong shininess, clearcoat, clearcoatRoughness, ior
 		uint baseMapIndex;
 		uint normalMapIndex;
 		uint roughnessMapIndex;
@@ -264,7 +274,39 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
 		float3 emission = emissive.rgb;
 		if (emissiveMapIndex != 0u) emission *= loadRgb(emissiveMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
 		float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission);
+		float clearcoat = saturate(extendedParams.y);
+		if (clearcoat > 0.0f) {
+		float ior = max(extendedParams.w, 1.0f);
+		float f0 = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+		float ndv = saturate(dot(normalize(input.worldNormal), normalize(cameraPos.xyz - input.worldPosition)));
+		float coatRoughness = saturate(extendedParams.z);
+		float coat = f0 + (1.0f - f0) * pow(1.0f - ndv, 5.0f);
+		color += clearcoat * coat * (0.25f + 0.75f * (1.0f - coatRoughness)) * float3(1.0f, 1.0f, 1.0f);
+		}
 		return float4(color, baseColor.a * input.color.a);
+}`;
+const NORMAL_PS = `
+struct VertexOutput {
+		float4 position : SV_POSITION;
+		float3 worldPosition : TEXCOORD0;
+		float3 worldNormal : TEXCOORD1;
+		float2 uv : TEXCOORD2;
+		float4 color : COLOR0;
+};
+float4 PSMain(VertexOutput input) : SV_TARGET {
+		return float4(normalize(input.worldNormal) * 0.5f + 0.5f, input.color.a);
+}`;
+const DEPTH_PS = `
+struct VertexOutput {
+		float4 position : SV_POSITION;
+		float3 worldPosition : TEXCOORD0;
+		float3 worldNormal : TEXCOORD1;
+		float2 uv : TEXCOORD2;
+		float4 color : COLOR0;
+};
+float4 PSMain(VertexOutput input) : SV_TARGET {
+		float depth = saturate(input.position.z);
+		return float4(depth, depth, depth, input.color.a);
 }`;
 const BASIC_WITH_HELPER = COMMON.replace( 'VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain' );
 const STANDARD_WITH_HELPER = COMMON.replace( 'VertexOutput VSMain', PBR_HELPER + '\nVertexOutput VSMain' );
@@ -326,6 +368,8 @@ export class BuiltinPipelines {
 			const basic = await this._shader( BASIC_WITH_HELPER + BASIC_PS, 'fragment', 'PSMain', 'Basic fragment' );
 			const standard = await this._shader( STANDARD_WITH_HELPER + STANDARD_PS, 'fragment', 'PSMain', 'Standard fragment' );
 			this._compiled = { basic, standard, variants: new Map(), pipelines: new Map() };
+			this._compiled.normal = await this._shader( NORMAL_PS, 'fragment', 'PSMain', 'Normal fragment' );
+			this._compiled.depth = await this._shader( DEPTH_PS, 'fragment', 'PSMain', 'Depth fragment' );
 			return this._compiled;
 
 		} )();
@@ -359,6 +403,8 @@ export class BuiltinPipelines {
 				standard: await this._pipeline( vs, compiled.standard, variant, { blendMode: BlendMode.OPAQUE }, 'Standard' ),
 				transparent: await this._pipeline( vs, compiled.standard, variant, { blendMode: BlendMode.ALPHA }, 'Transparent' ),
 			};
+			pipelines.normal = await this._pipeline( vs, compiled.normal, variant, { blendMode: BlendMode.OPAQUE }, 'Normal' );
+			pipelines.depth = await this._pipeline( vs, compiled.depth, variant, { blendMode: BlendMode.OPAQUE }, 'Depth' );
 			const result = { ...variant, vs, pipelines };
 			compiled.variants.set( variant.key, result );
 			for ( const [ kind, pipeline ] of Object.entries( pipelines ) ) compiled.pipelines.set( `${variant.key}:${kind}`, pipeline );
@@ -432,7 +478,7 @@ export class BuiltinPipelines {
 		if ( ! this._compiled ) return;
 		for ( const p of this._compiled.pipelines.values() ) this.device.destroy( p );
 		for ( const variant of this._compiled.variants.values() ) this.device.destroy( variant.vs.shader );
-		for ( const s of [ this._compiled.basic, this._compiled.standard ] ) this.device.destroy( s.shader );
+		for ( const s of [ this._compiled.basic, this._compiled.standard, this._compiled.normal, this._compiled.depth ] ) this.device.destroy( s.shader );
 		this._compiled = null; this._variantPromises.clear();
 
 	}

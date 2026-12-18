@@ -84,8 +84,15 @@ export class GpuResourceCache {
 	getGeometry( owner ) {
 
 		if ( this._disposed ) throw new Error( 'GpuResourceCache is disposed' );
-		const object = owner?.isMesh || owner?.isPoints || owner?.isLine ? owner : null;
-		const geometry = object?.geometry ?? owner;
+		const object = owner?.isMesh || owner?.isPoints || owner?.isLine || owner?.isSprite ? owner : null;
+		const quad = object?.isSprite ? {
+			isBufferGeometry: true, attributes: {
+				position: { count: 4, itemSize: 3, array: new Float32Array( [ - 0.5, - 0.5, 0, 0.5, - 0.5, 0, 0.5, 0.5, 0, - 0.5, 0.5, 0 ] ) },
+				uv: { count: 4, itemSize: 2, array: new Float32Array( [ 0, 0, 1, 0, 1, 1, 0, 1 ] ) },
+			}, index: { count: 6, itemSize: 1, array: new Uint16Array( [ 0, 1, 2, 0, 2, 3 ] ) },
+			drawRange: { start: 0, count: Infinity }, userData: {},
+		} : null;
+		const geometry = object?.geometry ?? quad ?? owner;
 		if ( geometry?.isBufferGeometry !== true ) throw new TypeError( 'getGeometry requires a BufferGeometry' );
 		const key = object ?? geometry;
 		if ( this._geometries.has( key ) ) return this._geometries.get( key );

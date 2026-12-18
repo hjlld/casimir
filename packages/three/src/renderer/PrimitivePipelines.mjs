@@ -46,6 +46,67 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
 		return input.color;
 }`;
 
+const SPRITE_VERTEX = `
+cbuffer DrawUniforms : register(b0) {
+		float4x4 model;
+		float4x4 viewProj;
+		float4 baseColor;
+		float4 materialParams;
+		float4 cameraRight;
+		float4 cameraUp;
+		uint baseMapIndex;
+};
+struct VertexInput {
+		float3 position : POSITION;
+		float2 uv : TEXCOORD0;
+};
+struct VertexOutput {
+		float4 position : SV_POSITION;
+		float2 uv : TEXCOORD0;
+		float4 color : COLOR0;
+};
+VertexOutput VSMain(VertexInput input) {
+		VertexOutput output;
+		float2 p = input.position.xy;
+		float rotation = materialParams.x;
+		float s = sin(rotation), c = cos(rotation);
+		p = float2(p.x * c - p.y * s, p.x * s + p.y * c);
+		float3 center = mul(model, float4(0.0f, 0.0f, 0.0f, 1.0f)).xyz;
+		float sx = length(mul(model, float4(1.0f, 0.0f, 0.0f, 0.0f)).xyz);
+		float sy = length(mul(model, float4(0.0f, 1.0f, 0.0f, 0.0f)).xyz);
+		float3 world = center + cameraRight.xyz * p.x * sx + cameraUp.xyz * p.y * sy;
+		output.position = mul(viewProj, float4(world, 1.0f));
+		output.uv = input.uv;
+		output.color = baseColor;
+		return output;
+}`;
+
+const SPRITE_PIXEL = `
+cbuffer DrawUniforms : register(b0) {
+		float4x4 model;
+		float4x4 viewProj;
+		float4 baseColor;
+		float4 materialParams;
+		float4 cameraRight;
+		float4 cameraUp;
+		uint baseMapIndex;
+};
+struct VertexOutput {
+		float4 position : SV_POSITION;
+		float2 uv : TEXCOORD0;
+		float4 color : COLOR0;
+};
+float4 PSMain(VertexOutput input) : SV_TARGET {
+		float4 color = input.color;
+		if (baseMapIndex != 0u) {
+		Texture2D<float4> map = ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
+		uint width = 1u, height = 1u; map.GetDimensions(width, height);
+		uint2 pixel = min(uint2(saturate(input.uv) * float2(width, height)), uint2(width - 1u, height - 1u));
+		color *= map.Load(int3(pixel, 0));
+		}
+		return color;
+}`;
+
 function variantOf( record ) {
 
 	const position = record.attributes.get( 'position' ); const color = record.attributes.get( 'color' );
@@ -73,12 +134,13 @@ export class PrimitivePipelines {
 	/** Creates a primitive pipeline cache for one native device. */
 	constructor( device ) {
 
-		this.device = device; this._fragment = null; this._variants = new Map(); this._disposed = false;
+		this.device = device; this._fragment = null; this._variants = new Map();
+		this._spritePipelines = null; this._disposed = false;
 
 	}
 	async _shader( source, stage, label ) {
 
-		const shader = this.device.createShaderModule( { source, stage, entryPoint: 'VSMain',
+		const shader = this.device.createShaderModule( { source, stage, entryPoint: stage === 'vertex' ? 'VSMain' : 'PSMain',
 			target: stage === 'vertex' ? 'vs_6_6' : 'ps_6_6' } );
 		await waitShaderDiagnostic( this.device, shader, label ); return shader;
 
@@ -114,6 +176,26 @@ export class PrimitivePipelines {
 	async compile() {
 
 		if ( this._fragment ) return; this._fragment = await this._shader( PIXEL, 'fragment', 'Primitive fragment' );
+		const vertex = await this._shader( SPRITE_VERTEX, 'vertex', 'Sprite vertex' );
+		const fragment = await this._shader( SPRITE_PIXEL, 'fragment', 'Sprite fragment' );
+		this._spritePipelines = {};
+		for ( const blend of [ BlendMode.OPAQUE, BlendMode.ALPHA ] ) {
+
+			const pipeline = this.device.createGraphicsPipeline( { vertexShader: vertex, fragmentShader: fragment,
+				inputStreams: [ { semanticName: 'POSITION', semanticIndex: 0, format: VertexFormat.FLOAT3, inputSlot: 0,
+					alignedByteOffset: 0, stride: 12, stepRate: 0 },
+				{ semanticName: 'TEXCOORD', semanticIndex: 0, format: VertexFormat.FLOAT2, inputSlot: 1,
+					alignedByteOffset: 0, stride: 8, stepRate: 0 } ],
+				topology: 'triangle-list', colorFormat: GpuTextureFormat.RGBA16_FLOAT, depthFormat: GpuTextureFormat.D32_FLOAT,
+				depthTest: 1, depthWrite: blend === BlendMode.OPAQUE ? 1 : 0, depthFunc: DepthFunc.LESS_EQUAL,
+				cullMode: CullMode.NONE, blendMode: blend } );
+			await waitNextFrame( this.device );
+			if ( ! pipeline?.handle ) throw new Error( 'Sprite pipeline creation failed' );
+			this._spritePipelines[ blend === BlendMode.ALPHA ? 'alpha' : 'opaque' ] = pipeline;
+
+		}
+
+		this._spriteVertex = vertex; this._spriteFragment = fragment;
 
 	}
 	/** Prepares one geometry variant. */
@@ -142,6 +224,9 @@ export class PrimitivePipelines {
 		}
 
 		if ( this._fragment ) this.device.destroy( this._fragment );
+		for ( const pipeline of Object.values( this._spritePipelines || {} ) ) this.device.destroy( pipeline );
+		if ( this._spriteVertex ) this.device.destroy( this._spriteVertex );
+		if ( this._spriteFragment ) this.device.destroy( this._spriteFragment );
 		this._variants.clear(); this._fragment = null;
 
 	}
@@ -197,5 +282,58 @@ export function preparePrimitiveDraw( renderer, object, material, frame, geometr
 
 	if ( ! renderer.device.writeBuffer( entry.buffer, 0, bytes ) ) throw new Error( 'NativeRenderer primitive uniform upload failed' );
 	return { pipeline, cbvHandles: [ entry.buffer ], vertexInputs: variant.streams };
+
+}
+
+/** Prepares the camera-facing sprite pipeline and its reflected constants. */
+export function prepareSpriteDraw( renderer, object, material, frame ) {
+
+	const pipeline = renderer.primitivePipelines._spritePipelines?.[ material.transparent ? 'alpha' : 'opaque' ];
+	if ( ! pipeline ) throw new Error( 'Sprite pipeline is not ready; await renderer.ready(scene)' );
+	const camera = frame.camera; camera.updateMatrixWorld();
+	const right = camera.matrixWorld.elements, base = material.color ?? { r: 1, g: 1, b: 1 };
+	const mapIndex = material.map ? renderer._textureIndex( material.map ) : 0;
+	const packer = new CBufferPacker( renderer.device.getShaderReflection( renderer.primitivePipelines._spriteVertex ),
+		{ cbuffer: 'DrawUniforms' } );
+	const values = { model: object.matrixWorld.elements, viewProj: primitiveViewProjection( camera ),
+		baseColor: [ base.r, base.g, base.b, material.opacity ?? 1 ], materialParams: [ material.rotation ?? 0, 0, 0, 0 ],
+		cameraRight: [ right[ 0 ], right[ 1 ], right[ 2 ], 0 ], cameraUp: [ right[ 4 ], right[ 5 ], right[ 6 ], 0 ],
+		baseMapIndex: mapIndex };
+	for ( const [ name, value ] of Object.entries( values ) ) packer.set( name, value );
+	const bytes = packer.toUint8Array(); let entry = renderer._uniforms.get( object )?.get( material );
+	if ( ! entry || entry.bytes < bytes.byteLength ) {
+
+		if ( entry?.buffer ) {
+
+			renderer.device.destroy( entry.buffer ); renderer._uniformEntries.delete( entry.buffer );
+
+		}
+
+		entry = { buffer: renderer.device.createBuffer( { sizeBytes: bytes.byteLength,
+			usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: 'Sprite uniforms' } ), bytes: bytes.byteLength };
+		if ( ! renderer._uniforms.has( object ) ) renderer._uniforms.set( object, new Map() );
+		renderer._uniforms.get( object ).set( material, entry ); renderer._uniformEntries.add( entry.buffer );
+
+	}
+
+	if ( ! renderer.device.writeBuffer( entry.buffer, 0, bytes ) ) throw new Error( 'Sprite uniform upload failed' );
+	return { pipeline, cbvHandles: [ entry.buffer ], vertexInputs: [ { semanticName: 'POSITION', attributeName: 'position' },
+		{ semanticName: 'TEXCOORD', attributeName: 'uv' } ] };
+
+}
+
+/** Compiles unique primitive and sprite pipeline variants for a scene. */
+export async function preparePrimitivePipelines( renderer, records ) {
+
+	const prepared = new Set();
+	if ( records.includes( null ) ) await renderer.primitivePipelines.compile();
+	for ( const record of records ) {
+
+		if ( ! record ) continue;
+		const key = primitiveVariant( record ).key;
+		if ( prepared.has( key ) ) continue;
+		prepared.add( key ); await renderer.primitivePipelines.prepare( record );
+
+	}
 
 }

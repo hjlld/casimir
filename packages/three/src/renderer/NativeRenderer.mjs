@@ -1,11 +1,12 @@
 import {
 	BufferUsage, CompositeMode, GpuTextureFormat, TextureUsage, requestNativeDevice,
 } from '@casimir-gpu/gpu';
-import { BuiltinPipelines, builtinVariant } from './BuiltinPipelines.mjs';
+import { BuiltinPipelines, builtinVariant, isBuiltinMaterial } from './BuiltinPipelines.mjs';
 import { GpuResourceCache } from './GpuResourceCache.mjs';
 import { RenderGraph } from './RenderGraph.mjs';
 import { HLSLMaterial } from './HLSLMaterial.mjs';
-import { PrimitivePipelines, preparePrimitiveDraw, primitiveVariant } from './PrimitivePipelines.mjs';
+import { PrimitivePipelines, preparePrimitiveDraw, preparePrimitivePipelines,
+	prepareSpriteDraw } from './PrimitivePipelines.mjs';
 import { Vector3 } from '../math.mjs';
 
 /** @typedef {{ active?: boolean }} RenderSubmissionOptions */
@@ -38,8 +39,8 @@ function attributeForSemantic( stream ) {
 
 function isForwardObject( object ) {
 
-	return ( object?.isMesh === true || object?.isMeshletMesh === true || object?.isLine === true ||
-		object?.isPoints === true ) && object?.isSprite !== true;
+	return object?.isMesh === true || object?.isMeshletMesh === true || object?.isLine === true ||
+		object?.isPoints === true || object?.isSprite === true;
 
 }
 
@@ -328,6 +329,13 @@ export class NativeRenderer {
 
 				if ( ! isForwardObject( object ) ) return;
 				if ( object.isMeshletMesh ) return;
+				if ( object.isSprite ) {
+
+					if ( materialList( object.material ).some( ( material ) => material?.isSpriteMaterial ) ) primitiveVariants.push( null );
+					return;
+
+				}
+
 				if ( object.isLine || object.isPoints ) {
 
 					const material = materialList( object.material )[ 0 ];
@@ -341,22 +349,12 @@ export class NativeRenderer {
 
 				}
 
-				const materials = materialList( object.material ).filter( ( material ) => material?.isMeshBasicMaterial || material?.isMeshStandardMaterial );
+				const materials = materialList( object.material ).filter( isBuiltinMaterial );
 				if ( materials.length ) variants.push( builtinVariant( this.cache.getGeometry( object ) ) );
 
 			} );
 			await this.builtins.prepare( variants );
-			const preparedPrimitives = new Set();
-			for ( const record of primitiveVariants ) {
-
-				const key = primitiveVariant( record ).key;
-				if ( ! preparedPrimitives.has( key ) ) {
-
-					preparedPrimitives.add( key ); await this.primitivePipelines.prepare( record );
-
-				}
-
-			}
+			await preparePrimitivePipelines( this, primitiveVariants );
 
 			const meshlets = [];
 			scene.traverseVisible( ( object ) => {
@@ -621,15 +619,21 @@ export class NativeRenderer {
 			cbvHandles = material._uniformBuffer ? [ material._uniformBuffer ] : [];
 			vertexInputs = material._compiled.inputStreams;
 
+		} else if ( material.isSpriteMaterial ) {
+
+			const prepared = prepareSpriteDraw( this, object, material, frame );
+			pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
+
 		} else if ( material.isLineBasicMaterial || material.isLineDashedMaterial || material.isPointsMaterial ) {
 
 			const prepared = preparePrimitiveDraw( this, object, material, frame, geometry );
 			pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
 
-		} else if ( material.isMeshBasicMaterial || material.isMeshStandardMaterial ) {
+		} else if ( isBuiltinMaterial( material ) ) {
 
 			const built = this.builtins.ready();
-			const kind = material.isMeshBasicMaterial ? 'basic' : material.transparent ? 'transparent' : 'standard';
+			const kind = material.isMeshBasicMaterial ? 'basic' : material.isMeshNormalMaterial ? 'normal' :
+				material.isMeshDepthMaterial ? 'depth' : material.transparent ? 'transparent' : 'standard';
 			const variant = builtinVariant( geometry );
 			pipeline = this.builtins.pipeline( variant, kind );
 			if ( ! pipeline ) throw new Error( `Builtin pipeline variant is not ready; await renderer.ready(scene)` );
@@ -664,9 +668,14 @@ export class NativeRenderer {
 			const values = {
 				model: object.matrixWorld.elements, viewProj: viewProj.elements,
 				baseColor: [ base.r, base.g, base.b, material.opacity ?? 1 ],
-				materialParams: [ material.roughness ?? 1, material.metalness ?? 0, 0, geometry.instanceMatrix ? this.cache.getDescriptorIndex( geometry.instanceMatrix, 'srv' ) : 0 ],
+				materialParams: [ material.isMeshPhongMaterial ? Math.min( 1, Math.max( 0.04,
+					2 / Math.sqrt( ( material.shininess ?? 30 ) + 1 ) ) ) : material.roughness ?? 1,
+				material.isMeshStandardMaterial ? material.metalness ?? 0 : 0, 0,
+				geometry.instanceMatrix ? this.cache.getDescriptorIndex( geometry.instanceMatrix, 'srv' ) : 0 ],
 				emissive: [ emissive.r, emissive.g, emissive.b, material.alphaTest ?? 0 ], ambient: [ ...ambient, 1 ],
 				cameraPos: [ cameraPosition.x, cameraPosition.y, cameraPosition.z, 1 ],
+				extendedParams: [ material.shininess ?? 0, material.clearcoat ?? 0,
+					material.clearcoatRoughness ?? 0, material.ior ?? 1.5 ],
 				baseMapIndex: this._textureIndex( material.map ), normalMapIndex: this._textureIndex( material.normalMap ),
 				roughnessMapIndex: this._textureIndex( material.roughnessMap ), metalnessMapIndex: this._textureIndex( material.metalnessMap ),
 				emissiveMapIndex: this._textureIndex( material.emissiveMap ), lightsIndex: frame.lights.srvIndex,
@@ -712,7 +721,8 @@ export class NativeRenderer {
 
 			}
 
-		} else if ( material.isLineBasicMaterial || material.isLineDashedMaterial || material.isPointsMaterial ) {
+		} else if ( material.isSpriteMaterial || material.isLineBasicMaterial ||
+			material.isLineDashedMaterial || material.isPointsMaterial ) {
 
 			vertexBuffers = vertexInputs.map( ( stream ) => {
 
