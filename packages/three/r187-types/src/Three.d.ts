@@ -38,10 +38,3 @@ export type { WebGLUniforms } from "./renderers/webgl/WebGLUniforms.js";
 export * from "./renderers/webgl/WebGLUtils.js";
 export * from "./renderers/WebGLCubeRenderTarget.js";
 export * from "./renderers/WebGLRenderer.js";
-export type { WebXRDepthSensing } from "./renderers/webxr/WebXRDepthSensing.js";
-export type {
-    WebXRArrayCamera,
-    WebXRCamera,
-    WebXRManager,
-    WebXRManagerEventMap,
-} from "./renderers/webxr/WebXRManager.js";

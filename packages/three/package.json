@@ -9,6 +9,8 @@
     ".": { "types": "./index.d.ts", "import": "./index.mjs" },
     "./renderer": { "types": "./renderer.d.ts", "import": "./renderer.mjs" },
     "./renderer.mjs": { "types": "./renderer.d.ts", "import": "./renderer.mjs" },
+    "./tsl": { "types": "./tsl.d.ts", "import": "./tsl.mjs" },
+    "./tsl.mjs": { "types": "./tsl.d.ts", "import": "./tsl.mjs" },
     "./upstream": { "import": "./src/upstream/index.mjs" },
     "./addons/*": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" },
     "./addons/*.mjs": { "types": "./addons/*.d.ts", "import": "./addons/*.mjs" }
@@ -21,6 +23,8 @@
     "r187-types",
     "renderer.mjs",
     "renderer.d.ts",
+    "tsl.mjs",
+    "tsl.d.ts",
     "UPSTREAM_THREE.json",
     "src",
     "addons",

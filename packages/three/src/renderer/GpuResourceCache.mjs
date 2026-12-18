@@ -36,6 +36,21 @@ function rawBytes( attribute ) {
 
 }
 
+const spritePositions = new Float32Array( [ - 0.5, - 0.5, 0, 0.5, - 0.5, 0, 0.5, 0.5, 0, - 0.5, 0.5, 0 ] );
+const spriteUVs = new Float32Array( [ 0, 0, 1, 0, 1, 1, 0, 1 ] );
+const spriteIndices = new Uint16Array( [ 0, 1, 2, 0, 2, 3 ] );
+
+function geometrySignature( owner, geometry ) {
+
+	if ( owner?.isSprite ) return 'sprite';
+	const positionVersion = geometry.attributes?.position?.version ?? 0;
+	const indexVersion = geometry.index?.version ?? 0;
+	const drawRange = geometry.drawRange, range = drawRange ? `${drawRange.start ?? 0}:${drawRange.count ?? Infinity}` : '';
+	const pointSize = owner?.isPoints ? Number( owner.material?.size ) || 1 : '';
+	return `${positionVersion}:${indexVersion}:${range}:${pointSize}`;
+
+}
+
 /** Cache of uploaded geometry, textures, pipelines, and descriptor indices for one device. */
 export class GpuResourceCache {
 
@@ -84,16 +99,27 @@ export class GpuResourceCache {
 	getGeometry( owner ) {
 
 		if ( this._disposed ) throw new Error( 'GpuResourceCache is disposed' );
-		const object = owner?.isMesh || owner?.isPoints || owner?.isLine || owner?.isSprite ? owner : null;
+		const object = owner?.isMesh || owner?.isPoints || owner?.isLine || owner?.isLineSegments ||
+			owner?.isLineLoop || owner?.isSprite ? owner : null;
 		const quad = object?.isSprite ? {
 			isBufferGeometry: true, attributes: {
-				position: { count: 4, itemSize: 3, array: new Float32Array( [ - 0.5, - 0.5, 0, 0.5, - 0.5, 0, 0.5, 0.5, 0, - 0.5, 0.5, 0 ] ) },
-				uv: { count: 4, itemSize: 2, array: new Float32Array( [ 0, 0, 1, 0, 1, 1, 0, 1 ] ) },
-			}, index: { count: 6, itemSize: 1, array: new Uint16Array( [ 0, 1, 2, 0, 2, 3 ] ) },
+				position: { count: 4, itemSize: 3, array: spritePositions },
+				uv: { count: 4, itemSize: 2, array: spriteUVs },
+			}, index: { count: 6, itemSize: 1, array: spriteIndices },
 			drawRange: { start: 0, count: Infinity }, userData: {},
 		} : null;
-		let geometry = object?.geometry ?? quad ?? owner;
-		if ( geometry?.isBufferGeometry !== true ) throw new TypeError( 'getGeometry requires a BufferGeometry' );
+		const sourceGeometry = object?.geometry ?? quad ?? owner;
+		if ( sourceGeometry?.isBufferGeometry !== true ) throw new TypeError( 'getGeometry requires a BufferGeometry' );
+		const key = object ?? sourceGeometry, signature = geometrySignature( object, sourceGeometry );
+		const cached = this._geometries.get( key );
+		if ( cached ) {
+
+			if ( cached.signature === signature ) return cached;
+			this.releaseGeometry( key );
+
+		}
+
+		let geometry = sourceGeometry;
 		if ( object?.isPoints && geometry.attributes?.position ) {
 
 			const source = geometry.attributes.position, size = Math.max( Number( object.material?.size ) || 1, 0.1 ) * 0.025;
@@ -115,7 +141,8 @@ export class GpuResourceCache {
 			geometry = { isBufferGeometry: true, attributes, index: { count: source.count * 6, itemSize: 1, array: indices },
 				drawRange: { start: 0, count: Infinity }, userData: geometry.userData || {} };
 
-		} else if ( object?.isLine && ! object?.isMesh && geometry.attributes?.position ) {
+		} else if ( ( object?.isLine || object?.isLineSegments || object?.isLineLoop ) &&
+			! object?.isMesh && geometry.attributes?.position ) {
 
 			const source = geometry.attributes.position, indexed = geometry.index;
 			const sourceIndices = indexed ? indexed.array : Array.from( { length: source.count }, ( _, index ) => index );
@@ -158,9 +185,7 @@ export class GpuResourceCache {
 
 		}
 
-		const key = object ?? geometry;
-		if ( this._geometries.has( key ) ) return this._geometries.get( key );
-		const record = { geometry, attributes: new Map(), views: [], index: null, instanceMatrix: null, instanceColor: null, resources: [] };
+		const record = { geometry, signature, attributes: new Map(), views: [], index: null, instanceMatrix: null, instanceColor: null, resources: [] };
 		const interleaved = new Map();
 		for ( const [ name, attribute ] of Object.entries( geometry.attributes || {} ) ) {
 

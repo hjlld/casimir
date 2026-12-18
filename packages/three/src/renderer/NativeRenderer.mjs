@@ -13,6 +13,7 @@ import { Vector3 } from '../math.mjs';
 import { AccelerationStructureManager } from '../raytracing/AccelerationStructureManager.mjs';
 import { GBufferPipeline } from './GBufferPipeline.mjs';
 import { inspectRenderGraph as buildRenderGraphInspection } from './RenderGraphInspector.mjs';
+import { NodeMaterialRuntime } from './NodeMaterialRuntime.mjs';
 
 function rgba( color, alpha = 1 ) {
 
@@ -81,6 +82,8 @@ export class NativeRenderer {
 		this.primitivePipelines = new PrimitivePipelines( this.device );
 		this.accelerationStructures = new AccelerationStructureManager( this.device, this.cache );
 		this.gBufferPipeline = new GBufferPipeline( this.device, this );
+		this.nodeMaterials = new NodeMaterialRuntime( this.device, this.cache, this );
+		this.debug = { getNodeMaterialShader: ( material ) => this.nodeMaterials.getShader( material ) };
 		this.gBuffer = null; this.gBufferEnabled = false;
 		this.renderGraph = new RenderGraph( this.device, { name: 'NativeRenderer' } );
 		this._uniforms = new WeakMap(); this._uniformEntries = new Set(); this._frameTarget = null;
@@ -330,6 +333,7 @@ export class NativeRenderer {
 		if ( scene ) {
 
 			const variants = [], primitiveVariants = [];
+			await this.nodeMaterials.ready( scene );
 			for ( const material of this._materials( scene ) ) if ( material?.isHLSLMaterial ) await material.compile( this.device, this.cache );
 			scene.traverseVisible( ( object ) => {
 
@@ -481,6 +485,28 @@ export class NativeRenderer {
 		return true;
 
 	}
+	/**
+		* Compiles and dispatches a native TSL compute node.
+		* @param {import('../upstream/nodes/gpgpu/ComputeNode.mjs').default} computeNode - Upstream ComputeNode returned by `.compute()`.
+		* @returns {Promise<boolean>} Whether the dispatch was submitted.
+		*/
+	compute( computeNode ) {
+
+		if ( this._disposed ) return Promise.reject( new Error( 'NativeRenderer is disposed' ) );
+		if ( ! this._ready ) return Promise.reject( new Error( 'NativeRenderer is not ready; await renderer.ready() before compute()' ) );
+		return this.nodeMaterials.compute( computeNode );
+
+	}
+	/**
+		* Alias of {@link NativeRenderer#compute} for async render loops.
+		* @param {import('../upstream/nodes/gpgpu/ComputeNode.mjs').default} computeNode - Upstream ComputeNode returned by `.compute()`.
+		* @returns {Promise<boolean>} Whether the dispatch was submitted.
+		*/
+	computeAsync( computeNode ) {
+
+		return this.compute( computeNode );
+
+	}
 	_createLights( scene ) {
 
 		const lights = [];
@@ -603,8 +629,14 @@ export class NativeRenderer {
 		const material = materialList( object.material ).find( ( entry ) => entry?.isMaterial && entry.visible !== false );
 		if ( ! material ) return;
 		const geometry = this.cache.getGeometry( object );
-		let pipeline, cbvHandles = [], vertexInputs = null;
-		if ( material.isHLSLMaterial ) {
+		let pipeline, cbvHandles = [], vertexInputs = null, nodeVertexBuffers = null;
+		if ( material.isNodeMaterial ) {
+
+			const prepared = this.nodeMaterials.prepareDraw( this, object, material, geometry, frame );
+			pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
+			nodeVertexBuffers = prepared.vertexBuffers;
+
+		} else if ( material.isHLSLMaterial ) {
 
 			if ( ! material._compiled?.pipeline ) throw new Error( 'HLSLMaterial is not compiled; await renderer.ready(scene)' );
 			if ( material._uniformsDirty ) material.syncUniforms( this.device, this.cache );
@@ -699,7 +731,11 @@ export class NativeRenderer {
 
 		if ( ! vertexInputs ) throw new Error( `No vertex input layout is available for material type: ${material.type}` );
 		let vertexBuffers;
-		if ( material.isHLSLMaterial ) {
+		if ( material.isNodeMaterial ) {
+
+			vertexBuffers = nodeVertexBuffers;
+
+		} else if ( material.isHLSLMaterial ) {
 
 			const count = vertexInputs.reduce( ( highest, stream ) => Math.max( highest, Number( stream.inputSlot ) || 0 ), - 1 ) + 1;
 			vertexBuffers = Array.from( { length: count }, () => null );
@@ -791,6 +827,7 @@ export class NativeRenderer {
 		}
 
 		this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.accelerationStructures.dispose();
+		this.nodeMaterials.dispose();
 		this.primitivePipelines.dispose(); this.builtins.dispose(); this.cache.dispose();
 		for ( const buffer of this._uniformEntries ) this.device.destroy( buffer );
 		this._uniformEntries.clear();

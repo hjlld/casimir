@@ -74,6 +74,7 @@ function untar( bytes ) {
 		offset += Math.ceil( size / 512 ) * 512;
 
 	}
+
 	return files;
 
 }
@@ -83,6 +84,26 @@ function isVrOrMr( path ) {
 	const lower = path.toLowerCase();
 	return lower.includes( '/webxr/' ) || lower.includes( 'oculus' ) || lower.includes( 'xrcontroller' ) ||
 		lower.includes( 'xrhand' ) || /\/(?:vr|ar|xr)button\.js$/.test( lower );
+
+}
+
+function isExcludedType( path ) {
+
+	const lower = path.toLowerCase();
+	return isVrOrMr( path ) || lower.startsWith( 'src/renderers/webxr/' ) ||
+		lower === 'src/renderers/common/xrmanager.d.ts' || lower.startsWith( 'examples/jsm/webxr/' );
+
+}
+
+function rewriteTypes( source, path ) {
+
+	return source
+		.replace( /^import\b[^;]*?(?:webxr\/|xrmanager)[^;]*?;\r?\n/gim, '' )
+		.replace( /^export (?:type )?\{[\s\S]*?\} from ["'][^"']*(?:webxr\/|xrmanager)[^"']*["'];\r?\n/gim, '' )
+		.replace( /^export (?:type )?\{[^}\n]*WebXR[^}\n]*\} from ["'][^"']*["'];\r?\n/gim, '' )
+		.replace( /^\s*(?:xr:\s*XRManager;|setFromXRController\([^\n]+\): this;)\r?\n/gim, '' )
+		.replace( /\bXRFrameRequestCallback\b/g, 'FrameRequestCallback' )
+		.replace( /\bXRFrame\b/g, 'unknown' );
 
 }
 
@@ -108,10 +129,44 @@ function selected( path ) {
 		return LIBRARY_FILES.includes( file ) ? `addons/${addon}` : null;
 
 	}
+
 	if ( ADDON_FOLDERS.some( ( folder ) => addon.startsWith( `${folder}/` ) ) ) return `addons/${addon}`;
 	if ( addon.startsWith( 'loaders/' ) && LOADER_FILES.some( ( name ) => addon === `loaders/${name}.js` ) ) return `addons/${addon}`;
 	if ( addon.startsWith( 'utils/' ) && UTILITY_FILES.some( ( name ) => addon === `utils/${name}.js` ) ) return `addons/${addon}`;
 	return null;
+
+}
+
+function preserveNodeStorageHooks( output, target ) {
+
+	if ( target === 'src/upstream/nodes/utils/ArrayElementNode.mjs' ) {
+
+		return output.replace( '\t\treturn `${ nodeSnippet }[ ${ indexSnippet } ]`;',
+			'\t\tif ( this.node?.isStorageBufferNode === true && typeof builder.generateStorageAccess === \'function\' ) {\n\n' +
+			'\t\t\treturn builder.generateStorageAccess( nodeSnippet, indexSnippet, this.node.getNodeType( builder ) );\n\n\t\t}\n\n' +
+			'\t\treturn `${ nodeSnippet }[ ${ indexSnippet } ]`;' );
+
+	}
+
+	if ( target === 'src/upstream/nodes/core/AssignNode.mjs' ) {
+
+		output = output.replace( '\t\tconst needsSplitAssign = this.needsSplitAssign( builder );\n',
+			'\t\tconst needsSplitAssign = this.needsSplitAssign( builder );\n\t\tconst nodeData = builder.getDataFromNode( this );\n' );
+		output = output.replace( '\t\tconst target = targetNode.build( builder );',
+			'\t\tif ( this.targetNode.isArrayElementNode && this.targetNode.node?.isStorageBufferNode === true &&\n' +
+			'\t\t\ttypeof builder.generateStorageStore === \'function\' ) {\n\n' +
+			'\t\t\tconst targetType = this.targetNode.getNodeType( builder );\n' +
+			'\t\t\tconst resource = this.targetNode.node.build( builder );\n' +
+			'\t\t\tconst index = this.targetNode.indexNode.build( builder, \'uint\' );\n' +
+			'\t\t\tconst source = sourceNode.build( builder, targetType );\n' +
+			'\t\t\tbuilder.addLineFlowCode( builder.generateStorageStore( resource, index, source, targetType ), this );\n' +
+			'\t\t\tnodeData.propertyName = \'\';\n\t\t\treturn output === \'void\' ? \'\' : source;\n\n\t\t}\n\n' +
+			'\t\tconst target = targetNode.build( builder );' );
+		return output.replace( '\t\tconst nodeData = builder.getDataFromNode( this );\n\n\t\t//\n', '\t\t//\n' );
+
+	}
+
+	return output;
 
 }
 
@@ -130,11 +185,13 @@ function rewrite( source, target ) {
 			output = output.replace( 'https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/+esm', '../libs/opentype.module.mjs' );
 
 		}
+
 		if ( target === 'addons/controls/OrbitControls.upstream.mjs' && ! /export default OrbitControls/.test( output ) ) {
 
 			output += '\nexport default OrbitControls;\n';
 
 		}
+
 		if ( target === 'src/upstream/core/Object3D.mjs' ) {
 
 			output = output.replace( '\t\tthis.castShadow = false;', '\t\tthis.castShadow = true;' )
@@ -173,8 +230,10 @@ Object.defineProperty( Object3D.prototype, 'receiveShadow', {
 `;
 
 		}
+		output = preserveNodeStorageHooks( output, target );
 
 	}
+
 	return output;
 
 }
@@ -197,10 +256,17 @@ async function main() {
 
 		const root = path.startsWith( 'package/' ) ? 'package/' : `${path.split( '/' )[ 0 ]}/`;
 		if ( ! path.includes( '/' ) || path.endsWith( '/' ) ) continue;
-		const destination = join( typesRoot, path.slice( root.length ) );
-		await mkdir( dirname( destination ), { recursive: true } ); await writeFile( destination, data );
+		const relative = path.slice( root.length );
+		if ( isExcludedType( relative.replace( /^src\/renderers\/common\/XRManager\.d\.ts$/i, 'src/renderers/common/XRManager.d.ts' ) ) ||
+			relative.toLowerCase() === 'src/renderers/common/xrmanager.d.ts' ||
+			relative.toLowerCase().startsWith( 'src/renderers/webxr/' ) ||
+			relative.toLowerCase().startsWith( 'examples/jsm/webxr/' ) ) continue;
+		const destination = join( typesRoot, relative );
+		await mkdir( dirname( destination ), { recursive: true } );
+		await writeFile( destination, rewriteTypes( data.toString( 'utf8' ), relative ) );
 
 	}
+
 	const archive = untar( tarball ); const outputs = [];
 	for ( const [ path, data ] of archive ) {
 
@@ -212,6 +278,7 @@ async function main() {
 		outputs.push( [ moved, rewrite( body, moved ) ] );
 
 	}
+
 	outputs.push( [ 'addons/libs/opentype.module.mjs', opentype.toString( 'utf8' ) ] );
 	outputs.sort( ( a, b ) => a[ 0 ].localeCompare( b[ 0 ] ) );
 	for ( const path of previous.outputs || [] ) {
@@ -221,12 +288,14 @@ async function main() {
 		if ( owned && path !== 'addons/controls/OrbitControls.mjs' ) await rm( stale, { force: true } );
 
 	}
+
 	await rm( UPSTREAM, { recursive: true, force: true } );
 	for ( const [ path, content ] of outputs ) {
 
 		const destination = join( THREE_ROOT, path ); await mkdir( dirname( destination ), { recursive: true } ); await writeFile( destination, content );
 
 	}
+
 	const manifest = {
 		package: '@casimir-gpu/three',
 		upstream: { name: 'three', version: PIN.version, tag: PIN.tag, tarball: PIN.tarball, integrity },
@@ -260,6 +329,7 @@ async function main() {
 			'src/renderers/webxr', 'src/renderers/webgl', 'src/renderers/webgpu',
 			'src/renderers/webgl-fallback',
 			'src/renderers/WebGLRenderer.js', 'src/renderers/WebGPURenderer.js',
+			'*.d.ts (WebXR, VR, MR, and common/XRManager declarations)',
 			'*WebXR*', '*VRButton*', '*ARButton*', '*XRButton*', '*XRController*', '*Oculus*',
 		],
 		outputs: outputs.map( ( [ path ] ) => path ),

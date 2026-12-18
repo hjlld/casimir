@@ -131,6 +131,7 @@ Use one import map so ordinary Three.js imports resolve to the native package in
 		"three": "../packages/three/index.mjs",
 		"@casimir-gpu/three": "../packages/three/index.mjs",
 		"@casimir-gpu/three/addons/": "../packages/three/addons/",
+		"@casimir-gpu/three/tsl": "../packages/three/tsl.mjs",
 		"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
 		"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
 		"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
@@ -158,6 +159,25 @@ material.setUniform( 'mvp', mvp.elements );
 ```
 
 Reflect registers through DXC and let `HLSLMaterial` pack named uniforms. Sample bindless textures with `Texture2D<float4> tex = ResourceDescriptorHeap[ NonUniformResourceIndex( texIndex ) ];`. Call `material.setUniform( name, value )` each frame: a compiled material queues a reflected buffer upload and does not recreate its shader modules or pipeline.
+
+### Upstream r187 node materials
+
+Use the unified `@casimir-gpu/three` root for scene objects and material classes. Import TSL builders and matching node materials from `@casimir-gpu/three/tsl`; addons stay under `@casimir-gpu/three/addons/*`.
+
+```js
+import { MeshStandardNodeMaterial, uniform, texture, uv, hlslFn } from '@casimir-gpu/three/tsl';
+
+const gain = uniform( 0.5 );
+const glow = hlslFn( 'float3 glow( float3 color, float amount ) { return color * amount; }' );
+const material = new MeshStandardNodeMaterial();
+material.colorNode = texture( colorMap, uv() );
+material.emissiveNode = glow( { color: material.colorNode, amount: gain } );
+material.roughnessNode = gain;
+await renderer.ready( scene );
+gain.value = 0.8;
+```
+
+Changing a `UniformNode.value` or swapping a `TextureNode.value` updates the next reflected draw without changing the HLSL structural key. Inspect the generated pair with `renderer.debug.getNodeMaterialShader( material )`. `hlslFn` accepts a complete HLSL function declaration and remains callable from ordinary TSL expressions.
 
 ### Render compute output without a CPU loop
 

@@ -24,7 +24,6 @@ import { WebGLRenderLists } from "./webgl/WebGLRenderLists.js";
 import { WebGLShadowMap } from "./webgl/WebGLShadowMap.js";
 import { WebGLState } from "./webgl/WebGLState.js";
 import { WebGLRenderTarget } from "./WebGLRenderTarget.js";
-import { WebXRManager } from "./webxr/WebXRManager.js";
 
 export interface WebGLRendererParameters extends WebGLCapabilitiesParameters {
     /**
@@ -243,7 +242,6 @@ export class WebGLRenderer {
     renderLists: WebGLRenderLists;
     state: WebGLState;
 
-    xr: WebXRManager;
 
     /**
      * Return the WebGL context.
@@ -355,7 +353,7 @@ export class WebGLRenderer {
      * A build in function that can be used instead of requestAnimationFrame. For WebXR projects this function must be used.
      * @param callback The function will be called every available frame. If `null` is passed it will stop any already ongoing animation.
      */
-    setAnimationLoop(callback: XRFrameRequestCallback | null): void;
+    setAnimationLoop(callback: FrameRequestCallback | null): void;
 
     /**
      * Compiles all materials in the scene with the camera. This is useful to precompile shaders before the first

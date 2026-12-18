@@ -1,4 +1,10 @@
 export * from './src/upstream/index.mjs';
+export {
+	NodeMaterial, MeshBasicNodeMaterial, MeshStandardNodeMaterial, MeshPhysicalNodeMaterial,
+	MeshLambertNodeMaterial, MeshPhongNodeMaterial, MeshNormalNodeMaterial, MeshToonNodeMaterial,
+	MeshMatcapNodeMaterial, PointsNodeMaterial, LineBasicNodeMaterial, LineDashedNodeMaterial,
+	SpriteNodeMaterial,
+} from './src/upstream/materials/nodes/NodeMaterials.mjs';
 export * from './src/renderer/index.mjs';
 export * from './src/meshlet/index.mjs';
 export * from './src/raytracing/index.mjs';

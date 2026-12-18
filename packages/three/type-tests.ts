@@ -3,7 +3,11 @@ import {
   Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
   AxesHelper, BoxHelper, CatmullRomCurve3, ExtrudeGeometry, GridHelper, LineSegments, MeshNormalMaterial,
   MeshPhysicalMaterial, Points, Quaternion, RenderGraph, Scene, Shape, Sprite, StorageBuffer, TubeGeometry, Vector3,
+  MeshStandardNodeMaterial as RootStandardNodeMaterial, MeshPhysicalNodeMaterial as RootPhysicalNodeMaterial,
 } from '@casimir-gpu/three';
+import {
+  Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, hlslFn, texture as tslTexture, uniform, uv,
+} from '@casimir-gpu/three/tsl';
 import { TransformControls } from '@casimir-gpu/three/addons/controls/TransformControls';
 import { OBJLoader } from '@casimir-gpu/three/addons/loaders/OBJLoader';
 import { STLLoader } from '@casimir-gpu/three/addons/loaders/STLLoader';
@@ -66,6 +70,14 @@ const bytes = new StorageBuffer(256, { stride: 16, itemSize: 4 });
 const attribute = bytes.asBufferAttribute();
 attribute.gpuBuffer = bytes;
 const texture = new DataTexture(new Uint8Array(4), 1, 1);
+const standardNode = new MeshStandardNodeMaterial();
+const physicalNode = new MeshPhysicalNodeMaterial();
+const liveValue = uniform(0.5);
+const wave = hlslFn('float3 wave( float2 p ) { return float3( p, 0.0 ); }');
+standardNode.colorNode = tslTexture(texture);
+standardNode.roughnessNode = liveValue;
+physicalNode.colorNode = wave({ p: uv() });
+void [new RootStandardNodeMaterial(), new RootPhysicalNodeMaterial(), Fn(() => liveValue)(), standardNode, physicalNode];
 const custom = new HLSLMaterial({
   vertexSource: 'float4 VSMain(float3 p : POSITION) : SV_POSITION { return float4(p, 1); }',
   fragmentSource: 'float4 PSMain() : SV_TARGET { return 1; }',

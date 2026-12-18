@@ -99,6 +99,12 @@ class ArrayElementNode extends Node {
 		const nodeSnippet = this.node.build( builder );
 		const indexSnippet = this.indexNode.build( builder, ! builder.isVector( indexType ) && builder.isInteger( indexType ) ? indexType : 'uint' );
 
+		if ( this.node?.isStorageBufferNode === true && typeof builder.generateStorageAccess === 'function' ) {
+
+			return builder.generateStorageAccess( nodeSnippet, indexSnippet, this.node.getNodeType( builder ) );
+
+		}
+
 		return `${ nodeSnippet }[ ${ indexSnippet } ]`;
 
 	}

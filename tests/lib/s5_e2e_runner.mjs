@@ -20,6 +20,7 @@ const imports = {
   '@casimir-gpu/gpu/cbuffer-packer': '/open_sdk/packages/gpu/cbuffer-packer.mjs',
   '@casimir-gpu/jolt-physics': '/open_sdk/packages/jolt-physics/index.mjs',
   '@casimir-gpu/three': '/open_sdk/packages/three/index.mjs',
+  '@casimir-gpu/three/tsl': '/open_sdk/packages/three/tsl.mjs',
   '@casimir-gpu/three/addons/': '/open_sdk/packages/three/addons/',
 };
 

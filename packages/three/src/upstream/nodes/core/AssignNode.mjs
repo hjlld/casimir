@@ -113,14 +113,26 @@ class AssignNode extends Node {
 		const { targetNode, sourceNode } = builder.getNodeProperties( this );
 
 		const needsSplitAssign = this.needsSplitAssign( builder );
+		const nodeData = builder.getDataFromNode( this );
+
+		if ( this.targetNode.isArrayElementNode && this.targetNode.node?.isStorageBufferNode === true &&
+			typeof builder.generateStorageStore === 'function' ) {
+
+			const targetType = this.targetNode.getNodeType( builder );
+			const resource = this.targetNode.node.build( builder );
+			const index = this.targetNode.indexNode.build( builder, 'uint' );
+			const source = sourceNode.build( builder, targetType );
+			builder.addLineFlowCode( builder.generateStorageStore( resource, index, source, targetType ), this );
+			nodeData.propertyName = '';
+			return output === 'void' ? '' : source;
+
+		}
 
 		const target = targetNode.build( builder );
 		const targetType = targetNode.getNodeType( builder );
 
 		const source = sourceNode.build( builder, targetType );
 		const sourceType = sourceNode.getNodeType( builder );
-
-		const nodeData = builder.getDataFromNode( this );
 
 		//
 

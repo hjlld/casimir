@@ -118,6 +118,7 @@ Map ordinary Three.js imports to the native package:
     "three": "../packages/three/index.mjs",
     "@casimir-gpu/three": "../packages/three/index.mjs",
     "@casimir-gpu/three/addons/": "../packages/three/addons/",
+    "@casimir-gpu/three/tsl": "../packages/three/tsl.mjs",
     "@casimir-gpu/gpu": "../packages/gpu/index.mjs",
     "@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
     "@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
@@ -144,6 +145,23 @@ material.setUniform( 'mvp', projection.multiply( camera.matrixWorldInverse ).mul
 ```
 
 Let DXC reflection and `HLSLMaterial` pack named registers. Sample a bindless texture with `ResourceDescriptorHeap[ NonUniformResourceIndex( texIndex ) ]`. Update per-frame values with `material.setUniform( name, value )`; compiled materials repack and upload their uniform buffer without recreating shader modules or pipelines.
+
+### Upstream r187 TSL node materials
+
+Import scene objects and material classes from `@casimir-gpu/three`. Import TSL builders and node materials from `@casimir-gpu/three/tsl`; addons remain under `@casimir-gpu/three/addons/*`.
+
+```js
+import { MeshPhysicalNodeMaterial, uniform, texture, uv, hlslFn } from '@casimir-gpu/three/tsl';
+
+const amount = uniform( 0.4 );
+const tint = hlslFn( 'float3 tint( float3 color, float value ) { return color * value; }' );
+const material = new MeshPhysicalNodeMaterial();
+material.colorNode = texture( albedo, uv() );
+material.emissiveNode = tint( { color: material.colorNode, value: amount } );
+await renderer.ready( scene );
+```
+
+The node-material runtime caches PSOs by structural HLSL and graphics state. Mutable uniform and texture values are packed per draw, so changing `amount.value` does not recompile the shader. Use `renderer.debug.getNodeMaterialShader( material )` for the generated vertex and fragment source.
 
 ### Compute-to-vertex data
 

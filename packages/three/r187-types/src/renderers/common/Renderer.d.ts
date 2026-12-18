@@ -30,7 +30,6 @@ import Lighting from "./Lighting.js";
 import NodeLibrary from "./nodes/NodeLibrary.js";
 import ReadbackBuffer from "./ReadbackBuffer.js";
 import StandardDrawingPipeline from "./StandardDrawingPipeline.js";
-import XRManager from "./XRManager.js";
 
 declare module "../../scenes/Scene.js" {
     interface Scene {
@@ -324,7 +323,6 @@ declare class Renderer {
      *
      * @type {XRManager}
      */
-    xr: XRManager;
     /**
      * Debug configuration.
      * @typedef {Object} DebugConfig
@@ -554,13 +552,13 @@ declare class Renderer {
      * @param {?onAnimationCallback} callback - The application's animation loop.
      * @return {Promise} A Promise that resolves when the set has been executed.
      */
-    setAnimationLoop(callback: ((time: DOMHighResTimeStamp, frame?: XRFrame) => void) | null): Promise<void>;
+    setAnimationLoop(callback: ((time: DOMHighResTimeStamp, frame?: unknown) => void) | null): Promise<void>;
     /**
      * Returns the current animation loop callback.
      *
      * @return {?Function} The current animation loop callback.
      */
-    getAnimationLoop(): ((time: DOMHighResTimeStamp, xrFrame?: XRFrame) => void) | null;
+    getAnimationLoop(): ((time: DOMHighResTimeStamp, xrFrame?: unknown) => void) | null;
     /**
      * Can be used to transfer buffer data from a storage buffer attribute
      * from the GPU to the CPU in context of compute shaders.

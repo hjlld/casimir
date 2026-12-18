@@ -22,6 +22,9 @@ import { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
 import { CBufferPacker } from '@casimir-gpu/gpu/cbuffer-packer.mjs';
 import * as physics from '@casimir-gpu/jolt-physics';
 import * as three from '@casimir-gpu/three';
+import {
+  Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, hlslFn, texture as tslTexture, uniform, uv,
+} from '@casimir-gpu/three/tsl';
 import { DXRShadowPass, type DXRShadowPassOptions } from '@casimir-gpu/three/addons/passes/DXRShadowPass';
 import { DXRShadowPass as ExplicitShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass.mjs';
 import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter.mjs';
@@ -40,6 +43,12 @@ const rendererIsNotAny: IsAny<Renderer> = false;
 const rendererIsNotUnknown: IsUnknown<Renderer> = false;
 const worldIsNotAny: IsAny<World> = false;
 const worldIsNotUnknown: IsUnknown<World> = false;
+const nodeMaterial = new MeshStandardNodeMaterial();
+nodeMaterial.colorNode = tslTexture(new three.DataTexture(new Uint8Array(4), 1, 1));
+nodeMaterial.roughnessNode = uniform(0.5);
+const physicalNodeMaterial = new MeshPhysicalNodeMaterial();
+physicalNodeMaterial.colorNode = hlslFn('float3 wave( float2 p ) { return float3( p, 0.0 ); }')({ p: uv() });
+void Fn; void nodeMaterial; void physicalNodeMaterial;
 const settings: GraphicsSettings = {
   preset: 'high', upscaler: 'dlss', renderScale: 1, sharpness: 0.3,
   denoiser: 'auto', reflex: 'off', frameGen: 'off', ao: 'gtao',
