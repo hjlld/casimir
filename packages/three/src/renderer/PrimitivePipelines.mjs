@@ -168,6 +168,7 @@ export class PrimitivePipelines {
 					throw new Error( `Primitive pipeline creation failed: ${topology} (${blend})` );
 
 				}
+
 				pipelines[ `${topology}:${blend === BlendMode.ALPHA ? 'alpha' : 'opaque'}` ] = pipeline;
 
 			}
@@ -220,12 +221,14 @@ export class PrimitivePipelines {
 			view.setFloat32( 64 + index * 4, values.viewProj[ index ], true );
 
 		}
+
 		for ( let index = 0; index < 4; index ++ ) {
 
 			view.setFloat32( 128 + index * 4, values.baseColor[ index ], true );
 			view.setFloat32( 144 + index * 4, values.materialParams[ index ], true );
 
 		}
+
 		return bytes;
 
 	}
@@ -321,6 +324,7 @@ export function prepareSpriteDraw( renderer, object, material, frame ) {
 		view.setFloat32( 64 + index * 4, values.viewProj[ index ], true );
 
 	}
+
 	for ( let index = 0; index < 4; index ++ ) {
 
 		view.setFloat32( 128 + index * 4, values.baseColor[ index ], true );
@@ -329,6 +333,7 @@ export function prepareSpriteDraw( renderer, object, material, frame ) {
 		view.setFloat32( 176 + index * 4, values.cameraUp[ index ], true );
 
 	}
+
 	view.setUint32( 192, values.baseMapIndex, true );
 	let entry = renderer._uniforms.get( object )?.get( material );
 	if ( ! entry || entry.bytes < bytes.byteLength ) {
