@@ -115,6 +115,8 @@
 			}
 			
 			window.addEventListener( 'resize', resize );
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
 			resize();
 			
 			// Step 4: Compile native PBR variants, then orbit the lights around the gallery.

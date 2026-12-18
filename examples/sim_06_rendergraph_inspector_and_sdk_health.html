@@ -141,15 +141,18 @@
 			// compact header line and leaves the complete 3D stage unobstructed.
 			setPanelCollapsed( window.innerWidth < 560 );
 			panelToggle.addEventListener( 'click', () => setPanelCollapsed( ! panel.classList.contains( 'collapsed' ) ) );
-			window.addEventListener( 'resize', () => {
+			const resize = () => {
 			
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
 				example.metrics.viewportWidth = window.innerWidth;
 			
-			} );
-			window.dispatchEvent( new Event( 'resize' ) );
+			};
+			window.addEventListener( 'resize', resize );
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
+			resize();
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {

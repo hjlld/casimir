@@ -32,7 +32,7 @@
 			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
 			const example = {
 				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
-				metrics: { bindlessTextureCount: 0, srvIndices: /** @type {number[]} */ ( [] ), draws: 0 },
+				metrics: { bindlessTextureCount: 0, srvIndices: /** @type {number[]} */ ( [] ), draws: 0, rendererWidth: 0, rendererHeight: 0 },
 			};
 			Object.assign( window, { __casimirExample: example } );
 			const device = requestNativeDevice( { canvas } );
@@ -44,11 +44,13 @@
 			} else {
 
 				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				let width = Math.max( 64, Math.floor( ( canvas.clientWidth || innerWidth || 960 ) * ratio ) );
+				let height = Math.max( 64, Math.floor( ( canvas.clientHeight || innerHeight || 600 ) * ratio ) );
 				canvas.width = width;
 				canvas.height = height;
 				device.setTargetCanvasSize( width, height );
+				example.metrics.rendererWidth = width;
+				example.metrics.rendererHeight = height;
 				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
 				const resources = [];
 				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
@@ -146,10 +148,34 @@
 					],
 					rootSignature: { bindless: true },
 				} ) );
-				const target = keep( device.createTexture( {
+				let target = keep( device.createTexture( {
 					width, height, format: 'rgba8unorm', bindless: true,
 					usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
 				} ) );
+
+				const resize = () => {
+
+					const currentRatio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+					const nextWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || innerWidth || 960 ) * currentRatio ) );
+					const nextHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || innerHeight || 600 ) * currentRatio ) );
+					if ( nextWidth === width && nextHeight === height ) return;
+					width = nextWidth;
+					height = nextHeight;
+					canvas.width = width;
+					canvas.height = height;
+					device.setTargetCanvasSize( width, height );
+					const previous = target;
+					target = keep( device.createTexture( {
+						width, height, format: 'rgba8unorm', bindless: true,
+						usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED,
+					} ) );
+					const previousIndex = resources.indexOf( previous );
+					if ( previousIndex >= 0 ) resources.splice( previousIndex, 1 );
+					previous.destroy();
+					example.metrics.rendererWidth = width;
+					example.metrics.rendererHeight = height;
+
+				};
 
 				let stopped = false;
 				const frame = () => {
@@ -181,11 +207,17 @@
 				const dispose = () => {
 
 					stopped = true;
+					window.removeEventListener( 'resize', resize );
+					if ( resizeObserver ) resizeObserver.disconnect();
 					for ( const resource of resources.reverse() ) resource.destroy();
 					device.reset();
 
 				};
 
+				const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+				window.addEventListener( 'resize', resize );
+				if ( resizeObserver ) resizeObserver.observe( canvas );
+				resize();
 				addEventListener( 'pagehide', dispose, { once: true } );
 				requestAnimationFrame( frame );
 

@@ -30,7 +30,7 @@
 			const status = /** @type {HTMLElement} */ ( document.getElementById( 'status' ) );
 			const example = {
 				ready: false, frames: 0, backend: 'unavailable', errorSeq: 0,
-				metrics: { computeDispatches: 0, graphicsDraws: 0, hdrFormat: 'rgba16float', targetHandle: 0 },
+				metrics: { computeDispatches: 0, graphicsDraws: 0, hdrFormat: 'rgba16float', targetHandle: 0, rendererWidth: 0, rendererHeight: 0 },
 			};
 			Object.assign( window, { __casimirExample: example } );
 			const device = requestNativeDevice( { canvas } );
@@ -42,11 +42,13 @@
 			} else {
 
 				const ratio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
-				const width = Math.max( 64, Math.floor( ( canvas.clientWidth || outerWidth || 960 ) * ratio ) );
-				const height = Math.max( 64, Math.floor( ( canvas.clientHeight || outerHeight || 600 ) * ratio ) );
+				let width = Math.max( 64, Math.floor( ( canvas.clientWidth || innerWidth || 960 ) * ratio ) );
+				let height = Math.max( 64, Math.floor( ( canvas.clientHeight || innerHeight || 600 ) * ratio ) );
 				canvas.width = width;
 				canvas.height = height;
 				device.setTargetCanvasSize( width, height );
+				example.metrics.rendererWidth = width;
+				example.metrics.rendererHeight = height;
 				/** @type {import('@casimir-gpu/gpu').GpuResource[]} */
 				const resources = [];
 				/** @template {import('@casimir-gpu/gpu').GpuResource} T @param {T} resource @returns {T} */
@@ -77,12 +79,38 @@
 				} ) );
 				await device.waitForShader( shader );
 				const pipeline = keep( device.createComputePipeline( { shader, bindless: true } ) );
-				const hdr = keep( device.createTexture( {
+				let hdr = keep( device.createTexture( {
 					width, height, format: 'rgba16float', bindless: true,
 					usage: TextureUsage.STORAGE | TextureUsage.SAMPLED, label: 'Compute-synthesized HDR image',
 				} ) );
 				example.metrics.targetHandle = hdr.handle;
-				const outputSlot = device.getDescriptorIndex( hdr, 'uav' );
+				let outputSlot = device.getDescriptorIndex( hdr, 'uav' );
+
+				const resize = () => {
+
+					const currentRatio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+					const nextWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || innerWidth || 960 ) * currentRatio ) );
+					const nextHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || innerHeight || 600 ) * currentRatio ) );
+					if ( nextWidth === width && nextHeight === height ) return;
+					width = nextWidth;
+					height = nextHeight;
+					canvas.width = width;
+					canvas.height = height;
+					device.setTargetCanvasSize( width, height );
+					const previous = hdr;
+					hdr = keep( device.createTexture( {
+						width, height, format: 'rgba16float', bindless: true,
+						usage: TextureUsage.STORAGE | TextureUsage.SAMPLED, label: 'Resized compute-synthesized HDR image',
+					} ) );
+					outputSlot = device.getDescriptorIndex( hdr, 'uav' );
+					example.metrics.targetHandle = hdr.handle;
+					const previousIndex = resources.indexOf( previous );
+					if ( previousIndex >= 0 ) resources.splice( previousIndex, 1 );
+					previous.destroy();
+					example.metrics.rendererWidth = width;
+					example.metrics.rendererHeight = height;
+
+				};
 
 				let stopped = false;
 				const frame = () => {
@@ -113,11 +141,17 @@
 				const dispose = () => {
 
 					stopped = true;
+					window.removeEventListener( 'resize', resize );
+					if ( resizeObserver ) resizeObserver.disconnect();
 					for ( const resource of resources.reverse() ) resource.destroy();
 					device.reset();
 
 				};
 
+				const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+				window.addEventListener( 'resize', resize );
+				if ( resizeObserver ) resizeObserver.observe( canvas );
+				resize();
 				addEventListener( 'pagehide', dispose, { once: true } );
 				requestAnimationFrame( frame );
 

@@ -157,8 +157,9 @@
 				} ) );
 				const resize = () => {
 
-					const nextWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || 960 ) * ratio ) );
-					const nextHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || 600 ) * ratio ) );
+					const currentRatio = Math.max( 1, Number( globalThis.devicePixelRatio ) || 1 );
+					const nextWidth = Math.max( 64, Math.floor( ( canvas.clientWidth || innerWidth || 960 ) * currentRatio ) );
+					const nextHeight = Math.max( 64, Math.floor( ( canvas.clientHeight || innerHeight || 600 ) * currentRatio ) );
 					if ( nextWidth === renderWidth && nextHeight === renderHeight ) return;
 					renderWidth = nextWidth;
 					renderHeight = nextHeight;
@@ -180,6 +181,9 @@
 
 				};
 				window.addEventListener( 'resize', resize );
+				const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+				if ( resizeObserver ) resizeObserver.observe( canvas );
+				resize();
 
 				let stopped = false;
 				const frame = () => {
@@ -220,6 +224,8 @@
 				const dispose = () => {
 
 					stopped = true;
+					window.removeEventListener( 'resize', resize );
+					if ( resizeObserver ) resizeObserver.disconnect();
 					for ( const resource of resources.reverse() ) resource.destroy();
 					device.reset();
 

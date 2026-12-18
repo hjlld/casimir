@@ -187,6 +187,17 @@ export class NativeRenderer {
 
 		}
 
+		if ( this._physicalSize && this._physicalSize[ 0 ] === physicalWidth && this._physicalSize[ 1 ] === physicalHeight &&
+			this.domElement?.width === physicalWidth && this.domElement?.height === physicalHeight &&
+			( ! this.isNative || ( this._frameTarget?.handle && this._displayTarget?.handle && this._depthTarget?.handle ) ) ) {
+
+			this.viewport.width = physicalWidth; this.viewport.height = physicalHeight;
+			this.scissor.width = physicalWidth; this.scissor.height = physicalHeight;
+			this.device.setTargetCanvasSize?.( physicalWidth, physicalHeight );
+			return this;
+
+		}
+
 		this.viewport.width = physicalWidth; this.viewport.height = physicalHeight; this.scissor.width = physicalWidth; this.scissor.height = physicalHeight;
 		this.device.setTargetCanvasSize?.( physicalWidth, physicalHeight );
 		this._physicalSize = [ physicalWidth, physicalHeight ];

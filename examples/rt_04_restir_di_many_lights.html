@@ -129,7 +129,7 @@
 			};
 			
 			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! diPass.enabled ) );
-			window.addEventListener( 'resize', () => {
+			const resize = () => {
 			
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
@@ -137,8 +137,11 @@
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
 			
-			} );
-			window.dispatchEvent( new Event( 'resize' ) );
+			};
+			window.addEventListener( 'resize', resize );
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
+			resize();
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
