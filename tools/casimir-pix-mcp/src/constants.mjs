@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const SERVER_INFO = Object.freeze({
   name: 'casimir-pix-mcp',
-  version: '0.2.0',
+  version: '0.20261219.0',
 });
 const PROTOCOL_VERSION = '2024-11-05';
 const MODULE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

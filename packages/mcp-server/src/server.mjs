@@ -7,7 +7,7 @@ import { TOOLS } from './tool-schemas.mjs';
 		* MCP server identity reported during initialization.
 		* @type {typeof import('@casimir-gpu/mcp').SERVER_INFO}
 		*/
-export const SERVER_INFO = Object.freeze( { name: '@casimir-gpu/mcp', version: '0.2.0' } );
+export const SERVER_INFO = Object.freeze( { name: '@casimir-gpu/mcp', version: '0.20261219.0' } );
 /**
 		* JSON-RPC protocol version used by the server.
 		* @type {string}

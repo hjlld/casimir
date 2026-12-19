@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const root = path.resolve( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
+const productVersion = JSON.parse( await readFile( path.join( root, 'package.json' ), 'utf8' ) ).version;
 const args = process.argv.slice( 2 );
 const outputRoot = path.resolve( root, args.includes( '--out' ) ? args[ args.indexOf( '--out' ) + 1 ] : 'F:/Code/casimir-website/src/content/docs/docs' );
 
@@ -401,7 +402,7 @@ for ( const entry of await readdir( outputApi ) ) {
 
 }
 
-const overview = `---\ntitle: "API Reference"\ndescription: "Package entry points and compiler-checked Casimir SDK 0.2.0 declarations."\nsidebar:\n  order: 0\n  label: "API Reference"\n---\n\n## Packages\n\nCasimir SDK 0.2.0 exposes native GPU resources, Jolt physics, Three-compatible scene APIs, hardware passes, and automation through explicit ES module entry points.\n\n| Package | Entry point | Responsibility |\n| --- | --- | --- |\n| GPU | \`@casimir-gpu/gpu\` | D3D12 resources, encoding, synchronization, ray tracing, and video |\n| Physics | \`@casimir-gpu/jolt-physics\` | Native Jolt worlds, bodies, constraints, queries, and characters |\n| Three | \`@casimir-gpu/three\` | Scene graph, render graphs, materials, and addon passes |\n| SDK | \`@casimir-gpu/sdk\` | Host detection, graphics settings, mounts, and health |\n| MCP | \`@casimir-gpu/mcp\` | Local automation tool registration and dispatch |\n\nWindows uses Direct3D 12 and Shader Model 6.6. Browser-only environments can inspect capabilities before requesting native features.`;
+const overview = `---\ntitle: "API Reference"\ndescription: "Package entry points and compiler-checked Casimir SDK ${productVersion} declarations."\nsidebar:\n  order: 0\n  label: "API Reference"\n---\n\n## Packages\n\nCasimir SDK ${productVersion} exposes native GPU resources, Jolt physics, Three-compatible scene APIs, hardware passes, and automation through explicit ES module entry points.\n\n| Package | Entry point | Responsibility |\n| --- | --- | --- |\n| GPU | \`@casimir-gpu/gpu\` | D3D12 resources, encoding, synchronization, ray tracing, and video |\n| Physics | \`@casimir-gpu/jolt-physics\` | Native Jolt worlds, bodies, constraints, queries, and characters |\n| Three | \`@casimir-gpu/three\` | Scene graph, render graphs, materials, and addon passes |\n| SDK | \`@casimir-gpu/sdk\` | Host detection, graphics settings, mounts, and health |\n| MCP | \`@casimir-gpu/mcp\` | Local automation tool registration and dispatch |\n\nWindows uses Direct3D 12 and Shader Model 6.6. Browser-only environments can inspect capabilities before requesting native features.`;
 await writeFile( path.join( outputApi, 'index.md' ), `${overview}\n`, 'utf8' );
 
 let order = 1;
@@ -441,7 +442,7 @@ for ( const [ slug, title, packageName ] of pages ) {
 	if ( ! pageRecords.length ) continue;
 	const target = path.join( outputApi, `${slug}.md` );
 	await mkdir( path.dirname( target ), { recursive: true } );
-	await writeFile( target, `${frontmatter( title, `Casimir SDK 0.2.0 ${title.toLowerCase()} declarations and usage.`, order )}${lines.join( '\n' ).trimEnd()}\n`, 'utf8' );
+	await writeFile( target, `${frontmatter( title, `Casimir SDK ${productVersion} ${title.toLowerCase()} declarations and usage.`, order )}${lines.join( '\n' ).trimEnd()}\n`, 'utf8' );
 
 }
 

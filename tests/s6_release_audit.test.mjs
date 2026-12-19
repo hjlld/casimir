@@ -16,7 +16,9 @@ function walk(directory, predicate, output = []) {
   return output;
 }
 
-test('release packages and Track A examples are aligned to 0.2.0', () => {
+const rootVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+
+test(`release packages and Track A examples are aligned to ${rootVersion}`, () => {
   const manifests = [
     'package.json', 'packages/asset-plugin-abi/package.json', 'packages/gpu/package.json',
     'packages/jolt-physics/package.json', 'packages/three/package.json',
@@ -25,7 +27,7 @@ test('release packages and Track A examples are aligned to 0.2.0', () => {
   ];
   for (const relative of manifests) {
     const value = JSON.parse(fs.readFileSync(path.join(ROOT, relative), 'utf8'));
-    assert.equal(value.version, '0.2.0', relative);
+    assert.equal(value.version, rootVersion, relative);
   }
   for (let index = 1; index <= 10; index++) {
     const stem = String(index).padStart(2, '0');
