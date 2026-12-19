@@ -1,10 +1,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
 	root, publicPackages, publicPackageNames, resolvePackageJson, writeJson,
 } from './release_utils.mjs';
 
 const semverPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const dateTagPattern = /^v(\d{4})(\d{2})(\d{2})(?:\.([1-9]\d*))?$/;
 const dependencySections = [ 'dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies' ];
 
 function fail( message ) {
@@ -38,14 +40,36 @@ function updateLockPackage( entry, version ) {
 
 }
 
-async function main() {
+export function npmVersionFromArgs( args ) {
 
-	const version = process.argv[ 2 ];
-	if ( ! version || process.argv.length !== 3 || ! semverPattern.test( version ) ) {
+	if ( args.length === 1 && semverPattern.test( args[ 0 ] ) ) return args[ 0 ];
+	if ( args.length === 2 && args[ 0 ] === '--from-date-tag' ) {
 
-		fail( 'Usage: npm run version:bump -- <semver>' );
+		const match = dateTagPattern.exec( args[ 1 ] );
+		if ( match ) {
+
+			const [ , year, month, day, suffix = '0' ] = match;
+			const calendarDate = new Date( `${ year }-${ month }-${ day }T00:00:00Z` );
+			const validDate = ! Number.isNaN( calendarDate.valueOf() ) &&
+				calendarDate.getUTCFullYear() === Number( year ) &&
+				calendarDate.getUTCMonth() + 1 === Number( month ) &&
+				calendarDate.getUTCDate() === Number( day );
+			const version = `0.${ year }${ month }${ day }.${ suffix }`;
+			if ( validDate && semverPattern.test( version ) ) return version;
+
+		}
+
+		fail( 'Invalid date tag. Expected vYYYYMMDD or vYYYYMMDD.N with a valid calendar date.' );
 
 	}
+
+	fail( 'Usage: npm run version:bump -- <semver> | --from-date-tag vYYYYMMDD[.N]' );
+
+}
+
+async function main() {
+
+	const version = npmVersionFromArgs( process.argv.slice( 2 ) );
 
 	const rootPackagePath = path.join( root, 'package.json' );
 	const lockPath = path.join( root, 'package-lock.json' );
@@ -105,9 +129,14 @@ async function main() {
 
 }
 
-main().catch( ( error ) => {
+if ( process.argv[ 1 ] &&
+	path.resolve( process.argv[ 1 ] ).toLowerCase() === fileURLToPath( import.meta.url ).toLowerCase() ) {
 
-	console.error( error.message );
-	process.exitCode = 1;
+	main().catch( ( error ) => {
 
-} );
+		console.error( error.message );
+		process.exitCode = 1;
+
+	} );
+
+}

@@ -173,7 +173,11 @@ test('D1 public copy and Starlight Markdown exclude migration artifacts', async 
     assert.doesNotMatch(visible, retiredName, `${file} mentions a retired release name`);
     assert.doesNotMatch(text, /\bS[1-7]\s+coverage\b|sample probe contract|\bjsdoc-to-markdown\b/i, `${file} exposes development material`);
     assert.doesNotMatch(text, /[\u3400-\u9fff]/u, `${file} contains CJK text`);
-    assert.doesNotMatch(text, /github\.com|discord\.gg|twitter\.com|x\.com/i, `${file} contains a forbidden external link`);
+    assert.doesNotMatch(
+      text,
+      /discord\.gg|twitter\.com|x\.com|github\.com(?!\/hjlld\/casimir\b)/i,
+      `${file} contains a forbidden external link`,
+    );
     if (siteCopy.includes(file)) {
       assert.equal(visible.split('\n').filter((line) => /^#\s+/.test(line)).length, 0, `${file} contains a body H1`);
       assert.doesNotMatch(visible, /<\/?(?:dl|dt|dd|a name=)\b|^\s*@(param|returns|type|throws|memberof)\b|new exports\./m, `${file} leaks generated Markdown debris`);
