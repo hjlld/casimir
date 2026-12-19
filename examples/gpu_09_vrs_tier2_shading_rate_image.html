@@ -84,9 +84,11 @@
 						}
 
 					}
+
 					return values;
 
 				};
+
 				const rates = createRates( tileWidth, tileHeight );
 
 				device.writeTexture( vrsImage, { width: tileWidth, height: tileHeight, bytesPerRow: tileWidth }, rates );
@@ -168,6 +170,7 @@
 						previous.destroy();
 
 					}
+
 					tileWidth = nextTileWidth;
 					tileHeight = nextTileHeight;
 					example.metrics.vrsTextureHandle = vrsImage.handle;

@@ -36,8 +36,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry, TorusGeometry,
@@ -45,7 +45,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { ReSTIRDIPass } from '@casimir-gpu/three/addons/passes/ReSTIRDIPass.mjs';
 			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -62,7 +62,7 @@
 			controls.target.set( 0, 1.0, 0 );
 			controls.minDistance = 6;
 			controls.maxDistance = 17;
-			
+
 			// Step 1: Chrome, satin, and a dark floor share a dense atrium lit by 128 orbiting emitters.
 			const atrium = new Scene();
 			const floor = new Mesh( new BoxGeometry( 16, 0.2, 12 ), new MeshStandardMaterial( {
@@ -79,28 +79,28 @@
 			pedestal.position.y = 0.02;
 			atrium.add( pedestal );
 			for ( let index = 0; index < 5; index ++ ) {
-			
+
 				const angle = index / 5 * Math.PI * 2;
 				const sculpture = new Mesh( index % 2 ? new TorusGeometry( 0.62, 0.18, 36, 88 )
 					: new BoxGeometry( 0.82, 1.5, 0.72 ), index % 2 ? satin : chrome );
 				sculpture.position.set( Math.cos( angle ) * 3.6, index % 2 ? 0.95 : 0.78, Math.sin( angle ) * 3.1 );
 				sculpture.rotation.set( 0.35, angle, 0.2 );
 				atrium.add( sculpture );
-			
+
 			}
-			
+
 			scene.add( atrium );
 			scene.add( new AmbientLight( 0x6d7291, 0.16 ) );
 			const lightPalette = [ 0xff4d6d, 0x45b7ff, 0x7cf6c7, 0xffc857, 0xc58cff ];
 			const beacons = [];
 			for ( let index = 0; index < 128; index ++ ) {
-			
+
 				const light = new PointLight( lightPalette[ index % lightPalette.length ], 2.8, 11, 2 );
 				beacons.push( { light, tier: index % 4, phase: index / 128 * Math.PI * 2 } );
 				scene.add( light );
-			
+
 			}
-			
+
 			// Step 2: Each pixel draws candidates from the native light table and reuses its temporal reservoir.
 			const diPass = new ReSTIRDIPass( { id: 'ReSTIRManyLights', bias: 0.005, temporalBlend: 0.8 } );
 			const denoisePass = new ATrousDenoisePass( {
@@ -111,33 +111,34 @@
 			let lightsMoving = true, simulatedTime = 0;
 			const motionButton = document.getElementById( 'motion' );
 			motionButton.addEventListener( 'click', () => {
-			
+
 				lightsMoving = ! lightsMoving;
 				motionButton.classList.toggle( 'active', lightsMoving );
 				motionButton.textContent = `Light Swarm: ${lightsMoving ? 'Moving' : 'Paused'}`;
-			
+
 			} );
 			const effectButton = document.getElementById( 'effect' );
-			
+
 			// Step 3: Disabling the producer removes its reservoir contribution while the composing filter restores color.
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				diPass.enabled = enabled !== false;
 				effectButton.classList.toggle( 'active', diPass.enabled );
 				effectButton.textContent = `ReSTIR DI: ${diPass.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! diPass.enabled ) );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -145,17 +146,17 @@
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				if ( lightsMoving ) simulatedTime += 1 / 60;
 				for ( const entry of beacons ) {
-			
+
 					const angle = entry.phase + simulatedTime * ( 0.12 + entry.tier * 0.025 );
 					const radius = 2.5 + entry.tier * 0.78;
 					entry.light.position.set( Math.cos( angle ) * radius, 0.45 + entry.tier * 0.82 + Math.sin( angle * 3 ) * 0.22,
 						Math.sin( angle ) * radius * 0.82 );
-			
+
 				}
-			
+
 				center.rotation.y += 0.004;
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
@@ -163,28 +164,28 @@
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
-			
+
 				// Step 4: Reservoir handles and light-table cardinality are read from live pass state.
 				example.metrics.diHandle = diPass.outputResource?.handle || 0;
 				example.metrics.reservoirReady = Array.isArray( diPass._reservoirs ) && diPass._reservoirs.every( ( buffer ) => buffer.handle > 0 );
 				example.metrics.diExecuted = graph.passes.some( ( pass ) => pass.id === 'ReSTIRManyLights' && pass.executed );
 				example.ready = example.frames >= 8 && example.metrics.reservoirReady && example.metrics.diExecuted;
-			
+
 				// Step 5: The HUD distinguishes authored light count from executed resampling work.
 				status.innerHTML = `<strong>ReSTIR DI</strong>${beacons.length} point lights · ${example.metrics.diExecuted ? 'resampling' : 'warming up'} · output ${example.metrics.diHandle}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				diPass.dispose();
 				denoisePass.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

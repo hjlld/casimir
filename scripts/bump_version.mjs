@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-	root, publicPackages, publicPackageNames, resolvePackageJson, writeJson,
+	root, versionedPackages, publicPackageNames, resolvePackageJson, writeJson,
 } from './release_utils.mjs';
 
 const semverPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -75,7 +75,7 @@ async function main() {
 	const lockPath = path.join( root, 'package-lock.json' );
 	const rootPackage = JSON.parse( await readFile( rootPackagePath, 'utf8' ) );
 	const lock = JSON.parse( await readFile( lockPath, 'utf8' ) );
-	const packageFiles = publicPackages.map( resolvePackageJson );
+	const packageFiles = versionedPackages.map( resolvePackageJson );
 	const packages = await Promise.all( packageFiles.map( async ( file ) => JSON.parse( await readFile( file, 'utf8' ) ) ) );
 	const versions = new Set( [ rootPackage.version, ...packages.map( ( manifest ) => manifest.version ) ] );
 
@@ -94,8 +94,9 @@ async function main() {
 	}
 
 	if ( ! lock.packages?.[ '' ] ) fail( 'package-lock.json is missing its root package entry' );
+	lock.version = version;
 	updateLockPackage( lock.packages[ '' ], version );
-	for ( const packageInfo of publicPackages ) {
+	for ( const packageInfo of versionedPackages ) {
 
 		updateLockPackage( lock.packages[ packageInfo.directory ], version );
 
@@ -125,7 +126,7 @@ async function main() {
 
 	}
 
-	console.log( `Bumped root and ${ packages.length } public packages to ${ version }.` );
+	console.log( `Bumped root and ${ packages.length } workspace packages to ${ version }.` );
 
 }
 

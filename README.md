@@ -26,7 +26,7 @@
 
 1. Unzip the release into a writable directory.
 2. Run `Casimir.exe`; first launch presents the anonymous telemetry choice before any telemetry can be sent.
-3. Open the built-in demos, or connect an agent with `npx -y @casimir-gpu/mcp@0.20261219.0`.
+3. Open the built-in demos, or connect an agent with `npx -y @casimir-gpu/mcp@0.20261219.1`.
 
 The base portable package intentionally omits NVIDIA Streamline and NGX binaries. Install the optional provider under `providers/nvidia-streamline/` to enable it; the browser detects provider availability at runtime and reports absent vendor capabilities truthfully.
 
@@ -54,13 +54,13 @@ Web engines normally mediate GPU work through a browser graphics API. Casimir ex
 Install packages from the same release. Applications may import `@casimir-gpu/three` directly or replace the `three` package name without changing source imports:
 
 ```sh
-npm install @casimir-gpu/three@0.20261219.0 @casimir-gpu/sdk@0.20261219.0
+npm install @casimir-gpu/three@0.20261219.1 @casimir-gpu/sdk@0.20261219.1
 ```
 
 ```json
 {
   "dependencies": {
-    "three": "npm:@casimir-gpu/three@0.20261219.0"
+    "three": "npm:@casimir-gpu/three@0.20261219.1"
   }
 }
 ```
@@ -104,14 +104,14 @@ Start the stdio server from an MCP-compatible agent client:
   "mcpServers": {
     "casimir": {
       "command": "npx",
-      "args": ["-y", "@casimir-gpu/mcp@0.20261219.0"]
+      "args": ["-y", "@casimir-gpu/mcp@0.20261219.1"]
     }
   }
 }
 ```
 
 ```sh
-npx -y @casimir-gpu/mcp@0.20261219.0
+npx -y @casimir-gpu/mcp@0.20261219.1
 ```
 
 The server connects to a running Casimir Browser session and exposes session discovery, graphics settings, numeric frame capture, timing, render-graph diagnostics, scene operations and Director controls. A transport response is not proof that a frame rendered: inspect frame counters, executed passes and device error diagnostics.

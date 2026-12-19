@@ -67,6 +67,7 @@
 				panelToggle.textContent = `${collapsed ? '▸' : '▾'} Native TSL Studio`;
 
 			};
+
 			setPanelCollapsed( window.innerWidth < 600 );
 			panelToggle.addEventListener( 'click', () => setPanelCollapsed( ! panel.classList.contains( 'collapsed' ) ) );
 			const example = {
@@ -166,9 +167,11 @@
 					clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
 
 				}
+
 				return ringProjection.multiply( activeCamera.matrixWorldInverse ).multiply( object.matrixWorld );
 
 			};
+
 			const ring = new InstancedMesh( new SphereGeometry( 0.055, 12, 8 ), ringMaterial, particleCount );
 			for ( let index = 0; index < particleCount; index ++ ) ring.setMatrixAt( index, new Matrix4() );
 			ring.instanceMatrix.needsUpdate = true; scene.add( core, sculpture, ring );
@@ -185,6 +188,7 @@
 				camera.aspect = width / height; camera.updateProjectionMatrix();
 
 			};
+
 			resize();
 			await renderer.ready( scene );
 			const preview = renderer.debug.getNodeMaterialShader( sculptureMaterial );
@@ -231,6 +235,7 @@
 				}
 
 			};
+
 			const started = performance.now();
 			let particleVerificationStarted = false;
 			const render = async () => {
@@ -252,6 +257,7 @@
 					void verifyParticles();
 
 				}
+
 				example.compiledShaders = renderer.nodeMaterials.compiledShaders;
 				example.recompilations = renderer.nodeMaterials.recompilations;
 				example.metrics.frequency = Number( frequency.value );

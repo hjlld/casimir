@@ -31,8 +31,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
 				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
@@ -40,7 +40,7 @@
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { KTX2Loader } from '@casimir-gpu/three/addons/loaders/KTX2Loader.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -59,11 +59,11 @@
 			controls.target.set( 0, 0.05, 0 );
 			controls.minDistance = 4;
 			controls.maxDistance = 10;
-			
+
 			// Step 1: The loader owns native transcode orchestration; no transcoder path is set.
 			const loader = new KTX2Loader( renderer.device );
 			loader.setMaxTextureSize?.( 1024 );
-			
+
 			// Step 2: Await both KTX2 transfers and retain dimensions and native resource handles.
 			const colorTexture = await loader.loadAsync( './assets/kodim23.ktx2' );
 			const glassTexture = await loader.loadAsync( './assets/stained_glass_grill_alpha.ktx2' );
@@ -74,7 +74,7 @@
 			example.metrics.height = colorTexture.height;
 			example.metrics.gpuTextureHandles = loaded.map( ( texture ) => colorTexture === texture
 				? texture.gpuResource.handle : texture.gpuResource.handle );
-			
+
 			// Step 3: Stage a metal-framed monolith beside an architectural glass screen.
 			const turntable = new Group();
 			scene.add( turntable );
@@ -85,22 +85,22 @@
 			turntable.add( monolith );
 			const frameMaterial = new MeshStandardMaterial( { color: 0x252b34, metalness: 0.9, roughness: 0.2 } );
 			for ( const x of [ - 1.86, 0.06 ] ) {
-			
+
 				const post = new Mesh( new BoxGeometry( 0.12, 3.45, 0.42 ), frameMaterial );
 				post.position.set( x, 0.22, 0 );
 				turntable.add( post );
-			
+
 			}
-			
+
 			const glassGeometry = new PlaneGeometry( 1.75, 3.15, 48, 1 );
 			const glassPositions = glassGeometry.attributes.position;
 			for ( let index = 0; index < glassPositions.count; index ++ ) {
-			
+
 				const x = glassPositions.getX( index );
 				glassPositions.setZ( index, - 0.11 * x * x );
-			
+
 			}
-			
+
 			glassPositions.needsUpdate = true;
 			glassGeometry.computeVertexNormals();
 			const screen = new Mesh( glassGeometry, new MeshStandardMaterial( {
@@ -122,14 +122,15 @@
 			rim.position.set( 3.2, 1.3, - 2.2 );
 			scene.add( rim );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -137,7 +138,7 @@
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				turntable.rotation.y = Math.sin( performance.now() * 0.00025 ) * 0.28;
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
@@ -145,21 +146,21 @@
 				example.ready = example.frames >= 2;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-			
+
 				// Step 4: The renderer samples both native resources in the same forward pass.
 				status.innerHTML = `<strong>Native KTX2 Materials</strong>${example.metrics.width} × ${example.metrics.height} · handles ${example.metrics.gpuTextureHandles.join( ' / ' )} · ${example.frames} frames`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				for ( const texture of loaded ) texture.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 		</script>
 	</body>

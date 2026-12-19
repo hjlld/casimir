@@ -41,8 +41,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, TorusGeometry,
@@ -50,7 +50,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { DXRShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass.mjs';
 			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -67,7 +67,7 @@
 			controls.target.set( 0, 1.15, - 0.6 );
 			controls.minDistance = 6;
 			controls.maxDistance = 19;
-			
+
 			// Step 1: A pale stone plaza and suspended ring expose contact hardening and long shadows.
 			const stone = new MeshStandardMaterial( { color: 0xbdb5a3, metalness: 0.04, roughness: 0.82 } );
 			const plaza = new Mesh( new BoxGeometry( 14, 0.28, 11 ), stone );
@@ -77,16 +77,16 @@
 			const pillarGeometry = new BoxGeometry( 0.48, 3.5, 0.48 );
 			const trimMaterial = new MeshStandardMaterial( { color: 0x8b9290, metalness: 0.32, roughness: 0.42 } );
 			for ( const z of [ - 2.2, 0.2 ] ) for ( const x of [ - 4.2, - 2.52, - 0.84, 0.84, 2.52, 4.2, 5.88 ] ) {
-			
+
 				const pillar = new Mesh( pillarGeometry, stone );
 				pillar.position.set( x, 1.58, z );
 				colonnade.add( pillar );
 				const cap = new Mesh( new BoxGeometry( 0.68, 0.16, 0.68 ), trimMaterial );
 				cap.position.set( x, 3.37, z );
 				colonnade.add( cap );
-			
+
 			}
-			
+
 			const beam = new Mesh( new BoxGeometry( 10.5, 0.34, 0.54 ), trimMaterial );
 			beam.position.set( 0.84, 3.62, - 2.2 );
 			colonnade.add( beam );
@@ -105,7 +105,7 @@
 			const bounce = new PointLight( 0x6aa4ff, 1.2, 9, 2 );
 			bounce.position.set( 4.5, 2.2, 3.8 );
 			scene.add( bounce );
-			
+
 			// Step 2: The ray-query producer writes stratified sun visibility; composing filters it into the lit image.
 			const shadowPass = new DXRShadowPass( {
 				id: 'AreaShadows', mode: 'rayquery', lightIndex: 0, samplesPerPixel: 4,
@@ -119,12 +119,12 @@
 			const radiusButtons = [ ...document.querySelectorAll( 'button[data-radius]' ) ];
 			const radiusInput = document.getElementById( 'radius' );
 			for ( const button of radiusButtons ) button.addEventListener( 'click', () => {
-			
+
 				shadowPass.lightRadius = Number( button.dataset.radius );
 				radiusInput.value = String( shadowPass.lightRadius );
 				example.metrics.lightRadius = shadowPass.lightRadius;
 				for ( const item of radiusButtons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			radiusInput.addEventListener( 'input', ( event ) => {
 
@@ -139,25 +139,26 @@
 			} );
 			const effectButton = document.getElementById( 'effect' );
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				// Step 3: Disabling the producer leaves the composing denoiser in place to restore the frame.
 				shadowPass.enabled = enabled !== false;
 				example.metrics.shadowEnabled = shadowPass.enabled;
 				effectButton.classList.toggle( 'active', shadowPass.enabled );
 				effectButton.textContent = `DXR Shadows: ${shadowPass.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! shadowPass.enabled ) );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -173,7 +174,7 @@
 			};
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				ring.rotation.z += 0.0025;
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
@@ -182,28 +183,28 @@
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
 				const executed = graph.passes.filter( ( pass ) => pass.executed ).map( ( pass ) => pass.id );
-			
+
 				// Step 4: A nonzero output handle proves allocation; graph execution proves both stages recorded.
 				example.metrics.shadowHandle = shadowPass.outputResource?.handle || 0;
 				example.metrics.denoisedHandle = denoisePass.outputResource?.handle || 0;
 				example.metrics.gBufferActive = graph.gBufferActive;
-			
+
 				// Step 5: Public telemetry mirrors the live controls and native resources.
 				example.ready = example.frames >= 8 && example.metrics.gBufferActive && executed.includes( 'AreaShadows' );
 				status.innerHTML = `<strong>Area Shadows</strong>radius ${shadowPass.lightRadius.toFixed( 3 )} · G-Buffer ${graph.gBufferActive ? 'active' : 'pending'} · denoised handle ${example.metrics.denoisedHandle}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				shadowPass.dispose();
 				denoisePass.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

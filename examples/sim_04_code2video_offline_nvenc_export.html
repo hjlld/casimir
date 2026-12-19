@@ -43,15 +43,15 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry, TorusGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -69,7 +69,7 @@
 			camera.position.set( 0.35, 1.65, 6.4 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true; controls.enabled = false; controls.target.set( 0, 1.25, 0 );
-			
+
 			// Step 1: The offline exporter owns fixed timestamps, camera state, and hardware encoding rather than MediaRecorder.
 			// Step 2: Every visible transform and material value is a pure function of the supplied time.
 			const gold = new MeshStandardMaterial( { color: 0xd6a54a, metalness: 0.92, roughness: 0.18 } );
@@ -80,12 +80,12 @@
 			const armillary = new Group(); armillary.position.set( 0, 1.55, 0 ); scene.add( armillary );
 			const rings = [];
 			for ( const [ radius, tilt ] of [[ 1.42, 0 ], [ 1.17, 1.1 ], [ 1.62, 2.1 ]] ) {
-			
+
 				const ring = new Mesh( new TorusGeometry( radius, 0.065, 18, 128 ), rings.length % 2 ? gold : blue );
 				ring.rotation.set( tilt, tilt * 0.4, tilt * 0.7 ); armillary.add( ring ); rings.push( ring );
-			
+
 			}
-			
+
 			const sun = new Mesh( new SphereGeometry( 0.48, 64, 48 ), gold ); sun.position.set( 0, 0.05, 0 ); armillary.add( sun );
 			const beacon = new Mesh( new SphereGeometry( 0.18, 28, 20 ), glow ); beacon.position.set( 1.3, 0.1, 0 ); armillary.add( beacon );
 			const pedestal = new Mesh( new BoxGeometry( 1.2, 0.42, 1.2 ), blue ); pedestal.position.y = 0.18; scene.add( pedestal );
@@ -93,23 +93,24 @@
 			const key = new DirectionalLight( 0xffe1b4, 4.8 ); key.position.set( - 3, 5, 4 ); scene.add( key );
 			const rim = new PointLight( 0x48baff, 28, 11, 2 ); rim.position.set( 3.2, 2.2, - 1.5 ); scene.add( rim );
 			const evaluateSceneAtTime = ( timeSec ) => {
-			
+
 				armillary.rotation.y = timeSec * 0.85;
 				rings[ 0 ].rotation.z = timeSec * 0.52;
 				rings[ 1 ].rotation.x = 1.1 + timeSec * 0.72;
 				rings[ 2 ].rotation.y = 2.1 - timeSec * 0.46;
 				beacon.position.set( Math.cos( timeSec * 1.4 ) * 1.32, Math.sin( timeSec * 1.9 ) * 0.62, Math.sin( timeSec * 1.4 ) * 1.32 );
 				pedestal.rotation.y = Math.sin( timeSec * 0.7 ) * 0.16;
-			
+
 			};
-			
+
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -133,6 +134,7 @@
 					return globalThis.casimir.downloadExport( result.fileName ) !== false;
 
 				}
+
 				if ( ! result?.outputPath ) return false;
 				const link = document.createElement( 'a' );
 				link.href = result.outputPath; link.download = result.fileName;
@@ -140,16 +142,17 @@
 				return true;
 
 			};
+
 			downloadAgain.addEventListener( 'click', () => {
 
 				if ( lastCompletedExport ) triggerDownload( lastCompletedExport );
 
 			} );
 			const sameMatrix = ( left, right ) => Array.from( left.elements ).every( ( value, index ) => Math.abs( value - right.elements[ index ] ) < 1e-6 );
-			
+
 			// Step 3: The same export hook serves buttons and automation with a managed MP4 filename.
 			window.__runTutorialExport = async ( codec = 'h264' ) => {
-			
+
 				if ( exporting ) return null;
 				exporting = true;
 				const h264 = codec === 'h264', frames = h264 ? 36 : 24;
@@ -170,7 +173,7 @@
 					onStep: ( frame ) => evaluateSceneAtTime( frame.timeSec ),
 				} );
 				try {
-			
+
 					const result = await exporter.renderRange( {
 						frames,
 						onProgress: ( progress ) => {
@@ -197,35 +200,36 @@
 					exportDetail.textContent = `${result.recordedFrames} frames · ${result.audioTrackCount} audio track · ${example.metrics.autoDownloadTriggered ? 'download sent to Casimir Browser' : 'use Download Again'}`;
 					downloadAgain.hidden = false;
 					return result;
+
 				} catch ( error ) {
 
 					exportTitle.textContent = 'Export did not finish';
 					exportDetail.textContent = String( error?.message || error );
 					throw error;
-			
+
 				} finally {
-			
+
 					// Step 4: Disposal always restores dimensions and projection before the live preview resumes.
 					await exporter.dispose();
 					example.metrics.cameraRestored = renderer.width === liveWidth && renderer.height === liveHeight && sameMatrix( camera.projectionMatrix, liveProjection );
 					exporting = false;
 					document.getElementById( 'h264' ).disabled = false;
 					document.getElementById( 'hevc' ).disabled = false;
-			
+
 				}
-			
+
 			};
-			
+
 			document.getElementById( 'h264' ).addEventListener( 'click', () => window.__runTutorialExport( 'h264' ) );
 			document.getElementById( 'hevc' ).addEventListener( 'click', () => window.__runTutorialExport( 'hevc' ) );
 			const renderFrame = () => {
-			
+
 				if ( exporting ) {
-			
+
 					frameId = requestAnimationFrame( renderFrame ); return;
-			
+
 				}
-			
+
 				evaluateSceneAtTime( performance.now() * 0.001 );
 				controls.update( 1 / 60 ); renderer.render( scene, camera, 1 / 60 );
 				example.frames ++; example.metrics.livePreviewFrames ++;
@@ -234,24 +238,24 @@
 				const liveAdapter = renderer.device.getAdapterInfo();
 				example.metrics.nvencSupported = Boolean( liveAdapter.features?.videoEncode || liveAdapter.apiSupport?.videoEncode );
 				example.ready = example.frames >= 8;
-			
+
 				// Step 5: Live preview, last completed export, audio count, restoration, and GPU errors remain observable.
 				status.innerHTML = `<strong>Code2Video Export</strong>${example.ready ? 'live 60 FPS preview' : 'initializing'} · last ${example.metrics.lastExportCodec || 'none'} · ${example.metrics.recordedFrames} frames · ${example.metrics.audioTrackCount} audio track · restored ${example.metrics.cameraRestored}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			if ( new URLSearchParams( location.search ).get( 'autoExport' ) === '1' ) {
-			
+
 				setTimeout( () => window.__runTutorialExport( 'h264' ), 600 );
-			
+
 			}
-			
+
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId ); controls.dispose(); renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

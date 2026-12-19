@@ -42,8 +42,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
 				CylinderGeometry, NativeRenderer, PerspectiveCamera, PointLight, Quaternion, Scene,
@@ -51,7 +51,7 @@
 			} from 'three';
 			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -69,7 +69,7 @@
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
 			controls.target.set( 0, 2.35, - 0.8 );
-			
+
 			// Step 1: A shared native world drives the cradle, bridge, motor, and test weight.
 			const physics = new PhysicsWorld( { maxBodies: 512, gravity: [ 0, - 9.81, 0 ] } );
 			example.metrics.nativePhysics = physics.isNative;
@@ -77,13 +77,13 @@
 			const brass = new MeshStandardMaterial( { color: 0xd4a34b, metalness: 0.82, roughness: 0.25 } );
 			const dark = new MeshStandardMaterial( { color: 0x323c47, metalness: 0.52, roughness: 0.35 } );
 			const addStatic = ( size, position ) => {
-			
+
 				const mesh = new Mesh( new BoxGeometry( ...size ), dark );
 				mesh.position.set( ...position ); scene.add( mesh );
 				return physics.addBody( mesh, { motionType: 'static', friction: 0.7 } );
-			
+
 			};
-			
+
 			// Step 2: Five touching steel spheres hang from true V-suspensions. Each pair of
 			// distance constraints meets two anchors separated along Z, not along the row.
 			const frameBars = [];
@@ -92,13 +92,14 @@
 				for ( const z of [ - 0.48, 0.48 ] ) frameBars.push( addStatic( [ 0.08, 4.8, 0.08 ], [ x, 2.65, z ] ) );
 
 			}
+
 			addStatic( [ 4.9, 0.1, 0.09 ], [ - 0.2, 5.02, - 0.48 ] );
 			addStatic( [ 4.9, 0.1, 0.09 ], [ - 0.2, 5.02, 0.48 ] );
 			const cradle = [];
 			const cradleInitial = [];
 			const cradleRadius = 0.271, cradleSpacing = 2 * cradleRadius, cradleLength = 2.02;
 			for ( let index = 0; index < 5; index ++ ) {
-			
+
 				const sphere = new Mesh( new SphereGeometry( cradleRadius, 48, 32 ), steel );
 				const anchorX = ( index - 2 ) * cradleSpacing;
 				const x = anchorX, y = 5.02 - cradleLength;
@@ -109,8 +110,9 @@
 				cradleInitial.push( { anchorX, y, z: 0, radius: cradleRadius } );
 				for ( const side of [ - 0.48, 0.48 ] ) physics.addConstraint( { type: 'distance', bodyB: entry,
 					pointA: [ anchorX, 5.02, side ], pointB: [ x, y, 0 ] } );
-			
+
 			}
+
 			// Step 2b: A real Jolt pendulum wave. Ten dynamic spheres are arranged along X
 			// and swing in the perpendicular Z plane. Two world-anchored distance constraints
 			// per sphere form a V suspension whose string length is sqrt(L_k^2 + 0.18^2).
@@ -145,6 +147,7 @@
 					} ) );
 
 				}
+
 				const strings = anchors.map( () => {
 
 					const string = new Mesh( stringGeometry, stringMaterial );
@@ -158,6 +161,7 @@
 				snakeConstraints.push( ...constraintHandles );
 
 			}
+
 			example.metrics.snakeDynamicBodies = snakeBalls.length;
 			example.metrics.snakeConstraints = snakeConstraints.length;
 			const upAxis = new Vector3( 0, 1, 0 );
@@ -177,9 +181,11 @@
 					snakeBalls[ index ].object.position.set( x, y, z );
 
 				}
+
 				example.metrics.snakePhaseSpread = 0;
 
 			};
+
 			const updateSnakeVisuals = () => {
 
 				let displacementMin = Infinity, displacementMax = - Infinity;
@@ -209,23 +215,25 @@
 					}
 
 				}
+
 				example.metrics.snakePhaseSpread = displacementMax - displacementMin;
 
 			};
+
 			resetSnakeWave();
 			updateSnakeVisuals();
-			
+
 			// Step 3: Five hinged bridge planks and a motorized escapement share the same native solver.
 			const planks = [], plankEntries = [];
 			for ( let index = 0; index < 5; index ++ ) {
-			
+
 				const plank = new Mesh( new BoxGeometry( 0.86, 0.1, 0.72 ), index % 2 ? brass : steel );
 				plank.position.set( - 2.6 + index * 0.88, 1.72, 2.05 ); scene.add( plank );
 				planks.push( plank );
 				plankEntries.push( physics.addBody( plank, { motionType: 'dynamic', mass: 2.2, friction: 0.5, restitution: 0.05 } ) );
-			
+
 			}
-			
+
 			const leftSupport = addStatic( [ 0.25, 1.7, 0.82 ], [ - 3.16, 1.0, 2.05 ] );
 			const rightSupport = addStatic( [ 0.25, 1.7, 0.82 ], [ 1.36, 1.0, 2.05 ] );
 			physics.addConstraint( { type: 'hinge', bodyA: leftSupport, bodyB: plankEntries[ 0 ], axis: [ 0, 0, 1 ] } );
@@ -242,7 +250,7 @@
 			let previousRightX = cradle[ 4 ].object.position.x;
 			let testWeight = null;
 			const liftCradle = () => {
-			
+
 				released = 0;
 				for ( let index = 0; index < cradle.length; index ++ ) {
 
@@ -257,14 +265,17 @@
 						y = 5.02 - cradleLength * Math.cos( theta );
 
 					}
+
 					physics.world.setBodyTransform( cradle[ index ].body, [ x, y, 0 ], [ 0, 0, 0, 1 ], true );
 					physics.world.setBodyVelocity( cradle[ index ].body, [ 0, 0, 0 ], [ 0, 0, 0 ] );
 					cradle[ index ].object.position.set( x, y, 0 );
 
 				}
+
 				previousRightX = cradle[ 4 ].object.position.x;
-			
+
 			};
+
 			const setMode = ( mode ) => {
 
 				activeMode = mode;
@@ -278,6 +289,7 @@
 					for ( const string of snakeStrings[ index ] ) string.visible = showSnake;
 
 				}
+
 				example.metrics.mode = mode;
 				example.metrics.snakeWaveVisible = showSnake;
 				example.metrics.cradleMomentumTransferred = false;
@@ -286,6 +298,7 @@
 				if ( showSnake ) resetSnakeWave();
 
 			};
+
 			const modeButtons = [ ...document.querySelectorAll( 'button[data-mode]' ) ];
 			for ( const button of modeButtons ) button.addEventListener( 'click', () => {
 
@@ -293,35 +306,36 @@
 				for ( const item of modeButtons ) item.classList.toggle( 'active', item === button );
 
 			} );
-			
+
 			document.getElementById( 'cradle' ).addEventListener( 'click', liftCradle );
 			document.getElementById( 'motor' ).addEventListener( 'click', () => {
-			
+
 				motorVelocity *= - 1;
 				motor.targetVelocity = motorVelocity;
-			
+
 			} );
 			document.getElementById( 'weight' ).addEventListener( 'click', () => {
-			
+
 				if ( testWeight ) physics.removeBody( testWeight );
 				const weight = new Mesh( new SphereGeometry( 0.3, 40, 28 ), brass );
 				weight.position.set( - 0.85, 4.4, 2.05 ); scene.add( weight );
 				testWeight = physics.addBody( weight, { motionType: 'dynamic', mass: 18, friction: 0.5, restitution: 0.08 } );
-			
+
 			} );
 			scene.add( new AmbientLight( 0x9ab5ce, 0.58 ) );
 			const key = new DirectionalLight( 0xffe3bd, 4.8 ); key.position.set( - 3, 6, 5 ); scene.add( key );
 			const rim = new PointLight( 0x4baaff, 24, 14, 2 ); rim.position.set( 3.5, 3.5, - 2 ); scene.add( rim );
-			
+
 			// Step 4: Controls inject native impulses or change motor targets; teardown remains constraint-first.
 			window.__dropBridgeWeight = () => document.getElementById( 'weight' ).click();
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -335,7 +349,7 @@
 			setMode( 'newton1' );
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				const step = physics.step( 1 / 60, 2 );
 				const rightX = cradle[ 4 ].object.position.x;
 				const rightEndVelocity = Math.abs( rightX - previousRightX ) * 60;
@@ -350,22 +364,22 @@
 				example.metrics.bodyCount = physics.bodies.length;
 				example.metrics.motorVelocity = motorVelocity;
 				example.metrics.stepMs = Number( step.stepMs ?? step.durationMs ?? 0 );
-			
+
 				// Step 5: Constraint, body, momentum, and native step telemetry update together.
 				example.ready = example.frames >= 8 && example.metrics.constraintCount >= 10 &&
 					( example.metrics.cradleMomentumTransferred || example.metrics.snakeWaveVisible );
 				status.innerHTML = `<strong>Kinetic Mechanics Bench</strong>${example.metrics.mode} · right sphere ${example.metrics.rightEndPeakVelocity.toFixed( 2 )} m/s · ${example.metrics.constraintCount} constraints · snake phase spread ${example.metrics.snakePhaseSpread.toFixed( 2 )}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId ); controls.dispose();
 				physics.removeConstraint( motor );
 				physics.dispose(); renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

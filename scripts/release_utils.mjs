@@ -12,6 +12,12 @@ export const publicPackages = [
 	{ name: '@casimir-gpu/mcp', directory: 'packages/mcp-server' },
 ];
 
+export const versionedPackages = [
+	...publicPackages,
+	{ name: '@casimir-gpu/asset-plugin-abi', directory: 'packages/asset-plugin-abi' },
+	{ name: 'casimir-pix-mcp', directory: 'tools/casimir-pix-mcp' },
+];
+
 export const publicPackageNames = new Set( publicPackages.map( ( item ) => item.name ) );
 
 export function resolvePackageJson( packageInfo ) {

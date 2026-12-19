@@ -37,14 +37,14 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				DataTexture, HLSLMaterial, Matrix4, Mesh, NativeRenderer, PerspectiveCamera,
 				PlaneGeometry, Scene, Vector3,
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -61,23 +61,23 @@
 			controls.minDistance = 3;
 			controls.maxDistance = 8;
 			controls.target.set( 0, 0, 0 );
-			
+
 			// Step 1: Upload a tiny procedural stripe mask; reflection will place it in the bindless heap.
 			const pixels = new Uint8Array( 64 * 64 * 4 );
 			for ( let y = 0; y < 64; y ++ ) for ( let x = 0; x < 64; x ++ ) {
-			
+
 				const offset = ( y * 64 + x ) * 4;
 				const stripe = 0.62 + 0.38 * Math.sin( ( x + y * 0.35 ) * 0.82 );
 				pixels[ offset ] = Math.round( 255 * stripe );
 				pixels[ offset + 1 ] = Math.round( 255 * ( 0.72 + 0.28 * stripe ) );
 				pixels[ offset + 2 ] = Math.round( 255 * stripe );
 				pixels[ offset + 3 ] = 255;
-			
+
 			}
-			
+
 			const pattern = new DataTexture( pixels, 64, 64 );
 			pattern.name = 'Micro-stripe film';
-			
+
 			// Step 2: Real SM 6.6 stages displace the mesh and evaluate wavelength-dependent phase.
 			const vertexShader = `
 				cbuffer Frame : register( b0 ) {
@@ -128,7 +128,7 @@
 					float3 color = spectrum * ( 0.28 + 0.72 * mask ) + fresnel * float3( 0.25, 0.42, 0.65 ) + shine * 0.65;
 					return float4( color, 1.0 );
 				}`;
-			
+
 			// Step 3: Reflection packs registers, matrices, and the texture descriptor slot by name.
 			const material = new HLSLMaterial( {
 				name: 'Thin Film Surface',
@@ -142,28 +142,29 @@
 			surface.rotation.x = - 0.16;
 			scene.add( surface );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
 			resize();
 			await renderer.ready( scene );
-			
+
 			// Step 4: Interactive thickness presets change data only; the PSO remains untouched.
 			const buttons = [ ...document.querySelectorAll( 'button[data-nm]' ) ];
 			for ( const button of buttons ) button.addEventListener( 'click', () => {
-			
+
 				material.setUniform( 'filmThickness', Number( button.dataset.nm ) );
 				example.metrics.uniformUpdates ++;
 				for ( const item of buttons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			const projection = new Matrix4();
 			const viewProjection = new Matrix4();
@@ -171,7 +172,7 @@
 			const started = performance.now();
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				const elapsed = ( performance.now() - started ) * 0.001;
 				controls.update( 1 / 60 );
 				camera.updateMatrixWorld();
@@ -179,12 +180,12 @@
 				projection.copy( camera.projectionMatrix );
 				const clip = projection.elements;
 				for ( let column = 0; column < 4; column ++ ) {
-			
+
 					const zIndex = column * 4 + 2, wIndex = column * 4 + 3;
 					clip[ zIndex ] = 0.5 * ( clip[ zIndex ] + clip[ wIndex ] );
-			
+
 				}
-			
+
 				viewProjection.multiplyMatrices( projection, camera.matrixWorldInverse );
 				mvp.multiplyMatrices( viewProjection, surface.matrixWorld );
 				material.setUniform( 'time', elapsed );
@@ -197,24 +198,24 @@
 				example.ready = example.frames >= 2;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-			
+
 				// Step 5: Read reflection allocation and descriptor resolution without touching the shader.
 				example.metrics.reflectedUniformBytes = material._compiled?.uniformBytes?.byteLength ?? 0;
 				example.metrics.bindlessTextureBound = Number( pattern.gpuResource?.handle ) > 0 &&
 					renderer.cache.getDescriptorIndex( pattern.gpuResource, 'srv' ) >= 0;
 				status.innerHTML = `<strong>Iridescent Wave</strong>SM 6.6 · ${example.metrics.reflectedUniformBytes} reflected bytes · ${example.metrics.uniformUpdates} live updates`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				material.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 		</script>
 	</body>

@@ -40,8 +40,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
 				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene, TorusGeometry,
@@ -50,7 +50,7 @@
 			import { DLSS } from '@casimir-gpu/three/addons/vendor/DLSS.mjs';
 			import { FSR3 } from '@casimir-gpu/three/addons/vendor/FSR3.mjs';
 			import { Reflex } from '@casimir-gpu/three/addons/vendor/Reflex.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -68,7 +68,7 @@
 			controls.target.set( 0, 1.05, 0 );
 			controls.minDistance = 5.5;
 			controls.maxDistance = 15;
-			
+
 			// Step 1: Thin grilles, cables, checker tiles, and rotating rings stress sub-pixel reconstruction.
 			const plaza = new Mesh( new BoxGeometry( 16, 0.2, 12 ), new MeshStandardMaterial( { color: 0x171d26, roughness: 0.56, metalness: 0.3 } ) );
 			plaza.position.y = - 0.18;
@@ -76,45 +76,45 @@
 			const dark = new MeshStandardMaterial( { color: 0x202b35, metalness: 0.72, roughness: 0.26 } );
 			const bright = new MeshStandardMaterial( { color: 0xe6edf0, metalness: 0.55, roughness: 0.23 } );
 			for ( let row = 0; row < 12; row ++ ) for ( let column = 0; column < 18; column ++ ) {
-			
+
 				if ( ( row + column ) % 2 ) continue;
 				const tile = new Mesh( new BoxGeometry( 0.46, 0.07, 0.46 ), row < 4 ? bright : dark );
 				tile.position.set( - 5.2 + column * 0.61, 0.0 + row * 0.005, 3.4 - row * 0.66 );
 				scene.add( tile );
-			
+
 			}
-			
+
 			const grille = new Group();
 			for ( let index = 0; index < 22; index ++ ) {
-			
+
 				const louver = new Mesh( new BoxGeometry( 0.055, 3.3, 0.32 ), index % 2 ? bright : dark );
 				louver.position.set( - 2.6 + index * 0.24, 1.65, - 1.9 );
 				louver.rotation.z = 0.38;
 				grille.add( louver );
-			
+
 			}
-			
+
 			scene.add( grille );
 			for ( let index = 0; index < 7; index ++ ) {
-			
+
 				const cable = new Mesh( new CylinderGeometry( 0.018, 0.018, 4.6, 8 ), bright );
 				cable.position.set( - 2.5 + index * 0.48, 2.1, 0.6 + index * 0.18 );
 				cable.rotation.z = 0.25 + index * 0.12;
 				scene.add( cable );
-			
+
 			}
-			
+
 			const gyroscope = new Group();
 			for ( const [ radius, tilt ] of [[ 1.15, 0 ], [ 1.32, 1.1 ], [ 1.5, 2.2 ]] ) {
-			
+
 				const ring = new Mesh( new TorusGeometry( radius, 0.045, 12, 128 ), new MeshStandardMaterial( {
 					color: 0xb9d7e7, metalness: 0.9, roughness: 0.14,
 				} ) );
 				ring.rotation.set( tilt, tilt * 0.4, tilt * 0.7 );
 				gyroscope.add( ring );
-			
+
 			}
-			
+
 			gyroscope.position.set( 0.35, 1.55, - 0.2 );
 			scene.add( gyroscope );
 			scene.add( new AmbientLight( 0x87a4c4, 0.48 ) );
@@ -124,7 +124,7 @@
 			const rim = new PointLight( 0x59c8ff, 22, 12, 2 );
 			rim.position.set( 3.4, 2.5, - 1 );
 			scene.add( rim );
-			
+
 			// Step 2: Probe every capability, choose DLSS when possible, and attach latency control independently.
 			const resize = () => {
 
@@ -135,6 +135,7 @@
 				camera.updateProjectionMatrix();
 
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -146,7 +147,7 @@
 			example.metrics.capabilities = { ...capabilities };
 			let upscaler = null, activeUpscaler = 'native';
 			const attachUpscaler = ( kind ) => {
-			
+
 				// Step 3: One owner controls scale and jitter, so dispose the previous pass before attaching its replacement.
 				upscaler?.dispose();
 				upscaler = null;
@@ -157,50 +158,50 @@
 				if ( upscaler ) upscaler.attach( renderer );
 				else renderer.setRenderScale( 1 );
 				example.metrics.activeUpscaler = kind;
-			
+
 			};
-			
+
 			const initial = capabilities.dlss ? 'dlss-quality' : capabilities.fsr3 ? 'fsr3-quality' : 'native';
 			let reflex = capabilities.reflex && reflexRequested ? new Reflex( { id: 'LatencyReflex', mode: 'boost' } ).attach( renderer ) : null;
 			if ( capabilities.dlss || capabilities.fsr3 ) attachUpscaler( initial );
 			const buttons = [ ...document.querySelectorAll( 'button[data-upscaler]' ) ];
 			for ( const button of buttons ) {
-			
+
 				const kind = button.dataset.upscaler;
 				const available = kind === 'native' || kind.startsWith( 'dlss' ) && capabilities.dlss || kind === 'fsr3-quality' && capabilities.fsr3;
 				button.disabled = ! available;
 				button.classList.toggle( 'active', kind === initial );
 				button.addEventListener( 'click', () => {
-			
+
 					attachUpscaler( kind );
 					for ( const item of buttons ) item.classList.toggle( 'active', item === button );
-			
+
 				} );
-			
+
 			}
-			
+
 			const reflexButton = document.getElementById( 'reflex' );
 			if ( ! reflex ) {
-			
+
 				reflexButton.disabled = true;
 				reflexButton.classList.remove( 'active' );
 				reflexButton.textContent = 'Reflex: Unavailable';
-			
+
 			}
-			
+
 			reflexButton.addEventListener( 'click', () => {
-			
+
 				if ( ! reflex ) return;
 				const enabled = reflex.mode === 'off';
 				reflex.setEnabled( enabled ).setMode( enabled ? 'boost' : 'off' );
 				reflexButton.classList.toggle( 'active', enabled );
 				reflexButton.textContent = `Reflex Boost: ${enabled ? 'On' : 'Off'}`;
-			
+
 			} );
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				gyroscope.rotation.y += 0.009;
 				gyroscope.rotation.x += 0.004;
 				controls.update( 1 / 60 );
@@ -211,7 +212,7 @@
 				example.lastError = device.getLastError();
 				const graph = renderer.inspectRenderGraph();
 				example.adapterInfo = device.getAdapterInfo();
-			
+
 				// Step 4: Resolution and vendor counters come from public inspection, not constructor flags.
 				example.metrics.activeUpscaler = activeUpscaler;
 				example.metrics.renderSize = [ ...graph.renderSize ];
@@ -220,22 +221,22 @@
 					: activeUpscaler === 'fsr3-quality' ? graph.vendor.fsr3Evaluated : true;
 				example.metrics.reflexMode = graph.vendor.reflexMode;
 				example.ready = example.frames >= 8 && ( activeUpscaler === 'native' || example.metrics.upscalerEvaluated );
-			
+
 				// Step 5: Show the internal raster size beside the final display size.
 				status.innerHTML = `<strong>Hardware Upscaling</strong>${activeUpscaler} · ${graph.renderSize[ 0 ]} × ${graph.renderSize[ 1 ]} → ${graph.displaySize[ 0 ]} × ${graph.displaySize[ 1 ]} · Reflex ${graph.vendor.reflexMode}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				upscaler?.dispose();
 				reflex?.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

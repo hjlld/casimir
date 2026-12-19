@@ -76,7 +76,7 @@ function build( host ) {
 	const renderGraph = inspectRenderer( boundRenderer );
 	const health = {
 		schemaVersion: '2.0.0',
-		version: '0.20261219.0',
+		version: '0.20261219.1',
 		native: host !== null,
 		revision,
 		renderGraph,

@@ -32,15 +32,15 @@
 			}
 		</script>
 		<script type="module">
-			
-			
-			
+
+
+
 			import {
 				AmbientLight, DirectionalLight, MeshletAsset, MeshletMesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const toggle = document.getElementById( 'culling' );
@@ -61,12 +61,12 @@
 			controls.autoRotateSpeed = 0.32;
 			controls.minDistance = 2.6;
 			controls.maxDistance = 7;
-			
+
 			// Step 1: Sculpt a dense harmonic shell in memory before any GPU upload.
 			const geometry = new SphereGeometry( 1.12, 176, 112 );
 			const positions = geometry.attributes.position.array;
 			for ( let index = 0; index < positions.length; index += 3 ) {
-			
+
 				const x = positions[ index ], y = positions[ index + 1 ], z = positions[ index + 2 ];
 				const longitude = Math.atan2( z, x ), latitude = Math.asin( Math.max( - 1, Math.min( 1, y / 1.12 ) ) );
 				const lobes = 1 + 0.13 * Math.sin( longitude * 5 + latitude * 2 ) + 0.055 * Math.sin( longitude * 11 - latitude * 7 );
@@ -74,12 +74,12 @@
 				positions[ index ] = x * lobes + twist;
 				positions[ index + 1 ] = y * lobes;
 				positions[ index + 2 ] = z * lobes - twist;
-			
+
 			}
-			
+
 			geometry.attributes.position.needsUpdate = true;
 			geometry.computeVertexNormals();
-			
+
 			// Step 2: Partition triangles into bounded clusters and inspect the compact asset counts.
 			const asset = MeshletAsset.fromGeometry( geometry, { maxVertices: 64, maxTriangles: 124 } );
 			example.metrics.meshletCount = asset.meshletCount;
@@ -109,24 +109,25 @@
 			const rim = new PointLight( 0x51b8ff, 18, 9, 2 );
 			rim.position.set( 2.5, 1.5, - 2 );
 			scene.add( rim );
-			
+
 			// Step 3: The toggle changes the per-dispatch cull mask without rebuilding clusters.
 			toggle.addEventListener( 'click', () => {
-			
+
 				sculpture.coneCulling = ! sculpture.coneCulling;
 				example.metrics.coneCulling = sculpture.coneCulling;
 				toggle.textContent = `Backface Cone Culling: ${sculpture.coneCulling ? 'On' : 'Off'}`;
-			
+
 			} );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -135,23 +136,23 @@
 			sculpture.resetStatistics();
 			let frameId = 0;
 			const publishState = () => {
-			
+
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				example.ready = example.frames >= 8 && example.metrics.survivingMeshlets > 0;
 				status.innerHTML = `<strong>Meshlet Geometry</strong>${example.metrics.survivingClusters} / ${asset.meshletCount} clusters · ${asset.triangleCount.toLocaleString()} triangles · cone culling ${sculpture.coneCulling ? 'on' : 'off'}`;
-			
+
 			};
-			
+
 			const sampleStatistics = async () => {
-			
+
 				// Keep exactly one asynchronous readback chain alive without a guard that
 				// can pause rendering. The chain starts after the first submitted frame,
 				// resets only after consuming a result, and yields one rAF between reads.
 				for ( ; example.ready || example.frames >= 1; ) {
-			
+
 					try {
-			
+
 						// Let the just-submitted presentation command reach the executor before
 						// queueing the independent readback, then consume exactly one frame's
 						// accumulated survivor count.
@@ -161,40 +162,40 @@
 						example.metrics.survivingMeshlets = statistics.surviving;
 						sculpture.resetStatistics();
 						publishState();
-			
+
 					} catch ( error ) {
-			
+
 						example.lastError = String( error?.message || error );
 						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
-			
+
 					}
-			
+
 				}
-			
+
 			};
-			
+
 			const renderFrame = () => {
-			
+
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;
 				publishState();
 				if ( example.frames === 1 ) void sampleStatistics();
-			
+
 				// Step 5: Live survivor counts remain proportional to the current camera view.
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				sculpture.dispose();
 				shell.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 		</script>
 	</body>

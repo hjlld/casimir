@@ -31,8 +31,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, BufferAttribute, BufferGeometry, DirectionalLight,
 				Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene,
@@ -40,7 +40,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { DirectAssetLoader } from '@casimir-gpu/three/addons/loaders/DirectAssetLoader.mjs';
 			import { BufferUsage } from '@casimir-gpu/gpu';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -54,9 +54,9 @@
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x090d12 } );
 			const device = renderer.device;
 			example.metrics.directStorageBackend = String( device.getAdapterInfo().directStorageBackend || 'unavailable' );
-			
+
 			try {
-			
+
 				// Step 1: The loader allocates VRAM and asks the native service for a direct transfer.
 				const loader = new DirectAssetLoader( device );
 				const uri = './assets/streamed_sculptures.bin';
@@ -69,7 +69,7 @@
 					usage: BufferUsage.STORAGE | BufferUsage.VERTEX | BufferUsage.COPY_DST | BufferUsage.COPY_SRC,
 					label: 'DirectStorage terrain relief',
 				} );
-			
+
 				// Step 2: Bind the loaded bytes as position vertices while static normals stay compact.
 				const position = new BufferAttribute( new Float32Array( 0 ), 3 );
 				position.count = columns * rows;
@@ -77,17 +77,17 @@
 				position.byteStride = 12;
 				position.gpuBuffer = { isStorageBuffer: true, stride: 12, ensure: () => streamed };
 				const terrainHeight = ( x, z ) => {
-			
+
 					const ridge = Math.sin( x * 1.7 + z * 0.9 ) * 0.18 + Math.cos( z * 2.4 - x * 0.35 ) * 0.12;
 					const terrace = Math.floor( ( ridge + 0.36 ) * 5 ) / 5 - 0.36;
 					const valley = Math.exp( - ( ( z - Math.sin( x * 0.65 ) * 0.6 ) ** 2 ) * 5 ) * 0.25;
 					return terrace * 0.7 - valley + 0.08;
-			
+
 				};
-			
+
 				const normals = new Float32Array( columns * rows * 3 );
 				for ( let row = 0; row < rows; row ++ ) for ( let column = 0; column < columns; column ++ ) {
-			
+
 					const x = ( column / ( columns - 1 ) - 0.5 ) * 8;
 					const z = ( row / ( rows - 1 ) - 0.5 ) * 5;
 					const epsilon = 0.015;
@@ -98,20 +98,20 @@
 					normals[ offset ] = - dx / length;
 					normals[ offset + 1 ] = 1 / length;
 					normals[ offset + 2 ] = - dz / length;
-			
+
 				}
-			
+
 				const geometry = new BufferGeometry();
 				geometry.setAttribute( 'position', position );
 				geometry.setAttribute( 'normal', new BufferAttribute( normals, 3 ) );
 				const indices = [];
 				for ( let row = 0; row < rows - 1; row ++ ) for ( let column = 0; column < columns - 1; column ++ ) {
-			
+
 					const a = row * columns + column, b = a + 1, c = a + columns, d = c + 1;
 					indices.push( a, c, b, b, c, d );
-			
+
 				}
-			
+
 				geometry.setIndex( indices );
 				// Vertex colours follow the same terraces as the uploaded heights, giving the
 				// streamed canyon clear relief and richer contrast under the studio key light.
@@ -127,6 +127,7 @@
 					colors[ offset + 2 ] = 0.3 + ridge * 0.2;
 
 				}
+
 				geometry.setAttribute( 'color', new BufferAttribute( colors, 3 ) );
 				const terrain = new Mesh( geometry, new MeshStandardMaterial( {
 					color: 0xffffff, vertexColors: true, metalness: 0.16, roughness: 0.46,
@@ -154,20 +155,21 @@
 				controls.autoRotateSpeed = 0.24;
 				controls.target.set( 0, 0.15, 0 );
 				const resize = () => {
-			
+
 					const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 					renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 					renderer.setSize( width, height, false );
 					camera.aspect = width / height;
 					camera.updateProjectionMatrix();
-			
+
 				};
+
 				window.addEventListener( 'resize', resize );
 				const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 				if ( resizeObserver ) resizeObserver.observe( canvas );
 				resize();
 				await renderer.ready( scene );
-			
+
 				// Step 3: Time the native transfer. Header verification runs after the first
 				// normal scene frame so the readback piggybacks on an active presentation loop.
 				example.metrics.transferMs = ( performance.now() - transferStarted ) * 0.001;
@@ -198,11 +200,11 @@
 					}
 
 				};
-			
+
 				// Step 4: Render the vented relief and report only measured transfer facts.
 				let frameId = 0, verificationStarted = false;
 				const renderFrame = () => {
-			
+
 					controls.update( 1 / 60 );
 					renderer.render( scene, camera, 1 / 60 );
 					example.frames ++;
@@ -212,25 +214,26 @@
 						void verifyHeader();
 
 					}
+
 					example.ready = example.frames >= 2 && example.metrics.verifiedHeader;
 					example.backend = String( renderer.backend );
 					example.errorSeq = Number( device.getLastError().seq );
 					example.metrics.directStorageBackend = String( device.getAdapterInfo().directStorageBackend || 'unavailable' );
 					status.innerHTML = `<strong>DirectStorage Sculptures</strong>${example.metrics.directStorageBackend} · ${example.metrics.streamedBytes.toLocaleString()} bytes · ${example.metrics.transferMs.toFixed( 3 )} ms · header ${example.metrics.verifiedHeader ? 'verified' : 'pending'}`;
 					frameId = requestAnimationFrame( renderFrame );
-			
+
 				};
-			
+
 				frameId = requestAnimationFrame( renderFrame );
 				window.addEventListener( 'pagehide', () => cancelAnimationFrame( frameId ), { once: true } );
-			
+
 			} catch ( error ) {
-			
+
 				// Step 5: A missing grant remains a readable, one-line state instead of a dead page.
 				example.errorMessage = String( error?.message || error );
 				example.errorSeq = Number( device.getLastError?.().seq || 0 );
 				status.innerHTML = `<strong>DirectStorage Sculptures</strong>${example.errorMessage}`;
-			
+
 			}
 		</script>
 	</body>

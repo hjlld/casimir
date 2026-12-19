@@ -22,10 +22,12 @@ function strictDecodeSegment( segment ) {
 			throw new TypeError( 'Asset URI contains invalid percent encoding' );
 
 		}
+
 		bytes.push( Number.parseInt( segment.slice( i + 1, i + 3 ), 16 ) );
 		i += 2;
 
 	}
+
 	if ( bytes.includes( 0 ) ) throw new TypeError( 'Asset URI contains a null byte' );
 	return String.fromCharCode( ...bytes );
 
@@ -48,6 +50,7 @@ export function resolveVirtualAssetUrl( value ) {
 		throw new TypeError( 'Asset URI must be a canonical casimir-asset:// URI' );
 
 	}
+
 	const rest = requested.slice( prefix.length );
 	const slash = rest.indexOf( '/' );
 	if ( slash <= 0 ) throw new TypeError( 'Asset URI must include a mount ID and relative path' );
@@ -57,6 +60,7 @@ export function resolveVirtualAssetUrl( value ) {
 		throw new TypeError( 'Asset URI mount ID contains unsupported characters' );
 
 	}
+
 	const rawRelativePath = rest.slice( slash + 1 );
 	if ( ! rawRelativePath || rawRelativePath.startsWith( '/' ) || rawRelativePath.endsWith( '/' ) ||
 		rawRelativePath.includes( '//' ) || rawRelativePath.includes( ':' ) ) {
@@ -64,6 +68,7 @@ export function resolveVirtualAssetUrl( value ) {
 		throw new TypeError( 'Asset URI must include a safe relative path' );
 
 	}
+
 	const rawSegments = rawRelativePath.split( '/' );
 	const decodedSegments = rawSegments.map( strictDecodeSegment );
 	const decodedTwice = decodedSegments.map( strictDecodeSegment );
@@ -73,6 +78,7 @@ export function resolveVirtualAssetUrl( value ) {
 		throw new TypeError( 'Asset URI must not contain dot path segments' );
 
 	}
+
 	return `${prefix}${rawMountId.toLowerCase()}/${rawRelativePath}`;
 
 }

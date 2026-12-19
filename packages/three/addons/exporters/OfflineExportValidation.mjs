@@ -148,6 +148,7 @@ function normalizeAudioUri( value, label ) {
 		throw new TypeError( `${label} must be a relative or HTTP(S) audio URL` );
 
 	}
+
 	if ( requested.startsWith( 'casimir-asset://' ) ) {
 
 		let resolved;
@@ -160,11 +161,13 @@ function normalizeAudioUri( value, label ) {
 			throw new TypeError( `${label} must be a canonical casimir-asset:// WAV or MP3 URI` );
 
 		}
+
 		if ( ! /\.(?:wav|mp3)$/i.test( resolved ) ) {
 
 			throw new TypeError( `${label} must end in .wav or .mp3` );
 
 		}
+
 		return resolved;
 
 	}

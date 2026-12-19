@@ -38,8 +38,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, AnimationMixer, BoxGeometry, Clock, CylinderGeometry, DirectionalLight,
 				DataTexture, DoubleSide, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera,
@@ -48,7 +48,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { GLTFLoader } from '@casimir-gpu/three/addons/loaders/GLTFLoader.mjs';
 			import { KTX2Loader } from '@casimir-gpu/three/addons/loaders/KTX2Loader.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -57,13 +57,13 @@
 			};
 			window.__casimirExample = example;
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x090c10 } );
-			
+
 			// Step 1: Supply both native services so embedded textures and scene data share one device.
 			const loader = new GLTFLoader( { device: renderer.device, ktx2Loader: new KTX2Loader( renderer.device ) } );
 			const gltf = await loader.loadAsync( './assets/articulated_arm.glb' );
 			example.metrics.nodeCount = gltf.nodes.length;
 			example.metrics.clipCount = gltf.animations.length;
-			
+
 			// Step 2: Keep the authored hierarchy and PBR materials intact on a workshop stage.
 			const scene = new Scene();
 			const assembly = gltf.scene;
@@ -89,6 +89,7 @@
 					pixels[ offset + 3 ] = 255;
 
 				}
+
 				const texture = new DataTexture( pixels, size, size );
 				texture.wrapS = texture.wrapT = RepeatWrapping;
 				texture.repeat.set( 4, 4 );
@@ -96,6 +97,7 @@
 				return texture;
 
 			};
+
 			const brushedMap = makeSurfaceMap( [ 0.27, 0.35, 0.45 ], [ 0.68, 0.77, 0.86 ], [ 0.16, 0.25, 0.36 ], true );
 			const gridMap = makeSurfaceMap( [ 0.15, 0.22, 0.31 ], [ 0.42, 0.53, 0.68 ], [ 0.74, 0.83, 0.94 ], false );
 			const makeNormalMap = ( brushed ) => {
@@ -114,6 +116,7 @@
 					pixels[ offset + 3 ] = 255;
 
 				}
+
 				const texture = new DataTexture( pixels, size, size );
 				texture.wrapS = texture.wrapT = RepeatWrapping;
 				texture.repeat.set( 4, 4 );
@@ -121,6 +124,7 @@
 				return texture;
 
 			};
+
 			const brushedNormal = makeNormalMap( true ), gridNormal = makeNormalMap( false );
 			const workshop = new Mesh( new CylinderGeometry( 2.15, 2.3, 0.25, 64 ), new MeshStandardMaterial( {
 				color: 0x8fa3b8, map: brushedMap, roughnessMap: brushedMap, normalMap: brushedNormal,
@@ -165,7 +169,7 @@
 			controls.target.set( 0.65, - 0.05, 0 );
 			controls.minDistance = 3.5;
 			controls.maxDistance = 9;
-			
+
 			// Step 3: Bind the first embedded clip and wire explicit speed controls.
 			const mixer = new AnimationMixer( assembly );
 			const action = mixer.clipAction( gltf.animations[ 0 ] );
@@ -173,24 +177,25 @@
 			let playbackSpeed = 1;
 			const buttons = [ ...document.querySelectorAll( 'button[data-speed]' ) ];
 			for ( const button of buttons ) button.addEventListener( 'click', () => {
-			
+
 				playbackSpeed = Number( button.dataset.speed );
 				for ( const item of buttons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			const elbow = gltf.nodes.find( ( node ) => node.name === 'ElbowJoint' );
 			assembly.updateMatrixWorld( true );
 			const elbowHome = elbow.getWorldPosition( new Vector3() );
 			const elbowNow = new Vector3();
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -199,9 +204,9 @@
 			const clock = new Clock();
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				const deltaSeconds = Math.min( clock.getDelta(), 0.05 );
-			
+
 				// Step 4: Animation and matrix propagation finish before each native scene render.
 				mixer.update( deltaSeconds * playbackSpeed );
 				assembly.updateMatrixWorld( true );
@@ -214,21 +219,21 @@
 				example.ready = example.frames >= 2 && example.metrics.mixerTime > 0;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-			
+
 				// Step 5: Time and distal-joint displacement demonstrate that child transforms advanced.
 				status.innerHTML = `<strong>Articulated Arm</strong>${gltf.animations[ 0 ].name} · ${playbackSpeed === 0 ? 'paused' : `${playbackSpeed}x`} · t ${example.metrics.mixerTime.toFixed( 2 )} s · joint travel ${example.metrics.jointMovedDistance.toFixed( 3 )} m`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				mixer.stopAllAction();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 		</script>
 	</body>

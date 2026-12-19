@@ -38,8 +38,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
@@ -47,7 +47,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { RTAOPass } from '@casimir-gpu/three/addons/passes/RTAOPass.mjs';
 			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -65,19 +65,19 @@
 			controls.target.set( 0, 1.05, 0 );
 			controls.minDistance = 5;
 			controls.maxDistance = 15;
-			
+
 			// Step 1: Warm matte volumes create alcoves, stair risers, ribs, and close sphere contacts.
 			const ivory = new MeshStandardMaterial( { color: 0xe9e3d8, metalness: 0, roughness: 0.94 } );
 			const addBox = ( size, position, rotation = [ 0, 0, 0 ] ) => {
-			
+
 				const mesh = new Mesh( new BoxGeometry( ...size ), ivory );
 				mesh.position.set( ...position );
 				mesh.rotation.set( ...rotation );
 				scene.add( mesh );
 				return mesh;
-			
+
 			};
-			
+
 			addBox( [ 9, 0.34, 7 ], [ 0, - 0.2, 0 ] );
 			addBox( [ 9, 5.4, 0.42 ], [ 0, 2.4, - 3.25 ] );
 			addBox( [ 0.44, 4.8, 5.6 ], [ - 4.1, 2.15, 0 ] );
@@ -85,13 +85,13 @@
 			for ( let step = 0; step < 6; step ++ ) addBox( [ 4.6, 0.34 + step * 0.32, 0.52 ], [ - 0.6, 0.02 + step * 0.16, - 2.4 + step * 0.46 ] );
 			for ( let rib = 0; rib < 9; rib ++ ) addBox( [ 0.26, 2.9, 1.45 ], [ - 2.5 + rib * 0.64, 1.45, - 1.05 ], [ 0, 0.24 * ( rib % 2 === 0 ? 1 : - 1 ), 0.06 ] );
 			for ( const [ x, y, z, radius ] of [[ 2.55, 0.57, 0.35, 0.6 ], [ 2.78, 1.52, 0.3, 0.42 ], [ 1.45, 0.47, 1.6, 0.7 ], [ - 2.85, 0.42, 1.75, 0.62 ]] ) {
-			
+
 				const sphere = new Mesh( new SphereGeometry( radius, 52, 36 ), ivory );
 				sphere.position.set( x, y, z );
 				scene.add( sphere );
-			
+
 			}
-			
+
 			scene.add( new AmbientLight( 0xdde7f2, 0.95 ) );
 			const sun = new DirectionalLight( 0xfff1dc, 3.6 );
 			sun.position.set( 3, 7, 5 );
@@ -99,7 +99,7 @@
 			const fill = new PointLight( 0xbfd7ff, 12, 14, 2 );
 			fill.position.set( - 2.4, 3.5, 3.5 );
 			scene.add( fill );
-			
+
 			// Step 2: Stochastic hemisphere samples receive temporal reprojection before edge-aware denoising.
 			const aoPass = new RTAOPass( {
 				id: 'WorldRTAO', samplesPerPixel: 4, radius: 1.35, intensity: 1.15,
@@ -112,31 +112,32 @@
 			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
 			const radiusButtons = [ ...document.querySelectorAll( 'button[data-radius]' ) ];
 			for ( const button of radiusButtons ) button.addEventListener( 'click', () => {
-			
+
 				aoPass.radius = Number( button.dataset.radius );
 				example.metrics.radius = aoPass.radius;
 				for ( const item of radiusButtons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			const effectButton = document.getElementById( 'effect' );
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				aoPass.enabled = enabled !== false;
 				effectButton.classList.toggle( 'active', aoPass.enabled );
 				effectButton.textContent = `RTAO: ${aoPass.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! aoPass.enabled ) );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -152,8 +153,9 @@
 				window.__tutorialOrbitSpeed = Number( radiansPerFrame );
 
 			};
+
 			const renderFrame = () => {
-			
+
 				if ( orbitStress ) {
 
 					const radius = Math.hypot( camera.position.x - controls.target.x, camera.position.z - controls.target.z );
@@ -163,36 +165,37 @@
 					example.metrics.orbitFrames ++;
 
 				}
+
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
 				example.frames ++;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
-			
+
 				// Step 3: Read the public sample counter and confirm the producer executed.
 				example.metrics.aoHandle = aoPass.outputResource?.handle || 0;
 				example.metrics.aoSampleCount = aoPass.sampleCount;
 				example.metrics.aoExecuted = graph.passes.some( ( pass ) => pass.id === 'WorldRTAO' && pass.executed );
 				example.ready = example.frames >= 8 && example.metrics.aoExecuted && example.metrics.aoHandle > 0 && graph.gBufferActive;
-			
+
 				// Step 4: Radius and sample count make the spatial scope of each tap visible.
 				status.innerHTML = `<strong>World RTAO</strong>radius ${aoPass.radius.toFixed( 2 )} · ${aoPass.sampleCount} temporal samples · ${graph.gBufferActive ? 'G-Buffer guides' : 'compiling guides'}`;
-			
+
 				// Step 5: Keep the HUD and public metrics synchronized with the live pass.
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				aoPass.dispose();
 				denoisePass.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

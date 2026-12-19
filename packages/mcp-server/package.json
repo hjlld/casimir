@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/mcp",
-  "version": "0.20261219.0",
+  "version": "0.20261219.1",
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "description": "Casimir MCP server for live frame inspection, telemetry, scene automation, and Director workflows.",
@@ -33,7 +33,7 @@
     "tsconfig.json"
   ],
   "dependencies": {
-    "@casimir-gpu/sdk": "0.20261219.0",
-    "@casimir-gpu/three": "0.20261219.0"
+    "@casimir-gpu/sdk": "0.20261219.1",
+    "@casimir-gpu/three": "0.20261219.1"
   }
 }

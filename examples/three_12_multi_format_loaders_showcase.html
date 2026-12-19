@@ -95,6 +95,7 @@
 				camera.aspect = width / height; camera.updateProjectionMatrix();
 
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );

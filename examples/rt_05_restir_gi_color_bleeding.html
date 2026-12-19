@@ -38,8 +38,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, Scene, SphereGeometry, SpotLight,
@@ -47,7 +47,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { ReSTIRGIPass } from '@casimir-gpu/three/addons/passes/ReSTIRGIPass.mjs';
 			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -65,20 +65,20 @@
 			controls.target.set( 0, 1.15, 0 );
 			controls.minDistance = 5.5;
 			controls.maxDistance = 11;
-			
+
 			// Step 1: Saturated side walls surround neutral diffuse volumes in an open-front chamber.
 			const white = new MeshStandardMaterial( { color: 0xe9e5dc, metalness: 0, roughness: 0.96 } );
 			const red = new MeshStandardMaterial( { color: 0xd9d3ca, metalness: 0, roughness: 0.93 } );
 			const green = new MeshStandardMaterial( { color: 0xd9d3ca, metalness: 0, roughness: 0.93 } );
 			const add = ( geometry, material, position ) => {
-			
+
 				const mesh = new Mesh( geometry, material );
 				mesh.position.set( ...position );
 				scene.add( mesh );
 				return mesh;
-			
+
 			};
-			
+
 			add( new BoxGeometry( 8.2, 0.28, 7 ), white, [ 0, - 0.14, 0 ] );
 			add( new BoxGeometry( 8.2, 0.28, 7 ), white, [ 0, 4.2, 0 ] );
 			add( new BoxGeometry( 0.3, 4.2, 7 ), red, [ - 4, 2.05, 0 ] );
@@ -100,7 +100,7 @@
 			beam.position.set( - 3.6, 4.35, 3.2 );
 			beam.target = reflector;
 			scene.add( beam, beam.target );
-			
+
 			// Step 2: Diffuse ray bounces populate a temporal reservoir, then the denoiser composes the filtered bounce channel.
 			const giPass = new ReSTIRGIPass( {
 				id: 'ReSTIRDiffuseGI', maxDistance: 10, temporalBlend: 0.78, bias: 0.005,
@@ -110,12 +110,12 @@
 			} );
 			renderer.renderGraph.insertPassBefore( 'CompositePass', giPass );
 			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
-			
+
 			// Step 3: Reflector presets change the dominant indirect-light direction without baking maps.
 			let reflectorTarget = - 0.55;
 			const angleButtons = [ ...document.querySelectorAll( 'button[data-mode]' ) ];
 			for ( const button of angleButtons ) button.addEventListener( 'click', () => {
-			
+
 				reflectorTarget = Number( button.dataset.angle );
 				reflectorMaterial.color.setHex( Number( button.dataset.color ) );
 				reflectorMaterial.emissive.setHex( Number( button.dataset.color ) ).multiplyScalar( 1.25 );
@@ -128,27 +128,28 @@
 				example.metrics.reflectorMode = button.dataset.mode;
 				example.metrics.reflectorColor = Number( button.dataset.color );
 				for ( const item of angleButtons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			const effectButton = document.getElementById( 'effect' );
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				giPass.enabled = enabled !== false;
 				effectButton.classList.toggle( 'active', giPass.enabled );
 				effectButton.textContent = `ReSTIR GI: ${giPass.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! giPass.enabled ) );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -164,7 +165,7 @@
 			};
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				reflector.rotation.y += ( reflectorTarget - reflector.rotation.y ) * 0.065;
 				reflector.position.x = 2.2 + Math.sin( reflector.rotation.y + 0.55 ) * 0.32;
 				controls.update( 1 / 60 );
@@ -173,28 +174,28 @@
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
-			
+
 				// Step 4: The resource handle, public temporal count, and distance budget are read after recording.
 				example.metrics.giHandle = giPass.outputResource?.handle || 0;
 				example.metrics.giSampleCount = giPass.sampleCount;
 				example.metrics.giExecuted = graph.passes.some( ( pass ) => pass.id === 'ReSTIRDiffuseGI' && pass.executed );
 				example.ready = example.frames >= 8 && example.metrics.giExecuted && example.metrics.giHandle > 0;
-			
+
 				// Step 5: Report live bounce state alongside the shared maximum path length.
 				status.innerHTML = `<strong>ReSTIR GI</strong>${example.metrics.reflectorMode} bounce reflector · range ${giPass.maxDistance} m · temporal sample ${giPass.sampleCount}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				giPass.dispose();
 				denoisePass.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

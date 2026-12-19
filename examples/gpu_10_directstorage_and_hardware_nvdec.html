@@ -180,6 +180,7 @@
 					example.metrics.rendererHeight = renderHeight;
 
 				};
+
 				window.addEventListener( 'resize', resize );
 				const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 				if ( resizeObserver ) resizeObserver.observe( canvas );

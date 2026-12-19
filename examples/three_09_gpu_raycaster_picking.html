@@ -31,15 +31,15 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, GpuRaycaster,
 				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer, PerspectiveCamera,
 				PointLight, Scene, SphereGeometry, TorusGeometry, Vector3,
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -60,12 +60,12 @@
 			controls.target.set( 0, 0, 0 );
 			controls.minDistance = 4;
 			controls.maxDistance = 9;
-			
+
 			// Step 1: These dense meshes are queried in GPU memory, with no JavaScript triangle loop.
 			// Step 2: Distinct silhouettes and materials make each returned object easy to identify.
 			const sculptures = [];
 			const add = ( name, geometry, color, position, metalness = 0.45 ) => {
-			
+
 				const material = new MeshStandardMaterial( { color, metalness, roughness: 0.3, emissive: 0x000000 } );
 				const mesh = new Mesh( geometry, material );
 				mesh.name = name;
@@ -74,9 +74,9 @@
 				scene.add( mesh );
 				sculptures.push( mesh );
 				return mesh;
-			
+
 			};
-			
+
 			const left = add( 'Copper Torus', new TorusGeometry( 0.84, 0.2, 64, 96 ), 0xc36d43, [ - 1.65, 0.05, 0 ], 0.68 );
 			add( 'Pearl Sphere', new SphereGeometry( 0.63, 96, 64 ), 0xb5c4d8, [ 0, 0.06, 0.12 ], 0.72 );
 			const right = add( 'Azure Torus', new TorusGeometry( 0.84, 0.2, 64, 96 ), 0x3c8fd6, [ 1.65, 0.05, 0 ], 0.62 );
@@ -98,34 +98,35 @@
 			marker.visible = false;
 			scene.add( marker );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
 			resize();
 			await renderer.ready( scene );
-			
+
 			// Step 3: Build the BLAS/TLAS structures once; the queued query refreshes transforms as needed.
 			const acceleration = renderer.updateRayTracingScene( scene );
 			const raycaster = new GpuRaycaster();
 			const ndc = { x: 0, y: 0 };
 			let pointerControlled = false, inFlight = false;
 			window.addEventListener( 'pointermove', ( event ) => {
-			
+
 				pointerControlled = true;
 				ndc.x = event.clientX / window.innerWidth * 2 - 1;
 				ndc.y = 1 - event.clientY / window.innerHeight * 2;
-			
+
 			} );
 			const worldNormal = ( hit ) => {
-			
+
 				const geometry = hit.object.geometry, index = geometry.index;
 				const ids = index.array ?? index;
 				const positions = geometry.attributes.position;
@@ -138,12 +139,12 @@
 				const normal = b.sub( a ).cross( c.sub( a ) ).normalize();
 				if ( normal.dot( raycaster.direction ) > 0 ) normal.negate();
 				return normal;
-			
+
 			};
-			
+
 			let selected = null;
 			const showHit = ( hit ) => {
-			
+
 				example.metrics.hitCount ++;
 				example.metrics.lastPickedName = hit.object.name;
 				example.metrics.lastHitDistance = hit.distance;
@@ -160,44 +161,44 @@
 				if ( axis.lengthSq() < 0.000001 && normal.z < 0 ) marker.quaternion.setFromAxisAngle( new Vector3( 1, 0, 0 ), Math.PI );
 				else marker.quaternion.setFromAxisAngle( axis.normalize(), Math.acos( Math.max( - 1, Math.min( 1, normal.z ) ) ) );
 				marker.visible = true;
-			
+
 			};
-			
+
 			const queuePick = () => {
-			
+
 				if ( inFlight ) return;
 				inFlight = true;
 				raycaster.setFromCamera( ndc, camera );
 				raycaster.intersectSceneAsync( renderer, scene ).then( ( hit ) => {
-			
+
 					if ( hit ) showHit( hit );
 					else marker.visible = false;
-			
+
 				} ).catch( ( error ) => {
-			
+
 					example.errorMessage = String( error?.message || error );
-			
+
 				} ).finally( () => {
-			
+
 					inFlight = false;
-			
+
 				} );
-			
+
 			};
-			
+
 			const started = performance.now();
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				const elapsed = ( performance.now() - started ) * 0.001;
 				controls.update( 1 / 60 );
 				if ( ! pointerControlled ) {
-			
+
 					ndc.x = Math.sin( elapsed * 0.82 ) * 0.72;
 					ndc.y = Math.sin( elapsed * 1.64 ) * 0.28;
-			
+
 				}
-			
+
 				// Step 4: One query is allowed in flight; the glow and ring follow its committed hit.
 				if ( example.frames === 1 || example.frames % 18 === 0 ) queuePick();
 				renderer.render( scene, camera, 1 / 60 );
@@ -209,21 +210,21 @@
 				example.metrics.blasCount = accelerationStats.blasResources;
 				example.metrics.tlasReady = accelerationStats.tlasResources > 0 && !! acceleration.tlas;
 				example.ready = example.frames >= 8 && example.metrics.hitCount >= 1 && example.metrics.lastHitDistance > 0;
-			
+
 				// Step 5: Expose structure counts and the latest primitive hit as machine-readable telemetry.
 				status.innerHTML = `<strong>DXR Scene Picking</strong>${triangleCount.toLocaleString()} triangles · hit ${example.metrics.lastPickedName || 'scanning'} · face ${example.metrics.lastFaceIndex} · world (${example.metrics.lastHitX.toFixed( 2 )}, ${example.metrics.lastHitY.toFixed( 2 )}, ${example.metrics.lastHitZ.toFixed( 2 )}) · ${example.metrics.lastHitDistance.toFixed( 3 )} m`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				raycaster.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 		</script>
 	</body>

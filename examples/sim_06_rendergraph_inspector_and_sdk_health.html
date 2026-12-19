@@ -46,8 +46,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import { createClient, getRuntimeHealth } from '@casimir-gpu/sdk';
 			import {
 				AmbientLight, BufferGeometry, ComputePass, DirectionalLight, Mesh, MeshBasicMaterial,
@@ -60,7 +60,7 @@
 			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
 			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
 			import { BufferUsage } from '@casimir-gpu/gpu';
-			
+
 			const canvas = document.getElementById( 'canvas' ), status = document.getElementById( 'status' );
 			const example = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0,
@@ -73,12 +73,12 @@
 			const scene = new Scene(), camera = new PerspectiveCamera( 42, 1, 0.05, 70 );
 			camera.position.set( 5.4, 3.1, 7.5 );
 			const controls = new OrbitControls( camera, canvas ); controls.enableDamping = true; controls.target.set( 0, 1.25, 0 );
-			
+
 			// Step 1: The SDK client is safe in any page and binds to a native renderer for host-facing health.
 			const client = createClient().bindRenderer( renderer );
 			example.metrics.sdkNative = client.isNative;
 			example.clientVersion = client.version;
-			
+
 			// Step 2: Compute pulse, opaque geometry, ray-query shadows, denoise composition, bloom, and AgX share one graph.
 			const ring = new Mesh( new TorusGeometry( 1.32, 0.34, 56, 128 ), new MeshStandardMaterial( { color: 0xb8c5d0, metalness: 0.94, roughness: 0.16 } ) );
 			ring.position.y = 1.45; ring.rotation.x = 0.72; scene.add( ring );
@@ -107,25 +107,25 @@
 			const tone = new ToneMappingPass( { id: 'AgxTone', mode: 'agx' } );
 			renderer.renderGraph.insertPassBefore( 'CompositePass', shadow ); renderer.renderGraph.insertPassBefore( 'CompositePass', denoise );
 			bloom.attach( renderer ); tone.attach( renderer );
-			
+
 			// Step 3: A compact overlay renders the actual inspector and RuntimeHealth data every few frames.
 			const passesNode = document.getElementById( 'passes' ), summaryNode = document.getElementById( 'summary' );
 			const updateInspector = ( graph, health ) => {
-			
+
 				passesNode.innerHTML = graph.passes.map( ( pass ) => `<div class="row"><span>${pass.id}</span><span>${pass.kind === 'Compute' ? 'compute' : 'direct'}</span><span class="${pass.executed ? 'ok' : 'muted'}">${pass.executed ? 'OK' : 'off'}</span></div>` ).join( '' );
 				summaryNode.innerHTML = `<div class="row"><span>GPU time</span><span>${graph.passes[ 0 ]?.gpuTimeMs == null ? 'n/a' : `${graph.passes[ 0 ].gpuTimeMs.toFixed( 3 )} ms`}</span><span></span></div><div class="row"><span>Descriptors</span><span>${graph.descriptors.activeResourceCount} live</span><span></span></div><div class="row"><span>Geometry / Texture</span><span>${graph.descriptors.cachedGeometries} / ${graph.descriptors.cachedTextures}</span><span></span></div><div class="row"><span>Render → Display</span><span>${graph.renderSize.join( '×' )} → ${graph.displaySize.join( '×' )}</span><span></span></div><div class="row"><span>Health revision</span><span>${health.revision}</span><span class="ok">${health.activePasses.length} active</span></div>`;
-			
+
 			};
-			
+
 			const buttons = [ ...document.querySelectorAll( 'button[data-pass]' ) ];
 			for ( const button of buttons ) button.addEventListener( 'click', () => {
-			
+
 				const kind = button.dataset.pass;
 				if ( kind === 'pulse' ) pulsePass.enabled = ! pulsePass.enabled;
 				if ( kind === 'shadows' ) shadow.enabled = ! shadow.enabled;
 				if ( kind === 'bloom' ) bloom.setEnabled( ! bloom.enabled );
 				button.classList.toggle( 'active', kind === 'pulse' ? pulsePass.enabled : kind === 'shadows' ? shadow.enabled : bloom.enabled );
-			
+
 			} );
 			const panel = document.getElementById( 'panel' );
 			const panelToggle = document.getElementById( 'panelToggle' );
@@ -137,18 +137,20 @@
 				example.metrics.inspectorCollapsed = collapsed;
 
 			};
+
 			// In the website's 374 x 345 floating workbench, the inspector starts as one
 			// compact header line and leaves the complete 3D stage unobstructed.
 			setPanelCollapsed( window.innerWidth < 560 );
 			panelToggle.addEventListener( 'click', () => setPanelCollapsed( ! panel.classList.contains( 'collapsed' ) ) );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false ); camera.aspect = width / height; camera.updateProjectionMatrix();
 				example.metrics.viewportWidth = window.innerWidth;
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -156,7 +158,7 @@
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				// Step 4: Runtime toggles alter native pass state and the next inspector/health snapshots in lockstep.
 				const elapsed = performance.now() * 0.001;
 				pulsePass.setUniform( 'time', elapsed );
@@ -171,20 +173,20 @@
 				example.metrics.executedPassCount = health.activePasses.length; example.metrics.activePasses = health.activePasses.length;
 				example.metrics.gBufferActive = graph.gBufferActive;
 				example.metrics.activeResourceCount = Number( graph.descriptors.activeResourceCount );
-			
+
 				// Step 5: Public metrics bind the SDK health contract to actual pass execution and descriptor counts.
 				example.ready = example.frames >= 8 && health.schemaVersion === '2.0.0' && health.activePasses.length >= 5;
 				status.innerHTML = `<strong>Native Inspector</strong>${client.isNative ? 'SDK native' : 'SDK host-safe'} · revision ${health.revision} · ${health.activePasses.length} executed passes · ${example.metrics.activeResourceCount} live resources`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId ); controls.dispose(); pulsePass.dispose(); pulseBuffer.dispose();
 				shadow.dispose(); denoise.dispose(); bloom.dispose(); tone.dispose(); renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

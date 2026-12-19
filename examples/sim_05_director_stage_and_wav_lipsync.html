@@ -164,6 +164,7 @@
 					}
 
 				};
+
 				let lastMorphSignature = '';
 				const poseHumanMouth = ( timeSec ) => {
 
@@ -214,9 +215,14 @@
 						if ( ! audioBuffer ) audioBuffer = await audioContext.decodeAudioData( wavBytes.slice().buffer );
 						if ( speechSource ) {
 
-							try { speechSource.stop(); } catch { /* already stopped */ }
+							try {
+
+								speechSource.stop();
+
+							} catch { /* already stopped */ }
 
 						}
+
 						speechSource = audioContext.createBufferSource();
 						speechSource.buffer = audioBuffer;
 						speechSource.connect( audioContext.destination );
@@ -232,6 +238,7 @@
 							example.metrics.audioPlaying = false;
 
 						};
+
 						speechSource.start( audioStartedAt );
 
 					} catch ( error ) {
@@ -254,6 +261,7 @@
 					for ( const button of shotButtons ) button.classList.toggle( 'active', button.dataset.shot === name );
 
 				};
+
 				for ( const button of shotButtons ) button.addEventListener( 'click', () => applyShot( button.dataset.shot ) );
 				const resize = () => {
 
@@ -264,6 +272,7 @@
 					camera.updateProjectionMatrix();
 
 				};
+
 				window.addEventListener( 'resize', resize );
 				const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 				if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -286,6 +295,7 @@
 						demoTime = ( demoTime + deltaSeconds ) % lipSync.durationSec;
 
 					}
+
 					stage.step( deltaSeconds );
 					poseHumanMouth( demoTime );
 					renderer.render( scene, camera, deltaSeconds );
@@ -299,11 +309,17 @@
 					frameId = requestAnimationFrame( renderFrame );
 
 				};
+
 				frameId = requestAnimationFrame( renderFrame );
 				window.addEventListener( 'pagehide', () => {
 
 					cancelAnimationFrame( frameId );
-					try { speechSource?.stop(); } catch { /* already stopped */ }
+					try {
+
+						speechSource?.stop();
+
+					} catch { /* already stopped */ }
+
 					audioContext?.close();
 					stage.dispose();
 					renderer.dispose();

@@ -48,8 +48,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry, TorusGeometry,
@@ -58,7 +58,7 @@
 			import { AutoExposurePass } from '@casimir-gpu/three/addons/passes/AutoExposurePass.mjs';
 			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
 			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -77,7 +77,7 @@
 			controls.target.set( 0, 1.3, 0 );
 			controls.minDistance = 5.5;
 			controls.maxDistance = 15;
-			
+
 			// Step 1: Emissive values above 8 live in linear RGBA16F before bloom and tone mapping.
 			const stage = new Mesh( new BoxGeometry( 14, 0.2, 10 ), new MeshStandardMaterial( { color: 0x111419, metalness: 0.7, roughness: 0.22 } ) );
 			stage.position.y = - 0.18;
@@ -89,7 +89,7 @@
 				new MeshStandardMaterial( { color: 0x111111, emissive: 0xffb321, emissiveIntensity: 19, roughness: 0.3 } ),
 			];
 			for ( let index = 0; index < 3; index ++ ) {
-			
+
 				const arch = new Mesh( new TorusGeometry( 0.82 + index * 0.13, 0.075, 20, 112 ), metal );
 				arch.position.set( - 2.3 + index * 1.95, 1.55, - 0.4 + index * 0.15 );
 				arch.rotation.set( 0.14 * index, 0.3 * index, index * 0.12 );
@@ -98,9 +98,9 @@
 				filament.position.copy( arch.position );
 				filament.rotation.copy( arch.rotation );
 				scene.add( filament );
-			
+
 			}
-			
+
 			// The emissive core is the brightest HDR source and feeds every bloom mip.
 			const core = new Mesh( new SphereGeometry( 0.7, 64, 48 ), neonMaterials[ 1 ] );
 			core.position.set( 0.25, 1.45, - 0.45 );
@@ -112,14 +112,14 @@
 			scene.add( key );
 			roomLights.push( key );
 			for ( const [ color, x, z ] of [[ 0xff5b83, - 3.2, 2.2 ], [ 0x4dbbff, 3.2, 2.2 ], [ 0xffc35d, 0, - 2 ]] ) {
-			
+
 				const light = new PointLight( color, 1.3, 10, 2 );
 				light.position.set( x, 2, z );
 				scene.add( light );
 				roomLights.push( light );
-			
+
 			}
-			
+
 			// Step 2: Exposure adapts from luminance history; bloom and tone mapping consume the HDR chain in order.
 			const autoExposure = new AutoExposurePass( { adaptationSpeed: 2.2, minExposure: 0.3, maxExposure: 4.0 } );
 			const bloom = new BloomPass( { threshold: 1.1, strength: 0.85 } );
@@ -127,26 +127,26 @@
 			autoExposure.attach( renderer );
 			bloom.attach( renderer );
 			toneMap.attach( renderer );
-			
+
 			// Step 3: Tone curves and exposure regimes remain live data changes after compilation.
 			const toneButtons = [ ...document.querySelectorAll( 'button[data-tone]' ) ];
 			for ( const button of toneButtons ) button.addEventListener( 'click', () => {
-			
+
 				toneMap.setMode( button.dataset.tone );
 				example.metrics.toneMode = toneMap.mode;
 				for ( const item of toneButtons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			const bloomButton = document.getElementById( 'bloom' );
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				bloom.setEnabled( enabled !== false );
 				example.metrics.bloomEnabled = bloom.enabled;
 				bloomButton.classList.toggle( 'active', bloom.enabled );
 				bloomButton.textContent = `Bloom: ${bloom.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			bloomButton.addEventListener( 'click', () => window.__setTutorialEffect( ! bloom.enabled ) );
 			const bloomStrengthInput = document.getElementById( 'bloomStrength' );
 			const bloomThresholdInput = document.getElementById( 'bloomThreshold' );
@@ -176,23 +176,24 @@
 			const energyButton = document.getElementById( 'energy' );
 			let energy = 1;
 			energyButton.addEventListener( 'click', () => {
-			
+
 				energy = energy === 1 ? 6 : 1;
 				energyButton.textContent = energy === 1 ? 'Night · 1×' : 'Overdrive · 6×';
 				energyButton.classList.toggle( 'active', energy === 6 );
 				for ( const light of roomLights ) light.intensity = light.userData.baseIntensity === undefined
 					? ( light.userData.baseIntensity = light.intensity, light.intensity * energy ) : light.userData.baseIntensity * energy;
-			
+
 			} );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -208,26 +209,26 @@
 			};
 			let exposureReading = false, frameId = 0;
 			const readExposure = async () => {
-			
+
 				if ( exposureReading ) return;
 				const buffer = autoExposure.getExposureBuffer();
 				if ( ! buffer?.handle ) return;
 				exposureReading = true;
 				try {
-			
+
 					const bytes = await device.readbackBufferAsync( buffer, 0, 4 );
 					example.metrics.liveExposure = new Float32Array( bytes.buffer, bytes.byteOffset, 1 )[ 0 ];
-			
+
 				} finally {
-			
+
 					exposureReading = false;
-			
+
 				}
-			
+
 			};
-			
+
 			const renderFrame = () => {
-			
+
 				core.scale.setScalar( 1 + Math.sin( performance.now() * 0.0012 ) * 0.06 );
 				controls.update( 1 / 60 );
 				renderer.render( scene, camera, 1 / 60 );
@@ -236,29 +237,29 @@
 				example.errorSeq = Number( device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
 				const names = new Set( graph.passes.filter( ( pass ) => pass.executed ).map( ( pass ) => pass.id ) );
-			
+
 				// Step 4: Non-blocking exposure readback exposes the current GPU-adapted scalar.
 				if ( example.frames === 1 || example.frames % 18 === 0 ) readExposure();
 				example.metrics.hdrPassesExecuted = [ 'AutoExposurePass', 'BloomPass', 'ToneMappingPass' ].filter( ( id ) => names.has( id ) ).length;
 				example.metrics.bloomHandle = bloom.outputResource?.handle || bloom._output?.handle || 0;
 				example.ready = example.frames >= 8 && example.metrics.hdrPassesExecuted === 3;
-			
+
 				// Step 5: Tone mode, live exposure, and bloom state form the HUD and public metrics.
 				status.innerHTML = `<strong>HDR Light Gallery</strong>${toneMap.mode.toUpperCase()} · exposure ${example.metrics.exposureOverride === 'auto' ? example.metrics.liveExposure.toFixed( 2 ) : `${example.metrics.exposureOverride}×`} · bloom ${bloom.enabled ? 'on' : 'off'} · strength ${bloom.strength.toFixed( 2 )}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				autoExposure.dispose();
 				bloom.dispose();
 				toneMap.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

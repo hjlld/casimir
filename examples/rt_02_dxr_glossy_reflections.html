@@ -38,8 +38,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Group, Mesh, MeshBasicMaterial,
 				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry, TorusGeometry,
@@ -47,7 +47,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { DXRReflectionPass } from '@casimir-gpu/three/addons/passes/DXRReflectionPass.mjs';
 			import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -65,7 +65,7 @@
 			controls.target.set( 0, 0.45, - 1.2 );
 			controls.minDistance = 5;
 			controls.maxDistance = 15;
-			
+
 			// Step 1: A nearly planar floor reflects colored geometry that stays outside the direct camera frustum.
 			const floorMaterial = new MeshStandardMaterial( {
 				color: 0x293744, metalness: 0.88, roughness: 0.14,
@@ -77,7 +77,7 @@
 			const colors = [ 0xd7dce1, 0xdca04e, 0x4e9ec9, 0xb9c7d4 ];
 			const showroom = new Group();
 			for ( let index = 0; index < 4; index ++ ) {
-			
+
 				const geometry = index === 1 ? new SphereGeometry( 0.58, 72, 48 )
 					: new BoxGeometry( 0.78, 1.1 + index * 0.3, 0.72 );
 				const object = new Mesh( geometry, new MeshStandardMaterial( {
@@ -86,23 +86,23 @@
 				object.position.set( - 2.45 + index * 1.64, 0.55 + index * 0.02, index % 2 === 0 ? 0.05 : - 0.15 );
 				object.rotation.y = - 0.24 + index * 0.19;
 				showroom.add( object );
-			
+
 			}
-			
+
 			scene.add( showroom );
 			const emitters = new Group();
 			const emitterColors = [ 0xff5e42, 0xffcc57, 0x42d7ff, 0xb66cff ];
 			for ( let index = 0; index < 4; index ++ ) {
-			
+
 				const arch = new Mesh( new TorusGeometry( 0.68, 0.13, 28, 88 ), new MeshBasicMaterial( { color: emitterColors[ index ] } ) );
 				// Four compact coloured rings float above the hero row and remain visible in
 				// both the direct view and the glossy floor reflection.
 				arch.position.set( - 3.55 + index * 2.37, 2.52 + index % 2 * 0.24, - 1.65 - index * 0.28 );
 				arch.rotation.set( Math.PI * 0.5 + 0.08 * index, 0.08 * index, 0 );
 				emitters.add( arch );
-			
+
 			}
-			
+
 			scene.add( emitters );
 			scene.add( new AmbientLight( 0x6e8fb3, 0.38 ) );
 			const key = new DirectionalLight( 0xffe6c9, 4.2 );
@@ -111,7 +111,7 @@
 			const rim = new PointLight( 0x49a7ff, 26, 13, 2 );
 			rim.position.set( 4.2, 3.2, - 2 );
 			scene.add( rim );
-			
+
 			// Step 2: The reflection tracer evaluates ray-cone roughness and the filter restores coherent highlights.
 			const reflectionPass = new DXRReflectionPass( { id: 'GlossyReflections', maxRoughness: 0.45, bias: 0.004 } );
 			const denoisePass = new ATrousDenoisePass( {
@@ -119,11 +119,11 @@
 			} );
 			renderer.renderGraph.insertPassBefore( 'CompositePass', reflectionPass );
 			renderer.renderGraph.insertPassBefore( 'CompositePass', denoisePass );
-			
+
 			// Step 3: Roughness presets alter ray-cone acceptance without rebuilding the pipeline.
 			const roughnessButtons = [ ...document.querySelectorAll( 'button[data-max]' ) ];
 			for ( const button of roughnessButtons ) button.addEventListener( 'click', () => {
-			
+
 				// The material supplies the sharp specular lobe while the pass budget controls
 				// the widest accepted ray cone. Updating both makes the presets visibly distinct.
 				floorMaterial.roughness = Number( button.dataset.floor );
@@ -132,27 +132,28 @@
 				example.metrics.maxRoughness = reflectionPass.maxRoughness;
 				example.metrics.activePreset = button.textContent.trim().toLowerCase();
 				for ( const item of roughnessButtons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			const effectButton = document.getElementById( 'effect' );
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				reflectionPass.enabled = enabled !== false;
 				effectButton.classList.toggle( 'active', reflectionPass.enabled );
 				effectButton.textContent = `DXR Reflections: ${reflectionPass.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			effectButton.addEventListener( 'click', () => window.__setTutorialEffect( ! reflectionPass.enabled ) );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -168,7 +169,7 @@
 			};
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				const elapsed = performance.now() * 0.001;
 				emitters.position.y = Math.sin( elapsed * 0.8 ) * 0.15;
 				rim.position.x = Math.cos( elapsed * 0.6 ) * 4.5;
@@ -178,28 +179,28 @@
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
-			
+
 				// Step 4: Record resource allocation, pipeline execution, and acceleration-structure population.
 				example.metrics.reflectionHandle = reflectionPass.outputResource?.handle || 0;
 				example.metrics.reflectionExecuted = graph.passes.some( ( pass ) => pass.id === 'GlossyReflections' && pass.executed );
 				example.metrics.activeBlasCount = renderer.accelerationStructures.stats.blasResources;
-			
+
 				// Step 5: Publish the live ray budget and BLAS count for inspection.
 				example.ready = example.frames >= 8 && example.metrics.reflectionExecuted && example.metrics.reflectionHandle > 0;
 				status.innerHTML = `<strong>Glossy Reflections</strong>${example.metrics.activePreset} · floor ${floorMaterial.roughness.toFixed( 3 )} · max ${reflectionPass.maxRoughness.toFixed( 2 )} · ${example.metrics.activeBlasCount} BLAS`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				reflectionPass.dispose();
 				denoisePass.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>

@@ -31,15 +31,15 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			// Step 1: The standard Three.js name resolves to Casimir's native scene package.
 			import {
 				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
 				NativeRenderer, PerspectiveCamera, PointLight, Scene, SphereGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -47,7 +47,7 @@
 				metrics: { sphereCount: 25, drawCalls: 0, triangles: 0, activePasses: 0 },
 			};
 			window.__casimirExample = example;
-			
+
 			// Step 2: Establish the camera, scene, and damped orbit controls.
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x080c12 } );
 			const scene = new Scene();
@@ -62,13 +62,13 @@
 			controls.minDistance = 5.5;
 			controls.maxDistance = 14;
 			canvas.addEventListener( 'pointerdown', () => {
-			
+
 				controls.autoRotate = false;
 				controls.target.set( 0, 1.8, 0 );
 				controls.update();
-			
+
 			} );
-			
+
 			// Step 3: Build rows of metals and columns of roughness on one 5 x 5 lattice.
 			const geometry = new SphereGeometry( 0.43, 48, 32 );
 			const gallery = new Mesh( new BoxGeometry( 6.1, 0.18, 2.5 ), new MeshStandardMaterial( {
@@ -78,9 +78,9 @@
 			scene.add( gallery );
 			const palette = [ 0x6da7ff, 0x9b87ff, 0xe58bff, 0xff9f82, 0xffd37a ];
 			for ( let row = 0; row < 5; row ++ ) {
-			
+
 				for ( let column = 0; column < 5; column ++ ) {
-			
+
 					const metalness = row / 4;
 					const roughness = 0.08 + column * 0.2175;
 					const material = new MeshStandardMaterial( {
@@ -90,11 +90,11 @@
 					sphere.name = `metal-${row}-roughness-${column}`;
 					sphere.position.set( - 2.35 + column * 1.175, 1.05 + row * 1.02, 0 );
 					scene.add( sphere );
-			
+
 				}
-			
+
 			}
-			
+
 			scene.add( new AmbientLight( 0x9fbfff, 0.5 ) );
 			const key = new DirectionalLight( 0xffd3ae, 4.4 );
 			key.position.set( - 4.5, 7, 5 );
@@ -102,23 +102,23 @@
 			const rim = new PointLight( 0x53b8ff, 24, 14, 2 );
 			rim.position.set( 4.2, 2.5, 3.2 );
 			scene.add( rim );
-			
+
 			function resize() {
-			
+
 				const width = Math.max( 1, canvas.clientWidth );
 				const height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			}
-			
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
 			resize();
-			
+
 			// Step 4: Compile native PBR variants, then orbit the lights around the gallery.
 			await renderer.ready( scene );
 			controls.update();
@@ -126,7 +126,7 @@
 			let looper = 0;
 			const started = performance.now();
 			const renderFrame = () => {
-			
+
 				const elapsed = ( performance.now() - started ) * 0.001;
 				rim.position.set( Math.cos( elapsed * 0.55 ) * 4.2, 2.4 + Math.sin( elapsed * 0.8 ), Math.sin( elapsed * 0.55 ) * 3.2 );
 				controls.update( 1 / 60 );
@@ -135,7 +135,7 @@
 				example.ready = example.frames >= 2;
 				example.backend = String( renderer.backend );
 				example.errorSeq = Number( renderer.device.getLastError().seq );
-			
+
 				// Step 5: Read the executed graph and renderer counters for the public metrics.
 				const graph = renderer.inspectRenderGraph();
 				example.metrics.drawCalls = renderer.info.render.calls;
@@ -143,17 +143,17 @@
 				example.metrics.activePasses = graph.passes.filter( ( pass ) => pass.executed ).length;
 				status.innerHTML = `<strong>Material Gallery</strong>Metalness 0 → 1 ${renderer.backend} · ${example.metrics.drawCalls} draws · ${example.frames} frames`;
 				looper = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			looper = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( looper );
 				animation ++;
 				controls.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 		</script>
 	</body>

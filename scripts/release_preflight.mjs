@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync, statSync } from 'node:fs';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import {
 	root, repositoryUrl, publicPackages, resolvePackageJson, readJson,
 } from './release_utils.mjs';
@@ -34,6 +36,7 @@ function run( command, args, cwd, label, maxBuffer = 64 * 1024 * 1024 ) {
 		fail( `${ label } failed (${ result.status }):\n${ result.stdout }${ result.stderr }` );
 
 	}
+
 	return result.stdout;
 
 }
@@ -67,6 +70,7 @@ function validateMetadata( manifest, packageInfo, expectedVersion ) {
 		assert.ok( manifest[ field ].trim().length > 0, `${ packageInfo.name }: ${ field } must not be empty` );
 
 	}
+
 	assert.ok( manifest.description.length >= 24, `${ packageInfo.name }: description is not substantive` );
 	assert.equal( manifest.name, packageInfo.name, `${ packageInfo.name }: package name mismatch` );
 	assert.equal( manifest.version, expectedVersion, `${ packageInfo.name }: version drift` );
@@ -113,6 +117,7 @@ function validateEntrypoints( manifest, files, packageInfo ) {
 			fail( `${ packageInfo.name }: entrypoint escapes the package: ${ entrypoint }` );
 
 		}
+
 		if ( normalized.includes( '*' ) ) {
 
 			const wildcard = normalized.indexOf( '*' );
@@ -169,6 +174,109 @@ function validatePack( manifest, packOutput, packageInfo, expectedVersion ) {
 
 }
 
+export function collectRelativeModuleSpecifiers( sourceText, fileName ) {
+
+	const extension = path.extname( fileName ).toLowerCase();
+	const source = ts.createSourceFile(
+		fileName,
+		sourceText,
+		ts.ScriptTarget.Latest,
+		true,
+		extension === '.jsx' ? ts.ScriptKind.JSX : ts.ScriptKind.JS,
+	);
+	const specifiers = [];
+	function record( literal ) {
+
+		if ( literal && ( ts.isStringLiteral( literal ) || ts.isNoSubstitutionTemplateLiteral( literal ) ) &&
+			( literal.text.startsWith( './' ) || literal.text.startsWith( '../' ) ) ) {
+
+			specifiers.push( literal.text );
+
+		}
+
+	}
+
+	function visit( node ) {
+
+		if ( ts.isImportDeclaration( node ) ) record( node.moduleSpecifier );
+		else if ( ts.isExportDeclaration( node ) ) record( node.moduleSpecifier );
+		else if ( ts.isCallExpression( node ) && node.expression.kind === ts.SyntaxKind.ImportKeyword ) {
+
+			record( node.arguments[ 0 ] );
+
+		}
+
+		ts.forEachChild( node, visit );
+
+	}
+
+	visit( source );
+	return specifiers;
+
+}
+
+async function listJavaScriptFiles( directory ) {
+
+	const files = [];
+	async function visit( current ) {
+
+		for ( const entry of await readdir( current, { withFileTypes: true } ) ) {
+
+			const location = path.join( current, entry.name );
+			if ( entry.isDirectory() ) await visit( location );
+			else if ( entry.isFile() && /\.(?:mjs|js)$/i.test( entry.name ) ) files.push( location );
+
+		}
+
+	}
+
+	await visit( directory );
+	return files;
+
+}
+
+export async function assertInstalledRelativeImportsComplete( packageDirectories ) {
+
+	const missing = [];
+	for ( const packageDirectory of packageDirectories ) {
+
+		for ( const importer of await listJavaScriptFiles( packageDirectory ) ) {
+
+			const sourceText = await readFile( importer, 'utf8' );
+			for ( const specifier of collectRelativeModuleSpecifiers( sourceText, importer ) ) {
+
+				const cleanSpecifier = specifier.replace( /[?#].*$/, '' );
+				const target = path.resolve( path.dirname( importer ), cleanSpecifier );
+				const relativeTarget = path.relative( packageDirectory, target );
+				const escapesPackage = relativeTarget.startsWith( '..' ) || path.isAbsolute( relativeTarget );
+				let isFile = false;
+				try {
+
+					isFile = statSync( target ).isFile();
+
+				} catch {
+
+					// A missing target is reported below with the importing edge.
+
+				}
+
+				if ( escapesPackage || ! isFile ) {
+
+					missing.push( `${ path.relative( packageDirectories[ 0 ], importer ) }: ${ specifier }` +
+						( escapesPackage ? ' (escapes its installed package)' : ' (file missing)' ) );
+
+				}
+
+			}
+
+		}
+
+	}
+
+	assert.deepEqual( missing, [], `Installed tarballs contain unresolved relative imports:\n${ missing.join( '\n' ) }` );
+
+}
+
 async function createConsumer( work, tarballs ) {
 
 	const consumer = path.join( work, 'consumer' );
@@ -191,6 +299,7 @@ async function createConsumer( work, tarballs ) {
 		else throw error;
 
 	}
+
 	assert.equal( typesPresent, false, 'isolated consumer unexpectedly received external @types/three' );
 	for ( const item of tarballs ) {
 
@@ -200,7 +309,51 @@ async function createConsumer( work, tarballs ) {
 		assert.equal( installedManifest.dependencies?.[ '@types/three' ], undefined );
 
 	}
+
 	return consumer;
+
+}
+
+async function runRuntimeConsumer( consumer ) {
+
+	const source = `
+import assert from 'node:assert/strict';
+import createClient, {
+	createClient as createClientNamed,
+	isCasimirRuntime,
+	getRuntimeHealth,
+	publishRuntimeHealth,
+	GRAPHICS_SETTINGS_KEYS,
+} from '@casimir-gpu/sdk';
+
+const runtimeImports = [
+	'@casimir-gpu/gpu',
+	'@casimir-gpu/gpu/binary-command-encoder',
+	'@casimir-gpu/gpu/cbuffer-packer',
+	'@casimir-gpu/jolt-physics',
+	'@casimir-gpu/three',
+	'@casimir-gpu/three/renderer',
+	'@casimir-gpu/three/tsl',
+	'@casimir-gpu/three/addons/passes/DXRShadowPass',
+	'@casimir-gpu/three/addons/exporters/OfflineExporter',
+];
+
+assert.equal( typeof createClient, 'function' );
+assert.equal( typeof createClientNamed, 'function' );
+assert.equal( typeof isCasimirRuntime, 'function' );
+assert.equal( typeof getRuntimeHealth, 'function' );
+assert.equal( typeof publishRuntimeHealth, 'function' );
+assert.ok( Array.isArray( GRAPHICS_SETTINGS_KEYS ) );
+assert.equal( createClient().isNative, false );
+for ( const specifier of runtimeImports ) await import( specifier );
+
+const mcp = await import( '@casimir-gpu/mcp' );
+assert.ok( Array.isArray( mcp.TOOLS ) );
+assert.equal( typeof mcp.startStdioServer, 'function' );
+`;
+	const runtimeSource = path.join( consumer, 'runtime-consumer.mjs' );
+	await writeFile( runtimeSource, source );
+	run( process.execPath, [ runtimeSource ], consumer, 'isolated Node ESM runtime consumer' );
 
 }
 
@@ -261,6 +414,7 @@ async function main() {
 			fail( 'Usage: npm run release:preflight [-- --expect-tag vX.Y.Z]' );
 
 		}
+
 		const tag = args[ ++ index ];
 		if ( ! tag.startsWith( 'v' ) ) fail( '--expect-tag must be a v-prefixed version tag' );
 		expectedVersion = tag.slice( 1 );
@@ -316,15 +470,25 @@ async function main() {
 			} );
 
 		}
+
 		const consumer = await createConsumer( temporary, tarballs );
+		await assertInstalledRelativeImportsComplete( publicPackages.map( ( packageInfo ) => {
+
+			return path.join( consumer, 'node_modules', ...packageInfo.name.split( '/' ) );
+
+		} ) );
 		await compileConsumer( consumer, tarballs );
+		await runRuntimeConsumer( consumer );
 		console.log( `Release preflight passed for ${ version }.` );
 		for ( const item of tarballs ) {
 
 			console.log( `${ item.name }: ${ item.fileCount } files, ${ item.size } bytes packed, ${ item.unpackedSize } bytes unpacked` );
 
 		}
+
 		console.log( 'External TypeScript consumer passed without @types/three.' );
+		console.log( 'Installed tarball relative imports and Node ESM runtime consumer passed.' );
+
 	} finally {
 
 		await rm( temporary, { recursive: true, force: true } );
@@ -333,9 +497,14 @@ async function main() {
 
 }
 
-main().catch( ( error ) => {
+if ( process.argv[ 1 ] &&
+	path.resolve( process.argv[ 1 ] ).toLowerCase() === fileURLToPath( import.meta.url ).toLowerCase() ) {
 
-	console.error( error.stack || error.message );
-	process.exitCode = 1;
+	main().catch( ( error ) => {
 
-} );
+		console.error( error.stack || error.message );
+		process.exitCode = 1;
+
+	} );
+
+}

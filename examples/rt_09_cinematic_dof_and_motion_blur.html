@@ -42,8 +42,8 @@
 			}
 		</script>
 		<script type="module">
-			
-			
+
+
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
 				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight, Scene, TorusGeometry,
@@ -51,7 +51,7 @@
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { DepthOfFieldPass } from '@casimir-gpu/three/addons/passes/DepthOfFieldPass.mjs';
 			import { MotionBlurPass } from '@casimir-gpu/three/addons/passes/MotionBlurPass.mjs';
-			
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -69,7 +69,7 @@
 			controls.target.set( 0, 0.45, - 2 );
 			controls.minDistance = 4;
 			controls.maxDistance = 11;
-			
+
 			// Step 1: Foreground, mid-ground, and distant mechanisms occupy distinct optical planes.
 			const floor = new Mesh( new BoxGeometry( 9, 0.2, 20 ), new MeshStandardMaterial( { color: 0x161b21, metalness: 0.72, roughness: 0.24 } ) );
 			floor.position.set( 0, - 0.58, - 2.2 );
@@ -78,15 +78,15 @@
 			const gold = new MeshStandardMaterial( { color: 0xd6a84c, metalness: 0.86, roughness: 0.24, emissive: 0x332008, emissiveIntensity: 1.6 } );
 			const cyan = new MeshStandardMaterial( { color: 0x42b8d3, metalness: 0.56, roughness: 0.25, emissive: 0x0a3441, emissiveIntensity: 1.8 } );
 			for ( let depth = 0; depth < 7; depth ++ ) for ( const side of [ - 1, 1 ] ) {
-			
+
 				const pillar = new Mesh( new BoxGeometry( 0.28, 3.7, 0.38 ), depth % 2 ? steel : gold );
 				pillar.position.set( side * 3.55, 1.25, 3.2 - depth * 1.25 );
 				scene.add( pillar );
-			
+
 			}
-			
+
 			const makeGear = ( radius, z, x, material, teeth = 16 ) => {
-			
+
 				const group = new Group();
 				group.position.set( x, 0.55, z );
 				const ring = new Mesh( new TorusGeometry( radius, radius * 0.1, 18, 96 ), material );
@@ -95,20 +95,20 @@
 				hub.rotation.x = Math.PI * 0.5;
 				group.add( hub );
 				for ( let index = 0; index < teeth; index ++ ) {
-			
+
 					const angle = index / teeth * Math.PI * 2;
 					const tooth = new Mesh( new BoxGeometry( radius * 0.17, radius * 0.34, 0.26 ), material );
 					tooth.position.set( Math.cos( angle ) * radius * 1.12, Math.sin( angle ) * radius * 1.12, 0 );
 					tooth.rotation.z = angle;
 					group.add( tooth );
-			
+
 				}
-			
+
 				scene.add( group );
 				return group;
-			
+
 			};
-			
+
 			const foreground = makeGear( 1.38, 2.8, 0, gold, 20 );
 			makeGear( 0.83, - 5.5, - 1.6, cyan, 14 );
 			makeGear( 0.66, - 5.72, 1.5, gold, 12 );
@@ -118,7 +118,7 @@
 			axle.rotation.x = Math.PI * 0.5;
 			turbine.add( axle );
 			for ( let index = 0; index < 9; index ++ ) {
-			
+
 				const blade = new Mesh( new BoxGeometry( 0.11, 2.55, 0.2 ), index % 3 === 0 ? cyan : steel );
 				blade.position.y = 1.25;
 				blade.rotation.z = 0.22;
@@ -126,38 +126,38 @@
 				holder.rotation.z = index / 9 * Math.PI * 2;
 				holder.add( blade );
 				turbine.add( holder );
-			
+
 			}
-			
+
 			scene.add( turbine );
 			scene.add( new AmbientLight( 0x7894b7, 0.5 ) );
 			const key = new DirectionalLight( 0xffe6be, 4.8 );
 			key.position.set( - 4, 6, 4 );
 			scene.add( key );
 			for ( let depth = 0; depth < 4; depth ++ ) {
-			
+
 				const light = new PointLight( depth % 2 ? 0x48aaff : 0xffa954, 12, 7, 2 );
 				light.position.set( depth % 2 ? 2.5 : - 2.5, 1.8, 2.2 - depth * 2 );
 				scene.add( light );
-			
+
 			}
-			
+
 			// Step 2: Both passes request G-Buffer depth; motion blur also consumes hardware motion vectors.
 			const dof = new DepthOfFieldPass( { id: 'OpticsDepthOfField', focusDistance: 7.0, focalLength: 70, fStop: 1.8, maxBlur: 18 } );
 			const motionBlur = new MotionBlurPass( { id: 'OpticsMotionBlur', velocityScale: 1.8, maxVelocity: 0.14, sampleCount: 20 } );
 			dof.attach( renderer );
 			motionBlur.attach( renderer );
-			
+
 			// Step 3: Rack focus interpolates the lens plane while motion blur has an independent A/B switch.
 			let targetFocus = 7.0, userCamera = false, cameraPan = true, simulatedTime = 0;
 			const focusInput = document.getElementById( 'focus' );
 			const focusButtons = [ ...document.querySelectorAll( 'button[data-focus]' ) ];
 			for ( const button of focusButtons ) button.addEventListener( 'click', () => {
-			
+
 				targetFocus = Number( button.dataset.focus );
 				focusInput.value = String( targetFocus );
 				for ( const item of focusButtons ) item.classList.toggle( 'active', item === button );
-			
+
 			} );
 			focusInput.addEventListener( 'input', ( event ) => {
 
@@ -167,13 +167,13 @@
 			} );
 			const motionButton = document.getElementById( 'motion' );
 			window.__setTutorialEffect = ( enabled ) => {
-			
+
 				motionBlur.setEnabled( enabled !== false );
 				motionButton.classList.toggle( 'active', motionBlur.enabled );
 				motionButton.textContent = `Motion Blur: ${motionBlur.enabled ? 'On' : 'Off'}`;
-			
+
 			};
-			
+
 			motionButton.addEventListener( 'click', () => window.__setTutorialEffect( ! motionBlur.enabled ) );
 			const panButton = document.getElementById( 'pan' );
 			panButton.addEventListener( 'click', () => {
@@ -185,19 +185,20 @@
 
 			} );
 			canvas.addEventListener( 'pointerdown', () => {
-			
+
 				userCamera = true;
-			
+
 			} );
 			const resize = () => {
-			
+
 				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
 				renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 				renderer.setSize( width, height, false );
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
-			
+
 			};
+
 			window.addEventListener( 'resize', resize );
 			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
 			if ( resizeObserver ) resizeObserver.observe( canvas );
@@ -205,7 +206,7 @@
 			await renderer.ready( scene );
 			let frameId = 0;
 			const renderFrame = () => {
-			
+
 				simulatedTime += 1 / 60;
 				turbine.rotation.z += 0.148;
 				turbine.rotation.x = Math.sin( simulatedTime * 1.4 ) * 0.16;
@@ -219,7 +220,7 @@
 				example.errorSeq = Number( renderer.device.getLastError().seq );
 				const graph = renderer.inspectRenderGraph();
 				const executed = new Set( graph.passes.filter( ( pass ) => pass.executed ).map( ( pass ) => pass.id ) );
-			
+
 				// Step 4: Inspect the on-demand guide activation and both post-pass execution records.
 				example.metrics.focusDistance = dof.focusDistance;
 				example.metrics.apertureFStop = dof.fStop;
@@ -228,22 +229,22 @@
 				example.metrics.dofExecuted = executed.has( 'OpticsDepthOfField' );
 				example.metrics.motionBlurExecuted = executed.has( 'OpticsMotionBlur' );
 				example.ready = example.frames >= 8 && graph.gBufferActive && example.metrics.dofExecuted;
-			
+
 				// Step 5: Lens state and the live motion switch remain directly observable.
 				status.innerHTML = `<strong>Precision Optics</strong>focus ${dof.focusDistance.toFixed( 2 )} m · f/${dof.fStop} · ${dof.maxBlur.toFixed( 0 )} px blur limit · motion blur ${motionBlur.enabled ? 'on' : 'off'}`;
 				frameId = requestAnimationFrame( renderFrame );
-			
+
 			};
-			
+
 			frameId = requestAnimationFrame( renderFrame );
 			window.addEventListener( 'pagehide', () => {
-			
+
 				cancelAnimationFrame( frameId );
 				controls.dispose();
 				dof.dispose();
 				motionBlur.dispose();
 				renderer.dispose();
-			
+
 			}, { once: true } );
 			
 		</script>
