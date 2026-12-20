@@ -2,6 +2,7 @@ import {
 	BufferUsage, TextureUsage, UnsignedByteType, FloatType, RGBAFormat, RGBFormat,
 	DataTexture,
 } from './cache-dependencies.mjs';
+import { EnvironmentMapCache, buildMipUploadChain } from './MipmapAndIblGenerator.mjs';
 
 function textureFormat( texture ) {
 
@@ -78,7 +79,9 @@ export class GpuResourceCache {
 
 		this.device = device; this._geometries = new Map(); this._textures = new Map(); this._derived = new Map();
 		this._retired = [];
-		this._pipelines = new Map(); this._descriptors = new Map(); this._disposed = false;
+		this._pipelines = new Map(); this._descriptors = new Map();
+		this._environments = new EnvironmentMapCache( device, TextureUsage.SAMPLED | TextureUsage.COPY_DST );
+		this._disposed = false;
 		this.info = { geometries: 0, textures: 0, buffers: 0, pipelines: 0 };
 
 	}
@@ -514,20 +517,52 @@ export class GpuResourceCache {
 		const height = texture.height ?? texture.image?.height ?? texture.image?.[ 0 ]?.height ?? 0;
 		if ( ! width || ! height ) throw new Error( 'Texture upload requires numeric width and height' );
 		const format = textureFormat( texture );
-		const resource = this.device.createTexture( { width, height, format, usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST, bindless: true, label: texture.name || 'Texture' } );
+		const mipChain = buildMipUploadChain( texture, width, height, format );
+		const resource = this.device.createTexture( { width, height, format, mipLevelCount: mipChain?.mipLevelCount ?? 1,
+			usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST, bindless: true, label: texture.name || 'Texture' } );
 		if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create a texture' );
-		const data = texture.image?.data ?? texture.image;
 		const bpp = {
 			'rgba32float': 16, 'rgba16float': 8, 'rg32float': 8, 'rg16float': 4,
 			'r32float': 4, 'r32uint': 4, 'r8uint': 1,
 		}[ format ] ?? 4;
-		if ( data && ! this.device.writeTexture( resource, { width, height, bytesPerRow: width * bpp }, bytesOf( data ) ) ) {
+		const uploads = mipChain?.levels ?? ( () => {
+
+			const data = texture.image?.data ?? texture.image;
+			const bytes = data ? bytesOf( data ) : new Uint8Array();
+			return bytes.byteLength ? [ { mipLevel: 0, width, height, data: bytes } ] : [];
+
+		} )();
+		for ( const upload of uploads ) if ( ! this.device.writeTexture( resource, {
+			mipLevel: upload.mipLevel, width: upload.width, height: upload.height, bytesPerRow: upload.width * bpp,
+		}, bytesOf( upload.data ) ) ) {
 
 			this.device.destroy( resource ); throw new Error( 'Native GPU failed to upload texture data' );
 
 		}
 
 		texture.gpuResource = resource; this._textures.set( texture, resource ); this.info.textures = this._textures.size; return resource;
+
+	}
+	/**
+	 * Builds and caches a six-level RGBA16F environment pyramid. Levels 0..4 are
+	 * roughness-convolved GGX radiance and level 5 is diffuse irradiance / PI.
+	 * @param {import('@casimir-gpu/three').Texture} texture - Equirectangular environment.
+	 * @returns {import('@casimir-gpu/gpu').TextureResource|null} Cached pyramid, or null when CPU data is unavailable.
+	 */
+	ensureEnvironmentMap( texture ) {
+
+		return this._disposed ? null : this._environments.ensure( texture );
+
+	}
+	/**
+	 * Asynchronously extracts browser-loaded image pixels once so ready() can
+	 * prepare image-backed equirectangular environments before rendering.
+	 * @param {import('@casimir-gpu/three').Texture} texture - Environment texture.
+	 * @returns {Promise<import('@casimir-gpu/gpu').TextureResource|null>} Cached pyramid when available.
+	 */
+	async prepareEnvironmentMap( texture ) {
+
+		return this._disposed ? null : this._environments.prepare( texture );
 
 	}
 	/**
@@ -587,6 +622,7 @@ export class GpuResourceCache {
 		*/
 	releaseTexture( texture ) {
 
+		this._environments.release( texture );
 		const resource = this._textures.get( texture ); if ( ! resource ) return;
 		if ( ! texture.gpuResource || texture.gpuResource === resource ) this.device.destroy( resource );
 		this._textures.delete( texture ); this.info.textures = this._textures.size;
@@ -599,6 +635,7 @@ export class GpuResourceCache {
 		for ( const geometry of [ ...this._geometries.keys() ] ) this.releaseGeometry( geometry );
 		this.releaseRetired();
 		for ( const texture of [ ...this._textures.keys() ] ) this.releaseTexture( texture );
+		this._environments.dispose();
 		for ( const pipeline of this._pipelines.values() ) this.device.destroy( pipeline );
 		for ( const entry of this._derived.values() ) {
 

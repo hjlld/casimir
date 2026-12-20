@@ -34,17 +34,47 @@ export function unwrap( res ) {
 }
 
 /**
-		* Normalizes common depth and floating-point format aliases.
-		* @param {string} value - Texture format name.
-		* @returns {string} Canonical format name.
+		* Normalizes texture format aliases without changing numeric enum values.
+		* The canonical names are shared by device, resource, and transient APIs.
+		* @param {string|number} value - Texture format name or numeric enum.
+		* @returns {string|number} Canonical format name or the original enum.
 		*/
 export function normalizeTextureFormat( value ) {
 
+	if ( typeof value === 'number' && Number.isFinite( value ) ) return value;
 	const format = String( value ?? '' ).toLowerCase().replace( /[_\s-]/g, '' );
-	if ( format === 'd32float' || format === 'depth32float' ) return 'depth32float';
-	if ( format === 'd32floats8uint' || format === 'depth32floatstencil8' ) return 'depth32float-stencil8';
-	if ( format === 'rgba32float' ) return 'rgba32float';
-	if ( format === 'rg32float' ) return 'rg32float';
+	const aliases = {
+		rgba8unorm: 'rgba8unorm',
+		rgba8unormsrgb: 'rgba8unorm-srgb',
+		rgba16float: 'rgba16float',
+		rgba32float: 'rgba32float',
+		rg32float: 'rg32float',
+		r32float: 'r32float',
+		rg16float: 'rg16float',
+		bgra8unorm: 'bgra8unorm',
+		r32uint: 'r32uint',
+		rg32uint: 'rg32uint',
+		r8uint: 'r8uint',
+		d32float: 'depth32float',
+		depth32float: 'depth32float',
+		depth32floatstencil8: 'depth32float-stencil8',
+		d32floats8uint: 'depth32float-stencil8',
+		bc1unorm: 'bc1-unorm',
+		bc1unormsrgb: 'bc1-unorm-srgb',
+		bc2unorm: 'bc2-unorm',
+		bc2unormsrgb: 'bc2-unorm-srgb',
+		bc3unorm: 'bc3-unorm',
+		bc3unormsrgb: 'bc3-unorm-srgb',
+		bc4unorm: 'bc4-unorm',
+		bc5unorm: 'bc5-unorm',
+		bc6huf16: 'bc6h-uf16',
+		bc6hsf16: 'bc6h-sf16',
+		bc7unorm: 'bc7-unorm',
+		bc7unormsrgb: 'bc7-unorm-srgb',
+		none: 'none',
+		invalid: 'invalid',
+	};
+	if ( aliases[ format ] !== undefined ) return aliases[ format ];
 	return value;
 
 }

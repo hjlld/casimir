@@ -12,6 +12,7 @@ import { Vector3 } from '../math.mjs';
 /** @typedef {{ active?: boolean }} RenderSubmissionOptions */
 import { AccelerationStructureManager } from '../raytracing/AccelerationStructureManager.mjs';
 import { GBufferPipeline } from './GBufferPipeline.mjs';
+import { RasterGBufferPipeline, isRasterGBufferObject } from '../gbuffer/RasterGBufferPipeline.mjs';
 import { inspectRenderGraph as buildRenderGraphInspection } from './RenderGraphInspector.mjs';
 import { NodeMaterialRuntime } from './NodeMaterialRuntime.mjs';
 
@@ -108,6 +109,8 @@ export class NativeRenderer {
 		this.primitivePipelines = new PrimitivePipelines( this.device );
 		this.accelerationStructures = new AccelerationStructureManager( this.device, this.cache );
 		this.gBufferPipeline = new GBufferPipeline( this.device, this );
+		this.gBufferMode = options.gBufferMode ?? 'auto';
+		this.rasterGBufferPipeline = new RasterGBufferPipeline( this.device, this );
 		this.nodeMaterials = new NodeMaterialRuntime( this.device, this.cache, this );
 		this.debug = { getNodeMaterialShader: ( material ) => this.nodeMaterials.getShader( material ) };
 		this.gBuffer = null; this.gBufferEnabled = false;
@@ -121,6 +124,7 @@ export class NativeRenderer {
 		this._uniformPackResources = { renderer: this, cache: this.cache, variantFlags: 0, geometryRecord: null, skeletonIndex: 0 };
 		this._uniformRingDrawCount = 0;
 		this._displayTarget = null; this._depthTarget = null; this._lightsBuffer = null;
+		this._lightsData = new Float32Array( 16 * 128 );
 		this._retiredTargets = [];
 		this._lastPresentedTarget = null;
 		this._loop = 0; this._disposed = false; this._ready = false; this._readyPromise = null;
@@ -312,6 +316,26 @@ export class NativeRenderer {
 			entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true );
 
 	}
+	_hasRayTracingPass() {
+
+		return this.renderGraph.passes.some( ( entry ) => entry.enabled && entry.pass?.enabled !== false &&
+			( entry.pass?.isRayTracingPass === true || entry.pass?.type === 'PathTracingPass' ) );
+
+	}
+	_shouldUseRasterGBuffer( scene ) {
+
+		if ( this.gBufferMode === 'rayquery' || this._hasRayTracingPass() || ! scene?.traverseVisible ) return false;
+		let eligible = true;
+		scene.traverseVisible( ( object ) => {
+
+			if ( ! eligible || ! isForwardObject( object ) ) return;
+			if ( object.isMeshletMesh || ( ! materialsAreTransparent( object.material ) &&
+				! isRasterGBufferObject( object ) ) ) eligible = false;
+
+		} );
+		return eligible;
+
+	}
 	/**
      * Sets the viewport rectangle.
      * @param {number} x - Left coordinate.
@@ -416,6 +440,7 @@ export class NativeRenderer {
 				if ( materials.length ) variants.push( builtinVariant( this.cache.getGeometry( object ) ) );
 
 			} );
+			if ( scene.environment?.isTexture ) await this.cache.prepareEnvironmentMap( scene.environment );
 			await this.builtins.prepare( variants );
 			await preparePrimitivePipelines( this, primitiveVariants );
 
@@ -433,12 +458,10 @@ export class NativeRenderer {
 
 			}
 
-			const adapterFeatures = this.device.getAdapterInfo?.()?.features || {};
-			if ( this.gBufferEnabled || adapterFeatures.dxr === true ||
-				this.renderGraph.passes.some( ( entry ) =>
-					entry.enabled && entry.pass?.enabled !== false && entry.pass?.needsGBuffer === true ) ) {
+			if ( this._needsGBuffer() ) {
 
-				await this.gBufferPipeline.compile();
+				if ( this._shouldUseRasterGBuffer( scene ) ) await this.rasterGBufferPipeline.compile( scene );
+				else await this.gBufferPipeline.compile();
 
 			}
 
@@ -563,13 +586,31 @@ export class NativeRenderer {
 		const wantsGBuffer = this._needsGBuffer();
 		if ( wantsGBuffer ) {
 
-			if ( ! this.gBufferPipeline.compiled ) throw new Error( 'GBufferPipeline is not compiled; call ready() after enabling G-Buffer' );
-			this.gBuffer = this.gBufferPipeline.record( encoder, this._currentFrame );
+			const raster = this._shouldUseRasterGBuffer( scene );
+			if ( raster ) {
+
+				if ( ! this.rasterGBufferPipeline.compiled ) {
+
+					throw new Error( 'RasterGBufferPipeline is not compiled; call ready() after enabling G-Buffer' );
+
+				}
+
+				this.gBuffer = this.rasterGBufferPipeline.record( encoder, this._currentFrame );
+				this.gBufferPipeline.disable();
+
+			} else {
+
+				if ( ! this.gBufferPipeline.compiled ) throw new Error( 'GBufferPipeline is not compiled; call ready() after enabling G-Buffer' );
+				this.gBuffer = this.gBufferPipeline.record( encoder, this._currentFrame );
+
+			}
+
 			this._renderState.gBuffer = this.gBuffer;
 
 		} else {
 
 			this.gBufferPipeline.disable();
+			this.rasterGBufferPipeline.disable?.();
 			this.gBuffer = null;
 
 		}
@@ -669,13 +710,13 @@ export class NativeRenderer {
 
 				}
 
-				lights.push( { type: object.isSpotLight ? 2 : 1, position: [ p.x, p.y, p.z ], range: object.distance || 100,
+				lights.push( { type: object.isSpotLight ? 2 : 1, position: [ p.x, p.y, p.z ], range: Number( object.distance ) || 0,
 					intensity, color: [ color.r, color.g, color.b ], direction, cone: [ Math.cos( object.angle ?? 1 ), Math.cos( ( object.angle ?? 1 ) * ( 1 - ( object.penumbra ?? 0 ) ) ) ] } );
 
 			}
 
 		} );
-		const data = new Float32Array( 16 * 128 );
+		const data = this._lightsData;
 		lights.forEach( ( light, i ) => {
 
 			const o = i * 16;
@@ -741,6 +782,14 @@ export class NativeRenderer {
 		return this.cache.getDescriptorIndex( resource, 'srv' );
 
 	}
+	_environmentIndex( texture ) {
+
+		if ( ! texture?.isTexture ) return 0xffffffff;
+		const pyramid = this.cache.ensureEnvironmentMap( texture );
+		const resource = pyramid || this.cache.ensureTexture( texture );
+		return this.cache.getDescriptorIndex( resource, 'srv' );
+
+	}
 	_builtinVariant( object, geometry ) {
 
 		let variant = this._builtinVariants.get( object );
@@ -772,7 +821,7 @@ export class NativeRenderer {
 
 		if ( frame.environmentMapIndex === undefined ) {
 
-			frame.environmentMapIndex = frame.scene.environment ? this._textureIndex( frame.scene.environment ) : 0xffffffff;
+			frame.environmentMapIndex = frame.scene.environment ? this._environmentIndex( frame.scene.environment ) : 0xffffffff;
 
 		}
 
@@ -866,9 +915,12 @@ export class NativeRenderer {
 		} else if ( isBasicRasterMaterial( material ) ) {
 
 			const built = this.builtins.ready();
-			const kind = material.isMeshBasicMaterial || material.isLineBasicMaterial || material.isLineDashedMaterial ||
-				material.isPointsMaterial ? 'basic' : material.isMeshNormalMaterial ? 'normal' :
-					material.isMeshDepthMaterial ? 'depth' : material.transparent ? 'transparent' : 'standard';
+			const basic = material.isMeshBasicMaterial || material.isLineBasicMaterial || material.isLineDashedMaterial ||
+				material.isPointsMaterial;
+			const additive = material.blending === 2;
+			const kind = basic ? ( additive ? 'basicAdditive' : material.transparent ? 'basicTransparent' : 'basic' ) :
+				material.isMeshNormalMaterial ? 'normal' : material.isMeshDepthMaterial ? 'depth' :
+					additive ? 'standardAdditive' : material.transparent ? 'transparent' : 'standard';
 			const variant = this._builtinVariant( object, geometry );
 			pipeline = this.builtins.pipeline( variant, kind, builtinCullMode( object, material ) );
 			if ( ! pipeline ) throw new Error( `Builtin pipeline variant is not ready; await renderer.ready(scene)` );
@@ -1017,7 +1069,8 @@ export class NativeRenderer {
 
 		}
 
-		this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.accelerationStructures.dispose();
+		this.renderGraph.dispose(); this.gBufferPipeline.dispose(); this.rasterGBufferPipeline.dispose();
+		this.accelerationStructures.dispose();
 		this.nodeMaterials.dispose();
 		this.primitivePipelines.dispose(); this.builtins.dispose(); this.cache.dispose();
 		for ( const buffer of this._uniformEntries ) this.device.destroy( buffer );

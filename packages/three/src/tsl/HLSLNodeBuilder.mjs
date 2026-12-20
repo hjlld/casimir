@@ -33,7 +33,7 @@ const attributeSemantics = {
 
 const samplerState = `
 SamplerState CasimirLinearSampler : register( s0 );
-SamplerState CasimirPointSampler : register( s1 );
+SamplerState CasimirPointSampler : register( s2 );
 `;
 
 const numericHelpers = `

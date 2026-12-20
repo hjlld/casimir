@@ -314,6 +314,17 @@ export class RTPassBase {
 					? this.lightIndex : 0xffffffff ) );
 		constants[ 15 ] = this._frame;
 		floats.set( this._configuration(), 16 );
+		const environment = context.scene?.environment;
+		const environmentAvailable = this._passKind === 'reflection' &&
+			environment?.isTexture === true && environment.isCubeTexture !== true;
+		constants[ 21 ] = environmentAvailable
+			? ( renderer._environmentIndex
+				? renderer._environmentIndex( environment )
+				: renderer._textureIndex( environment ) )
+			: 0xffffffff;
+		floats[ 20 ] = environmentAvailable
+			? Math.max( 0, Number( context.scene?.environmentIntensity ?? 1 ) || 0 )
+			: 0;
 		if ( this._passKind === 'denoise' ) {
 
 			// The compact filter shader reads its source from g1.x (albedo slot)

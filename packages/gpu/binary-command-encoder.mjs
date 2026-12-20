@@ -60,95 +60,10 @@ function fixedBytes( value, length ) {
 
 }
 
-class Writer {
-
-	constructor() {
-
-		this.buffer = new ArrayBuffer( 320 ); this.view = new DataView( this.buffer );
-		this.bytesView = new Uint8Array( this.buffer ); this.length = 0;
-
-	}
-	_ensure( additional ) {
-
-		const required = this.length + additional;
-		if ( required <= this.buffer.byteLength ) return;
-		let capacity = this.buffer.byteLength;
-		while ( capacity < required ) capacity *= 2;
-		const replacement = new ArrayBuffer( capacity );
-		new Uint8Array( replacement ).set( this.bytesView.subarray( 0, this.length ) );
-		this.buffer = replacement; this.view = new DataView( replacement );
-		this.bytesView = new Uint8Array( replacement );
-
-	}
-	bytes( value ) {
-
-		const bytes = value instanceof Uint8Array ? value : new Uint8Array( value );
-		this._ensure( bytes.byteLength );
-		this.bytesView.set( bytes, this.length ); this.length += bytes.byteLength;
-		return this;
-
-	}
-	u32( value ) {
-
-		this._ensure( 4 ); this.view.setUint32( this.length, Number( value ) >>> 0, true );
-		this.length += 4; return this;
-
-	}
-	i32( value ) {
-
-		this._ensure( 4 ); this.view.setInt32( this.length, Number( value ) | 0, true );
-		this.length += 4; return this;
-
-	}
-	f32( value ) {
-
-		this._ensure( 4 ); this.view.setFloat32( this.length, Number( value ), true );
-		this.length += 4; return this;
-
-	}
-	u64( value ) {
-
-		this._ensure( 8 ); this.view.setBigUint64( this.length, BigInt( value ), true );
-		this.length += 8; return this;
-
-	}
-	floats( values = [], length = values.length, fallback = 0 ) {
-
-		for ( let index = 0; index < length; index ++ ) {
-
-			this.f32( values[ index ] ?? fallback );
-
-		}
-
-		return this;
-
-	}
-	finish() {
-
-		return this.bytesView.slice( 0, this.length );
-
-	}
-
-}
-
 function constants( writer, values ) {
 
-	const words = values ? Array.from( values ) : [];
-	writer.u32( count( words.length, 0, 64 ) );
-	for ( let index = 0; index < 64; index ++ ) writer.u32( words[ index ] ?? 0 );
-
-}
-
-function command( op, payload ) {
-
-	const body = payload instanceof Writer ? payload.finish() : payload;
-	if ( ( body.byteLength & 3 ) !== 0 ) throw new RangeError( 'Binary command payload is not 4-byte aligned' );
-	const out = new Uint8Array( 8 + body.byteLength );
-	const view = new DataView( out.buffer );
-	view.setUint32( 0, op, true );
-	view.setUint32( 4, out.byteLength, true );
-	out.set( body, 8 );
-	return out;
+	writer._u32( count( values?.length, 0, 64 ) );
+	for ( let index = 0; index < 64; index ++ ) writer._u32( values?.[ index ] ?? 0 );
 
 }
 
@@ -162,15 +77,91 @@ export class BinaryCommandEncoder {
 	constructor( submit ) {
 
 		this._submit = submit;
-		this._commands = [];
+		this._capacity = 64 * 1024;
+		this._buffer = new ArrayBuffer( this._capacity );
+		this._view = new DataView( this._buffer );
+		this._byteView = new Uint8Array( this._buffer );
+		this._cursor = 0;
+		this._commandStart = 0;
 		this._closed = false;
 
 	}
 
-	_push( op, payload ) {
+	_ensure( additional ) {
+
+		const required = this._cursor + additional;
+		if ( required <= this._capacity ) return;
+		while ( this._capacity < required ) this._capacity *= 2;
+		const replacement = new ArrayBuffer( this._capacity );
+		new Uint8Array( replacement ).set( this._byteView.subarray( 0, this._cursor ) );
+		this._buffer = replacement;
+		this._view = new DataView( replacement );
+		this._byteView = new Uint8Array( replacement );
+
+	}
+
+	_begin( op ) {
+
+		this._ensure( 8 );
+		this._commandStart = this._cursor;
+		this._view.setUint32( this._cursor, op, true );
+		this._view.setUint32( this._cursor + 4, 0, true );
+		this._cursor += 8;
+		return this;
+
+	}
+
+	_push( op ) {
 
 		if ( this._closed ) throw new Error( 'Command encoder is closed' );
-		this._commands.push( command( op, payload ) );
+		if ( this._view.getUint32( this._commandStart, true ) !== op ) throw new Error( 'Command header does not match opcode' );
+		const byteLength = this._cursor - this._commandStart;
+		if ( ( byteLength & 3 ) !== 0 ) throw new RangeError( 'Binary command payload is not 4-byte aligned' );
+		this._view.setUint32( this._commandStart + 4, byteLength, true );
+		return this;
+
+	}
+
+	_u32( value ) {
+
+		this._ensure( 4 ); this._view.setUint32( this._cursor, Number( value ) >>> 0, true );
+		this._cursor += 4; return this;
+
+	}
+
+	_i32( value ) {
+
+		this._ensure( 4 ); this._view.setInt32( this._cursor, Number( value ) | 0, true );
+		this._cursor += 4; return this;
+
+	}
+
+	_f32( value ) {
+
+		this._ensure( 4 ); this._view.setFloat32( this._cursor, Number( value ), true );
+		this._cursor += 4; return this;
+
+	}
+
+	_u64( value ) {
+
+		this._ensure( 8 ); this._view.setBigUint64( this._cursor, BigInt( value ), true );
+		this._cursor += 8; return this;
+
+	}
+
+	_bytes( value ) {
+
+		const bytes = value instanceof Uint8Array ? value : new Uint8Array( value );
+		this._ensure( bytes.byteLength );
+		this._byteView.set( bytes, this._cursor ); this._cursor += bytes.byteLength;
+		return this;
+
+	}
+
+	_floats( values = [], length = values.length, fallback = 0 ) {
+
+		for ( let index = 0; index < length; index ++ ) this._f32( values[ index ] ?? fallback );
 		return this;
 
 	}
@@ -183,14 +174,14 @@ export class BinaryCommandEncoder {
 	dispatchCompute( desc = {} ) {
 
 		const workgroups = desc.workgroups || [ desc.x ?? 1, desc.y ?? 1, desc.z ?? 1 ];
-		const payload = new Writer().u32( handle( desc.pipeline ) );
+		const payload = this._begin( OP.DISPATCH_COMPUTE )._u32( handle( desc.pipeline ) );
 		const srvs = desc.srvs || [];
 		const uavs = desc.uavs || [];
-		for ( let index = 0; index < 8; index ++ ) payload.u32( handle( srvs[ index ] ) );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( handle( uavs[ index ] ) );
-		payload.u32( count( workgroups[ 0 ], 1 ) ).u32( count( workgroups[ 1 ], 1 ) ).u32( count( workgroups[ 2 ], 1 ) );
+		for ( let index = 0; index < 8; index ++ ) payload._u32( handle( srvs[ index ] ) );
+		for ( let index = 0; index < 8; index ++ ) payload._u32( handle( uavs[ index ] ) );
+		payload._u32( count( workgroups[ 0 ], 1 ) )._u32( count( workgroups[ 1 ], 1 ) )._u32( count( workgroups[ 2 ], 1 ) );
 		constants( payload, desc.constants );
-		return this._push( OP.DISPATCH_COMPUTE, payload );
+		return this._push( OP.DISPATCH_COMPUTE );
 
 	}
 
@@ -202,22 +193,22 @@ export class BinaryCommandEncoder {
 	beginRenderPass( desc = {} ) {
 
 		const colors = desc.colors || desc.colorAttachments || [];
-		const payload = new Writer().u32( count( colors.length, 0, 4 ) );
-		for ( let index = 0; index < 4; index ++ ) payload.u32( handle( colors[ index ]?.texture ) );
-		for ( let index = 0; index < 4; index ++ ) payload.u32( colors[ index ]?.loadOp === 'clear' ? 1 : 0 );
-		for ( let index = 0; index < 4; index ++ ) payload.floats( colors[ index ]?.clear || [ 0, 0, 0, 1 ], 4 );
-		payload.u32( handle( desc.depth?.texture || desc.depth ) )
-			.u32( ( desc.depth?.loadOp ?? desc.depthLoadOp ) === 'clear' ? 1 : 0 )
-			.f32( desc.depth?.clear ?? desc.depthClear ?? 1 );
+		const payload = this._begin( OP.BEGIN_RENDER_PASS )._u32( count( colors.length, 0, 4 ) );
+		for ( let index = 0; index < 4; index ++ ) payload._u32( handle( colors[ index ]?.texture ) );
+		for ( let index = 0; index < 4; index ++ ) payload._u32( colors[ index ]?.loadOp === 'clear' ? 1 : 0 );
+		for ( let index = 0; index < 4; index ++ ) payload._floats( colors[ index ]?.clear || [ 0, 0, 0, 1 ], 4 );
+		payload._u32( handle( desc.depth?.texture || desc.depth ) )
+			._u32( ( desc.depth?.loadOp ?? desc.depthLoadOp ) === 'clear' ? 1 : 0 )
+			._f32( desc.depth?.clear ?? desc.depthClear ?? 1 );
 		const vrs = desc.vrs || desc;
-		payload.u32( handle( vrs.texture || vrs.shadingRateImage ) )
-			.u32( SHADING_RATES[ vrs.baseRate || vrs.baseShadingRate || '1x1' ] ??
+		payload._u32( handle( vrs.texture || vrs.shadingRateImage ) )
+			._u32( SHADING_RATES[ vrs.baseRate || vrs.baseShadingRate || '1x1' ] ??
 			Number( vrs.baseShadingRate || 0 ) )
-			.u32( COMBINERS[ vrs.combiner ?? vrs.shadingRateCombiner ?? 0 ] ?? 0 );
+			._u32( COMBINERS[ vrs.combiner ?? vrs.shadingRateCombiner ?? 0 ] ?? 0 );
 		const stencil = desc.stencil || {};
-		payload.u32( ( stencil.loadOp ?? desc.stencilLoadOp ) === 'clear' ? 1 : 0 )
-			.u32( stencil.clear ?? desc.stencilClear ?? 0 );
-		return this._push( OP.BEGIN_RENDER_PASS, payload );
+		payload._u32( ( stencil.loadOp ?? desc.stencilLoadOp ) === 'clear' ? 1 : 0 )
+			._u32( stencil.clear ?? desc.stencilClear ?? 0 );
+		return this._push( OP.BEGIN_RENDER_PASS );
 
 	}
 
@@ -227,7 +218,7 @@ export class BinaryCommandEncoder {
 		*/
 	endRenderPass() {
 
-		return this._push( OP.END_RENDER_PASS, new Writer() );
+		return this._push( OP.END_RENDER_PASS, this._begin( OP.END_RENDER_PASS ) );
 
 	}
 
@@ -242,10 +233,10 @@ export class BinaryCommandEncoder {
 		const y = Number( desc.y ?? 0 );
 		const width = Number( desc.width ?? 1 );
 		const height = Number( desc.height ?? 1 );
-		return this._push( OP.SET_VIEWPORT_SCISSOR, new Writer()
-			.f32( x ).f32( y ).f32( width ).f32( height ).f32( desc.minDepth ?? 0 ).f32( desc.maxDepth ?? 1 )
-			.i32( desc.scissorLeft ?? 0 ).i32( desc.scissorTop ?? 0 )
-			.i32( desc.scissorRight ?? x + width ).i32( desc.scissorBottom ?? y + height ) );
+		return this._push( OP.SET_VIEWPORT_SCISSOR, this._begin( OP.SET_VIEWPORT_SCISSOR )
+			._f32( x )._f32( y )._f32( width )._f32( height )._f32( desc.minDepth ?? 0 )._f32( desc.maxDepth ?? 1 )
+			._i32( desc.scissorLeft ?? 0 )._i32( desc.scissorTop ?? 0 )
+			._i32( desc.scissorRight ?? x + width )._i32( desc.scissorBottom ?? y + height ) );
 
 	}
 
@@ -260,23 +251,23 @@ export class BinaryCommandEncoder {
 		const vHandles = desc.vertexBufferHandles || vertices.map( ( entry ) => entry?.buffer ?? entry );
 		const vOffsets = desc.vertexBufferOffsets || vertices.map( ( entry ) => entry?.offset ?? entry?.offsetBytes ?? 0 );
 		const vStrides = desc.vertexBufferStrides || vertices.map( ( entry ) => entry?.stride ?? entry?.strideBytes ?? 0 );
-		const payload = new Writer().u32( handle( desc.pipeline ) ).u32( count( vHandles.length, 0, 8 ) );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( handle( vHandles[ index ] ) );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( count( vOffsets[ index ] ) );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( count( vStrides[ index ] ) );
-		payload.u32( handle( desc.indexBuffer || desc.indexBufferHandle ) )
-			.u32( desc.indexFormat === 1 || desc.indexFormat === 'uint32' ? 1 : 0 )
-			.u32( count( desc.indexOffsetBytes ) ).u32( count( desc.indexCount ?? desc.indexOrVertexCount ) )
-			.u32( count( desc.instanceCount, 1 ) ).u32( count( desc.firstIndex ?? desc.firstIndexOrVertex ) )
-			.i32( count( desc.baseVertex ) );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( desc.instanceBuffer && ( index === 3 || index === 7 )
+		const payload = this._begin( OP.DRAW_INDEXED )._u32( handle( desc.pipeline ) )._u32( count( vHandles.length, 0, 8 ) );
+		for ( let index = 0; index < 8; index ++ ) payload._u32( handle( vHandles[ index ] ) );
+		for ( let index = 0; index < 8; index ++ ) payload._u32( count( vOffsets[ index ] ) );
+		for ( let index = 0; index < 8; index ++ ) payload._u32( count( vStrides[ index ] ) );
+		payload._u32( handle( desc.indexBuffer || desc.indexBufferHandle ) )
+			._u32( desc.indexFormat === 1 || desc.indexFormat === 'uint32' ? 1 : 0 )
+			._u32( count( desc.indexOffsetBytes ) )._u32( count( desc.indexCount ?? desc.indexOrVertexCount ) )
+			._u32( count( desc.instanceCount, 1 ) )._u32( count( desc.firstIndex ?? desc.firstIndexOrVertex ) )
+			._i32( count( desc.baseVertex ) );
+		for ( let index = 0; index < 8; index ++ ) payload._u32( desc.instanceBuffer && ( index === 3 || index === 7 )
 			? handle( desc.instanceBuffer ) : handle( desc.cbvHandles?.[ index ] ) );
-		for ( let index = 0; index < 8; index ++ ) payload.u32( count( desc.instanceBuffer && index === 3
+		for ( let index = 0; index < 8; index ++ ) payload._u32( count( desc.instanceBuffer && index === 3
 			? desc.instanceBufferOffset : desc.cbvOffsets?.[ index ] ) );
 		const srvs = desc.srvs || desc.srvTextures;
-		for ( let index = 0; index < 16; index ++ ) payload.u32( handle( srvs?.[ index ] ) );
-		for ( let index = 0; index < 16; index ++ ) payload.u32( count( desc.samplerModes?.[ index ] ) );
-		return this._push( OP.DRAW_INDEXED, payload );
+		for ( let index = 0; index < 16; index ++ ) payload._u32( handle( srvs?.[ index ] ) );
+		for ( let index = 0; index < 16; index ++ ) payload._u32( count( desc.samplerModes?.[ index ] ) );
+		return this._push( OP.DRAW_INDEXED );
 
 	}
 
@@ -288,10 +279,10 @@ export class BinaryCommandEncoder {
 	dispatchMesh( desc = {} ) {
 
 		const workgroups = desc.workgroups || [ desc.x ?? 1, desc.y ?? 1, desc.z ?? 1 ];
-		const payload = new Writer().u32( handle( desc.pipeline ) )
-			.u32( count( workgroups[ 0 ], 1 ) ).u32( count( workgroups[ 1 ], 1 ) ).u32( count( workgroups[ 2 ], 1 ) );
+		const payload = this._begin( OP.DISPATCH_MESH )._u32( handle( desc.pipeline ) )
+			._u32( count( workgroups[ 0 ], 1 ) )._u32( count( workgroups[ 1 ], 1 ) )._u32( count( workgroups[ 2 ], 1 ) );
 		constants( payload, desc.constants );
-		return this._push( OP.DISPATCH_MESH, payload );
+		return this._push( OP.DISPATCH_MESH );
 
 	}
 
@@ -303,10 +294,10 @@ export class BinaryCommandEncoder {
 	dispatchAsyncCompute( desc = {} ) {
 
 		const workgroups = desc.workgroups || [ desc.x ?? 1, desc.y ?? 1, desc.z ?? 1 ];
-		const payload = new Writer().u32( handle( desc.pipeline ) )
-			.u32( count( workgroups[ 0 ], 1 ) ).u32( count( workgroups[ 1 ], 1 ) ).u32( count( workgroups[ 2 ], 1 ) );
+		const payload = this._begin( OP.DISPATCH_ASYNC_COMPUTE )._u32( handle( desc.pipeline ) )
+			._u32( count( workgroups[ 0 ], 1 ) )._u32( count( workgroups[ 1 ], 1 ) )._u32( count( workgroups[ 2 ], 1 ) );
 		constants( payload, desc.constants );
-		return this._push( OP.DISPATCH_ASYNC_COMPUTE, payload );
+		return this._push( OP.DISPATCH_ASYNC_COMPUTE );
 
 	}
 
@@ -319,10 +310,10 @@ export class BinaryCommandEncoder {
 
 		const output = desc.outputTexture ?? desc.output;
 		const outputHandle = output?.kind === 'buffer' || output?.isStorageBuffer ? 0 : handle( output );
-		const payload = new Writer().u32( handle( desc.pipeline ) ).u32( outputHandle )
-			.u32( count( desc.width ) ).u32( count( desc.height ) ).u32( count( desc.depth, 1 ) );
+		const payload = this._begin( OP.DISPATCH_RAYS )._u32( handle( desc.pipeline ) )._u32( outputHandle )
+			._u32( count( desc.width ) )._u32( count( desc.height ) )._u32( count( desc.depth, 1 ) );
 		constants( payload, desc.constants );
-		return this._push( OP.DISPATCH_RAYS, payload );
+		return this._push( OP.DISPATCH_RAYS );
 
 	}
 
@@ -334,12 +325,12 @@ export class BinaryCommandEncoder {
 	executeIndirect( desc = {} ) {
 
 		const kind = desc.kind === 'mesh' || desc.kind === 1 ? 1 : 0;
-		const payload = new Writer().u32( kind ).u32( handle( desc.pipeline ) )
-			.u32( handle( desc.argsBuffer ) ).u32( count( desc.argsOffsetBytes ) )
-			.u32( count( desc.maxCommandCount, 1 ) ).u32( handle( desc.countBuffer ) )
-			.u32( count( desc.countOffsetBytes ) );
+		const payload = this._begin( OP.EXECUTE_INDIRECT )._u32( kind )._u32( handle( desc.pipeline ) )
+			._u32( handle( desc.argsBuffer ) )._u32( count( desc.argsOffsetBytes ) )
+			._u32( count( desc.maxCommandCount, 1 ) )._u32( handle( desc.countBuffer ) )
+			._u32( count( desc.countOffsetBytes ) );
 		constants( payload, desc.constants );
-		return this._push( OP.EXECUTE_INDIRECT, payload );
+		return this._push( OP.EXECUTE_INDIRECT );
 
 	}
 
@@ -352,8 +343,8 @@ export class BinaryCommandEncoder {
 		*/
 	queueSignal( queue, fence, value = 0 ) {
 
-		return this._push( OP.QUEUE_SIGNAL, new Writer()
-			.u32( QUEUES[ String( queue ).toLowerCase() ] ?? count( queue ) ).u32( handle( fence ) ).u64( value ) );
+		return this._push( OP.QUEUE_SIGNAL, this._begin( OP.QUEUE_SIGNAL )
+			._u32( QUEUES[ String( queue ).toLowerCase() ] ?? count( queue ) )._u32( handle( fence ) )._u64( value ) );
 
 	}
 
@@ -366,8 +357,8 @@ export class BinaryCommandEncoder {
 		*/
 	queueWait( queue, fence, value = 0 ) {
 
-		return this._push( OP.QUEUE_WAIT, new Writer()
-			.u32( QUEUES[ String( queue ).toLowerCase() ] ?? count( queue ) ).u32( handle( fence ) ).u64( value ) );
+		return this._push( OP.QUEUE_WAIT, this._begin( OP.QUEUE_WAIT )
+			._u32( QUEUES[ String( queue ).toLowerCase() ] ?? count( queue ) )._u32( handle( fence ) )._u64( value ) );
 
 	}
 
@@ -378,7 +369,8 @@ export class BinaryCommandEncoder {
 		*/
 	acquireTransientTexture( texture ) {
 
-		return this._push( OP.ACQUIRE_TRANSIENT_TEXTURE, new Writer().u32( handle( texture ) ).u32( 0 ) );
+		return this._push( OP.ACQUIRE_TRANSIENT_TEXTURE,
+			this._begin( OP.ACQUIRE_TRANSIENT_TEXTURE )._u32( handle( texture ) )._u32( 0 ) );
 
 	}
 
@@ -389,7 +381,8 @@ export class BinaryCommandEncoder {
 		*/
 	releaseTransientTexture( texture ) {
 
-		return this._push( OP.RELEASE_TRANSIENT_TEXTURE, new Writer().u32( handle( texture ) ).u32( 0 ) );
+		return this._push( OP.RELEASE_TRANSIENT_TEXTURE,
+			this._begin( OP.RELEASE_TRANSIENT_TEXTURE )._u32( handle( texture ) )._u32( 0 ) );
 
 	}
 
@@ -400,8 +393,8 @@ export class BinaryCommandEncoder {
 		*/
 	timestampMarker( desc = {} ) {
 
-		return this._push( OP.TIMESTAMP_MARKER, new Writer().u32( desc.passId ).u32( desc.phase === 'end' ? 1 : 0 )
-			.bytes( fixedBytes( desc.name, 32 ) ) );
+		return this._push( OP.TIMESTAMP_MARKER, this._begin( OP.TIMESTAMP_MARKER )
+			._u32( desc.passId )._u32( desc.phase === 'end' ? 1 : 0 )._bytes( fixedBytes( desc.name, 32 ) ) );
 
 	}
 
@@ -412,10 +405,10 @@ export class BinaryCommandEncoder {
 		*/
 	createBLAS( desc = {} ) {
 
-		return this._push( OP.CREATE_BLAS, new Writer().u32( handle( desc.handle || desc.blas ) )
-			.u32( handle( desc.vertexBuffer ) ).u32( count( desc.vertexCount ) ).u32( count( desc.vertexStride, 12 ) )
-			.u32( handle( desc.indexBuffer ) ).u32( count( desc.indexCount ) ).u32( desc.flags ?? 0 )
-			.u32( count( desc.vertexByteOffset ) ).u32( count( desc.indexByteOffset ) ).u32( count( desc.geometryFlags ) ) );
+		return this._push( OP.CREATE_BLAS, this._begin( OP.CREATE_BLAS )._u32( handle( desc.handle || desc.blas ) )
+			._u32( handle( desc.vertexBuffer ) )._u32( count( desc.vertexCount ) )._u32( count( desc.vertexStride, 12 ) )
+			._u32( handle( desc.indexBuffer ) )._u32( count( desc.indexCount ) )._u32( desc.flags ?? 0 )
+			._u32( count( desc.vertexByteOffset ) )._u32( count( desc.indexByteOffset ) )._u32( count( desc.geometryFlags ) ) );
 
 	}
 
@@ -429,10 +422,10 @@ export class BinaryCommandEncoder {
 
 		const geometryFlags = desc.geometryFlags ??
 		( desc.opaque === false ? 1 : 0 );
-		return this._push( OP.UPDATE_BLAS, new Writer().u32( handle( blas ) )
-			.u32( handle( desc.vertexBuffer ) ).u32( count( desc.vertexCount ) ).u32( count( desc.vertexStride, 12 ) )
-			.u32( handle( desc.indexBuffer ) ).u32( count( desc.indexCount ) ).u32( count( desc.vertexByteOffset ) )
-			.u32( count( desc.indexByteOffset ) ).u32( count( geometryFlags ) ) );
+		return this._push( OP.UPDATE_BLAS, this._begin( OP.UPDATE_BLAS )._u32( handle( blas ) )
+			._u32( handle( desc.vertexBuffer ) )._u32( count( desc.vertexCount ) )._u32( count( desc.vertexStride, 12 ) )
+			._u32( handle( desc.indexBuffer ) )._u32( count( desc.indexCount ) )._u32( count( desc.vertexByteOffset ) )
+			._u32( count( desc.indexByteOffset ) )._u32( count( geometryFlags ) ) );
 
 	}
 
@@ -444,15 +437,15 @@ export class BinaryCommandEncoder {
 		*/
 	updateTLAS( tlas, instances = [] ) {
 
-		const payload = new Writer().u32( handle( tlas ) ).u32( instances.length ).u32( 0 );
+		const payload = this._begin( OP.UPDATE_TLAS )._u32( handle( tlas ) )._u32( instances.length )._u32( 0 );
 		for ( const instance of instances ) {
 
-			payload.u32( handle( instance.blas ) ).u32( instance.instanceId ?? 0 ).u32( instance.mask ?? 0xFF )
-				.u32( instance.flags ?? 0 ).floats( instance.transform || [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 ], 12 );
+			payload._u32( handle( instance.blas ) )._u32( instance.instanceId ?? 0 )._u32( instance.mask ?? 0xFF )
+				._u32( instance.flags ?? 0 )._floats( instance.transform || [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 ], 12 );
 
 		}
 
-		return this._push( OP.UPDATE_TLAS, payload );
+		return this._push( OP.UPDATE_TLAS );
 
 	}
 
@@ -464,8 +457,8 @@ export class BinaryCommandEncoder {
 		*/
 	readbackBuffer( buffer, desc = {} ) {
 
-		return this._push( OP.READBACK_BUFFER, new Writer().u32( handle( buffer ) ).u32( count( desc.offsetBytes ) )
-			.u32( count( desc.dataBytes ) ).u32( desc.requestId ?? 0 ) );
+		return this._push( OP.READBACK_BUFFER, this._begin( OP.READBACK_BUFFER )._u32( handle( buffer ) )._u32( count( desc.offsetBytes ) )
+			._u32( count( desc.dataBytes ) )._u32( desc.requestId ?? 0 ) );
 
 	}
 
@@ -476,17 +469,17 @@ export class BinaryCommandEncoder {
 		*/
 	runDenoiserPass( desc = {} ) {
 
-		const p = new Writer().u32( DENOISERS[ desc.backend || 'temporal' ] ?? 0 )
-			.u32( handle( desc.colorIn ) ).u32( handle( desc.depth ) ).u32( handle( desc.mvec ) )
-			.u32( handle( desc.diffAlbedo ) ).u32( handle( desc.specAlbedo ) ).u32( handle( desc.normalRough ) )
-			.u32( handle( desc.colorOut ) ).u32( desc.resetHistory ? 1 : 0 )
-			.f32( desc.jitterX ?? 0 ).f32( desc.jitterY ?? 0 ).f32( desc.frameTimeDeltaMs ?? 16.67 )
-			.u32( handle( desc.specHitDist ) ).u32( desc.depthInverted ? 1 : 0 ).u32( desc.dlssMode ?? 1 )
-			.u32( desc.viewMatrix && desc.projMatrix ? 1 : 0 );
-		p.floats( desc.viewMatrix, 16 ).floats( desc.projMatrix, 16 )
-			.floats( desc.prevViewMatrix, 16 ).floats( desc.prevProjMatrix, 16 )
-			.floats( desc.cameraPos, 4 ).f32( desc.sharpness ?? 0 );
-		return this._push( OP.RUN_DENOISER, p );
+		const p = this._begin( OP.RUN_DENOISER )._u32( DENOISERS[ desc.backend || 'temporal' ] ?? 0 )
+			._u32( handle( desc.colorIn ) )._u32( handle( desc.depth ) )._u32( handle( desc.mvec ) )
+			._u32( handle( desc.diffAlbedo ) )._u32( handle( desc.specAlbedo ) )._u32( handle( desc.normalRough ) )
+			._u32( handle( desc.colorOut ) )._u32( desc.resetHistory ? 1 : 0 )
+			._f32( desc.jitterX ?? 0 )._f32( desc.jitterY ?? 0 )._f32( desc.frameTimeDeltaMs ?? 16.67 )
+			._u32( handle( desc.specHitDist ) )._u32( desc.depthInverted ? 1 : 0 )._u32( desc.dlssMode ?? 1 )
+			._u32( desc.viewMatrix && desc.projMatrix ? 1 : 0 );
+		p._floats( desc.viewMatrix, 16 )._floats( desc.projMatrix, 16 )
+			._floats( desc.prevViewMatrix, 16 )._floats( desc.prevProjMatrix, 16 )
+			._floats( desc.cameraPos, 4 )._f32( desc.sharpness ?? 0 );
+		return this._push( OP.RUN_DENOISER );
 
 	}
 
@@ -497,12 +490,13 @@ export class BinaryCommandEncoder {
 		*/
 	runRestirDiPass( desc = {} ) {
 
-		const p = new Writer().u32( handle( desc.tlas ) ).u32( handle( desc.lightsBuffer ) ).u32( handle( desc.colorOut ) )
-			.u32( count( desc.lightCount, 1 ) ).u32( ( desc.useCanvasDepth ? 1 : 0 ) | ( desc.resetHistory ? 2 : 0 ) |
-			( desc.splitCompare ? 4 : 0 ) ).floats( desc.invViewProj, 16 ).floats( desc.cameraPos || [ 0, 2, 6 ], 3 )
-			.f32( desc.ambient ?? 0.04 ).f32( desc.exposure ?? 1.15 ).f32( desc.bias ?? 0.03 )
-			.f32( desc.splitRatio ?? 0.35 ).u32( 0 );
-		return this._push( OP.RUN_RESTIR_DI, p );
+		const p = this._begin( OP.RUN_RESTIR_DI )._u32( handle( desc.tlas ) )
+			._u32( handle( desc.lightsBuffer ) )._u32( handle( desc.colorOut ) )
+			._u32( count( desc.lightCount, 1 ) )._u32( ( desc.useCanvasDepth ? 1 : 0 ) | ( desc.resetHistory ? 2 : 0 ) |
+			( desc.splitCompare ? 4 : 0 ) )._floats( desc.invViewProj, 16 )._floats( desc.cameraPos || [ 0, 2, 6 ], 3 )
+			._f32( desc.ambient ?? 0.04 )._f32( desc.exposure ?? 1.15 )._f32( desc.bias ?? 0.03 )
+			._f32( desc.splitRatio ?? 0.35 )._u32( 0 );
+		return this._push( OP.RUN_RESTIR_DI );
 
 	}
 
@@ -513,12 +507,12 @@ export class BinaryCommandEncoder {
 		*/
 	runRestirGiPass( desc = {} ) {
 
-		const p = new Writer().u32( handle( desc.tlas ) ).u32( handle( desc.colorOut ) )
-			.u32( ( desc.useCanvasDepth ? 1 : 0 ) | ( desc.resetHistory ? 2 : 0 ) | ( desc.splitCompare ? 4 : 0 ) ).u32( 0 )
-			.floats( desc.invViewProj, 16 ).floats( desc.cameraPos || [ 0, 2, 6 ], 3 ).f32( desc.skyIntensity ?? 0.4 )
-			.floats( desc.sunDir || [ 0.35, 0.85, 0.35 ], 3 ).f32( desc.giStrength ?? 1.15 )
-			.f32( desc.exposure ?? 1.05 ).f32( desc.bias ?? 0.025 ).f32( desc.splitRatio ?? 0.38 ).u32( 0 );
-		return this._push( OP.RUN_RESTIR_GI, p );
+		const p = this._begin( OP.RUN_RESTIR_GI )._u32( handle( desc.tlas ) )._u32( handle( desc.colorOut ) )
+			._u32( ( desc.useCanvasDepth ? 1 : 0 ) | ( desc.resetHistory ? 2 : 0 ) | ( desc.splitCompare ? 4 : 0 ) )._u32( 0 )
+			._floats( desc.invViewProj, 16 )._floats( desc.cameraPos || [ 0, 2, 6 ], 3 )._f32( desc.skyIntensity ?? 0.4 )
+			._floats( desc.sunDir || [ 0.35, 0.85, 0.35 ], 3 )._f32( desc.giStrength ?? 1.15 )
+			._f32( desc.exposure ?? 1.05 )._f32( desc.bias ?? 0.025 )._f32( desc.splitRatio ?? 0.38 )._u32( 0 );
+		return this._push( OP.RUN_RESTIR_GI );
 
 	}
 
@@ -536,8 +530,8 @@ export class BinaryCommandEncoder {
 		const base = numeric ? requestedMode : COMPOSITE_MODES[ requestedMode ];
 		if ( base === undefined ) throw new TypeError( `Unknown composite mode: ${desc.mode}` );
 		const mode = ( base | ( desc.preserveSourceAlpha === true ? 1 << 8 : 0 ) ) >>> 0;
-		return this._push( OP.COMPOSITE_CANVAS, new Writer().u32( handle( desc.source ) )
-			.u32( mode ).f32( desc.opacity ?? 1 ).u32( 0 ) );
+		return this._push( OP.COMPOSITE_CANVAS, this._begin( OP.COMPOSITE_CANVAS )._u32( handle( desc.source ) )
+			._u32( mode )._f32( desc.opacity ?? 1 )._u32( 0 ) );
 
 	}
 
@@ -548,10 +542,11 @@ export class BinaryCommandEncoder {
 		*/
 	createTransientTexture( desc = {} ) {
 
-		return this._push( OP.CREATE_TRANSIENT_TEXTURE, new Writer().u32( handle( desc.handle || desc.texture ) )
-			.u32( count( desc.width ) ).u32( count( desc.height ) ).u32( desc.format ).u32( desc.usage )
-			.u32( count( desc.mipLevels, 1 ) ).u32( count( desc.arrayLayers, 1 ) ).u32( desc.bindlessToken ?? 0 )
-			.u32( desc.aliasGroup ?? 0 ).u32( count( desc.lifetimeStartPass ) ).u32( count( desc.lifetimeEndPass ) ) );
+		return this._push( OP.CREATE_TRANSIENT_TEXTURE,
+			this._begin( OP.CREATE_TRANSIENT_TEXTURE )._u32( handle( desc.handle || desc.texture ) )
+				._u32( count( desc.width ) )._u32( count( desc.height ) )._u32( desc.format )._u32( desc.usage )
+				._u32( count( desc.mipLevels, 1 ) )._u32( count( desc.arrayLayers, 1 ) )._u32( desc.bindlessToken ?? 0 )
+				._u32( desc.aliasGroup ?? 0 )._u32( count( desc.lifetimeStartPass ) )._u32( count( desc.lifetimeEndPass ) ) );
 
 	}
 
@@ -572,7 +567,7 @@ export class BinaryCommandEncoder {
 
 		}
 
-		return this._push( OP.SET_REFLEX_MODE, new Writer().u32( numeric ).u32( 0 ) );
+		return this._push( OP.SET_REFLEX_MODE, this._begin( OP.SET_REFLEX_MODE )._u32( numeric )._u32( 0 ) );
 
 	}
 
@@ -585,9 +580,9 @@ export class BinaryCommandEncoder {
 	stepVideoTexture( texture, options = {} ) {
 
 		const loop = options.loop === true ? 1 : 0;
-		return this._push( OP.STEP_VIDEO_TEXTURE, new Writer()
-			.u32( handle( texture ) ).u32( count( options.frameIndex ) )
-			.u32( loop ).f32( Number.isFinite( Number( options.playbackTimeSec ) )
+		return this._push( OP.STEP_VIDEO_TEXTURE, this._begin( OP.STEP_VIDEO_TEXTURE )
+			._u32( handle( texture ) )._u32( count( options.frameIndex ) )
+			._u32( loop )._f32( Number.isFinite( Number( options.playbackTimeSec ) )
 				? Number( options.playbackTimeSec ) : 0 ) );
 
 	}
@@ -599,16 +594,7 @@ export class BinaryCommandEncoder {
 	finish() {
 
 		this._closed = true;
-		const length = this._commands.reduce( ( sum, bytes ) => sum + bytes.byteLength, 0 );
-		const out = new Uint8Array( length );
-		let offset = 0;
-		for ( const bytes of this._commands ) {
-
-			out.set( bytes, offset ); offset += bytes.byteLength;
-
-		}
-
-		return out;
+		return this._byteView.subarray( 0, this._cursor );
 
 	}
 

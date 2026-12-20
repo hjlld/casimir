@@ -271,7 +271,7 @@ float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalnes
 		result += environment * iblFresnel * (1.0f - 0.55f * roughness);
 		} else {
 		float3 envSpecular = sampleEnvironmentDirection(envMapIndex, reflection, roughness * 4.0f);
-		float3 envDiffuse = sampleEnvironmentDirection(envMapIndex, n, 4.0f);
+		float3 envDiffuse = sampleEnvironmentDirection(envMapIndex, n, 5.0f);
 		result += (1.0f - iblFresnel) * (1.0f - metalness) * base * envDiffuse +
 		iblFresnel * envSpecular * (1.0f - 0.5f * roughness);
 		}
@@ -286,9 +286,15 @@ float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalnes
 		float attenuation = light.directionIntensity.w;
 		if (light.colorType.w > 0.5f) {
 		l = toLight / max(distance, 0.0001f);
-		float range = max(light.positionRange.w, 0.0001f);
-		attenuation = saturate(1.0f - distance / range);
-		attenuation *= attenuation;
+		float distanceSquared = max(dot(toLight, toLight), 0.01f);
+		float inverseSquare = 1.0f / distanceSquared;
+		float range = max(light.positionRange.w, 0.0f);
+		if (range > 0.0f) {
+		float rangeRatio = distance / range;
+		float rangeWindow = saturate(1.0f - rangeRatio * rangeRatio * rangeRatio * rangeRatio);
+		inverseSquare *= rangeWindow * rangeWindow;
+		}
+		attenuation *= inverseSquare;
 		if (light.colorType.w > 1.5f) {
 			float cone = dot(-l, normalize(light.spot.xyz));
 			attenuation *= smoothstep(light.spot.z, light.spot.y, cone);
@@ -459,8 +465,11 @@ export class BuiltinPipelines {
 			const vs = await this._shader( defines + COMMON, 'vertex', 'VSMain', 'Builtin vertex' );
 			const descriptions = {
 				basic: [ compiled.basic, BlendMode.OPAQUE, 'Basic' ],
+				basicTransparent: [ compiled.basic, BlendMode.ALPHA, 'Basic transparent' ],
+				basicAdditive: [ compiled.basic, BlendMode.ADDITIVE, 'Basic additive' ],
 				standard: [ compiled.standard, BlendMode.OPAQUE, 'Standard' ],
 				transparent: [ compiled.standard, BlendMode.ALPHA, 'Transparent' ],
+				standardAdditive: [ compiled.standard, BlendMode.ADDITIVE, 'Standard additive' ],
 				normal: [ compiled.normal, BlendMode.OPAQUE, 'Normal' ],
 				depth: [ compiled.depth, BlendMode.OPAQUE, 'Depth' ],
 			};

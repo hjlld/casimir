@@ -1,6 +1,8 @@
 import { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
 import { createLegacyCommandEncoder } from './legacy-encoder.mjs';
-import { makeResource, normalizeStencilCompare, normalizeStencilOp, unwrap } from './helpers.mjs';
+import {
+	makeResource, normalizeStencilCompare, normalizeStencilOp, normalizeTextureFormat, unwrap,
+} from './helpers.mjs';
 import {
 	BlendMode, BlasFlags, CullMode, DepthFunc, GpuTextureFormat,
 } from './constants.mjs';
@@ -48,8 +50,9 @@ function enumValue( value, names, fallback ) {
 function textureFormat( value, fallback ) {
 
 	if ( typeof value === 'number' && Number.isFinite( value ) ) return value;
-	return typeof value === 'string' && formatNames[ value.toLowerCase() ] !== undefined
-		? formatNames[ value.toLowerCase() ] : fallback;
+	const normalized = normalizeTextureFormat( value );
+	return typeof normalized === 'string' && formatNames[ normalized ] !== undefined
+		? formatNames[ normalized ] : fallback;
 
 }
 
@@ -70,13 +73,20 @@ function normalizeGraphicsPipeline( desc ) {
 	};
 	const depthTest = enabled( desc.depthTest ?? desc.depthStencil?.depthEnable, false );
 	const depthWrite = enabled( desc.depthWrite ?? desc.depthStencil?.depthWriteEnable, false );
-	const colorFormatValue = desc.colorFormat ?? desc.colorFormats?.[ 0 ];
+	const colorCandidates = Array.isArray( desc.colorFormats )
+		? desc.colorFormats.slice( 0, 4 ) : [];
+	const colorFormatValue = desc.colorFormat ?? colorCandidates[ 0 ];
+	const colorFormats = colorCandidates.length > 0
+		? colorCandidates.map( ( value ) => textureFormat(
+			value, GpuTextureFormat.RGBA8_UNORM ) )
+		: [ textureFormat( colorFormatValue, GpuTextureFormat.RGBA8_UNORM ) ];
 	const depthFormatValue = desc.depthFormat;
 	const fragmentShader = desc.fragmentShader ?? desc.pixelShader;
 	return {
 		...desc,
 		fragmentShader: unwrap( fragmentShader ),
-		colorFormat: textureFormat( colorFormatValue, GpuTextureFormat.RGBA8_UNORM ),
+		colorFormat: colorFormats[ 0 ],
+		colorFormats,
 		depthFormat: textureFormat( depthFormatValue,
 			depthTest ? GpuTextureFormat.D32_FLOAT : GpuTextureFormat.INVALID ),
 		cullMode: enumValue( desc.cullMode,

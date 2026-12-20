@@ -4,7 +4,7 @@ import { waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
 import { TransientTexturePool } from './TransientTexturePool.mjs';
 import { constantFloat } from './PostPassBase.mjs';
 import {
-	BLOOM_COMBINE_SOURCE, DOWNSAMPLE_SOURCE, UPSAMPLE_SOURCE,
+	BLOOM_COMBINE_SOURCE, DOWNSAMPLE_SOURCE, SEPARABLE_BLUR_SOURCE, UPSAMPLE_SOURCE,
 } from './PostShaders.mjs';
 
 const DISPATCH = ( width, height ) => [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ];
@@ -78,6 +78,7 @@ export class BloomPass {
 		};
 
 		this._pipelines = { down: await make( DOWNSAMPLE_SOURCE, 'downsample' ),
+			blur: await make( SEPARABLE_BLUR_SOURCE, 'separable blur' ),
 			up: await make( UPSAMPLE_SOURCE, 'upsample' ),
 			combine: await make( BLOOM_COMBINE_SOURCE, 'combine' ) };
 		await waitNextFrame( device );
@@ -94,9 +95,11 @@ export class BloomPass {
 			width: size[ 0 ], height: size[ 1 ], format: 'rgba16float', usage,
 			aliasGroup, lifetimeStartPass: start, lifetimeEndPass: end, bindless: true } );
 		this._resources = { width, height, d0: create( 'bloom.d0', d0, 1, 0, 6 ),
+			h: create( 'bloom.blurH', d0, 8, 1, 2 ),
+			v: create( 'bloom.blurV', d0, 9, 2, 3 ),
 			d1: create( 'bloom.d1', d1, 2, 1, 5 ), d2: create( 'bloom.d2', d2, 3, 2, 4 ),
 			d3: create( 'bloom.d3', d3, 4, 3, 4 ), u2: create( 'bloom.u2', d2, 5, 4, 5 ),
-			u1: create( 'bloom.u1', d1, 6, 5, 6 ), u0: create( 'bloom.u0', d0, 7, 6, 7 ),
+			u1: create( 'bloom.u1', d1, 6, 5, 6 ), u0: create( 'bloom.u0', d0, 8, 8, 8 ),
 			sizes: { d0, d1, d2, d3 } };
 		if ( this._output?.handle ) this.device.destroy( this._output );
 		this._output = this.device.createTexture( { width, height, format: 'rgba16float',
@@ -110,6 +113,7 @@ export class BloomPass {
 		constants[ 1 ] = this.device.getDescriptorIndex( output, 'uav' );
 		constants[ 2 ] = width; constants[ 3 ] = height;
 		constants[ 16 ] = constantFloat( a ); constants[ 17 ] = constantFloat( b );
+		constants[ 20 ] = constantFloat( Math.max( Number( this.radius ) || 0, 0 ) );
 		return constants;
 
 	}
@@ -154,7 +158,13 @@ export class BloomPass {
 		acquire( 'bloom.d0' );
 		p.down.record( encoder, { workgroups: DISPATCH( ...r.sizes.d0 ),
 			constants: this._constants( input, r.d0, ...r.sizes.d0, this.threshold, 0.5 ) } );
-		acquire( 'bloom.d1' ); this._stage( encoder, p.down, r.d0, r.d1, r.sizes.d1, 0, 1e-5 );
+		acquire( 'bloom.blurH' );
+		this._stage( encoder, p.blur, r.d0, r.h, r.sizes.d0, 1, 0 );
+		acquire( 'bloom.blurV' );
+		this._stage( encoder, p.blur, r.h, r.v, r.sizes.d0, 0, 1 );
+		release( 'bloom.blurH' );
+		acquire( 'bloom.d1' ); this._stage( encoder, p.down, r.v, r.d1, r.sizes.d1, 0, 1e-5 );
+		release( 'bloom.blurV' );
 		acquire( 'bloom.d2' );
 		this._stage( encoder, p.down, r.d1, r.d2, r.sizes.d2, 0, 1e-5 );
 		acquire( 'bloom.d3' );

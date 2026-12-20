@@ -264,7 +264,7 @@ export class GBufferPipeline {
 
 		const create = ( format, label ) => this.device.createTexture( {
 			width, height, format, bindless: true,
-			usage: TextureUsage.STORAGE | TextureUsage.SAMPLED,
+			usage: TextureUsage.STORAGE | TextureUsage.SAMPLED | TextureUsage.RENDER_ATTACHMENT,
 			label: `GBuffer ${label}`,
 		} );
 		this.gBuffer = {

@@ -1695,6 +1695,12 @@ export interface NativeRendererOptions {
    */
 
   compositeMode?: 'replace' | 'alpha' | 'additive' | 'multiply';
+  /**
+   * G-buffer backend. `auto` uses the multi-RTV raster fast path when no
+   * ray-tracing pass or meshlet geometry requires RayQuery.
+   */
+
+  gBufferMode?: 'auto' | 'rayquery';
 }
 /**
  * Three-compatible renderer that records scenes into an explicit native render graph.
@@ -1751,6 +1757,11 @@ export class NativeRenderer {
    */
 
   gBufferEnabled: boolean;
+  /**
+   * Selected automatic or explicit RayQuery G-buffer backend.
+   */
+
+  gBufferMode: 'auto' | 'rayquery';
   /**
    * Numeric setting or measurement for `info`.
    */
