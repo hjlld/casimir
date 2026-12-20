@@ -50,9 +50,9 @@ export function installBufferReadbackBindings( device, context ) {
 					if ( entry && ! entry.consumed && ! entry.cancelled ) {
 
 						const encoder = new BinaryCommandEncoder(
-							( bytes, active ) => context.raw.submitBinaryCommands( bytes, active ) );
+							( bytes, active ) => device.submitBinaryCommands( bytes, active ) );
 						device._executeFrameTask( entry, encoder );
-						if ( ! entry.consumed || ! encoder.submit( true ) ) {
+						if ( ! entry.consumed || ! encoder.submit( 'defer' ) ) {
 
 							throw entry.error || new Error( 'Native GPU rejected the fallback readback command' );
 
@@ -60,7 +60,8 @@ export function installBufferReadbackBindings( device, context ) {
 
 					}
 
-					device.pumpFrame(); idlePolls = 0; previousGeneration = device._presentGeneration;
+					device.pumpFrame();
+					idlePolls = 0; previousGeneration = device._presentGeneration;
 
 				}
 

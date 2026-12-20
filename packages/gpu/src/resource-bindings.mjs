@@ -1,4 +1,4 @@
-import { makeHardwareRecorder, makeResource, normalizeTextureFormat, unwrap } from './helpers.mjs';
+import { makeHardwareRecorder, makeResource, textureFormatName, unwrap } from './helpers.mjs';
 import { normalizeExportFileName, resolveAssetUrl } from './asset-contract.mjs';
 
 function textureResource( raw, handle, descriptor ) {
@@ -281,7 +281,7 @@ export function installResourceBindings( device, context ) {
 
 			const normalized = {
 				...desc,
-				format: desc.format === undefined ? desc.format : normalizeTextureFormat( desc.format ),
+				format: desc.format === undefined ? desc.format : textureFormatName( desc.format ),
 				mipLevels: desc.mipLevels ?? desc.mipLevelCount,
 				arrayLayers: desc.arrayLayers ?? desc.depthOrArrayLayers,
 			};
@@ -295,7 +295,7 @@ export function installResourceBindings( device, context ) {
 
 			const normalized = desc.format === undefined
 				? desc
-				: { ...desc, format: normalizeTextureFormat( desc.format ) };
+				: { ...desc, format: textureFormatName( desc.format ) };
 			const h = context.raw && typeof context.raw.createTransientTexture === 'function'
 				? context.raw.createTransientTexture( normalized ) : 0;
 			return textureResource( context.raw, h, normalized );

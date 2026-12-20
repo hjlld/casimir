@@ -14,6 +14,9 @@ import { FSR3 } from '@casimir-gpu/three/addons/vendor/FSR3.mjs';
 import {
 	iblTrilinear, jitterFreeMotionVectors, zeroReadbackMipmaps,
 } from './p4_zero_readback_cases.mjs';
+import {
+	atrousHdrComposite, exactNormalRoughness, negativeMotionVector,
+} from './p4_format_convergence_cases.mjs';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const query = new URLSearchParams(location.search);
@@ -370,6 +373,12 @@ try {
 	else if (testCase === 'J') result = await iblTrilinear( { device: renderer.device, probe,
 		readPixel, renderer } );
 	else if (testCase === 'K') result = await jitterFreeMotionVectors( { device: renderer.device, probe,
+		readPixel, renderFrames, makeRenderer, cameraFor } );
+	else if (testCase === 'L') result = await negativeMotionVector( { device: renderer.device, probe,
+		readPixel, renderFrames, makeRenderer, cameraFor } );
+	else if (testCase === 'M') result = await atrousHdrComposite( { device: renderer.device, probe,
+		readPixel, renderFrames, makeRenderer, cameraFor } );
+	else if (testCase === 'N') result = await exactNormalRoughness( { device: renderer.device, probe,
 		readPixel, renderFrames, makeRenderer, cameraFor } );
 	else throw new Error(`unknown radiometric case ${testCase}`);
 	result.error = renderer.device.getLastError();

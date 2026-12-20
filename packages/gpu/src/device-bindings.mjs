@@ -1,11 +1,12 @@
 import { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
 import { createLegacyCommandEncoder } from './legacy-encoder.mjs';
 import {
-	makeResource, normalizeStencilCompare, normalizeStencilOp, unwrap,
+	makeResource, normalizeStencilCompare, normalizeStencilOp, textureFormatName, unwrap,
 } from './helpers.mjs';
 import { BlasFlags } from './constants.mjs';
 import { normalizeGraphicsPipeline } from './device-binding-normalization.mjs';
 import { installBufferReadbackBindings } from './device-buffer-readback.mjs';
+import { installBinarySubmissionBindings } from './device-binary-submission.mjs';
 
 export function installDeviceBindings( device, context ) {
 
@@ -298,8 +299,9 @@ export function installDeviceBindings( device, context ) {
 				asShader: unwrap( desc.asShader ),
 				meshShader: unwrap( desc.meshShader ),
 				pixelShader: unwrap( desc.pixelShader ?? desc.fragmentShader ),
-				colorFormats: desc.colorFormats || [ 'bgra8unorm' ],
-				depthFormat: desc.depthFormat || 'invalid',
+				colorFormats: ( desc.colorFormats || [ 'bgra8unorm' ] ).map(
+					( format ) => textureFormatName( format ) ),
+				depthFormat: textureFormatName( desc.depthFormat ?? 'invalid' ),
 				blendMode: desc.blendMode || 'replace',
 				cullMode: desc.cullMode || 'none',
 				depthWrite: !! desc.depthWrite,
@@ -422,64 +424,9 @@ export function installDeviceBindings( device, context ) {
 
 		},
 
-		/**
-			* Submits a binary command stream.
-			* @param {Array|ArrayBufferView} commands - Recorded commands.
-			* @param {boolean} active - Active submission flag.
-			* @function
-			* @name submitBinaryCommands
-			* @memberof NativeGpuDevice#
-			* @instance
-			* @returns {boolean} Whether the condition holds.
-			*/
-		submitBinaryCommands( commands, active = true ) {
-
-			if ( ! context.raw || typeof context.raw.submitBinaryCommands !== 'function' ) return false;
-			const isArrayBuffer =
-			typeof ArrayBuffer !== 'undefined' && commands instanceof ArrayBuffer;
-			const isView =
-			typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView( commands );
-			if ( ! isArrayBuffer && ! isView ) return false;
-			const deferred = active === 'defer';
-			const bytes = isArrayBuffer ? new Uint8Array( commands ) :
-				new Uint8Array( commands.buffer, commands.byteOffset, commands.byteLength );
-			if ( active === false ) {
-
-				( device._pendingBinaryCommands ??= [] ).push( bytes.slice() );
-				return true;
-
-			}
-
-			let submitted = bytes;
-			const pending = device._pendingBinaryCommands;
-			if ( pending?.length ) {
-
-				const merged = new Uint8Array( pending.reduce( ( total, entry ) => total + entry.byteLength,
-					bytes.byteLength ) );
-				let offset = 0;
-				for ( const entry of pending ) {
-
-					merged.set( entry, offset ); offset += entry.byteLength;
-
-				}
-
-				merged.set( bytes, offset );
-				submitted = merged;
-
-			}
-
-			const accepted = !! context.raw.submitBinaryCommands( submitted, active !== false );
-			if ( accepted && pending?.length ) device._pendingBinaryCommands = [];
-			if ( accepted && active !== false ) device._presentGeneration ++;
-
-			// Inactive side-queue submissions (readback/picking) must not service
-			// the canvas. The next active render frame drains them naturally.
-			if ( accepted && ! deferred && active !== false ) device.pumpFrame();
-			return accepted;
-
-		},
 	} );
 	installBufferReadbackBindings( device, context );
+	installBinarySubmissionBindings( device, context );
 
 
 }

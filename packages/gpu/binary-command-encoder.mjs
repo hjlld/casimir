@@ -2,6 +2,7 @@ import {
 	COMBINERS, COMPOSITE_MODES, OP, QUEUES, SHADING_RATES, constants, count, handle,
 } from './binary-command-common.mjs';
 import { installBinaryCommandResourceMethods } from './binary-command-resource-methods.mjs';
+import { textureFormatEnum } from './src/helpers.mjs';
 
 /** Encodes GPU work into a compact binary command stream. */
 export class BinaryCommandEncoder {
@@ -326,7 +327,8 @@ export class BinaryCommandEncoder {
 
 		return this._push( OP.CREATE_TRANSIENT_TEXTURE,
 			this._begin( OP.CREATE_TRANSIENT_TEXTURE )._u32( handle( desc.handle || desc.texture ) )
-				._u32( count( desc.width ) )._u32( count( desc.height ) )._u32( desc.format )._u32( desc.usage )
+				._u32( count( desc.width ) )._u32( count( desc.height ) )
+				._u32( textureFormatEnum( desc.format ) )._u32( desc.usage )
 				._u32( count( desc.mipLevels, 1 ) )._u32( count( desc.arrayLayers, 1 ) )._u32( desc.bindlessToken ?? 0 )
 				._u32( desc.aliasGroup ?? 0 )._u32( count( desc.lifetimeStartPass ) )._u32( count( desc.lifetimeEndPass ) ) );
 
