@@ -30,6 +30,7 @@ try {
 	await run( 'L', 'case=L', 'negative-motion-vectors' );
 	await run( 'M', 'case=M', 'atrous-hdr-composite' );
 	await run( 'N', 'case=N', 'exact-normal-roughness' );
+	await run( 'O', 'case=O', 'hardware-mip-lod-selection' );
 	assertNoOwnedProcesses();
 	console.log( JSON.stringify( { pass: true, cases: results }, null, 2 ) );
 

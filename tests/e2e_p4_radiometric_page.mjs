@@ -17,6 +17,7 @@ import {
 import {
 	atrousHdrComposite, exactNormalRoughness, negativeMotionVector,
 } from './p4_format_convergence_cases.mjs';
+import { hardwareMipLodSelection } from './p4_sample_grad_cases.mjs';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const query = new URLSearchParams(location.search);
@@ -379,6 +380,8 @@ try {
 	else if (testCase === 'M') result = await atrousHdrComposite( { device: renderer.device, probe,
 		readPixel, renderFrames, makeRenderer, cameraFor } );
 	else if (testCase === 'N') result = await exactNormalRoughness( { device: renderer.device, probe,
+		readPixel, renderFrames, makeRenderer, cameraFor } );
+	else if (testCase === 'O') result = await hardwareMipLodSelection( { device: renderer.device, probe,
 		readPixel, renderFrames, makeRenderer, cameraFor } );
 	else throw new Error(`unknown radiometric case ${testCase}`);
 	result.error = renderer.device.getLastError();

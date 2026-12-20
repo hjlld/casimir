@@ -116,29 +116,26 @@ VertexOutput VSMain(VertexInput input, uint instanceId : SV_InstanceID) {
 `;
 export const PBR_HELPER = `
 SamplerState CasimirLinearWrapSampler : register(s0);
-float4 sampleTexture(uint index, float2 uv) {
+float4 sampleTextureGrad(uint index, float2 uvFlip, float2 uvDx, float2 uvDy) {
 		Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
-		return texture.SampleLevel(CasimirLinearWrapSampler, float2(uv.x, 1.0f - uv.y), 0.0f);
+		return texture.SampleGrad(CasimirLinearWrapSampler, uvFlip, uvDx, uvDy);
 }
-float3 loadRgb(uint index, float2 uv, float3 fallback) {
+float3 loadRgbGrad(uint index, float2 uvFlip, float2 uvDx, float2 uvDy, float3 fallback) {
 		if (index == 0u) return fallback;
-		return sampleTexture(index, uv).rgb;
+		return sampleTextureGrad(index, uvFlip, uvDx, uvDy).rgb;
 }
-float4 loadRgba(uint index, float2 uv, float4 fallback) {
+float4 loadRgbaGrad(uint index, float2 uvFlip, float2 uvDx, float2 uvDy, float4 fallback) {
 		if (index == 0u) return fallback;
-		return sampleTexture(index, uv);
+		return sampleTextureGrad(index, uvFlip, uvDx, uvDy);
 }
-float3 perturbNormal(VertexOutput input, float2 uv, float3 geometricNormal, float2 scale) {
-		float3 sampled = sampleTexture(normalMapIndex, uv).xyz * 2.0f - 1.0f;
+float3 perturbNormal(float2 uvFlip, float2 uvDx, float2 uvDy, float3 worldDx, float3 worldDy,
+		float3 geometricNormal, float2 scale) {
+		float3 sampled = sampleTextureGrad(normalMapIndex, uvFlip, uvDx, uvDy).xyz * 2.0f - 1.0f;
 		sampled.xy *= scale;
-		float3 dp1 = ddx(input.worldPosition);
-		float3 dp2 = ddy(input.worldPosition);
-		float2 duv1 = ddx(float2(uv.x, 1.0f - uv.y));
-		float2 duv2 = ddy(float2(uv.x, 1.0f - uv.y));
-		float3 dp2perp = cross(dp2, geometricNormal);
-		float3 dp1perp = cross(geometricNormal, dp1);
-		float3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
-		float3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+		float3 dp2perp = cross(worldDy, geometricNormal);
+		float3 dp1perp = cross(geometricNormal, worldDx);
+		float3 tangent = dp2perp * uvDx.x + dp1perp * uvDy.x;
+		float3 bitangent = dp2perp * uvDx.y + dp1perp * uvDy.y;
 		float determinant = max(dot(tangent, tangent), dot(bitangent, bitangent));
 		if (determinant <= 1.0e-6f) return geometricNormal;
 		return normalize(tangent * sampled.x + bitangent * sampled.y + geometricNormal * sampled.z);
@@ -224,28 +221,40 @@ float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalnes
 `;
 export const BASIC_PS = `
 float4 PSMain(VertexOutput input) : SV_TARGET {
+		float2 uvFlip = float2(input.uv.x, 1.0f - input.uv.y);
+		float2 uvDx = ddx(uvFlip);
+		float2 uvDy = ddy(uvFlip);
 		float4 color = baseColor * input.color;
 		if (baseMapIndex != 0u) {
-		color *= loadRgba(baseMapIndex, input.uv, float4(1.0f, 1.0f, 1.0f, 1.0f));
+		color *= loadRgbaGrad(baseMapIndex, uvFlip, uvDx, uvDy, float4(1.0f, 1.0f, 1.0f, 1.0f));
 		}
 		clip(color.a - emissive.w);
 		return color;
 }`;
 export const STANDARD_PS = `
 float4 PSMain(VertexOutput input) : SV_TARGET {
+		float2 uvFlip = float2(input.uv.x, 1.0f - input.uv.y);
+		float2 uvDx = ddx(uvFlip);
+		float2 uvDy = ddy(uvFlip);
+		float3 worldDx = ddx(input.worldPosition);
+		float3 worldDy = ddy(input.worldPosition);
 		float3 base = baseColor.rgb * input.color.rgb;
-		if (baseMapIndex != 0u) base *= loadRgb(baseMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
-		float sampledAlpha = baseMapIndex != 0u ? loadRgba(baseMapIndex, input.uv,
-		float4(1.0f, 1.0f, 1.0f, 1.0f)).a : 1.0f;
-		clip(baseColor.a * input.color.a * sampledAlpha - emissive.w);
+		float4 baseSample = loadRgbaGrad(baseMapIndex, uvFlip, uvDx, uvDy,
+		float4(1.0f, 1.0f, 1.0f, 1.0f));
+		base *= baseSample.rgb;
+		clip(baseColor.a * input.color.a * baseSample.a - emissive.w);
 		float roughness = saturate(materialParams.x);
 		float metalness = saturate(materialParams.y);
-		if (roughnessMapIndex != 0u) roughness *= loadRgb(roughnessMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f)).r;
-		if (metalnessMapIndex != 0u) metalness *= loadRgb(metalnessMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f)).r;
+		if (roughnessMapIndex != 0u) roughness *= loadRgbGrad(roughnessMapIndex, uvFlip, uvDx, uvDy,
+		float3(1.0f, 1.0f, 1.0f)).r;
+		if (metalnessMapIndex != 0u) metalness *= loadRgbGrad(metalnessMapIndex, uvFlip, uvDx, uvDy,
+		float3(1.0f, 1.0f, 1.0f)).r;
 		float3 emission = emissive.rgb;
-		if (emissiveMapIndex != 0u) emission *= loadRgb(emissiveMapIndex, input.uv, float3(1.0f, 1.0f, 1.0f));
+		if (emissiveMapIndex != 0u) emission *= loadRgbGrad(emissiveMapIndex, uvFlip, uvDx, uvDy,
+		float3(1.0f, 1.0f, 1.0f));
 		float3 normal = normalize(input.worldNormal);
-		if (normalMapIndex != 0u) normal = perturbNormal(input, input.uv, normal, packedNormalScale());
+		if (normalMapIndex != 0u) normal = perturbNormal(uvFlip, uvDx, uvDy, worldDx, worldDy,
+		normal, packedNormalScale());
 		float3 color = shadePbr(input, base, max(roughness, 0.04f), metalness, emission, normal);
 		float clearcoat = saturate(extendedParams.y);
 		if (clearcoat > 0.0f) {
