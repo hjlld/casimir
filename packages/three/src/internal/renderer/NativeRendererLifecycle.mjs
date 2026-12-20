@@ -3,6 +3,26 @@ import { builtinVariant } from '../../renderer/BuiltinPipelines.mjs';
 import { preparePrimitivePipelines } from '../../renderer/PrimitivePipelines.mjs';
 import { isBasicRasterMaterial, isForwardObject, materialList } from './NativeRendererDraw.mjs';
 
+function materialTextures( material ) {
+
+	const values = new Set();
+	for ( const value of Object.values( material ) ) {
+
+		if ( value?.isTexture === true ) values.add( value );
+
+	}
+
+	for ( const uniform of Object.values( material.uniforms || {} ) ) {
+
+		const value = uniform?.isTexture === true ? uniform : uniform?.value;
+		if ( value?.isTexture === true ) values.add( value );
+
+	}
+
+	return values;
+
+}
+
 export function allocateRendererTargets( renderer ) {
 
 	if ( ! renderer.isNative || ! renderer._physicalSize ) return;
@@ -44,21 +64,18 @@ export async function prepareRenderer( renderer, scene ) {
 	if ( scene ) {
 
 		const variants = [], primitiveVariants = [];
+		const textureStore = renderer.cache._textureResources;
+		await textureStore?.gpuMips?.prepare?.();
+		await textureStore?.gpuIbl?.prepare?.();
 		await renderer.nodeMaterials.ready( scene );
 		const textures = new Set();
 		for ( const material of renderer._materials( scene ) ) {
 
 			if ( material?.isHLSLMaterial ) await material.compile( renderer.device, renderer.cache );
-			if ( ! renderer._hasVideoTextures ) {
+			for ( const value of materialTextures( material ) ) {
 
-				renderer._hasVideoTextures = Object.values( material ).some( ( value ) =>
-					value?.isHardwareVideoTexture );
-
-			}
-
-			for ( const value of Object.values( material ) ) {
-
-				if ( value?.isTexture === true && value !== scene.environment ) textures.add( value );
+				if ( value.isHardwareVideoTexture ) renderer._hasVideoTextures = true;
+				if ( value !== scene.environment ) textures.add( value );
 
 			}
 

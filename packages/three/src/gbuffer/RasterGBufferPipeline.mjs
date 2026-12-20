@@ -11,6 +11,7 @@ cbuffer RasterUniforms : register(b0) {
 	float4x4 model; float4x4 previousModel;
 	float4x4 viewProj; float4x4 previousViewProj;
 	float4 baseColor; float4 materialParams; uint4 resourceParams;
+	float4x4 unjitteredViewProj; float4x4 previousUnjitteredViewProj;
 };
 struct Input {
 	#if defined(RASTER_POSITION_FLOAT4)
@@ -55,9 +56,10 @@ Output VSMain(Input input, uint instanceId : SV_InstanceID) {
 	}
 	float4 worldPosition = mul(world, local);
 	float4 clip = mul(viewProj, worldPosition);
-	float4 previousClip = mul(previousViewProj, mul(previousWorld, local));
-	float2 currentUv = clip.xy / max(clip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
-	float2 previousUv = previousClip.xy / max(previousClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
+	float4 stableClip = mul(unjitteredViewProj, worldPosition);
+	float4 previousStableClip = mul(previousUnjitteredViewProj, mul(previousWorld, local));
+	float2 currentUv = stableClip.xy / max(stableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
+	float2 previousUv = previousStableClip.xy / max(previousStableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
 	Output output;
 	output.position = clip;
 	output.worldNormal = normalize(mul((float3x3)world, localNormal));
@@ -118,8 +120,9 @@ export class RasterGBufferPipeline {
 		this._variants = new Map();
 		this._pipelineCache = new Map();
 		this._previousModels = new WeakMap();
-		this._previousInstances = new WeakMap();
+		this._previousInstances = new Map();
 		this._previousViewProj = null;
+		this._previousUnjitteredViewProj = null;
 		this._currentViewProj = new Float32Array( 16 );
 		this._ring = null;
 		this._ringCapacity = 0;
@@ -285,6 +288,8 @@ export class RasterGBufferPipeline {
 		floatView.set( previous, base + 16 );
 		floatView.set( frame.viewProj, base + 32 );
 		floatView.set( this._previousViewProj || frame.viewProj, base + 48 );
+		floatView.set( frame.unjitteredViewProj, base + 76 );
+		floatView.set( this._previousUnjitteredViewProj || frame.unjitteredViewProj, base + 92 );
 		const color = material.color || { r: 1, g: 1, b: 1 };
 		floatView[ base + 64 ] = color.r; floatView[ base + 65 ] = color.g; floatView[ base + 66 ] = color.b;
 		floatView[ base + 67 ] = material.opacity ?? 1;
@@ -361,6 +366,7 @@ export class RasterGBufferPipeline {
 
 		encoder.endRenderPass();
 		this._previousViewProj = Float32Array.from( frame.viewProj );
+		this._previousUnjitteredViewProj = Float32Array.from( frame.unjitteredViewProj );
 		this.active = true;
 		return target;
 

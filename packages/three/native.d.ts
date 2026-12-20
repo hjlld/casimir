@@ -1591,9 +1591,10 @@ export class GpuResourceCache {
    * Returns the descriptor index represented by this GpuResourceCache.
    * @param {BufferResource | TextureResource} resource - Native GPU resource.
    * @param {'srv' | 'uav'} [view] - View used by this call.
+   * @param {number} [mipLevel] - Optional non-negative single-mip view level.
    * @returns {number} Returns the scalar quantity computed by this call.
    */
-  getDescriptorIndex(resource: BufferResource | TextureResource, view?: 'srv' | 'uav'): number;
+  getDescriptorIndex(resource: BufferResource | TextureResource, view?: 'srv' | 'uav', mipLevel?: number): number;
   /**
    * Returns the pipeline represented by this GpuResourceCache.
    * @param {string} key - Key used by this call.

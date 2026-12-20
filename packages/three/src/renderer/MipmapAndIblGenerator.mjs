@@ -289,7 +289,7 @@ export class EnvironmentMapCache {
 
 		this.device = device; this.usage = usage;
 		this.gpu = gpu; this.sources = sources;
-		this._maps = new Map(); this._sources = new Map(); this._arrays = new WeakSet(); this._disposed = false;
+		this._maps = new Map(); this._sources = new Map(); this._disposed = false;
 
 	}
 	ensure( texture ) {
@@ -306,12 +306,11 @@ export class EnvironmentMapCache {
 			if ( source ) {
 
 				const resource = this.device.createTexture( { width: 256, height: 128, format: 'rgba16float',
-					mipLevelCount: 1, arrayLayers: 6, usage: this.usage, bindless: true,
-					label: texture.name || 'GPU Environment IBL array' } );
+					mipLevelCount: 6, usage: this.usage, bindless: true,
+					label: texture.name || 'GPU Environment IBL' } );
 				if ( resource?.handle ) {
 
 					this.gpu.generate( source, resource );
-					this._arrays.add( resource );
 					this._maps.set( texture, { version, resource } );
 					return resource;
 
@@ -347,7 +346,8 @@ export class EnvironmentMapCache {
 	}
 	isArray( resource ) {
 
-		return this._arrays.has( resource );
+		void resource;
+		return false;
 
 	}
 	async prepare( texture ) {

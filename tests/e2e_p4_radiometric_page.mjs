@@ -11,6 +11,9 @@ import { HLSLPostPass } from '@casimir-gpu/three/addons/passes/HLSLPostPass.mjs'
 import { TAAPass } from '@casimir-gpu/three/addons/passes/TAAPass.mjs';
 import { DLSS } from '@casimir-gpu/three/addons/vendor/DLSS.mjs';
 import { FSR3 } from '@casimir-gpu/three/addons/vendor/FSR3.mjs';
+import {
+	iblTrilinear, jitterFreeMotionVectors, zeroReadbackMipmaps,
+} from './p4_zero_readback_cases.mjs';
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const query = new URLSearchParams(location.search);
@@ -30,12 +33,12 @@ async function createProbe(device) {
 
 	const shader = device.createShaderModule({
 		source: `cbuffer Probe : register(b0) {
-			uint outputIndex; uint sourceIndex; uint sampleX; uint sampleY;
+			uint outputIndex; uint sourceIndex; uint sampleX; uint sampleY; uint sampleMip;
 		};
 		[numthreads(1,1,1)] void CSMain() {
 			RWStructuredBuffer<float4> output = ResourceDescriptorHeap[outputIndex];
 			Texture2D<float4> source = ResourceDescriptorHeap[sourceIndex];
-			output[0] = source.Load(int3(sampleX, sampleY, 0));
+			output[0] = source.Load(int3(sampleX, sampleY, sampleMip));
 		}`, stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6',
 	});
 	await waitShader(device, shader);
@@ -47,13 +50,13 @@ async function createProbe(device) {
 
 }
 
-async function readPixel(device, probe, texture, x, y) {
+async function readPixel(device, probe, texture, x, y, mipLevel = 0) {
 
 	const requestId = readbackSequence++;
 	const encoder = device.createCommandEncoder();
 	encoder.dispatchCompute({ pipeline: probe.pipeline, workgroups: [1, 1, 1],
 		constants: new Uint32Array([device.getDescriptorIndex(probe.buffer, 'uav'),
-			device.getDescriptorIndex(texture, 'srv'), x, y]) });
+			device.getDescriptorIndex(texture, 'srv'), x, y, mipLevel]) });
 	encoder.readbackBuffer(probe.buffer, { offsetBytes: 0, dataBytes: 16, requestId });
 	if (!encoder.submit(true)) throw new Error('radiometric probe dispatch failed');
 	await nextFrame();
@@ -362,6 +365,12 @@ try {
 	else if (testCase === 'F') result = await atrousProtection(renderer.device);
 	else if (testCase === 'G') result = await rasterGBufferDepth(renderer.device, probe);
 	else if (testCase === 'H') result = await depthOfFieldDepth(renderer.device, probe);
+	else if (testCase === 'I') result = await zeroReadbackMipmaps( { device: renderer.device, probe,
+		readPixel, nextFrame, renderer } );
+	else if (testCase === 'J') result = await iblTrilinear( { device: renderer.device, probe,
+		readPixel, renderer } );
+	else if (testCase === 'K') result = await jitterFreeMotionVectors( { device: renderer.device, probe,
+		readPixel, renderFrames, makeRenderer, cameraFor } );
 	else throw new Error(`unknown radiometric case ${testCase}`);
 	result.error = renderer.device.getLastError();
 	window.__s5Shader = { running: false, testCase, backend, result, pass: result.pass && result.error.seq === 0 };

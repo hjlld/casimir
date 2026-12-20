@@ -63,6 +63,7 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 
 	}
 
+	const unjitteredViewProj = projection.clone().multiply( camera.matrixWorldInverse );
 	const jitter = renderer.gBufferPipeline?._jitter || [ 0, 0 ];
 	if ( jitter[ 0 ] || jitter[ 1 ] ) {
 
@@ -78,6 +79,8 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 		lights: lights || { count: 0, srvIndex: 0 },
 		time: renderer._elapsedSeconds, deltaSeconds: frameDeltaSeconds,
 		viewProj: viewProj.elements, cameraPos: [ cameraPos.x, cameraPos.y, cameraPos.z ],
+		unjitteredViewProj: unjitteredViewProj.elements,
+		previousUnjitteredViewProj: renderer._previousUnjitteredViewProj?.elements || unjitteredViewProj.elements,
 		ambient: lights?.ambient || [ 0.06, 0.06, 0.06 ],
 		textureIndexer: ( texture ) => renderer._textureIndex( texture ) };
 	renderer._packBuiltinUniforms( renderer._currentFrame );
@@ -132,6 +135,7 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 		view: camera.matrixWorldInverse.clone(), projection: camera.projectionMatrix.clone(),
 		position: camera.getWorldPosition( new Vector3() ), time: Number( performance.now?.() ?? Date.now() ),
 	};
+	renderer._previousUnjitteredViewProj = unjitteredViewProj.clone();
 	renderer._currentFrame = null;
 	renderer._renderState = null;
 	if ( ! encoder.submit( options.deferPump === true ? 'defer' : true ) ) {

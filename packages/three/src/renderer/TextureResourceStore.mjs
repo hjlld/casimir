@@ -32,6 +32,15 @@ function textureSize( texture ) {
 
 }
 
+const MIP_FORMATS = new Set( [ 'rgba8unorm', 'rgba8unorm-srgb', 'rgba16float', 'rgba32float' ] );
+
+function bytesPerPixel( format ) {
+
+	return { 'rgba32float': 16, 'rgba16float': 8, 'rg32float': 8,
+		'rg16float': 4, 'r32float': 4, 'r32uint': 4, 'r8uint': 1 }[ format ] ?? 4;
+
+}
+
 /** Owns uploaded texture resources and versioned prefiltered environments. */
 export class TextureResourceStore {
 
@@ -65,12 +74,18 @@ export class TextureResourceStore {
 		const { width, height } = textureSize( texture );
 		if ( ! width || ! height ) throw new Error( 'Texture upload requires numeric width and height' );
 		const format = textureFormat( texture );
+		if ( options.mipmapped !== false && shouldGenerateMipmaps( texture ) &&
+			width > 1 && height > 1 && MIP_FORMATS.has( format ) && this.gpuMips?.isPrepared( format ) ) {
+
+			return this._ensureGpuMipmapped( texture, format, width, height );
+
+		}
+
 		const mipChain = options.mipmapped === false ? null : buildMipUploadChain( texture, width, height, format );
 		const resource = device.createTexture( { width, height, format, mipLevelCount: mipChain?.mipLevelCount ?? 1,
 			usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST, bindless: true, label: texture.name || 'Texture' } );
 		if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create a texture' );
-		const bpp = { 'rgba32float': 16, 'rgba16float': 8, 'rg32float': 8,
-			'rg16float': 4, 'r32float': 4, 'r32uint': 4, 'r8uint': 1 }[ format ] ?? 4;
+		const bpp = bytesPerPixel( format );
 		const uploads = mipChain?.levels;
 		if ( ! uploads ) {
 
@@ -85,6 +100,40 @@ export class TextureResourceStore {
 
 		}
 
+		return this._store( texture, resource );
+
+	}
+
+	_ensureGpuMipmapped( texture, format, width, height ) {
+
+		const bpp = bytesPerPixel( format );
+		const source = extractTextureBytes( texture, width, height )?.subarray( 0, width * height * bpp );
+		if ( ! source || source.byteLength < width * height * bpp ) return this.ensureTexture( texture, { mipmapped: false } );
+		const mipLevelCount = Math.floor( Math.log2( Math.max( width, height ) ) ) + 1;
+		const resource = this.device.createTexture( { width, height, format, mipLevelCount,
+			usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.STORAGE, bindless: true,
+			label: texture.name || 'Texture' } );
+		if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create a texture' );
+		if ( ! this.device.writeTexture( resource, { mipLevel: 0, width, height,
+			bytesPerRow: width * bpp }, source ) ) {
+
+			this.device.destroy( resource );
+			throw new Error( 'Native GPU failed to upload texture mip zero' );
+
+		}
+
+		try {
+
+			this.gpuMips.generate( resource, format, width, height );
+
+		} catch ( error ) {
+
+			this.device.destroy( resource );
+			throw error;
+
+		}
+
+		this.mipmapReady.add( texture );
 		return this._store( texture, resource );
 
 	}
@@ -119,7 +168,7 @@ export class TextureResourceStore {
 		const { width, height } = textureSize( texture );
 		if ( width <= 1 || height <= 1 ) return this.ensureTexture( texture );
 		const format = textureFormat( texture );
-		if ( ! [ 'rgba8unorm', 'rgba8unorm-srgb', 'rgba16float', 'rgba32float' ].includes( format ) ) {
+		if ( ! MIP_FORMATS.has( format ) ) {
 
 			return this.ensureTexture( texture );
 
@@ -127,26 +176,8 @@ export class TextureResourceStore {
 
 		if ( this.owner._textures.has( texture ) ) return this.owner._textures.get( texture );
 		await this.gpuMips._prepareFormat( format );
-		const bytesPerPixel = format === 'rgba32float' ? 16 : format === 'rgba16float' ? 8 : 4;
-		const source = extractTextureBytes( texture, width, height );
-		if ( source?.byteLength < width * height * bytesPerPixel ) return this.ensureTexture( texture );
-		const mipLevelCount = Math.floor( Math.log2( Math.max( width, height ) ) ) + 1;
-		const resource = this.device.createTexture( { width, height, format, mipLevelCount,
-			usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.STORAGE, bindless: true,
-			label: texture.name || 'Texture' } );
-		if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create a texture' );
-		if ( ! this.device.writeTexture( resource, { mipLevel: 0, width, height,
-			bytesPerRow: width * bytesPerPixel }, source.subarray( 0, width * height * bytesPerPixel ) ) ) {
 
-			this.device.destroy( resource );
-			throw new Error( 'Native GPU failed to upload texture mip zero' );
-
-		}
-
-		this._store( texture, resource );
-		await this.gpuMips.generate( resource, format, width, height );
-		this.mipmapReady.add( texture );
-		return resource;
+		return this.ensureTexture( texture );
 
 	}
 

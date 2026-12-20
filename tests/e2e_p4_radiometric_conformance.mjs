@@ -24,6 +24,9 @@ try {
 	await run( 'E', 'case=E&backend=dlss', 'E-DLSS' );
 	await run( 'F' );
 	await run( 'G' );
+	await run( 'I', 'case=I', 'zero-readback-mipmaps' );
+	await run( 'J', 'case=J', 'ibl-trilinear' );
+	await run( 'K', 'case=K', 'jitter-free-motion' );
 	assertNoOwnedProcesses();
 	console.log( JSON.stringify( { pass: true, cases: results }, null, 2 ) );
 

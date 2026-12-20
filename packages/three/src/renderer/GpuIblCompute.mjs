@@ -1,7 +1,9 @@
 import { waitShaderDiagnostic } from './UniformPacker.mjs';
 
 const SOURCE = `
-cbuffer IblParams : register(b0) { uint outputIndex; uint sourceIndex; };
+cbuffer IblParams : register(b0) {
+	uint outputIndex; uint sourceIndex; uint outputWidth; uint outputHeight; uint level;
+};
 float RadicalInverse(uint value) {
 	value = (value << 16u) | (value >> 16u);
 	value = ((value & 0x55555555u) << 1u) | ((value & 0xAAAAAAAau) >> 1u);
@@ -71,13 +73,12 @@ float3 Diffuse(Texture2D<float4> source, float3 normal) {
 	return sum / 64.0f;
 }
 [numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) {
-	if (id.z >= 6u) return;
-	if (id.x >= 256u || id.y >= 128u) return;
+	if (id.x >= outputWidth || id.y >= outputHeight) return;
 	Texture2D<float4> source = ResourceDescriptorHeap[NonUniformResourceIndex(sourceIndex)];
-	RWTexture2DArray<float4> output = ResourceDescriptorHeap[NonUniformResourceIndex(outputIndex)];
-	float3 normal = Direction(id.x, id.y, 256u, 128u);
-	float3 color = id.z < 5u ? Ggx(source, normal, float(id.z) * 0.25f) : Diffuse(source, normal);
-	output[uint3(id.xy, id.z)] = float4(max(color, 0.0f), 1.0f);
+	RWTexture2D<float4> output = ResourceDescriptorHeap[NonUniformResourceIndex(outputIndex)];
+	float3 normal = Direction(id.x, id.y, outputWidth, outputHeight);
+	float3 color = level < 5u ? Ggx(source, normal, float(level) * 0.25f) : Diffuse(source, normal);
+	output[id.xy] = float4(max(color, 0.0f), 1.0f);
 }`;
 
 /** Compiles and dispatches the native GPU equirectangular IBL prefilter. */
@@ -121,9 +122,18 @@ export class GpuIblCompute {
 
 		if ( ! this.compiled ) throw new Error( 'GPU environment IBL is not prepared' );
 		const encoder = this.device.createCommandEncoder();
-		encoder.dispatchCompute( { pipeline: this.pipeline, workgroups: [ 32, 16, 6 ],
-			constants: new Uint32Array( [ this.device.getDescriptorIndex( output, 'uav' ),
-				this.device.getDescriptorIndex( source, 'srv' ) ] ) } );
+		for ( let level = 0, width = 256, height = 128; level < 6; level ++, width >>= 1, height >>= 1 ) {
+
+			encoder.dispatchCompute( { pipeline: this.pipeline,
+				workgroups: [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ],
+				constants: new Uint32Array( [
+					this.device.getDescriptorIndex( output, 'uav', level ),
+					this.device.getDescriptorIndex( source, 'srv' ),
+					width, height, level,
+				] ) } );
+
+		}
+
 		if ( ! encoder.submit( false ) ) throw new Error( 'GPU environment IBL dispatch failed' );
 		return true;
 

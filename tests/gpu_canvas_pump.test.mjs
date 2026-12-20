@@ -19,7 +19,7 @@ function fakeGl() {
 test('canvas binding, lazy auxiliary surface, submission pumps and per-handle shader completion', async () => {
   const previousCasimir = globalThis.casimir;
   const previousDocument = globalThis.document;
-  const targetSizes = [], submitted = [], textureFormats = [];
+  const targetSizes = [], submitted = [], textureFormats = [], descriptorCalls = [];
   let reflection = null;
   const raw = {
     CANVAS_COLOR: 1, CANVAS_DEPTH: 2,
@@ -28,6 +28,7 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     setTargetCanvasSize(width, height) { targetSizes.push([width, height]); return true; },
     submitCommands(commands, active) { submitted.push(['commands', active]); return true; },
     submitBinaryCommands(bytes, active) { submitted.push(['binary', bytes.byteLength, active]); return true; },
+    getDescriptorIndex(handle, kind, mip) { descriptorCalls.push([handle, kind, mip]); return 77; },
     createTexture(desc) { textureFormats.push(desc.format); return textureFormats.length; },
   };
   globalThis.casimir = { gpu: raw };
@@ -39,12 +40,20 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     } };
     const device = requestNativeDevice({ canvas });
     assert.equal(device.isNative, true);
+    assert.equal(device.getDescriptorIndex(12, 'uav', 2), 77);
+    assert.equal(device.getDescriptorIndex(12, 'srv'), 77);
+    assert.deepEqual(descriptorCalls, [[12, 'uav', 2], [12, 'srv', undefined]]);
+    assert.throws(() => device.getDescriptorIndex(12, 'srv', -1), RangeError);
     assert.deepEqual(targetSizes, [[640, 360]]);
     device.createTexture({ width: 16, height: 16, format: 'd32float' });
     assert.deepEqual(textureFormats, ['depth32float']);
     assert.equal(device.submitCommands([], true), true);
     assert.equal(device.createCommandEncoder().submit(false), true);
-    assert.equal(gl.calls.filter((call) => call[0] === 'clear').length, 1);
+    assert.equal(device.createCommandEncoder().submit(false), true);
+    assert.deepEqual(submitted, [['commands', true]]);
+    assert.equal(device.createCommandEncoder().submit(true), true);
+    assert.deepEqual(submitted, [['commands', true], ['binary', 0, true]]);
+    assert.equal(gl.calls.filter((call) => call[0] === 'clear').length, 2);
     for (const call of gl.calls.filter((entry) => entry[0] === 'clear')) {
       assert.equal(call[1], gl.COLOR_BUFFER_BIT);
     }
@@ -52,7 +61,6 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
       ['enable', gl.SCISSOR_TEST], ['scissor', 0, 0, 1, 1],
       ['clearColor', 0, 0, 0, 0], ['clear', gl.COLOR_BUFFER_BIT], ['disable', gl.SCISSOR_TEST],
     ]);
-    assert.deepEqual(submitted.slice(0, 2), [['commands', true], ['binary', 0, false]]);
 
     reflection = (handle) => handle === 6 ? { ok: true, shaderHandle: 6, cbuffers: [], resources: [] } : null;
     const shader6 = { handle: 6 };

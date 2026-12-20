@@ -7,6 +7,7 @@ function halfToFloat( bits ) {
 	return sign * 2 ** ( exponent - 15 ) * ( 1 + fraction / 1024 );
 
 }
+
 function srgbToLinear( value ) {
 
 	return value <= 0.04045 ? value / 12.92 : ( ( value + 0.055 ) / 1.055 ) ** 2.4;

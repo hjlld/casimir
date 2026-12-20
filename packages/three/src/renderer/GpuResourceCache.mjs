@@ -413,11 +413,16 @@ export class GpuResourceCache {
 		* Returns and caches a bindless descriptor index.
 		* @param {Parameters<import('@casimir-gpu/three').GpuResourceCache["getDescriptorIndex"]>[0]} resource - GPU resource.
 		* @param {string} [viewType='srv'] - Descriptor view type.
+		* @param {number} [mipLevel] - Optional single-mip view level.
 		* @returns {number} Descriptor index.
 		*/
-	getDescriptorIndex( resource, viewType = 'srv' ) {
+	getDescriptorIndex( resource, viewType = 'srv', mipLevel ) {
 
-		const key = `${resource?.handle}:${viewType}`; if ( ! this._descriptors.has( key ) ) this._descriptors.set( key, this.device.getDescriptorIndex( resource, viewType ) ); return this._descriptors.get( key );
+		const singleMip = mipLevel !== undefined && mipLevel !== null;
+		const key = singleMip ? `${resource?.handle}:${viewType}:${mipLevel}` : `${resource?.handle}:${viewType}`;
+		if ( ! this._descriptors.has( key ) ) this._descriptors.set( key,
+			this.device.getDescriptorIndex( resource, viewType, singleMip ? mipLevel : undefined ) );
+		return this._descriptors.get( key );
 
 	}
 	/**

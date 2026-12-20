@@ -93,7 +93,6 @@ export function packBuiltinDraw( floatView, uintView, offset, mesh, material, fr
 	uintView[ offset + 62 ] = ( frame.lights.count & 0xffff ) | ( Math.round( envIntensity * 256 ) << 16 );
 	const envIndex = frame.environmentMapIndex ?? 0xffffffff;
 	uintView[ offset + 63 ] = ( resources.variantFlags & 0x7fff ) |
-		( frame.environmentMapArray === true ? 0x8000 : 0 ) |
 		( ( envIndex === 0xffffffff || envIndex > 0xffff ? 0xffff : envIndex ) << 16 );
 	return 256;
 

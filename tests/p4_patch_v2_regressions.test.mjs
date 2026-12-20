@@ -3,7 +3,7 @@ import test from 'node:test';
 import { GpuTextureFormat } from '../packages/gpu/index.mjs';
 import { ATROUS_COMPOSE_SHADER } from '../packages/three/addons/passes/ATrousDenoiseShader.mjs';
 import { BloomPass } from '../packages/three/addons/passes/BloomPass.mjs';
-import { DOWNSAMPLE_SOURCE } from '../packages/three/addons/passes/PostShaders.mjs';
+import { DOF_SOURCE, DOWNSAMPLE_SOURCE } from '../packages/three/addons/passes/PostShaders.mjs';
 import { builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
 import { RasterGBufferPipeline } from '../packages/three/src/gbuffer/RasterGBufferPipeline.mjs';
 import { GBufferPipeline } from '../packages/three/src/renderer/GBufferPipeline.mjs';
@@ -78,6 +78,14 @@ test('Bloom soft-knee threshold response is continuous at both knee boundaries',
 
 } );
 
+test('Depth of field uses a continuous half-pixel circle-of-confusion cutoff', () => {
+
+	assert.match( DOF_SOURCE, /max\(0\.0f,abs\(cocSigned\)-0\.5f\)/ );
+	assert.match( DOF_SOURCE, /if \(coc <= 0\.01f\)/ );
+	assert.doesNotMatch( DOF_SOURCE, /focusTolerance|focus \* 0\.20f/ );
+
+} );
+
 test('Raster G-buffer compiles four targets, aligned streams, and instance motion', async () => {
 
 	const shaders = [], pipelines = [];
@@ -107,6 +115,9 @@ test('Raster G-buffer compiles four targets, aligned streams, and instance motio
 	assert.match( shaders[ 0 ].source, /RASTER_HAS_NORMAL/ );
 	assert.match( shaders[ 0 ].source, /mul\(instance, world\)/ );
 	assert.match( shaders[ 0 ].source, /previousInstances/ );
+	assert.match( shaders[ 0 ].source, /unjitteredViewProj/ );
+	assert.match( shaders[ 0 ].source, /mul\(unjitteredViewProj, worldPosition\)/ );
+	assert.doesNotMatch( shaders[ 0 ].source, /float2 currentUv = clip\.xy/ );
 	assert.match( shaders[ 1 ].source, /float depth : SV_TARGET3/ );
 
 } );

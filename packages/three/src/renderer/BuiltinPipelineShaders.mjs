@@ -155,11 +155,6 @@ float packedEnvironmentIntensity() {
 float3 sampleEnvironmentDirection(uint index, float3 direction, float level) {
 		float2 eqUv = float2(atan2(direction.z, direction.x) * 0.15915494f + 0.5f,
 		acos(clamp(direction.y, -1.0f, 1.0f)) * 0.31830989f);
-		if ((flags & 0x8000u) != 0u) {
-		Texture2DArray<float4> envArray = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
-		return envArray.SampleLevel(CasimirLinearWrapSampler, float3(eqUv, level), 0.0f).rgb *
-		packedEnvironmentIntensity();
-		}
 		Texture2D<float4> envTex = ResourceDescriptorHeap[NonUniformResourceIndex(index)];
 		return envTex.SampleLevel(CasimirLinearWrapSampler, eqUv, level).rgb *
 		packedEnvironmentIntensity();
@@ -180,7 +175,7 @@ float3 shadePbr(VertexOutput input, float3 base, float roughness, float metalnes
 		max(ambient.rgb, float3(0.08f, 0.09f, 0.11f)) * 0.6f;
 		result += environment * iblFresnel * (1.0f - 0.55f * roughness);
 		} else {
-		float3 envSpecular = sampleEnvironmentDirection(envMapIndex, reflection, roughness * 4.0f);
+		float3 envSpecular = sampleEnvironmentDirection(envMapIndex, reflection, clamp(roughness * 4.0f, 0.0f, 4.0f));
 		float3 envDiffuse = sampleEnvironmentDirection(envMapIndex, n, 5.0f);
 		result += (1.0f - iblFresnel) * (1.0f - metalness) * base * envDiffuse +
 		iblFresnel * envSpecular * (1.0f - 0.5f * roughness);

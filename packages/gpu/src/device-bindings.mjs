@@ -441,8 +441,37 @@ export function installDeviceBindings( device, context ) {
 			typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView( commands );
 			if ( ! isArrayBuffer && ! isView ) return false;
 			const deferred = active === 'defer';
-			const accepted = !! context.raw.submitBinaryCommands( commands, active !== false );
+			const bytes = isArrayBuffer ? new Uint8Array( commands ) :
+				new Uint8Array( commands.buffer, commands.byteOffset, commands.byteLength );
+			if ( active === false ) {
+
+				( device._pendingBinaryCommands ??= [] ).push( bytes.slice() );
+				return true;
+
+			}
+
+			let submitted = bytes;
+			const pending = device._pendingBinaryCommands;
+			if ( pending?.length ) {
+
+				const merged = new Uint8Array( pending.reduce( ( total, entry ) => total + entry.byteLength,
+					bytes.byteLength ) );
+				let offset = 0;
+				for ( const entry of pending ) {
+
+					merged.set( entry, offset ); offset += entry.byteLength;
+
+				}
+
+				merged.set( bytes, offset );
+				submitted = merged;
+
+			}
+
+			const accepted = !! context.raw.submitBinaryCommands( submitted, active !== false );
+			if ( accepted && pending?.length ) device._pendingBinaryCommands = [];
 			if ( accepted && active !== false ) device._presentGeneration ++;
+
 			// Inactive side-queue submissions (readback/picking) must not service
 			// the canvas. The next active render frame drains them naturally.
 			if ( accepted && ! deferred && active !== false ) device.pumpFrame();

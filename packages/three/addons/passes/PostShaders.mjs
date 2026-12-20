@@ -276,11 +276,8 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   float cocSigned=((linearZ-focus)/max(linearZ,1.0e-3f))*
     ((focal*focal)/max(fstop*max(focus-focal,1.0e-3f),1.0e-5f))*
     (float(ScreenSize.y)/0.024f);
-  // Hardware depth quantization is coarse in the far portion of a wide-range
-  // projection. Keep a depth-aware tolerance so the focal plane stays sharp.
-  float focusTolerance=max(focus*0.20f,1.0e-4f);
-  float coc=abs(linearZ-focus) <= focusTolerance ? 0.0f :
-    clamp(abs(cocSigned),0.0f,maxBlur);
+  float coc=clamp(max(0.0f,abs(cocSigned)-0.5f),0.0f,maxBlur);
+  if (coc <= 0.01f) { OutputTexture[id.xy] = float4(PostLoad(p).rgb, 1.0f); return; }
   float3 sum=PostLoad(p).rgb; float weight=1.0;
   float perPixelJitter=IgnNoise(float2(id.xy));
   for(int i=0;i<24;i++) {
@@ -294,7 +291,7 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
     float qSigned=((qLinearZ-focus)/max(qLinearZ,1.0e-3f))*
       ((focal*focal)/max(fstop*max(focus-focal,1.0e-3f),1.0e-5f))*
       (float(ScreenSize.y)/0.024f);
-    float qCoc=clamp(abs(qSigned),0.0f,maxBlur);
+    float qCoc=clamp(max(0.0f,abs(qSigned)-0.5f),0.0f,maxBlur);
     // Background samples never bleed across a sharp foreground silhouette.
     float foregroundGuard=qLinearZ < linearZ ? saturate((qCoc+0.5f)/max(coc,1.0f)) : 1.0f;
     float w=foregroundGuard*exp(-sampleRadius/max(coc,1.0f));

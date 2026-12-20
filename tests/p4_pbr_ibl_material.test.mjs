@@ -172,7 +172,7 @@ test( 'resource cache uploads full mip chains and versions environment pyramids'
 
 } );
 
-test( 'native compute prefilter writes a six-layer GPU environment array', async () => {
+test( 'native compute prefilter writes a six-mip GPU environment pyramid', async () => {
 
 	const created = [], dispatches = [], writes = [];
 	const device = {
@@ -195,9 +195,9 @@ test( 'native compute prefilter writes a six-layer GPU environment array', async
 			writes.push( { resource, desc } ); return true;
 
 		},
-		getDescriptorIndex( _resource, view ) {
+		getDescriptorIndex( _resource, view, mip = 0 ) {
 
-			return view === 'uav' ? 21 : 12;
+			return view === 'uav' ? 21 + mip : 12;
 
 		},
 		createCommandEncoder() {
@@ -219,23 +219,33 @@ test( 'native compute prefilter writes a six-layer GPU environment array', async
 	const output = cache.ensureEnvironmentMap( environment );
 	assert.equal( output.desc.width, 256 );
 	assert.equal( output.desc.height, 128 );
-	assert.equal( output.desc.arrayLayers, 6 );
-	assert.equal( output.desc.mipLevelCount, 1 );
-	assert.equal( cache.isEnvironmentMapArray( output ), true );
-	assert.equal( dispatches.length, 1 );
-	assert.deepEqual( dispatches[ 0 ].workgroups, [ 32, 16, 6 ] );
-	assert.deepEqual( Array.from( dispatches[ 0 ].constants ), [ 21, 12 ] );
+	assert.equal( output.desc.arrayLayers, undefined );
+	assert.equal( output.desc.mipLevelCount, 6 );
+	assert.equal( cache.isEnvironmentMapArray( output ), false );
+	assert.equal( dispatches.length, 6 );
+	assert.deepEqual( dispatches.map( ( entry ) => entry.workgroups ),
+		[ [ 32, 16, 1 ], [ 16, 8, 1 ], [ 8, 4, 1 ], [ 4, 2, 1 ], [ 2, 1, 1 ], [ 1, 1, 1 ] ] );
+	for ( let level = 0; level < 6; level++ ) {
+
+		assert.deepEqual( Array.from( dispatches[ level ].constants ),
+			[ 21 + level, 12, 256 >> level, 128 >> level, level ] );
+
+	}
 	assert.equal( writes.filter( ( entry ) => entry.resource === output ).length, 0 );
 	cache.dispose();
 
 } );
 
-test( 'native compute generates mip levels through bounded GPU readback', async () => {
+test( 'native compute generates mip levels synchronously into single-mip UAVs', async () => {
 
-	const writes = [], dispatches = [];
+	const writes = [], dispatches = [], sources = [];
 	const device = {
 		isNative: true,
-		createShaderModule: () => ( { handle: 1 } ),
+		createShaderModule( desc ) {
+
+			sources.push( desc.source ); return { handle: 1 };
+
+		},
 		async waitForShader( shader ) {
 
 			return { diagnostic: { ok: true, shaderHandle: shader.handle } };
@@ -253,25 +263,18 @@ test( 'native compute generates mip levels through bounded GPU readback', async 
 			writes.push( { resource, desc, bytes: new Uint8Array( bytes ) } ); return true;
 
 		},
-		createBuffer: () => ( { handle: 20 } ),
-		getDescriptorIndex( _resource, view ) {
+		getDescriptorIndex( _resource, view, mip ) {
 
-			return view === 'uav' ? 31 : 30;
+			return ( view === 'uav' ? 30 : 30 ) + ( mip ?? 0 );
 
 		},
 		createCommandEncoder() {
 
 			const encoder = {
 				dispatchCompute( desc ) { dispatches.push( desc ); return encoder; },
-				readbackBuffer() { return encoder; },
 				submit() { return true; },
 			};
 			return encoder;
-
-		},
-		async _waitBufferReadbackAsync( _requestId, size ) {
-
-			return new Uint8Array( size ).fill( 128 );
 
 		},
 		destroy: () => true,
@@ -281,11 +284,12 @@ test( 'native compute generates mip levels through bounded GPU readback', async 
 		image: { data: new Uint8Array( 2 * 2 * 4 ).fill( 128 ) } };
 	const resource = await cache.prepareTexture( texture );
 	assert.equal( resource.desc.mipLevelCount, 2 );
-	assert.deepEqual( writes.map( ( entry ) => entry.desc.mipLevel ), [ 0, 1 ] );
+	assert.deepEqual( writes.map( ( entry ) => entry.desc.mipLevel ), [ 0 ] );
 	assert.equal( dispatches.length, 1 );
-	assert.deepEqual( Array.from( dispatches[ 0 ].constants.slice( 0, 9 ) ),
-		[ 30, 31, 0, 0, 1, 1, 1, 2, 2 ] );
+	assert.deepEqual( Array.from( dispatches[ 0 ].constants ), [ 30, 31, 1, 1 ] );
 	assert.deepEqual( dispatches[ 0 ].workgroups, [ 1, 1, 1 ] );
+	assert.match( sources[ 0 ], /output\[id\.xy\] = c;/ );
+	assert.doesNotMatch( sources[ 0 ], /0x3c00u/ );
 	assert.equal( cache.ensureTexture( texture ), resource );
 	cache.dispose();
 

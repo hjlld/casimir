@@ -10,8 +10,9 @@ import { callCasimirPipe } from '../../../scripts/lib/casimir_pipe_client.mjs';
 const SDK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CORE = path.resolve(SDK, '..');
 const CAPTURES = path.join(CORE, 'captures');
+const DUMP_DIRECTORY = process.env.CASIMIR_TEST_DUMP_DIR || CAPTURES;
 
-process.env.CASIMIR_CAPTURES_DIR = CAPTURES;
+process.env.CASIMIR_CAPTURES_DIR = DUMP_DIRECTORY;
 const RELEASE = path.join(CORE,
   'cef_workspace/chromium_git/chromium/src/out/Release_GN_x64');
 const EXE = path.join(RELEASE, 'Casimir.exe');
@@ -116,10 +117,13 @@ export async function runPage({ page, query = '', port = 19520,
   let socket, child;
   try {
     assert.equal(owned().length, 0, 'owned Casimir process existed before scenario');
+    const gpuSandboxArguments = process.env.CASIMIR_S5_DISABLE_GPU_SANDBOX === '1'
+      ? ['--disable-gpu-sandbox'] : [];
     child = spawn(EXE, [`--url=about:blank`, `--remote-debugging-port=${port}`,
       '--window-size=640,480', '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-      '--disable-features=CalculateNativeWinOcclusion'], { cwd: CORE, windowsHide: false, stdio: 'ignore' });
+      '--disable-features=CalculateNativeWinOcclusion', ...gpuSandboxArguments],
+    { cwd: CORE, windowsHide: false, stdio: 'ignore' });
     await waitFor(async () => (await callCasimirPipe({ method: 'status' }, 1500))?.brand === 'Casimir',
       30000, 'Casimir startup');
     if (beforeNavigate) await beforeNavigate({ origin });

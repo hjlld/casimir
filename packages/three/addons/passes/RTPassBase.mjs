@@ -325,7 +325,7 @@ export class RTPassBase {
 		floats[ 20 ] = environmentAvailable
 			? Math.max( 0, Number( context.scene?.environmentIntensity ?? 1 ) || 0 )
 			: 0;
-		constants[ 22 ] = environmentAvailable && renderer._environmentMapIsArray === true ? 1 : 0;
+		constants[ 22 ] = 0;
 		if ( this._passKind === 'denoise' ) {
 
 			// The compact filter shader reads its source from g1.x (albedo slot)

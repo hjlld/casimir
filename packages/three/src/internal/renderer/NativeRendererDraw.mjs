@@ -107,7 +107,6 @@ export function environmentIndex( renderer, texture ) {
 	if ( ! texture?.isTexture ) return 0xffffffff;
 	const pyramid = renderer.cache.ensureEnvironmentMap( texture );
 	const resource = pyramid || renderer.cache.ensureTexture( texture );
-	renderer._environmentMapIsArray = renderer.cache.isEnvironmentMapArray?.( resource ) === true;
 	return renderer.cache.getDescriptorIndex( resource, 'srv' );
 
 }
@@ -146,7 +145,6 @@ export function packBuiltinUniforms( renderer, frame ) {
 
 		frame.environmentMapIndex = frame.scene.environment ? environmentIndex( renderer,
 			frame.scene.environment ) : 0xffffffff;
-		frame.environmentMapArray = renderer._environmentMapIsArray === true;
 
 	}
 

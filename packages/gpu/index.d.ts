@@ -1613,9 +1613,10 @@ export interface NativeGpuDevice {
    * Returns descriptor index for this device.
    * @param {ResourceRef} resource - Native GPU resource.
    * @param {'srv' | 'uav'} [viewKind] - View kind used by this call.
+   * @param {number} [mipLevel] - Optional non-negative single-mip view level.
    * @returns {number} Returns the scalar quantity computed by this call.
    */
-  getDescriptorIndex(resource: ResourceRef, viewKind?: 'srv' | 'uav'): number;
+  getDescriptorIndex(resource: ResourceRef, viewKind?: 'srv' | 'uav', mipLevel?: number): number;
   /**
    * Creates a buffer for NativeGpuDevice.
    * @param {BufferDescriptor} descriptor - Descriptor for the object or operation.
