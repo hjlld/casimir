@@ -51,7 +51,9 @@ async function postOffOn(scenario, query = '', boxes = {}) {
 
 async function gateB() {
   const result = {};
-  const bloom = await postOffOn('bloom', '', { halo: [124, 240, 20, 10] });
+  // The 640x480 bloom emitter is centred near (312, 232); sample the
+  // symmetric left halo just outside the saturated core.
+  const bloom = await postOffOn('bloom', '', { halo: [220, 210, 50, 50] });
   const bloomDelta = luminanceDelta(bloom.off.numeric.regions.halo, bloom.on.numeric.regions.halo);
   assert.ok(bloomDelta > 8, `bloom halo delta ${bloomDelta}`);
   assert.ok(bloom.on.result.bloomStats.transientHeapBytes > 0);
@@ -86,8 +88,10 @@ async function gateB() {
   const fxaa = await postOffOn('fxaa');
   assert.notEqual(fxaa.on.numeric.pixelDigest, fxaa.off.numeric.pixelDigest);
   result.fxaa = { pass: true, digestChanged: true };
-  const dofBoxes = { near: [0, 0, 120, 480], focus: [250, 0, 140, 480],
-    far: [430, 0, 210, 480] };
+  // Sample the interiors of the three projected planes so focus variance is
+  // not measured across a blurred silhouette boundary.
+  const dofBoxes = { near: [10, 160, 60, 160], focus: [295, 160, 50, 160],
+    far: [430, 160, 100, 160] };
   const dof = await postOffOn('dof', '', dofBoxes);
   assert.ok(dof.on.numeric.regions.near.luminanceVariance <
     dof.off.numeric.regions.near.luminanceVariance * 0.75);
@@ -135,15 +139,9 @@ function gateE() {
   };
   walk(path.join(SDK, 'packages'));
   walk(path.join(SDK, 'tests'));
-  const over = files.filter((file) => !isVendoredThreeFile(file)).map((file) => ({
-    file, lines: fs.readFileSync(file, 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '')
-      .split(/\r?\n/).filter((line) => {
-        const value = line.trim();
-        return value.endsWith(';') || value.startsWith('return ') ||
-          /^(?:if|for|while|switch|catch)\s*\(/.test(value) ||
-          /^(?:export )?(?:class|function|const|let)\b.*\{$/.test(value);
-      }).length,
+  const nonVendored = files.filter((file) => !isVendoredThreeFile(file));
+  const over = nonVendored.map((file) => ({
+    file, lines: fs.readFileSync(file, 'utf8').split(/\r?\n/).length,
   })).filter(({ lines }) => lines >= 500);
   assert.deepEqual(over, []);
   let hostHits = 0;
@@ -159,12 +157,9 @@ function gateE() {
   };
   walkThree(path.join(SDK, 'packages', 'three'));
   assert.equal(hostHits, 0);
-  const nonVendored = files.filter((file) => !isVendoredThreeFile(file));
-  return { pass: true, scannedMjs: files.length, maxEffectiveLines: Math.max(...nonVendored.map((file) =>
-    fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((line) => {
-      const value = line.trim();
-      return value.length > 0 && !value.startsWith('//');
-    }).length)), hostHits };
+  return { pass: true, scannedMjs: files.length,
+    maxPhysicalLines: Math.max(...nonVendored.map((file) =>
+      fs.readFileSync(file, 'utf8').split(/\r?\n/).length)), hostHits };
 }
 
 try {

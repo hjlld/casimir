@@ -27,6 +27,15 @@ try {
   const camera = new PerspectiveCamera(50, 640 / 480, 0.1, 100);
   camera.position.set(0.8, 0.5, 4.5); camera.lookAt({ x: 0, y: 0, z: 0, isVector3: true });
   const initialSeq = device.getErrorHistory().errorSeq;
+  await renderer.ready(scene);
+  for (let attempt = 0; attempt < 40; attempt++) {
+    device.pumpFrame();
+    const ready = backend === 'dlss' ? DLSS.isSupported(device) :
+      backend === 'rr' ? DLSS.isRayReconstructionSupported(device) :
+      backend === 'fsr' ? FSR3.isSupported(device) : Reflex.isSupported(device);
+    if (ready) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
   if (backend === 'dlss' || backend === 'rr') {
     pass = new DLSS({ mode: 'quality', rayReconstruction: backend === 'rr' }).attach(renderer);
     if (backend === 'rr') {
@@ -82,6 +91,11 @@ try {
     renderer.render(scene, camera, 1 / 60); device.pumpFrame();
     requestAnimationFrame(pump);
   };
+  window.__s5PresentOnce = () => {
+    renderer.render(scene, camera, 1 / 60);
+    device.pumpFrame();
+  };
+  window.__s5KeepAlive = pump;
   requestAnimationFrame(pump);
 } catch (error) {
   window.__s5Shader = {

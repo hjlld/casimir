@@ -128,12 +128,18 @@ float3 RTGlossyEnvironment(float3 direction) {
 float3 RTEnvironmentRadiance(float3 direction, float roughness) {
 		uint environmentIndex = asuint(configPadding.y);
 		if (environmentIndex == 0xffffffffu) return RTGlossyEnvironment(direction);
-		Texture2D<float4> environmentTexture =
-		ResourceDescriptorHeap[NonUniformResourceIndex(environmentIndex)];
 		float2 environmentUv = float2(
 		atan2(direction.z, direction.x) * 0.15915494f + 0.5f,
 		acos(clamp(direction.y, -1.0f, 1.0f)) * 0.31830989f);
 		float intensity = max(configPadding.x, 0.0f);
+		if (configPadding.z > 0.5f) {
+		Texture2DArray<float4> environmentArray =
+		ResourceDescriptorHeap[NonUniformResourceIndex(environmentIndex)];
+		return max(environmentArray.SampleLevel(CasimirLinearWrapSampler,
+		float3(environmentUv, saturate(roughness) * 4.0f), 0.0f).rgb, 0.0f) * intensity;
+		}
+		Texture2D<float4> environmentTexture =
+		ResourceDescriptorHeap[NonUniformResourceIndex(environmentIndex)];
 		return max(environmentTexture.SampleLevel(CasimirLinearWrapSampler,
 		environmentUv, saturate(roughness) * 4.0f).rgb, 0.0f) * intensity;
 }

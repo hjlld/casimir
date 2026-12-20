@@ -38,7 +38,8 @@ try {
     }
     device.writeTexture(resource, { width: 32, height: 32, bytesPerRow: 128 }, bytes);
     const texture = new Texture();
-    texture.gpuResource = resource; texture.width = 32; texture.height = 32;
+    texture.image = { data: bytes, width: 32, height: 32 };
+    texture.gpuResource = resource;
     texture.flipY = false;
     return texture;
   };
@@ -51,7 +52,7 @@ try {
   } else if (scenario === 'custom') {
     scene.add(new Mesh(new PlaneGeometry(6, 5),
       new MeshBasicMaterial({ color: 0x808080 })));
-    passes.push(new HLSLPostPass({ uniforms: { gain: on ? 2 : 1 },
+    passes.push(new HLSLPostPass({ uniforms: { gain: on ? 4 : 1 },
       hlslSource: 'return float4(inputColor.rgb * gain, 1.0);' }));
   } else if (scenario === 'auto') {
     const intensity = Number(q.get('intensity') || 1);
@@ -77,15 +78,16 @@ try {
       relativeThreshold: 0.01, subpixelBlend: 0.8, edgeThreshold: 2 }));
     if (scenario === 'taa' && on) passes.push(new TAAPass({ historyBlend: 0.8,
       velocityWeight: 0, cameraJumpThreshold: 1 }));
-    if (scenario === 'motion' && on) passes.push(new MotionBlurPass({ velocityScale: 4,
-      maxVelocity: 0.2, sampleCount: 8 }));
+    if (scenario === 'motion' && on) passes.push(new MotionBlurPass({ velocityScale: 8,
+      maxVelocity: 0.35, sampleCount: 16 }));
     await nextFrame();
   }
   for (const pass of passes) pass.attach(renderer);
   await renderer.ready(scene);
   for (let i = 0; i < 6; i++) {
     if (scenario === 'motion' || scenario === 'taa') {
-      camera.position.x = i % 2 ? 0.08 : -0.08;
+      const motionOffset = scenario === 'motion' ? 0.2 : 0.08;
+      camera.position.x = i % 2 ? motionOffset : -motionOffset;
     }
     renderer.render(scene, camera, 1 / 60);
     await nextFrame();
@@ -110,6 +112,19 @@ try {
     device.pumpFrame();
     requestAnimationFrame(keepAlive);
   };
+  window.__s5PresentOnce = () => {
+    try {
+      if (scenario === 'motion' || scenario === 'taa') {
+        camera.position.x = -camera.position.x;
+      }
+      renderer.render(scene, camera, 1 / 60);
+      device.pumpFrame();
+      window.__s5PresentCount = (window.__s5PresentCount || 0) + 1;
+    } catch (error) {
+      window.__s5PresentError = String(error?.stack || error);
+    }
+  };
+  window.__s5KeepAlive = keepAlive;
   requestAnimationFrame(keepAlive);
 } catch (error) {
   window.__s5Shader = { running: false, pass: false, scenario, on,

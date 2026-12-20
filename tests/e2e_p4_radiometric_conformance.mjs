@@ -22,6 +22,8 @@ try {
 	await run( 'E' );
 	await run( 'E', 'case=E&backend=fsr', 'E-FSR3' );
 	await run( 'E', 'case=E&backend=dlss', 'E-DLSS' );
+	await run( 'F' );
+	await run( 'G' );
 	assertNoOwnedProcesses();
 	console.log( JSON.stringify( { pass: true, cases: results }, null, 2 ) );
 

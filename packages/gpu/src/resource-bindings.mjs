@@ -279,9 +279,12 @@ export function installResourceBindings( device, context ) {
 
 		createTexture( desc = {} ) {
 
-			const normalized = desc.format === undefined
-				? desc
-				: { ...desc, format: normalizeTextureFormat( desc.format ) };
+			const normalized = {
+				...desc,
+				format: desc.format === undefined ? desc.format : normalizeTextureFormat( desc.format ),
+				mipLevels: desc.mipLevels ?? desc.mipLevelCount,
+				arrayLayers: desc.arrayLayers ?? desc.depthOrArrayLayers,
+			};
 			const h = context.raw ? context.raw.createTexture( normalized ) : 0;
 			return textureResource( context.raw, h, normalized );
 

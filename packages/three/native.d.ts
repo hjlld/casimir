@@ -1580,6 +1580,14 @@ export class GpuResourceCache {
    */
   ensureTexture(texture: Texture): TextureResource;
   /**
+   * Prepares GPU-generated mip levels before the texture enters rendering.
+   */
+  prepareTexture(texture: Texture): Promise<TextureResource>;
+  /**
+   * Returns whether a cached environment resource uses Texture2DArray layers.
+   */
+  isEnvironmentMapArray(resource: TextureResource): boolean;
+  /**
    * Returns the descriptor index represented by this GpuResourceCache.
    * @param {BufferResource | TextureResource} resource - Native GPU resource.
    * @param {'srv' | 'uav'} [view] - View used by this call.

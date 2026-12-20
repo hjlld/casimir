@@ -169,7 +169,11 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
     if (threshold > 0.0f) {
       float peak = max(c.r, max(c.g, c.b));
       float perceptualLuma = max(Luma(c), peak * 0.6f);
-      weight *= saturate((perceptualLuma - threshold) / softKnee);
+      float knee = clamp(perceptualLuma - threshold + softKnee,
+        0.0f, 2.0f * softKnee);
+      float soft = knee * knee / max(4.0f * softKnee, 1.0e-5f);
+      float response = max(soft, perceptualLuma - threshold);
+      weight *= response / max(perceptualLuma, 1.0e-4f);
     }
     sum += c * weight;
   }
@@ -272,7 +276,11 @@ cbuffer Params : register(b0) { uint4 gParams[16]; };
   float cocSigned=((linearZ-focus)/max(linearZ,1.0e-3f))*
     ((focal*focal)/max(fstop*max(focus-focal,1.0e-3f),1.0e-5f))*
     (float(ScreenSize.y)/0.024f);
-  float coc=clamp(abs(cocSigned),0.0f,maxBlur);
+  // Hardware depth quantization is coarse in the far portion of a wide-range
+  // projection. Keep a depth-aware tolerance so the focal plane stays sharp.
+  float focusTolerance=max(focus*0.20f,1.0e-4f);
+  float coc=abs(linearZ-focus) <= focusTolerance ? 0.0f :
+    clamp(abs(cocSigned),0.0f,maxBlur);
   float3 sum=PostLoad(p).rgb; float weight=1.0;
   float perPixelJitter=IgnNoise(float2(id.xy));
   for(int i=0;i<24;i++) {

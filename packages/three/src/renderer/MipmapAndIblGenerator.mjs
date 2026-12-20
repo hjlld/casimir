@@ -1,23 +1,15 @@
+import { decodeTexturePixels } from './TexturePixelExtractor.mjs';
+
 const HALF_ONE = 15360;
 const ENVIRONMENT_MAPPING = 303;
 const ENVIRONMENT_SIZE = [ 256, 128 ];
 const GGX_SAMPLES = 48;
 const DIFFUSE_SAMPLES = 48;
+const MIPMAP_FILTERS = new Set( [ 1004, 1005, 1007, 1008 ] );
 
 function clamp( value, low, high ) {
 
 	return Math.min( high, Math.max( low, value ) );
-
-}
-
-function halfToFloat( bits ) {
-
-	const sign = ( bits & 0x8000 ) ? - 1 : 1;
-	const exponent = ( bits >>> 10 ) & 0x1f;
-	const fraction = bits & 0x3ff;
-	if ( exponent === 0 ) return sign * 2 ** - 14 * ( fraction / 1024 );
-	if ( exponent === 31 ) return fraction ? Number.NaN : sign * Infinity;
-	return sign * 2 ** ( exponent - 15 ) * ( 1 + fraction / 1024 );
 
 }
 
@@ -41,12 +33,6 @@ function floatToHalf( value ) {
 
 }
 
-function srgbToLinear( value ) {
-
-	return value <= 0.04045 ? value / 12.92 : ( ( value + 0.055 ) / 1.055 ) ** 2.4;
-
-}
-
 function linearToSrgb( value ) {
 
 	const clamped = clamp( value, 0, 1 );
@@ -66,44 +52,6 @@ function encodeBytes( values, format ) {
 		return Math.round( clamp( encoded, 0, 1 ) * 255 );
 
 	} );
-
-}
-
-function decodeImage( texture, width, height, format ) {
-
-	const source = texture.image?.data ?? texture.image;
-	if ( ! ArrayBuffer.isView( source ) && ! ( source instanceof ArrayBuffer ) ) return null;
-	const bytes = source instanceof ArrayBuffer
-		? new Uint8Array( source ) : new Uint8Array( source.buffer, source.byteOffset, source.byteLength );
-	const channelBytes = { rgba8unorm: 1, 'rgba8unorm-srgb': 1, rgba16float: 2, rgba32float: 4 }[ format ];
-	if ( ! channelBytes || bytes.byteLength < width * height * 4 * channelBytes ) return null;
-	const count = width * height * 4;
-	const values = new Float32Array( count );
-	if ( format === 'rgba32float' ) {
-
-		const view = new Float32Array( bytes.buffer, bytes.byteOffset, count );
-		values.set( view ); return { values, alpha: 'linear' };
-
-	}
-
-	if ( format === 'rgba16float' ) {
-
-		const view = new Uint16Array( bytes.buffer, bytes.byteOffset, count );
-		for ( let i = 0; i < count; i ++ ) values[ i ] = halfToFloat( view[ i ] );
-		return { values, alpha: 'linear' };
-
-	}
-
-	const srgb = format === 'rgba8unorm-srgb';
-	for ( let i = 0; i < count; i ++ ) {
-
-		const channel = i & 3;
-		const value = bytes[ i ] / 255;
-		values[ i ] = srgb && channel < 3 ? srgbToLinear( value ) : value;
-
-	}
-
-	return { values, alpha: 'stored' };
 
 }
 
@@ -137,7 +85,8 @@ function downsample( source, width, height ) {
 /** Returns whether Three.js upload state requests generated mipmaps. */
 export function shouldGenerateMipmaps( texture ) {
 
-	return texture?.generateMipmaps === true && texture?.isCompressedTexture !== true &&
+	const requested = texture?.generateMipmaps === true || MIPMAP_FILTERS.has( Number( texture?.minFilter ) );
+	return requested && texture?.isCompressedTexture !== true &&
 		texture?.isCompressedArrayTexture !== true && ! ( texture?.mipmaps?.length > 0 );
 
 }
@@ -146,7 +95,7 @@ export function shouldGenerateMipmaps( texture ) {
 export function buildMipUploadChain( texture, width, height, format ) {
 
 	if ( ! shouldGenerateMipmaps( texture ) || width <= 1 || height <= 1 ) return null;
-	const decoded = decodeImage( texture, width, height, format );
+	const decoded = decodeTexturePixels( texture, width, height, format );
 	if ( ! decoded ) return null;
 	const levels = [];
 	let values = decoded.values, levelWidth = width, levelHeight = height;
@@ -298,7 +247,7 @@ export function buildPrefilteredEnvironment( texture ) {
 	if ( width < 2 || height < 2 ) return null;
 	const format = texture.colorSpace === 'srgb' ? 'rgba8unorm-srgb' :
 		texture.type === 1015 ? 'rgba32float' : texture.type === 1016 ? 'rgba16float' : 'rgba8unorm';
-	const decoded = decodeImage( texture, width, height, format );
+	const decoded = decodeTexturePixels( texture, width, height, format );
 	if ( ! decoded ) return null;
 	let outputWidth = ENVIRONMENT_SIZE[ 0 ], outputHeight = ENVIRONMENT_SIZE[ 1 ];
 	const levels = [], rgb = [ 0, 0, 0 ];
@@ -336,10 +285,11 @@ function dataBytes( data ) {
 /** Owns versioned prefiltered environment textures and source pixel cache. */
 export class EnvironmentMapCache {
 
-	constructor( device, usage ) {
+	constructor( device, usage, gpu = null, sources = null ) {
 
 		this.device = device; this.usage = usage;
-		this._maps = new Map(); this._sources = new Map(); this._disposed = false;
+		this.gpu = gpu; this.sources = sources;
+		this._maps = new Map(); this._sources = new Map(); this._arrays = new WeakSet(); this._disposed = false;
 
 	}
 	ensure( texture ) {
@@ -349,6 +299,28 @@ export class EnvironmentMapCache {
 		if ( cached?.version === version ) return cached.resource;
 		if ( cached?.resource ) this.device.destroy( cached.resource );
 		const prepared = this._sources.get( texture );
+		if ( this.gpu?.compiled && this.sources ) {
+
+			const source = this.sources.ensureEnvironmentSource(
+				prepared?.version === version ? prepared.texture : texture );
+			if ( source ) {
+
+				const resource = this.device.createTexture( { width: 256, height: 128, format: 'rgba16float',
+					mipLevelCount: 1, arrayLayers: 6, usage: this.usage, bindless: true,
+					label: texture.name || 'GPU Environment IBL array' } );
+				if ( resource?.handle ) {
+
+					this.gpu.generate( source, resource );
+					this._arrays.add( resource );
+					this._maps.set( texture, { version, resource } );
+					return resource;
+
+				}
+
+			}
+
+		}
+
 		const pyramid = buildPrefilteredEnvironment( prepared?.version === version ? prepared.texture : texture );
 		if ( ! pyramid ) {
 
@@ -373,9 +345,15 @@ export class EnvironmentMapCache {
 		return resource;
 
 	}
+	isArray( resource ) {
+
+		return this._arrays.has( resource );
+
+	}
 	async prepare( texture ) {
 
 		if ( this._disposed || texture?.isTexture !== true ) return null;
+		if ( this.gpu ) await this.gpu.prepare();
 		const version = texture.version ?? 0, prepared = this._sources.get( texture );
 		if ( prepared?.version === version || this._maps.get( texture )?.version === version ) return this.ensure( texture );
 		const image = texture.image, source = image?.data ?? image;
@@ -403,7 +381,7 @@ export class EnvironmentMapCache {
 			context.drawImage( image, 0, 0, canvasWidth, canvasHeight );
 			const pixels = context.getImageData( 0, 0, canvasWidth, canvasHeight ).data;
 			this._sources.set( texture, { version, texture: {
-				mapping: ENVIRONMENT_MAPPING, width: canvasWidth, height: canvasHeight, type: 1009,
+				isTexture: true, mapping: ENVIRONMENT_MAPPING, width: canvasWidth, height: canvasHeight, type: 1009,
 				colorSpace: texture.colorSpace, image: { data: pixels },
 			} } );
 
@@ -420,6 +398,9 @@ export class EnvironmentMapCache {
 
 		const cached = this._maps.get( texture );
 		if ( cached?.resource ) this.device.destroy( cached.resource );
+		const prepared = this._sources.get( texture );
+		if ( prepared?.texture?.isTexture && prepared.texture.gpuResource &&
+			this.sources?.release ) this.sources.release( prepared.texture );
 		this._maps.delete( texture ); this._sources.delete( texture );
 
 	}
@@ -429,6 +410,7 @@ export class EnvironmentMapCache {
 		this._disposed = true;
 		for ( const texture of this._maps.keys() ) this.release( texture );
 		this._sources.clear();
+		this.gpu?.dispose();
 
 	}
 

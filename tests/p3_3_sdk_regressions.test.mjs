@@ -60,10 +60,12 @@ test( 'readback and GPU picking piggyback without an empty presented frame', () 
 
 	const deviceSource = readFileSync( 'packages/gpu/src/device-bindings.mjs', 'utf8' );
 	const rendererSource = readFileSync( 'packages/three/src/renderer/NativeRenderer.mjs', 'utf8' );
+	const frameSource = readFileSync( 'packages/three/src/internal/renderer/NativeRendererFrame.mjs', 'utf8' );
 	const raycasterSource = readFileSync( 'packages/three/src/raytracing/GpuRaycaster.mjs', 'utf8' );
 	assert.match( deviceSource, /_enqueueFrameTask\(/ );
 	assert.match( deviceSource, /_drainFrameTasks\(/ );
-	assert.match( rendererSource, /this\.device\._drainFrameTasks\?\.\( encoder \)/ );
+	assert.match( rendererSource, /renderFrame\( this, scene, camera, deltaSeconds, options \)/ );
+	assert.match( frameSource, /renderer\.device\._drainFrameTasks\?\.\( encoder \)/ );
 	assert.match( raycasterSource, /device\._enqueueFrameTask\( \( encoder \) =>/ );
 	assert.match( raycasterSource, /encoder\.readbackBuffer\( hitBuffer/ );
 	assert.doesNotMatch( raycasterSource, /encoder\.submit\( true \)/ );
@@ -131,10 +133,11 @@ test( 'builtin uniform ring packs directly into caller-owned words', () => {
 	assert.ok( Math.abs( ( normalXBits - 32768 ) / 4096 - 0.7 ) < 0.001 );
 	assert.ok( Math.abs( ( normalYBits - 32768 ) / 4096 - 0.8 ) < 0.001 );
 	const source = readFileSync( new URL( '../packages/three/src/renderer/BuiltinPipelines.mjs', import.meta.url ), 'utf8' );
-	assert.match( source, /uint instanceIndex = asuint\(materialParams\.w\)/ );
-	assert.match( source, /uint skinIndex = asuint\(ambient\.w\)/ );
-	assert.match( source, /uint instanceColorIndex = asuint\(cameraPos\.w\)/ );
-	assert.match( source, /ByteAddressBuffer instanceColors/ );
+	const shaders = readFileSync( new URL( '../packages/three/src/renderer/BuiltinPipelineShaders.mjs', import.meta.url ), 'utf8' );
+	assert.match( source + shaders, /uint instanceIndex = asuint\(materialParams\.w\)/ );
+	assert.match( source + shaders, /uint skinIndex = asuint\(ambient\.w\)/ );
+	assert.match( source + shaders, /uint instanceColorIndex = asuint\(cameraPos\.w\)/ );
+	assert.match( source + shaders, /ByteAddressBuffer instanceColors/ );
 
 } );
 

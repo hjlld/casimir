@@ -2668,6 +2668,16 @@ export class BinaryCommandEncoder {
     offsetBytes?: number; dataBytes: number; requestId: number;
   }): this;
   /**
+   * Copies buffer rows directly into one texture mip subresource on the GPU.
+   * @param {ResourceRef<BufferResource>} buffer - Source storage buffer.
+   * @param {ResourceRef<TextureResource>} texture - Destination texture.
+   * @param {{ mipLevel?: number; originY?: number; width: number; height: number; bytesPerRow: number; arrayLayer?: number; }} descriptor - Copy region.
+   * @returns {this} Returns this instance for method chaining.
+   */
+  copyBufferToTexture(buffer: ResourceRef<BufferResource>, texture: ResourceRef<TextureResource>, descriptor: {
+    mipLevel?: number; originY?: number; width: number; height: number; bytesPerRow: number; arrayLayer?: number;
+  }): this;
+  /**
    * Run denoiser pass using the native resources bound to the owning object.
    * @param {DenoiserPassDescriptor} descriptor - Scene color, guides, matrices, and denoiser settings.
    * @returns {this} Returns this instance for method chaining.

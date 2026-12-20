@@ -1,5 +1,6 @@
 import { BufferUsage, GpuTextureFormat, TextureUsage } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from '../../src/renderer/UniformPacker.mjs';
+import { environmentIndex } from '../../src/internal/renderer/NativeRendererDraw.mjs';
 import { buildRTShader } from './RTShaderLibrary.mjs';
 
 function bindless( device, resource, view ) {
@@ -25,6 +26,7 @@ export class RTPassBase {
 		this._passKind = mode;
 		this.needsGBuffer = options.needsGBuffer !== false;
 		this.isRenderPass = true;
+		this.isRayTracingPass = true;
 		this.width = options.width ?
 			Math.max( 1, Math.trunc( Number( options.width ) ) ) : 0;
 		this.height = options.height ?
@@ -318,13 +320,12 @@ export class RTPassBase {
 		const environmentAvailable = this._passKind === 'reflection' &&
 			environment?.isTexture === true && environment.isCubeTexture !== true;
 		constants[ 21 ] = environmentAvailable
-			? ( renderer._environmentIndex
-				? renderer._environmentIndex( environment )
-				: renderer._textureIndex( environment ) )
+			? environmentIndex( renderer, environment )
 			: 0xffffffff;
 		floats[ 20 ] = environmentAvailable
 			? Math.max( 0, Number( context.scene?.environmentIntensity ?? 1 ) || 0 )
 			: 0;
+		constants[ 22 ] = environmentAvailable && renderer._environmentMapIsArray === true ? 1 : 0;
 		if ( this._passKind === 'denoise' ) {
 
 			// The compact filter shader reads its source from g1.x (albedo slot)

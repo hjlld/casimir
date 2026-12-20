@@ -5,6 +5,7 @@ import {
 	buildMipUploadChain, buildPrefilteredEnvironment, shouldGenerateMipmaps,
 } from '../packages/three/src/renderer/MipmapAndIblGenerator.mjs';
 import { GpuResourceCache } from '../packages/three/src/renderer/GpuResourceCache.mjs';
+import { BinaryCommandEncoder } from '../packages/gpu/binary-command-encoder.mjs';
 
 function halfToFloat( bits ) {
 
@@ -42,6 +43,11 @@ test( 'texture mip upload chain covers every level and respects Three defaults',
 
 	assert.equal( shouldGenerateMipmaps( { generateMipmaps: false } ), false );
 	assert.equal( shouldGenerateMipmaps( { generateMipmaps: true, isCompressedTexture: true } ), false );
+	for ( const minFilter of [ 1004, 1005, 1007, 1008 ] ) {
+
+		assert.equal( shouldGenerateMipmaps( { generateMipmaps: false, minFilter } ), true );
+
+	}
 	const width = 4, height = 2, source = new Float32Array( width * height * 4 );
 	for ( let pixel = 0; pixel < width * height; pixel ++ ) source.set( [ 2, 0.5, 0.25, 1 ], pixel * 4 );
 	const chain = buildMipUploadChain( { generateMipmaps: true, image: { data: source } }, width, height, 'rgba32float' );
@@ -52,6 +58,49 @@ test( 'texture mip upload chain covers every level and respects Three defaults',
 		assert.ok( level.data instanceof Float32Array );
 		assert.ok( Math.abs( level.data[ 0 ] - 2 ) < 1e-6 );
 		assert.ok( Math.abs( level.data[ 3 ] - 1 ) < 1e-6 );
+
+	}
+
+} );
+
+test( 'DOM-like image objects extract RGBA bytes for mip generation', () => {
+
+	const pixels = new Uint8Array( 2 * 2 * 4 );
+	for ( let pixel = 0; pixel < 4; pixel ++ ) pixels.set( [ 64, 128, 255, 255 ], pixel * 4 );
+	let draws = 0;
+	const source = {
+		width: 2, height: 2,
+		getContext() {
+
+			return { getImageData: () => ( { data: pixels } ) };
+
+		},
+	};
+	const chain = buildMipUploadChain( { generateMipmaps: false, minFilter: 1008,
+		image: source }, 2, 2, 'rgba8unorm' );
+	assert.equal( chain.mipLevelCount, 2 );
+	assert.deepEqual( Array.from( chain.levels[0].data.subarray( 0, 4 ) ), [ 64, 128, 255, 255 ] );
+	assert.deepEqual( Array.from( chain.levels[1].data.subarray( 0, 4 ) ), [ 64, 128, 255, 255 ] );
+	globalThis.OffscreenCanvas = class {
+
+		getContext() {
+
+			return { drawImage() { draws ++; },
+				getImageData: () => ( { data: pixels } ) };
+
+		}
+
+	};
+	try {
+
+		const bitmapLike = {};
+		const domChain = buildMipUploadChain( { minFilter: 1008, image: bitmapLike }, 2, 2, 'rgba8unorm' );
+		assert.equal( domChain.mipLevelCount, 2 );
+		assert.equal( draws, 1 );
+
+	} finally {
+
+		delete globalThis.OffscreenCanvas;
 
 	}
 
@@ -120,5 +169,135 @@ test( 'resource cache uploads full mip chains and versions environment pyramids'
 	const second = cache.ensureEnvironmentMap( environment );
 	assert.notEqual( second, first ); assert.ok( destroyed.includes( first ) );
 	cache.dispose();
+
+} );
+
+test( 'native compute prefilter writes a six-layer GPU environment array', async () => {
+
+	const created = [], dispatches = [], writes = [];
+	const device = {
+		isNative: true,
+		createShaderModule: () => ( { handle: 1 } ),
+		async waitForShader( shader ) {
+
+			return { diagnostic: { ok: true, shaderHandle: shader.handle } };
+
+		},
+		createComputePipeline: () => ( { handle: 2 } ),
+		createTexture( desc ) {
+
+			const resource = { handle: created.length + 10, desc };
+			created.push( resource ); return resource;
+
+		},
+		writeTexture( resource, desc ) {
+
+			writes.push( { resource, desc } ); return true;
+
+		},
+		getDescriptorIndex( _resource, view ) {
+
+			return view === 'uav' ? 21 : 12;
+
+		},
+		createCommandEncoder() {
+
+			return { dispatchCompute( desc ) { dispatches.push( desc ); return this; },
+				submit( active ) { return active === false; } };
+
+		},
+		destroy() {
+
+			return true;
+
+		},
+	};
+	const cache = new GpuResourceCache( device );
+	const environment = { isTexture: true, mapping: 303, width: 4, height: 2, type: 1015, version: 1,
+		image: { data: new Float32Array( 4 * 2 * 4 ).fill( 0.5 ) } };
+	await cache.prepareEnvironmentMap( environment );
+	const output = cache.ensureEnvironmentMap( environment );
+	assert.equal( output.desc.width, 256 );
+	assert.equal( output.desc.height, 128 );
+	assert.equal( output.desc.arrayLayers, 6 );
+	assert.equal( output.desc.mipLevelCount, 1 );
+	assert.equal( cache.isEnvironmentMapArray( output ), true );
+	assert.equal( dispatches.length, 1 );
+	assert.deepEqual( dispatches[ 0 ].workgroups, [ 32, 16, 6 ] );
+	assert.deepEqual( Array.from( dispatches[ 0 ].constants ), [ 21, 12 ] );
+	assert.equal( writes.filter( ( entry ) => entry.resource === output ).length, 0 );
+	cache.dispose();
+
+} );
+
+test( 'native compute generates mip levels through bounded GPU readback', async () => {
+
+	const writes = [], dispatches = [];
+	const device = {
+		isNative: true,
+		createShaderModule: () => ( { handle: 1 } ),
+		async waitForShader( shader ) {
+
+			return { diagnostic: { ok: true, shaderHandle: shader.handle } };
+
+		},
+		createComputePipeline: () => ( { handle: 2 } ),
+		createTexture( desc ) {
+
+			const resource = { handle: 10, desc };
+			return resource;
+
+		},
+		writeTexture( resource, desc, bytes ) {
+
+			writes.push( { resource, desc, bytes: new Uint8Array( bytes ) } ); return true;
+
+		},
+		createBuffer: () => ( { handle: 20 } ),
+		getDescriptorIndex( _resource, view ) {
+
+			return view === 'uav' ? 31 : 30;
+
+		},
+		createCommandEncoder() {
+
+			const encoder = {
+				dispatchCompute( desc ) { dispatches.push( desc ); return encoder; },
+				readbackBuffer() { return encoder; },
+				submit() { return true; },
+			};
+			return encoder;
+
+		},
+		async _waitBufferReadbackAsync( _requestId, size ) {
+
+			return new Uint8Array( size ).fill( 128 );
+
+		},
+		destroy: () => true,
+	};
+	const cache = new GpuResourceCache( device );
+	const texture = { isTexture: true, width: 2, height: 2, generateMipmaps: false, minFilter: 1008,
+		image: { data: new Uint8Array( 2 * 2 * 4 ).fill( 128 ) } };
+	const resource = await cache.prepareTexture( texture );
+	assert.equal( resource.desc.mipLevelCount, 2 );
+	assert.deepEqual( writes.map( ( entry ) => entry.desc.mipLevel ), [ 0, 1 ] );
+	assert.equal( dispatches.length, 1 );
+	assert.deepEqual( Array.from( dispatches[ 0 ].constants.slice( 0, 9 ) ),
+		[ 30, 31, 0, 0, 1, 1, 1, 2, 2 ] );
+	assert.deepEqual( dispatches[ 0 ].workgroups, [ 1, 1, 1 ] );
+	assert.equal( cache.ensureTexture( texture ), resource );
+	cache.dispose();
+
+} );
+
+test( 'copyBufferToTexture encodes the aligned direct-copy payload', () => {
+
+	const encoder = new BinaryCommandEncoder( () => true );
+	encoder.copyBufferToTexture( 11, 22, { mipLevel: 3, originY: 4, width: 64, height: 8,
+		bytesPerRow: 256, arrayLayer: 0 } );
+	const bytes = encoder.finish();
+	const words = new Uint32Array( bytes.buffer, bytes.byteOffset, bytes.byteLength / 4 );
+	assert.deepEqual( Array.from( words ), [ 48, 40, 11, 22, 3, 4, 64, 8, 256, 0 ] );
 
 } );

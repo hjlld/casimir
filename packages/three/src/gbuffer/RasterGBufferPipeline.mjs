@@ -4,7 +4,8 @@ import {
 import { builtinCullMode, builtinVariant } from '../renderer/BuiltinPipelines.mjs';
 import { waitNextFrame, waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
 
-const STRIDE = 80 * 4;
+const STRIDE = 512;
+const STRIDE_WORDS = STRIDE / 4;
 const VERTEX = `
 cbuffer RasterUniforms : register(b0) {
 	float4x4 model; float4x4 previousModel;
@@ -44,8 +45,13 @@ Output VSMain(Input input, uint instanceId : SV_InstanceID) {
 		StructuredBuffer<float4x4> instances =
 			ResourceDescriptorHeap[NonUniformResourceIndex(resourceParams.x)];
 		float4x4 instance = instances[instanceId];
-		world = mul(world, instance);
-		previousWorld = mul(previousWorld, instance);
+		world = mul(instance, world);
+		previousWorld = mul(instance, previousWorld);
+		if (resourceParams.y != 0u) {
+			StructuredBuffer<float4x4> previousInstances =
+				ResourceDescriptorHeap[NonUniformResourceIndex(resourceParams.y)];
+			previousWorld = previousInstances[resourceParams.z + instanceId];
+		}
 	}
 	float4 worldPosition = mul(world, local);
 	float4 clip = mul(viewProj, worldPosition);
@@ -72,6 +78,7 @@ struct Output {
 	float4 normalRoughness : SV_TARGET0;
 	float4 albedoMetallic : SV_TARGET1;
 	float2 motion : SV_TARGET2;
+	float depth : SV_TARGET3;
 };
 Output PSMain(Input input) {
 	float3 normal = normalize(input.worldNormal);
@@ -80,6 +87,7 @@ Output PSMain(Input input) {
 	output.normalRoughness = float4(normal * 0.5f + 0.5f, input.material.x);
 	output.albedoMetallic = float4(input.baseColor.rgb, input.material.y);
 	output.motion = input.motion;
+	output.depth = saturate(input.position.z);
 	return output;
 }`;
 
@@ -106,9 +114,11 @@ export class RasterGBufferPipeline {
 		this.device = device;
 		this.renderer = renderer;
 		this.compiled = false;
+		this.active = false;
 		this._variants = new Map();
 		this._pipelineCache = new Map();
 		this._previousModels = new WeakMap();
+		this._previousInstances = new WeakMap();
 		this._previousViewProj = null;
 		this._currentViewProj = new Float32Array( 16 );
 		this._ring = null;
@@ -157,7 +167,7 @@ export class RasterGBufferPipeline {
 	async _compileVariant( variant ) {
 
 		const defines = `${variant.positionFloat4 ? '#define RASTER_POSITION_FLOAT4 1\n' : ''}` +
-			`${variant.flags & 1 ? '#define RASTER_HAS_NORMAL 1\n' : ''}`;
+			`${variant.flags & 2 ? '#define RASTER_HAS_NORMAL 1\n' : ''}`;
 		const vertex = this.device.createShaderModule( {
 			source: defines + VERTEX, stage: 'vertex', entryPoint: 'VSMain', target: 'vs_6_6',
 		} );
@@ -168,7 +178,7 @@ export class RasterGBufferPipeline {
 		await waitShaderDiagnostic( this.device, fragment, 'RasterGBuffer fragment' );
 		const inputStreams = variant.streams
 			.filter( ( stream ) => stream.semanticName === 'POSITION' || stream.semanticName === 'NORMAL' )
-			.map( ( { attributeName: _name, ...stream } ) => stream );
+			.map( ( stream, inputSlot ) => ( { ...stream, inputSlot } ) );
 		for ( const cullMode of [ CullMode.BACK, CullMode.FRONT, CullMode.NONE ] ) {
 
 			const pipeline = this.device.createGraphicsPipeline( {
@@ -176,7 +186,7 @@ export class RasterGBufferPipeline {
 				depthTest: 1, depthWrite: 1, depthFunc: DepthFunc.LESS_EQUAL, blendMode: BlendMode.OPAQUE,
 				colorFormat: GpuTextureFormat.RGBA16_FLOAT,
 				colorFormats: [ GpuTextureFormat.RGBA16_FLOAT, GpuTextureFormat.RGBA16_FLOAT,
-					GpuTextureFormat.RG16_FLOAT ],
+					GpuTextureFormat.RG16_FLOAT, GpuTextureFormat.R32_FLOAT ],
 				depthFormat: GpuTextureFormat.D32_FLOAT,
 			} );
 			if ( ! pipeline?.handle ) throw new Error( 'RasterGBufferPipeline creation failed' );
@@ -185,7 +195,7 @@ export class RasterGBufferPipeline {
 		}
 
 		await waitNextFrame( this.device );
-		this._variants.set( variant.key, { variant, vertex, fragment } );
+		this._variants.set( variant.key, { variant, vertex, fragment, inputStreams } );
 
 	}
 
@@ -198,9 +208,64 @@ export class RasterGBufferPipeline {
 		this._ring = this.device.createBuffer( { sizeBytes: capacity * STRIDE,
 			usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: 'Raster G-buffer uniform ring' } );
 		if ( ! this._ring?.handle ) throw new Error( 'RasterGBufferPipeline uniform allocation failed' );
-		this._floatView = new Float32Array( capacity * 80 );
+		this._floatView = new Float32Array( capacity * STRIDE_WORDS );
 		this._uintView = new Uint32Array( this._floatView.buffer );
 		this._ringCapacity = capacity;
+
+	}
+
+	_packPreviousInstances( object, count ) {
+
+		if ( ! object.isInstancedMesh || ! count ) return { index: 0, base: 0 };
+		const bytes = count * 16 * 4;
+		let cache = this._previousInstances.get( object );
+		if ( ! cache || cache.count !== count ) {
+
+			if ( cache?.buffer ) this.device.destroy( cache.buffer );
+			const buffer = this.device.createBuffer( { sizeBytes: bytes,
+				usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, structureStride: 64,
+				bindless: true, label: 'Raster G-buffer previous instances' } );
+			if ( ! buffer?.handle ) throw new Error( 'RasterGBufferPipeline previous-instance allocation failed' );
+			cache = { count, buffer, previous: new Float32Array( count * 16 ),
+				current: new Float32Array( count * 16 ), initialized: false };
+			this._previousInstances.set( object, cache );
+
+		}
+
+		const local = object.instanceMatrix?.array, parent = object.matrixWorld.elements;
+		for ( let instance = 0; instance < count; instance ++ ) {
+
+			const offset = instance * 16;
+			for ( let column = 0; column < 4; column ++ ) for ( let row = 0; row < 4; row ++ ) {
+
+				let value = 0;
+				for ( let k = 0; k < 4; k ++ ) {
+
+					value += local[ offset + k * 4 + row ] * parent[ column * 4 + k ];
+
+				}
+
+				cache.current[ offset + column * 4 + row ] = value;
+
+			}
+
+		}
+
+		if ( ! cache.initialized ) {
+
+			cache.previous.set( cache.current );
+			cache.initialized = true;
+
+		}
+
+		if ( ! this.device.writeBuffer( cache.buffer, 0, cache.previous ) ) {
+
+			throw new Error( 'RasterGBufferPipeline previous-instance upload failed' );
+
+		}
+
+		cache.previous.set( cache.current );
+		return { index: this.device.getDescriptorIndex( cache.buffer, 'srv' ), base: 0 };
 
 	}
 
@@ -228,6 +293,11 @@ export class RasterGBufferPipeline {
 		const geometry = this.renderer.cache.getGeometry( object );
 		uintView[ base + 72 ] = geometry?.instanceMatrix
 			? this.renderer.cache.getDescriptorIndex( geometry.instanceMatrix, 'srv' ) : 0;
+		const instanceCount = object.isInstancedMesh
+			? Math.max( 0, Math.min( object.count ?? 0, object.geometry?.instanceCount ?? Infinity ) ) : 0;
+		const previousInstances = this._packPreviousInstances( object, instanceCount );
+		uintView[ base + 73 ] = previousInstances.index;
+		uintView[ base + 74 ] = previousInstances.base;
 		previous.set( current );
 		this._drawOffsets.set( object, base * 4 );
 
@@ -239,7 +309,12 @@ export class RasterGBufferPipeline {
 		const objects = frame.opaqueObjects.filter( supported );
 		if ( ! objects.length ) return null;
 		this._ensureRing( objects.length );
-		for ( let index = 0; index < objects.length; index ++ ) this._packObject( objects[ index ], index * 80, frame );
+		for ( let index = 0; index < objects.length; index ++ ) {
+
+			this._packObject( objects[ index ], index * STRIDE_WORDS, frame );
+
+		}
+
 		const byteLength = objects.length * STRIDE;
 		if ( ! this.device.writeBuffer( this._ring, 0,
 			new Uint8Array( this._floatView.buffer, 0, byteLength ) ) ) {
@@ -254,6 +329,7 @@ export class RasterGBufferPipeline {
 				{ texture: target.normalRoughness, loadOp: 'clear', clear: [ 0.5, 0.5, 1, 1 ] },
 				{ texture: target.albedoMetallic, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
 				{ texture: target.motionVectors, loadOp: 'clear', clear: [ 0, 0, 0, 1 ] },
+				{ texture: target.depth, loadOp: 'clear', clear: [ 1, 1, 1, 1 ] },
 			],
 			depth: { texture: this.renderer._depthTarget, loadOp: 'clear', clear: 1 },
 		} );
@@ -264,7 +340,8 @@ export class RasterGBufferPipeline {
 			const variant = this._variant( object ), cullMode = builtinCullMode( object, material );
 			const pipeline = this._pipelineCache.get( `${variant.key}:${cullMode}` );
 			if ( ! pipeline || ! geometry.index ) continue;
-			const vertexBuffers = variant.streams.map( ( stream ) => {
+			const compiledVariant = this._variants.get( variant.key );
+			const vertexBuffers = compiledVariant.inputStreams.map( ( stream ) => {
 
 				const view = geometry.attributes.get( stream.attributeName );
 				return { buffer: view.resource, offset: view.offset, stride: view.stride };
@@ -284,7 +361,15 @@ export class RasterGBufferPipeline {
 
 		encoder.endRenderPass();
 		this._previousViewProj = Float32Array.from( frame.viewProj );
+		this.active = true;
 		return target;
+
+	}
+
+	/** Marks raster G-buffer recording inactive without releasing resident resources. */
+	disable() {
+
+		this.active = false;
 
 	}
 
@@ -298,6 +383,7 @@ export class RasterGBufferPipeline {
 		}
 
 		for ( const pipeline of this._pipelineCache.values() ) this.device.destroy( pipeline );
+		for ( const entry of this._previousInstances.values() ) this.device.destroy( entry.buffer );
 		if ( this._ring ) this.device.destroy( this._ring );
 		this._ring = null; this.compiled = false;
 

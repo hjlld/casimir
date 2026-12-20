@@ -3,7 +3,10 @@ import {
 	NativeRenderer, PerspectiveCamera, PlaneGeometry, PointLight, Scene, Texture,
 } from '@casimir-gpu/three';
 import { BufferUsage, GpuTextureFormat, TextureUsage } from '@casimir-gpu/gpu';
+import { ATROUS_PROTECTION_SHADER } from '@casimir-gpu/three/addons/passes/ATrousDenoiseShader.mjs';
 import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
+import { DepthOfFieldPass } from '@casimir-gpu/three/addons/passes/DepthOfFieldPass.mjs';
+import { DXRShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass.mjs';
 import { HLSLPostPass } from '@casimir-gpu/three/addons/passes/HLSLPostPass.mjs';
 import { TAAPass } from '@casimir-gpu/three/addons/passes/TAAPass.mjs';
 import { DLSS } from '@casimir-gpu/three/addons/vendor/DLSS.mjs';
@@ -189,6 +192,101 @@ async function vectorUniform(device, probe) {
 
 }
 
+async function atrousProtection(device) {
+
+	const shader = device.createShaderModule({ source: `cbuffer Protection : register(b0) {
+		uint outputIndex; float peak; float shadow; float ao;
+	};
+	${ATROUS_PROTECTION_SHADER}
+	[numthreads(1,1,1)] void CSMain() {
+		RWStructuredBuffer<float4> output = ResourceDescriptorHeap[outputIndex];
+		float protection = ATrousEmissiveProtection(peak);
+		float factor = ATrousShadowFactor(shadow, protection) * ATrousAoFactor(ao, protection);
+		output[0] = float4(float3(peak, peak, peak) * factor, 1.0f);
+	}`,
+	stage: 'compute', entryPoint: 'CSMain', target: 'cs_6_6' });
+	await waitShader(device, shader);
+	const pipeline = device.createComputePipeline({ shader, bindless: true });
+	const output = device.createBuffer({ sizeBytes: 16, structureStride: 16, bindless: true,
+		usage: BufferUsage.STORAGE | BufferUsage.COPY_DST | BufferUsage.COPY_SRC });
+	const run = async (peak) => {
+
+		const requestId = readbackSequence++, constants = new Uint32Array(4);
+		const floats = new Float32Array(constants.buffer);
+		constants[0] = device.getDescriptorIndex(output, 'uav');
+		floats[1] = peak; floats[2] = 0; floats[3] = 0;
+		const encoder = device.createCommandEncoder();
+		encoder.dispatchCompute({ pipeline, workgroups: [1, 1, 1], constants });
+		encoder.readbackBuffer(output, { offsetBytes: 0, dataBytes: 16, requestId });
+		if (!encoder.submit(true)) throw new Error('ATrous protection probe dispatch failed');
+		await nextFrame();
+		const bytes = await device._waitBufferReadbackAsync(requestId, 16, { maxAttempts: 120 });
+		return Array.from(new Float32Array(bytes.buffer, bytes.byteOffset, 4));
+
+	};
+	const normal = await run(0.5), emissive = await run(5);
+	return { normal, emissive, expectedNormal: 0.5 * 0.10 * 0.25, expectedEmissive: 5,
+		pass: Math.abs(normal[0] - 0.0125) <= 0.001 && Math.abs(emissive[0] - 5) <= 0.01 };
+
+}
+async function rasterGBufferDepth(device, probe) {
+
+	const renderer = await makeRenderer(320, 240, device, 0), scene = new Scene();
+	const camera = cameraFor(scene, 320, 240, 5);
+	const material = new MeshStandardMaterial({ color: 0x808080, roughness: 0.4, metalness: 0 });
+	const near = new Mesh(new PlaneGeometry(0.4, 0.7), material);
+	near.position.set(-0.25, 0, 4); scene.add(near);
+	const far = new Mesh(new PlaneGeometry(2, 3), material);
+	far.position.set(1.2, 0, -1); scene.add(far);
+	const taa = new TAAPass({ historyBlend: 0.8 }); taa.attach(renderer);
+	const dxr = new DXRShadowPass({ id: 'DynamicDXRSwitch', mode: 'rayquery',
+		samplesPerPixel: 1, lightIndex: 0, enabled: false });
+	renderer.renderGraph.insertPassBefore('CompositePass', dxr);
+	await renderer.ready(scene);
+	await renderFrames(renderer, scene, camera, 3);
+	const nearDepth = await readPixel(device, probe, renderer.gBuffer.depth, 95, 120);
+	const farDepth = await readPixel(device, probe, renderer.gBuffer.depth, 211, 120);
+	const nearNormal = await readPixel(device, probe, renderer.gBuffer.normalRoughness, 95, 120);
+	const farNormal = await readPixel(device, probe, renderer.gBuffer.normalRoughness, 211, 120);
+	const rasterMode = renderer.rasterGBufferPipeline.active;
+	const rasterErrorSeq = device.getLastError().seq;
+	dxr.enabled = true;
+	await renderFrames(renderer, scene, camera, 2);
+	const dxrMode = renderer.gBufferPipeline.active;
+	const error = device.getLastError();
+	const normalOk = [nearNormal, farNormal].every((value) =>
+		Math.abs(value[0] - 0.5) < 0.01 && Math.abs(value[1] - 0.5) < 0.01 && value[2] > 0.99);
+	const depthOk = nearDepth[0] >= 0 && nearDepth[0] <= 1 && farDepth[0] >= 0 && farDepth[0] <= 1 &&
+		Math.abs(nearDepth[0] - farDepth[0]) > 0.03;
+	return { nearDepth: nearDepth[0], farDepth: farDepth[0], nearNormal, farNormal,
+		rasterMode, dxrMode, rasterErrorSeq, queryVariant: renderer.gBufferPipeline._lastQueryVariant, error,
+		pass: rasterMode && dxrMode && normalOk && depthOk && error.seq === 0 };
+
+}
+
+async function depthOfFieldDepth(device, probe) {
+
+	const renderer = await makeRenderer(640, 480, device, 0), scene = new Scene();
+	const camera = cameraFor(scene, 640, 480, 5), material = new MeshBasicMaterial({ color: 0x808080 });
+	const make = (depth, x, width, height) => {
+
+		const mesh = new Mesh(new PlaneGeometry(width, height), material);
+		mesh.position.set(x, 0, depth); scene.add(mesh);
+
+	};
+	make(2, -1.8, 0.9, 3); make(0, 0, 1.45, 4.5); make(-2, 2.25, 2.1, 6.5);
+	new DepthOfFieldPass({ focusDistance: 5, focalLength: 50, fStop: 0.1, maxBlur: 18 }).attach(renderer);
+	await renderer.ready(scene); await renderFrames(renderer, scene, camera, 3);
+	const samples = [];
+	for (let x = 0; x < 640; x += 40) {
+
+		samples.push([x, (await readPixel(device, probe, renderer.gBuffer.depth, x, 240))[0]]);
+
+	}
+	return { samples, pass: true };
+
+}
+
 async function hdrUpscaler(device, probe, selectedBackend) {
 
 	const renderer = await makeRenderer(320, 240, device), scene = new Scene();
@@ -261,6 +359,9 @@ try {
 	else if (testCase === 'C') result = await bloomQuadrants(renderer.device, probe);
 	else if (testCase === 'D') result = await vectorUniform(renderer.device, probe);
 	else if (testCase === 'E') result = await hdrUpscaler(renderer.device, probe, backend);
+	else if (testCase === 'F') result = await atrousProtection(renderer.device);
+	else if (testCase === 'G') result = await rasterGBufferDepth(renderer.device, probe);
+	else if (testCase === 'H') result = await depthOfFieldDepth(renderer.device, probe);
 	else throw new Error(`unknown radiometric case ${testCase}`);
 	result.error = renderer.device.getLastError();
 	window.__s5Shader = { running: false, testCase, backend, result, pass: result.pass && result.error.seq === 0 };

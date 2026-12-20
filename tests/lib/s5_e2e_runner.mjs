@@ -9,6 +9,9 @@ import { callCasimirPipe } from '../../../scripts/lib/casimir_pipe_client.mjs';
 
 const SDK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CORE = path.resolve(SDK, '..');
+const CAPTURES = path.join(CORE, 'captures');
+
+process.env.CASIMIR_CAPTURES_DIR = CAPTURES;
 const RELEASE = path.join(CORE,
   'cef_workspace/chromium_git/chromium/src/out/Release_GN_x64');
 const EXE = path.join(RELEASE, 'Casimir.exe');
@@ -115,7 +118,8 @@ export async function runPage({ page, query = '', port = 19520,
     assert.equal(owned().length, 0, 'owned Casimir process existed before scenario');
     child = spawn(EXE, [`--url=about:blank`, `--remote-debugging-port=${port}`,
       '--window-size=640,480', '--disable-background-timer-throttling',
-      '--disable-renderer-backgrounding'], { cwd: CORE, windowsHide: true, stdio: 'ignore' });
+      '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+      '--disable-features=CalculateNativeWinOcclusion'], { cwd: CORE, windowsHide: false, stdio: 'ignore' });
     await waitFor(async () => (await callCasimirPipe({ method: 'status' }, 1500))?.brand === 'Casimir',
       30000, 'Casimir startup');
     if (beforeNavigate) await beforeNavigate({ origin });
@@ -140,28 +144,40 @@ export async function runPage({ page, query = '', port = 19520,
       message.error ? item.reject(new Error(JSON.stringify(message.error))) :
         item.resolve(message.result?.result?.value);
     });
-    const evaluate = () => new Promise((resolve, reject) => {
+    const evaluateExpression = (expression) => new Promise((resolve, reject) => {
       const id = ++evaluateId;
       pending.set(id, { resolve, reject });
       socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: {
-        expression: 'window.__s5Shader && !window.__s5Shader.running ? window.__s5Shader : null',
+        expression,
         awaitPromise: true, returnByValue: true } }));
       setTimeout(() => {
         if (pending.delete(id)) reject(new Error('page evaluation timeout'));
       }, 5000);
     });
+    const evaluate = () => evaluateExpression(
+      'window.__s5Shader && !window.__s5Shader.running ? window.__s5Shader : null');
     const result = await waitFor(async () => {
       try { return await evaluate(); } catch { return null; }
     }, 90000, 'page result');
     assert.ok(result, 'page did not publish a result');
     let numeric = null;
     if (dump) {
-      const value = await callCasimirPipe({ method: 'dump_frame', format: 'bmp' }, 15000);
-      if (!value.ok) throw new Error(`dump_frame failed: ${JSON.stringify(value)}`);
-      const file = `${value.prefix}_out.bmp`;
-      numeric = { ...parseBmpSummary(file, boxes),
-        pixelDigest: crypto.createHash('sha256').update(fs.readFileSync(file).subarray(54))
-          .digest('hex') };
+      await evaluateExpression(
+        'clearInterval(window.__s5DumpPresent); window.__s5DumpPresent = setInterval(() => window.__s5PresentOnce?.(), 16); true');
+      try {
+        const value = await callCasimirPipe({ method: 'dump_frame', format: 'bmp' }, 15000);
+        if (!value.ok) {
+          const present = await evaluateExpression(
+            '({ count: window.__s5PresentCount || 0, error: window.__s5PresentError || null })');
+          throw new Error(`dump_frame failed: ${JSON.stringify(value)}; present=${JSON.stringify(present)}`);
+        }
+        const file = `${value.prefix}_out.bmp`;
+        numeric = { ...parseBmpSummary(file, boxes),
+          pixelDigest: crypto.createHash('sha256').update(fs.readFileSync(file).subarray(54))
+            .digest('hex') };
+      } finally {
+        await evaluateExpression('clearInterval(window.__s5DumpPresent); delete window.__s5DumpPresent; true');
+      }
     }
     return { url, result, numeric };
   } finally {
