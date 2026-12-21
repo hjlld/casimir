@@ -337,7 +337,9 @@ test('HLSL material selects the richer shared cbuffer reflection from both stage
   await material.compile(device);
   assert.equal(uniformSize, 256);
   assert.equal(new DataView(uniformWrite.buffer).getUint32(80, true), 811);
-  assert.equal(material._compiled.reflection, reflections.get(2));
+  assert.deepEqual(material._compiled.reflection.cbuffers[0].vars.map((entry) => entry.name),
+    ['time', 'mvp', 'patternIndex']);
+  assert.equal(material._compiled.reflection.cbuffers[0].sizeBytes, 96);
   assert.equal(material._compiledVersion, material.version);
   material.dispose();
 });

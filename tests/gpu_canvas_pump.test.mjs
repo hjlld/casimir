@@ -8,7 +8,12 @@ function fakePresenter() {
   const device = {
     lost: new Promise(() => {}),
     createCommandEncoder() {
-      const pass = { ended: false, end() { this.ended = true; calls.end = (calls.end || 0) + 1; } };
+      const pass = {
+        ended: false,
+        setViewport(...args) { calls.viewport = args; },
+        setScissorRect(...args) { calls.scissor = args; },
+        end() { this.ended = true; calls.end = (calls.end || 0) + 1; },
+      };
       return {
         beginRenderPass(desc) { calls.pass = desc; assert.equal(pass.ended, false); return pass; },
         finish() { return { label: 'present-trigger' }; },
@@ -64,7 +69,7 @@ test('WebGPU canvas binding, singleton device, present trigger and shader comple
     assert.equal(presenter.calls.adapter.length, 1);
     assert.deepEqual(presenter.calls.adapter[0], { powerPreference: 'high-performance' });
     assert.equal(presenter.calls.configure[0].format, 'bgra8unorm');
-    assert.equal(presenter.calls.configure[0].alphaMode, 'premultiplied');
+    assert.equal(presenter.calls.configure[0].alphaMode, 'opaque');
 
     assert.equal(device.getDescriptorIndex(12, 'uav', 2), 77);
     assert.equal(device.getDescriptorIndex(12, 'srv'), 77);
@@ -86,7 +91,9 @@ test('WebGPU canvas binding, singleton device, present trigger and shader comple
     assert.equal(device.pumpFrame(), true);
     assert.equal(presenter.calls.submit.length, 1);
     assert.equal(presenter.calls.end, 1);
-    assert.equal(presenter.calls.pass.colorAttachments[0].loadOp, 'clear');
+    assert.equal(presenter.calls.pass.colorAttachments[0].loadOp, 'load');
+    assert.deepEqual(presenter.calls.viewport, [0, 0, 1, 1, 0, 1]);
+    assert.deepEqual(presenter.calls.scissor, [0, 0, 1, 1]);
     assert.deepEqual(submitted, [['pump']]);
     assert.equal(device.createCommandEncoder().submit(false), true);
     assert.equal(device.createCommandEncoder().submit(false), true);
@@ -149,6 +156,11 @@ test('WebGPU canvas binding, singleton device, present trigger and shader comple
     headlessDevice.pumpFrame();
     assert.equal(secondPresenter.calls.configure.length, 2);
     assert.equal(secondPresenter.calls.textureRequests, 2);
+    const alphaPresenter = fakePresenter();
+    const alphaCanvas = { width: 320, height: 180, style: {}, getContext() { return alphaPresenter.context; } };
+    assert.equal(headlessDevice.bindCanvas(alphaCanvas, { alpha: true }), true);
+    assert.equal(await headlessDevice.whenCanvasReady(), true);
+    assert.equal(alphaPresenter.calls.configure[0].alphaMode, 'premultiplied');
   } finally {
     globalThis.casimir = previousCasimir;
     globalThis.document = previousDocument;
