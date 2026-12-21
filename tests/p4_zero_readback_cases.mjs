@@ -34,9 +34,19 @@ export async function zeroReadbackMipmaps( context ) {
 
 	const { device, probe, readPixel, nextFrame, renderer } = context;
 	const store = renderer.cache._textureResources, generator = store.gpuMips;
-	renderer.cache.ensureTexture( checkerTexture( 64 ) );
-	await nextFrame();
+	const warmup = renderer.cache.ensureTexture( checkerTexture( 64 ) );
+	const drain = async () => {
+
+		device._flushPendingBinaryCommands?.( ); device.pumpFrame?.( );
+		await nextFrame();
+		device.pumpFrame?.( );
+		await nextFrame();
+
+	};
+	await drain();
 	const original = generator.generate.bind( generator );
+	for ( let warm = 0; warm < 12; warm ++ ) original( warmup, 'rgba16float', 64, 64 );
+	await drain();
 	let generateMs = 0;
 	generator.generate = ( ...arguments_ ) => {
 
@@ -49,7 +59,7 @@ export async function zeroReadbackMipmaps( context ) {
 
 	const textures = Array.from( { length: 16 }, () => checkerTexture( 512 ) );
 	const resources = textures.map( ( texture ) => renderer.cache.ensureTexture( texture ) );
-	device._flushPendingBinaryCommands?.( ); device.pumpFrame?.( ); await nextFrame();
+	await drain();
 	const base = await readPixel( device, probe, resources[ 0 ], 0, 0, 0 );
 	const alpha = await readPixel( device, probe, resources[ 0 ], 0, 0, 8 );
 	const inRange = resources.every( ( resource ) => resource?.handle );

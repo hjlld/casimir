@@ -134,7 +134,7 @@ test( 'binary transient texture encoding uses the mapped numeric GpuTextureForma
 
 } );
 
-test( 'pumpFrame flushes pending inactive binary commands before pumping', () => {
+test( 'pumpFrame activates pending binary commands before pumping the one-slot fence', () => {
 
 	const previous = globalThis.casimir;
 	const calls = [];
@@ -159,12 +159,14 @@ test( 'pumpFrame flushes pending inactive binary commands before pumping', () =>
 			handle: 1, width: 8, height: 8, format: GpuTextureFormat.RGBA16_FLOAT, usage: 2,
 		} ).submit( false );
 		assert.equal( calls.length, 0 );
+		const generation = device._presentGeneration;
 		assert.equal( device.pumpFrame(), true );
 		assert.equal( calls[ 0 ][ 0 ], 'submit' );
-		assert.equal( calls[ 0 ][ 2 ], false );
+		assert.equal( calls[ 0 ][ 2 ], true );
 		assert.equal( u32( calls[ 0 ][ 1 ], 20 ), GpuTextureFormat.RGBA16_FLOAT );
 		assert.equal( calls[ 1 ][ 0 ], 'pump' );
 		assert.equal( device._pendingBinaryCommands.length, 0 );
+		assert.equal( device._presentGeneration, generation + 1 );
 
 	} finally {
 
