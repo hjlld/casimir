@@ -81,9 +81,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block;w
   '@casimir-gpu/jolt-physics': '/open_sdk/packages/jolt-physics/index.mjs',
 } })}</script>
 <script type="module">
-const canvas=document.getElementById('c'),gl=canvas.getContext('webgl2',{antialias:false});
+const canvas=document.getElementById('c');
 canvas.width=innerWidth;canvas.height=innerHeight;
-(function paint(){if(gl){gl.clearColor(.1,.5,.8,1);gl.clear(gl.COLOR_BUFFER_BIT)}requestAnimationFrame(paint)})();
 await import('/open_sdk/tests/e2e_s1_page.mjs');
 const keepNativeComposite=()=>{
   window.__s1KeepAliveComposite?.();

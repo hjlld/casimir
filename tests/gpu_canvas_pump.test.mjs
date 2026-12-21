@@ -2,24 +2,39 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requestNativeDevice } from '@casimir-gpu/gpu';
 
-function fakeGl() {
-  const calls = [];
-  const gl = {
-    SCISSOR_TEST: 100, COLOR_BUFFER_BIT: 200, calls,
-    enable(value) { calls.push(['enable', value]); },
-    disable(value) { calls.push(['disable', value]); },
-    scissor(...values) { calls.push(['scissor', ...values]); },
-    clearColor(...values) { calls.push(['clearColor', ...values]); },
-    clear(mask) { calls.push(['clear', mask]); },
-    getExtension() { return { loseContext() { calls.push(['loseContext']); } }; },
+function fakePresenter() {
+  const calls = { adapter: [], configure: [], submit: [], unconfigure: 0 };
+  const texture = { createView() { calls.view = true; return { label: 'view' }; } };
+  const device = {
+    lost: new Promise(() => {}),
+    createCommandEncoder() {
+      const pass = { ended: false, end() { this.ended = true; calls.end = (calls.end || 0) + 1; } };
+      return {
+        beginRenderPass(desc) { calls.pass = desc; assert.equal(pass.ended, false); return pass; },
+        finish() { return { label: 'present-trigger' }; },
+      };
+    },
+    queue: { submit(commands) { calls.submit.push(commands); } },
   };
-  return gl;
+  const adapter = { async requestDevice() { calls.deviceRequested = true; return device; } };
+  const gpu = {
+    async requestAdapter(options) { calls.adapter.push(options); return adapter; },
+    getPreferredCanvasFormat() { return 'bgra8unorm'; },
+  };
+  const context = {
+    configure(desc) { calls.configure.push(desc); calls.context = this; },
+    unconfigure() { calls.unconfigure++; calls.unconfiguredContext = this; },
+    getCurrentTexture() { calls.textureRequests = (calls.textureRequests || 0) + 1; return texture; },
+  };
+  return { calls, context, gpu };
 }
 
-test('canvas binding, lazy auxiliary surface, submission pumps and per-handle shader completion', async () => {
+test('WebGPU canvas binding, singleton device, present trigger and shader completion', async () => {
   const previousCasimir = globalThis.casimir;
   const previousDocument = globalThis.document;
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const targetSizes = [], submitted = [], textureFormats = [], descriptorCalls = [];
+  const presenter = fakePresenter();
   let reflection = null;
   const raw = {
     CANVAS_COLOR: 1, CANVAS_DEPTH: 2,
@@ -28,18 +43,29 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     setTargetCanvasSize(width, height) { targetSizes.push([width, height]); return true; },
     submitCommands(commands, active) { submitted.push(['commands', active]); return true; },
     submitBinaryCommands(bytes, active) { submitted.push(['binary', bytes.byteLength, active]); return true; },
+    pumpFrame() { submitted.push(['pump']); return true; },
     getDescriptorIndex(handle, kind, mip) { descriptorCalls.push([handle, kind, mip]); return 77; },
     createTexture(desc) { textureFormats.push(desc.format); return textureFormats.length; },
   };
   globalThis.casimir = { gpu: raw };
+  Object.defineProperty(globalThis, 'navigator', { value: { gpu: presenter.gpu }, configurable: true, writable: true });
   try {
-    const gl = fakeGl();
-    const canvas = { width: 640, height: 360, style: {}, getContext(id, options) {
-      assert.equal(id, 'webgl2'); assert.equal(options.depth, false); assert.equal(options.stencil, false);
-      return gl;
+    const contextIds = [];
+    const canvas = { width: 640, height: 360, style: {}, getContext(id) {
+      contextIds.push(id);
+      return presenter.context;
     } };
     const device = requestNativeDevice({ canvas });
     assert.equal(device.isNative, true);
+    assert.deepEqual(contextIds, ['webgpu']);
+    assert.equal(contextIds.includes('webgl'), false);
+    assert.equal(contextIds.includes('webgl2'), false);
+    assert.equal(await device.whenCanvasReady(), true);
+    assert.equal(presenter.calls.adapter.length, 1);
+    assert.deepEqual(presenter.calls.adapter[0], { powerPreference: 'high-performance' });
+    assert.equal(presenter.calls.configure[0].format, 'bgra8unorm');
+    assert.equal(presenter.calls.configure[0].alphaMode, 'premultiplied');
+
     assert.equal(device.getDescriptorIndex(12, 'uav', 2), 77);
     assert.equal(device.getDescriptorIndex(12, 'srv'), 77);
     assert.deepEqual(descriptorCalls, [[12, 'uav', 2], [12, 'srv', undefined]]);
@@ -56,20 +82,18 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     assert.deepEqual(targetSizes, [[640, 360]]);
     device.createTexture({ width: 16, height: 16, format: 'd32float' });
     assert.deepEqual(textureFormats, ['depth32float']);
-    assert.equal(device.submitCommands([], true), true);
+
+    assert.equal(device.pumpFrame(), true);
+    assert.equal(presenter.calls.submit.length, 1);
+    assert.equal(presenter.calls.end, 1);
+    assert.equal(presenter.calls.pass.colorAttachments[0].loadOp, 'clear');
+    assert.deepEqual(submitted, [['pump']]);
     assert.equal(device.createCommandEncoder().submit(false), true);
     assert.equal(device.createCommandEncoder().submit(false), true);
-    assert.deepEqual(submitted, [['commands', true]]);
+    assert.deepEqual(submitted, [['pump']]);
     assert.equal(device.createCommandEncoder().submit(true), true);
-    assert.deepEqual(submitted, [['commands', true], ['binary', 0, true]]);
-    assert.equal(gl.calls.filter((call) => call[0] === 'clear').length, 2);
-    for (const call of gl.calls.filter((entry) => entry[0] === 'clear')) {
-      assert.equal(call[1], gl.COLOR_BUFFER_BIT);
-    }
-    assert.deepEqual(gl.calls.slice(0, 5), [
-      ['enable', gl.SCISSOR_TEST], ['scissor', 0, 0, 1, 1],
-      ['clearColor', 0, 0, 0, 0], ['clear', gl.COLOR_BUFFER_BIT], ['disable', gl.SCISSOR_TEST],
-    ]);
+    assert.deepEqual(submitted, [['pump'], ['binary', 0, true], ['pump']]);
+    assert.equal(presenter.calls.submit.length, 2);
 
     reflection = (handle) => handle === 6 ? { ok: true, shaderHandle: 6, cbuffers: [], resources: [] } : null;
     const shader6 = { handle: 6 };
@@ -77,7 +101,6 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     const completed = await device.waitForShader(shader6, { maxFrames: 1, label: 'Shader 6' });
     assert.equal(completed.diagnostic.shaderHandle, 6);
     assert.equal(completed.reflection.ok, true);
-
     reflection = () => ({ ok: false, failed: true, shaderHandle: 7, error: 'invalid input' });
     await assert.rejects(device.waitForShader({ handle: 7 }, { maxFrames: 1, label: 'Shader 7' }), (error) => {
       assert.equal(error.name, 'ShaderCompilationError');
@@ -86,32 +109,50 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
       return true;
     });
 
-    const auxiliaryGl = fakeGl();
+    const auxiliaryPresenter = fakePresenter();
     let auxiliary = null, removed = false;
     globalThis.document = {
       body: { appendChild(element) { auxiliary = element; return element; } },
       createElement(tag) {
         assert.equal(tag, 'canvas');
-        return { width: 0, height: 0, style: {}, getContext() { return auxiliaryGl; },
-          remove() { removed = true; } };
+        return { width: 0, height: 0, style: {}, getContext(id) {
+          assert.equal(id, 'webgpu');
+          return auxiliaryPresenter.context;
+        }, remove() { removed = true; } };
       },
     };
     const headlessDevice = requestNativeDevice();
-    assert.equal(headlessDevice.pumpFrame(), true);
+    assert.equal(await headlessDevice.whenCanvasReady(), true);
     assert.equal(auxiliary.width, 64);
+    assert.equal(auxiliary.height, 64);
     assert.match(auxiliary.style.cssText, /opacity:0\.004/);
     assert.match(auxiliary.style.cssText, /pointer-events:none/);
     assert.deepEqual(targetSizes.at(-1), [64, 64]);
-    const secondGl = fakeGl();
-    const secondCanvas = { width: 800, height: 600, style: {}, getContext() { return secondGl; } };
+    assert.equal(presenter.calls.adapter.length, 1);
+    const secondPresenter = fakePresenter();
+    const secondCanvas = { width: 800, height: 600, style: {}, getContext() { return secondPresenter.context; } };
     assert.equal(headlessDevice.bindCanvas(secondCanvas), true);
     assert.equal(removed, true);
     assert.equal(auxiliary.width, 0);
+    assert.equal(auxiliaryPresenter.calls.unconfigure, 1);
+    assert.equal(await headlessDevice.whenCanvasReady(), true);
+    assert.equal(secondPresenter.calls.configure.length, 1);
     assert.deepEqual(targetSizes.at(-1), [800, 600]);
+    const sharedSubmissionsBefore = presenter.calls.submit.length;
     headlessDevice.pumpFrame();
-    assert.equal(secondGl.calls.filter((call) => call[0] === 'clear').length, 1);
+    assert.equal(presenter.calls.submit.length, sharedSubmissionsBefore + 1);
+
+    secondCanvas.width = 0;
+    assert.equal(headlessDevice.pumpFrame(), true);
+    assert.equal(secondPresenter.calls.textureRequests, 1);
+    secondCanvas.width = 1024; secondCanvas.height = 768;
+    headlessDevice.pumpFrame();
+    assert.equal(secondPresenter.calls.configure.length, 2);
+    assert.equal(secondPresenter.calls.textureRequests, 2);
   } finally {
     globalThis.casimir = previousCasimir;
     globalThis.document = previousDocument;
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    else delete globalThis.navigator;
   }
 });
