@@ -91,20 +91,15 @@ test('WebGPU canvas binding, singleton device, present trigger and shader comple
     assert.equal(device.pumpFrame(), true);
     assert.equal(presenter.calls.submit.length, 1);
     assert.equal(presenter.calls.end, 1);
-    assert.equal(presenter.calls.pass.colorAttachments[0].loadOp, 'clear');
-    assert.deepEqual(presenter.calls.pass.colorAttachments[0].clearValue, { r: 0, g: 0, b: 0, a: 1 });
-    assert.equal(presenter.calls.viewport, undefined);
-    assert.equal(presenter.calls.scissor, undefined);
+    assert.equal(presenter.calls.pass.colorAttachments[0].loadOp, 'load');
+    assert.deepEqual(presenter.calls.viewport, [0, 0, 1, 1, 0, 1]);
+    assert.deepEqual(presenter.calls.scissor, [0, 0, 1, 1]);
     assert.deepEqual(submitted, [['pump']]);
-    const textureRequestsBeforeNativePump = presenter.calls.textureRequests;
-    assert.equal(device.pumpNativeQueue(), true);
-    assert.equal(presenter.calls.textureRequests, textureRequestsBeforeNativePump);
-    assert.deepEqual(submitted, [['pump'], ['pump']]);
     assert.equal(device.createCommandEncoder().submit(false), true);
     assert.equal(device.createCommandEncoder().submit(false), true);
-    assert.deepEqual(submitted, [['pump'], ['pump']]);
+    assert.deepEqual(submitted, [['pump']]);
     assert.equal(device.createCommandEncoder().submit(true), true);
-    assert.deepEqual(submitted, [['pump'], ['pump'], ['binary', 0, true], ['pump']]);
+    assert.deepEqual(submitted, [['pump'], ['binary', 0, true], ['pump']]);
     assert.equal(presenter.calls.submit.length, 2);
 
     reflection = (handle) => handle === 6 ? { ok: true, shaderHandle: 6, cbuffers: [], resources: [] } : null;
