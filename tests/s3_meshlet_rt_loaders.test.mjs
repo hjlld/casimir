@@ -126,6 +126,28 @@ test( 'instanced acceleration instances use row-major 3x4 world transforms', () 
 
 } );
 
+test( 'TLAS transforms and instance mappings reuse slots across rigid updates', () => {
+
+	const device = createMockDevice();
+	const manager = new AccelerationStructureManager( device, mockCache() );
+	const scene = new Scene();
+	const mesh = new InstancedMesh( new BufferGeometry(), new MeshBasicMaterial(), 4 );
+	for ( let index = 0; index < 4; index ++ ) mesh.setMatrixAt( index, new Matrix4() );
+	scene.add( mesh );
+	const first = manager.ensure( scene );
+	const transform = first.instances[ 0 ].transform;
+	const mapping = first.mapping.get( 0 );
+	mesh.position.set( 2, 3, 4 );
+	manager.ensure( scene );
+	const updated = manager.ensure( scene );
+	assert.equal( updated.instances[ 0 ].transform, transform );
+	assert.equal( updated.mapping.get( 0 ), mapping );
+	assert.equal( device.stats.updateTLAS, 1 );
+	assert.equal( device.stats.createTLAS, 1 );
+	manager.dispose();
+
+} );
+
 test( 'geometry meshlets stay within hardware limits and preserve every triangle', () => {
 
 	for ( const geometry of [ new SphereGeometry( 1, 24, 16 ), new TorusGeometry( 1, 0.35, 12, 24 ) ] ) {

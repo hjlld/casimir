@@ -60,6 +60,30 @@ test('vendor capability probes stay honest and MetalFX rejects D3D12', () => {
   assert.throws(() => new MetalFX().compile(device), UnsupportedBackendError);
 });
 
+test('DLSS.whenReady uses bounded compact frames and stops on hard provider errors', async () => {
+  let pumps = 0, available = false;
+  const delayed = {
+    _casimirVendorWarmupDone: false,
+    pumpFrame() { pumps++; if (pumps >= 2) available = true; },
+    getAdapterInfo() {
+      return { vendorId: 0x10de, deviceName: 'NVIDIA Test GPU',
+        features: { dlss: available }, vendor: { initialized: false, lastError: '' } };
+    },
+  };
+  assert.equal(await DLSS.whenReady(delayed, { maxFrames: 90, intervalMs: 0 }), true);
+  assert.equal(pumps, 2);
+  assert.equal(delayed._casimirVendorWarmupDone, true);
+  let failedPumps = 0;
+  const missingDll = {
+    pumpFrame() { failedPumps++; },
+    getAdapterInfo: () => ({ vendorId: 0x10de, features: { dlss: false },
+      vendor: { initialized: false, lastError: 'No Streamline DLL found' } }),
+  };
+  assert.equal(await DLSS.whenReady(missingDll, { maxFrames: 90, intervalMs: 0 }), false);
+  assert.equal(failedPumps, 1);
+  assert.equal(missingDll._casimirVendorWarmupDone, true);
+});
+
 test('upscaler mode ids match the native Streamline and FFX contracts', () => {
   assert.deepEqual(UPSCALER_MODES.dlaa, { scale: 1, dlssMode: 1 });
   assert.deepEqual(UPSCALER_MODES['native-aa'], { scale: 1, dlssMode: 1 });

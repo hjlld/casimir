@@ -8,6 +8,7 @@ import { builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.
 import { RasterGBufferPipeline } from '../packages/three/src/gbuffer/RasterGBufferPipeline.mjs';
 import { GBufferPipeline } from '../packages/three/src/renderer/GBufferPipeline.mjs';
 import { RenderGraph } from '../packages/three/src/renderer/RenderGraph.mjs';
+import { Matrix4, PerspectiveCamera } from '../packages/three/index.mjs';
 
 function smoothstep( edge0, edge1, value ) {
 
@@ -136,6 +137,33 @@ test('GBuffer compiles hardware non-opaque culling beside the alpha-test path', 
 	assert.match( sources[ 0 ], /RayQuery<RAY_FLAG_CULL_NON_OPAQUE>/ );
 	assert.doesNotMatch( sources[ 0 ], /CandidateNonOpaqueTriangleHit/ );
 	assert.match( sources[ 1 ], /CommitNonOpaqueTriangleHit/ );
+
+} );
+
+test('GBuffer primary mask ignores non-opaque sky instances', () => {
+
+	const resources = [];
+	const device = {
+		createTexture( desc ) { const value = { ...desc, handle: resources.length + 1 }; resources.push( value ); return value; },
+		getDescriptorIndex() { return 7; }, destroy() {},
+	};
+	const renderer = {
+		_frameTarget: { width: 64, height: 64 }, renderWidth: 64, renderHeight: 64,
+		_retiredTargets: [], info: { render: { frame: 0 } },
+		accelerationStructures: { ensure: () => ( { tlas: {}, srvIndex: 3, instances: [
+			{ mask: 0xff, flags: 0, blasRecord: { descriptor: { opaque: true } } },
+			{ mask: 0x04, flags: 1, blasRecord: { descriptor: { opaque: false } } },
+		] } ) },
+	};
+	const pipeline = new GBufferPipeline( device, renderer );
+	pipeline.compiled = { opaque: { pipeline: { kind: 'opaque' } }, alphaTest: { pipeline: { kind: 'alpha' } } };
+	pipeline.table = { update() {}, commitHistory() {}, srvIndex: 4 };
+	const camera = new PerspectiveCamera();
+	camera.updateMatrixWorld();
+	let dispatch = null;
+	pipeline.record( { dispatchCompute( value ) { dispatch = value; } }, { scene: {}, camera } );
+	assert.equal( dispatch.pipeline, pipeline.compiled.opaque.pipeline );
+	assert.equal( pipeline._lastQueryVariant, 'opaque' );
 
 } );
 
