@@ -18,6 +18,7 @@ export async function negativeMotionVector( context ) {
 	await renderer.ready( scene );
 	await renderFrames( renderer, scene, camera, 2 );
 	mesh.position.set( 0.35, - 0.25, 0 );
+	mesh.updateMatrixWorld( true );
 	await renderFrames( renderer, scene, camera, 1 );
 	const motion = await readPixel( device, probe, renderer.gBuffer.motionVectors, 160, 120 );
 	const format = renderer.gBuffer.motionVectors.format;

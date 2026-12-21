@@ -251,7 +251,7 @@ test('scene table includes InstancedMesh world transforms and instance colors', 
   object.updateMatrixWorld(true);
   const table = new RayTracingSceneTable(gpu, renderer);
   table.update({ instances: [{ instanceId: 0, instanceIndex: 0, object, mask: 0xff,
-    flags: 0, transform: [1,0,0,0,0,1,0,0,0,0,1,0] }] });
+    flags: 0, transform: [1,0,0,2,0,1,0,3,0,0,1,4] }] });
   const floats = new Float32Array(new Uint32Array(writes[0]).buffer);
   assert.ok(Math.abs(floats[20] - 0.125) < 1e-6);
   assert.ok(Math.abs(floats[21] - 0.25) < 1e-6);

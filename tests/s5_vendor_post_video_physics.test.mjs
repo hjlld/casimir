@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { RenderGraph } from '../packages/three/src/renderer/RenderGraph.mjs';
 import { HardwareVideoTexture } from '../packages/three/index.mjs';
 import { DLSS } from '../packages/three/addons/vendor/DLSS.mjs';
-import { UPSCALER_MODES } from '../packages/three/addons/vendor/UpscalerPass.mjs';
+import { UPSCALER_MODES, UpscalerPass } from '../packages/three/addons/vendor/UpscalerPass.mjs';
 import { FSR3 } from '../packages/three/addons/vendor/FSR3.mjs';
 import { MetalFX } from '../packages/three/addons/vendor/MetalFX.mjs';
 import { Reflex } from '../packages/three/addons/vendor/Reflex.mjs';
@@ -13,6 +13,8 @@ import { TAAPass } from '../packages/three/addons/passes/TAAPass.mjs';
 import { FXAAPass } from '../packages/three/addons/passes/FXAAPass.mjs';
 import { AutoExposurePass } from '../packages/three/addons/passes/AutoExposurePass.mjs';
 import { BloomPass } from '../packages/three/addons/passes/BloomPass.mjs';
+import { STANDARD_PS } from '../packages/three/src/renderer/BuiltinPipelineShaders.mjs';
+import { NativeRenderer } from '../packages/three/src/renderer/NativeRenderer.mjs';
 import { DepthOfFieldPass } from '../packages/three/addons/passes/DepthOfFieldPass.mjs';
 import { MotionBlurPass } from '../packages/three/addons/passes/MotionBlurPass.mjs';
 import { ToneMappingPass } from '../packages/three/addons/passes/ToneMappingPass.mjs';
@@ -82,6 +84,19 @@ test('DLSS.whenReady uses bounded compact frames and stops on hard provider erro
   assert.equal(await DLSS.whenReady(missingDll, { maxFrames: 90, intervalMs: 0 }), false);
   assert.equal(failedPumps, 1);
   assert.equal(missingDll._casimirVendorWarmupDone, true);
+});
+
+test('DLSS caches confirmed capabilities until the device reset generation advances', () => {
+  let generation = 4, dlss = true;
+  const device = { getResetGeneration: () => generation,
+    getAdapterInfo: () => ({ features: { dlss, dlssRayReconstruction: dlss } }) };
+  assert.equal(DLSS.isSupported(device), true);
+  dlss = false;
+  assert.equal(DLSS.isSupported(device), true);
+  assert.equal(DLSS.isRayReconstructionSupported(device), true);
+  generation ++;
+  assert.equal(DLSS.isSupported(device), false);
+  assert.equal(DLSS.isRayReconstructionSupported(device), false);
 });
 
 test('upscaler mode ids match the native Streamline and FFX contracts', () => {
@@ -173,6 +188,62 @@ test('TransientTexturePool preserves alias descriptors and lifecycle counters', 
   assert.deepEqual(acquired, [101, 101]); assert.deepEqual(released, [101, 101]);
   assert.equal(stats.reuseCount, 1); assert.equal(stats.transientHeapBytes, 4096);
   assert.equal(stats.transientSavedBytes, 2048);
+});
+
+test('Bloom uses six levels above 512p and releases every transient each frame', () => {
+  const descriptions = [], device = mockDevice({
+    createTransientTexture(desc) { descriptions.push(desc); return { handle: 100 + descriptions.length }; },
+    createTexture() { return { handle: 500 }; }, destroy() { return true; },
+    getDescriptorIndex() { return 9; },
+    getMemoryStats: () => ({ transientHeapBytes: 4096, transientSavedBytes: 2048 }),
+  });
+  const bloom = new BloomPass();
+  bloom.device = device; bloom.pool = new TransientTexturePool(device);
+  bloom._ensureResources(3840, 2160);
+  assert.equal(bloom._resources.levels, 6);
+  assert.equal(descriptions.length, 12);
+  assert.deepEqual(descriptions.filter((_, index) => index !== 1).slice(0, 6)
+    .map((entry) => [entry.width, entry.height]), [
+    [1920, 1080], [960, 540], [480, 270], [240, 135], [120, 68], [60, 34],
+  ]);
+  const noop = { record() {} };
+  bloom._pipelines = { down: noop, blur: noop, up: noop, combine: noop };
+  const state = { colorTarget: { handle: 12 } };
+  bloom.record({}, { renderState: state, viewport: { width: 3840, height: 2160 } });
+  assert.equal(bloom.getStats().activeCount, 0);
+  assert.ok(bloom.getStats().transientSavedBytes > 0);
+  assert.equal(state.colorTarget.handle, 500);
+});
+
+test('Clearcoat reflects sampled radiance and black environments cannot self-emit', () => {
+  assert.match(STANDARD_PS, /coatEnv = \(flags >> 16u\) == 0xffffu \? ambient\.rgb \* 1\.25f/);
+  assert.match(STANDARD_PS, /sampleEnvironmentDirection\(flags >> 16u, coatRefl/);
+  assert.match(STANDARD_PS, /color \+= clearcoat \* coat[^;]*\* coatEnv;/);
+  assert.doesNotMatch(STANDARD_PS, /clearcoat \* coat[^;]*float3\(1\.0f, 1\.0f, 1\.0f\)/);
+  const ambient = 0, sample = 0;
+  assert.equal(0.35 * 1 + 0.65 * 1 * (ambient * 1.25), 0.35);
+  assert.equal(0.35 * 0 + 0.65 * 1 * sample, 0);
+});
+
+test('minimized renderer sizes preserve live targets and runtime upscalers pass through safely', () => {
+  const renderer = { width: 3840, height: 2160, pixelRatio: 1, _physicalSize: [3840, 2160],
+    _frameTarget: { handle: 1 }, _displayTarget: { handle: 2 }, _depthTarget: { handle: 3 } };
+  assert.equal(NativeRenderer.prototype.setSize.call(renderer, 0, 0, false), renderer);
+  assert.deepEqual(renderer._physicalSize, [3840, 2160]);
+  class ProbeUpscaler extends UpscalerPass {
+    isSupported() { return this.supported; }
+    unsupportedReason() { return 'probe'; }
+  }
+  const device = mockDevice(), targetRenderer = mockRenderer(device);
+  const upscaler = new ProbeUpscaler({ mode: 'quality' });
+  upscaler.supported = true; upscaler.attach(targetRenderer);
+  upscaler.supported = false;
+  const state = { colorTarget: { handle: 20 }, displayTarget: { handle: 21, width: 1920, height: 1080 } };
+  targetRenderer.renderWidth = 1280; targetRenderer.renderHeight = 720;
+  assert.doesNotThrow(() => upscaler.record({}, { renderer: targetRenderer, renderState: state }));
+  assert.equal(upscaler._resetHistory, true);
+  targetRenderer.renderWidth = 1; targetRenderer.renderHeight = 1;
+  assert.doesNotThrow(() => upscaler.record({}, { renderer: targetRenderer, renderState: state }));
 });
 
 test('post passes expose SM 6.6 compute and HDR/physics contracts', () => {

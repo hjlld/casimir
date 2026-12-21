@@ -43,6 +43,15 @@ test('canvas binding, lazy auxiliary surface, submission pumps and per-handle sh
     assert.equal(device.getDescriptorIndex(12, 'uav', 2), 77);
     assert.equal(device.getDescriptorIndex(12, 'srv'), 77);
     assert.deepEqual(descriptorCalls, [[12, 'uav', 2], [12, 'srv', undefined]]);
+    const resource = { handle: 99, kind: 'texture' };
+    assert.equal(device.getDescriptorIndex(resource, 'srv'), 77);
+    assert.equal(device.getDescriptorIndex(resource, 'srv'), 77);
+    assert.equal(resource._casimirSrvIndex, 77);
+    assert.equal(descriptorCalls.filter((entry) => entry[0] === 99).length, 1);
+    const frozen = Object.freeze({ handle: 100, kind: 'texture' });
+    assert.equal(device.getDescriptorIndex(frozen, 'uav'), 77);
+    assert.equal(device.getDescriptorIndex(frozen, 'uav'), 77);
+    assert.equal(descriptorCalls.filter((entry) => entry[0] === 100).length, 1);
     assert.throws(() => device.getDescriptorIndex(12, 'srv', -1), RangeError);
     assert.deepEqual(targetSizes, [[640, 360]]);
     device.createTexture({ width: 16, height: 16, format: 'd32float' });
