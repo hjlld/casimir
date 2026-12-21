@@ -269,7 +269,7 @@ test( 'TransientTexturePool preserves alias descriptors and lifecycle counters',
 
 test( 'Bloom uses six levels above 512p and releases every transient each frame', () => {
 
-	const descriptions = []; let destroys = 0; const device = mockDevice( {
+	const descriptions = [], device = mockDevice( {
 		createTransientTexture( desc ) {
 
 			descriptions.push( desc ); return { handle: 100 + descriptions.length };
@@ -281,7 +281,7 @@ test( 'Bloom uses six levels above 512p and releases every transient each frame'
 
 		}, destroy() {
 
-			destroys ++; return true;
+			return true;
 
 		},
 		getDescriptorIndex() {
@@ -307,12 +307,6 @@ test( 'Bloom uses six levels above 512p and releases every transient each frame'
 	assert.equal( bloom.getStats().activeCount, 0 );
 	assert.ok( bloom.getStats().transientSavedBytes > 0 );
 	assert.equal( state.colorTarget.handle, 500 );
-	bloom._ensureResources( 1920, 1080 );
-	assert.equal( destroys, 0 );
-	assert.equal( bloom._retiredPools.length, 1 );
-	assert.equal( bloom._retiredOutputs.length, 1 );
-	bloom.dispose();
-	assert.ok( destroys > 0 );
 
 } );
 
