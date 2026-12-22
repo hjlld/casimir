@@ -11,7 +11,7 @@ const outputRoot = path.resolve( root, args.includes( '--out' ) ? args[ args.ind
 const addonGroups = [
 	[ 'rt-and-gi-passes', 'Ray tracing and global illumination passes', [ 'passes/DXRShadowPass', 'passes/DXRReflectionPass', 'passes/RTAOPass', 'passes/RTPassBase', 'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass', 'passes/ATrousDenoiseShader', 'passes/ReSTIRDIShader', 'passes/ReSTIRGIShader', 'passes/RTShaderLibrary', 'passes/RTShadowShader' ]],
 	[ 'pathtracing-and-denoise', 'Path tracing and denoise', [ 'passes/PathTracingPass', 'passes/PathTracingShader', 'passes/TransientTexturePool' ]],
-	[ 'vendor-upscalers-and-reflex', 'Upscalers and Reflex', [ 'vendor/DLSS', 'vendor/FSR3', 'vendor/MetalFX', 'vendor/Reflex', 'vendor/UpscalerPass', 'vendor/errors' ]],
+	[ 'vendor-upscalers-and-reflex', 'Upscalers and Reflex', [ 'vendor/DLSS', 'vendor/FSR3', 'vendor/FrameGeneration', 'vendor/MetalFX', 'vendor/Reflex', 'vendor/UpscalerPass', 'vendor/errors' ]],
 	[ 'post-processing-and-aa', 'Post processing and antialiasing', [ 'passes/TAAPass', 'passes/FXAAPass', 'passes/AutoExposurePass', 'passes/BloomPass', 'passes/DepthOfFieldPass', 'passes/MotionBlurPass', 'passes/ToneMappingPass', 'passes/HLSLPostPass', 'passes/PostPassBase', 'passes/PostShaders' ]],
 	[ 'asset-loaders', 'Asset loaders', [ 'loaders/DirectAssetLoader', 'loaders/KTX2Loader', 'loaders/GLTFLoader', 'loaders/HDRLoader', 'loaders/OBJLoader', 'loaders/PLYLoader', 'loaders/RGBELoader', 'loaders/STLLoader', 'loaders/gltf-parser', 'loaders/gltf-types', 'loaders/gltf-utils' ]],
 	[ 'physics-and-controls', 'Physics and controls', [ 'physics/PhysicsWorld', 'physics/shape-extraction', 'controls/OrbitControls', 'controls/TransformControls' ]],

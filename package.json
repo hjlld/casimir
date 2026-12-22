@@ -1,7 +1,7 @@
 {
   "name": "casimir-opensdk",
   "private": true,
-  "version": "0.20261219.1",
+  "version": "0.20261222.0",
   "type": "module",
   "workspaces": [
     "packages/*",
