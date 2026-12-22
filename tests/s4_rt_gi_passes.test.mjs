@@ -131,10 +131,10 @@ test('ray query shaders exhaust candidates and path depth is not inverted', () =
   assert.match(trace, /dot\(result\.surface\.normal, ray\.Direction\) > 0/);
   const reflection = buildRTShader('reflection');
   assert.match(reflection, /StructuredBuffer<LightData> lights/);
-  assert.match(reflection, /RTTraceVisibility\(tlas,table,hit\.surface\.position/);
+  assert.match(reflection, /RTTraceVisibility\(tlas,\s*table,\s*hit\.surface\.position/);
   const denoise = buildRTShader('denoise');
   assert.doesNotMatch(denoise, /RTLoad4\(g1\.y/);
-  assert.match(denoise, /sum\+=sampleValue\.rgb\*w/);
+  assert.match(denoise, /sum\s*\+=\s*sampleValue\.rgb\s*\*\s*w/);
 });
 
 test('post passes depend on transparent forward output by default', () => {

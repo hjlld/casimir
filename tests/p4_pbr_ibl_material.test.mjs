@@ -217,18 +217,19 @@ test( 'native compute prefilter writes a six-mip GPU environment pyramid', async
 		image: { data: new Float32Array( 4 * 2 * 4 ).fill( 0.5 ) } };
 	await cache.prepareEnvironmentMap( environment );
 	const output = cache.ensureEnvironmentMap( environment );
-	assert.equal( output.desc.width, 256 );
+	assert.equal( output.desc.width, 128 );
 	assert.equal( output.desc.height, 128 );
-	assert.equal( output.desc.arrayLayers, undefined );
+	assert.equal( output.desc.arrayLayers, 6 );
+	assert.equal( output.desc.isCube, true );
 	assert.equal( output.desc.mipLevelCount, 6 );
 	assert.equal( cache.isEnvironmentMapArray( output ), false );
 	assert.equal( dispatches.length, 6 );
 	assert.deepEqual( dispatches.map( ( entry ) => entry.workgroups ),
-		[ [ 32, 16, 1 ], [ 16, 8, 1 ], [ 8, 4, 1 ], [ 4, 2, 1 ], [ 2, 1, 1 ], [ 1, 1, 1 ] ] );
+		[ [ 16, 16, 6 ], [ 8, 8, 6 ], [ 4, 4, 6 ], [ 2, 2, 6 ], [ 1, 1, 6 ], [ 1, 1, 6 ] ] );
 	for ( let level = 0; level < 6; level++ ) {
 
 		assert.deepEqual( Array.from( dispatches[ level ].constants ),
-			[ 21 + level, 12, 256 >> level, 128 >> level, level ] );
+			[ 21 + level, 12, 128 >> level, level ] );
 
 	}
 	assert.equal( writes.filter( ( entry ) => entry.resource === output ).length, 0 );

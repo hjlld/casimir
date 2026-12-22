@@ -294,14 +294,14 @@ test( 'Bloom uses six levels above 512p and releases every transient each frame'
 	const bloom = new BloomPass();
 	bloom.device = device; bloom.pool = new TransientTexturePool( device );
 	bloom._ensureResources( 3840, 2160 );
-	assert.equal( bloom._resources.levels, 6 );
-	assert.equal( descriptions.length, 12 );
-	assert.deepEqual( descriptions.filter( ( _, index ) => index !== 1 ).slice( 0, 6 )
+	assert.equal( bloom._resources.levels, 5 );
+	assert.equal( descriptions.length, 9 );
+	assert.deepEqual( descriptions.slice( 0, 5 )
 		.map( ( entry ) => [ entry.width, entry.height ] ), [
-		[ 1920, 1080 ], [ 960, 540 ], [ 480, 270 ], [ 240, 135 ], [ 120, 68 ], [ 60, 34 ],
+		[ 1920, 1080 ], [ 960, 540 ], [ 480, 270 ], [ 240, 135 ], [ 120, 68 ],
 	] );
 	const noop = { record() {} };
-	bloom._pipelines = { down: noop, blur: noop, up: noop, combine: noop };
+	bloom._pipelines = { down: noop, up: noop, combine: noop };
 	const state = { colorTarget: { handle: 12 } };
 	bloom.record( {}, { renderState: state, viewport: { width: 3840, height: 2160 } } );
 	assert.equal( bloom.getStats().activeCount, 0 );
@@ -367,7 +367,7 @@ test( 'post passes expose SM 6.6 compute and HDR/physics contracts', () => {
 	assert.match( fxaa._compute.hlslSource, /Luma/ );
 	assert.match( exposure._compute.hlslSource, /InterlockedAdd\(sHistogram/ );
 	assert.match( BLOOM_COMBINE_SOURCE, /EffectTexture/ );
-	assert.match( DOF_SOURCE, /SceneDepth/ );
+	assert.match( DOF_SOURCE, /BokehTexture/ );
 	assert.match( MOTION_BLUR_SOURCE, /MotionTexture/ );
 	assert.match( TONE_MAPPING_SOURCE, /MapAces/ );
 	assert.match( custom._compute.hlslSource, /cbuffer PostUniforms/ );

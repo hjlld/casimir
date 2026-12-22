@@ -3,7 +3,7 @@ import test from 'node:test';
 import { GpuTextureFormat } from '../packages/gpu/index.mjs';
 import { ATROUS_COMPOSE_SHADER } from '../packages/three/addons/passes/ATrousDenoiseShader.mjs';
 import { BloomPass } from '../packages/three/addons/passes/BloomPass.mjs';
-import { DOF_SOURCE, DOWNSAMPLE_SOURCE } from '../packages/three/addons/passes/PostShaders.mjs';
+import { DOF_BOKEH_SOURCE, DOF_PREFILTER_SOURCE, DOWNSAMPLE_SOURCE } from '../packages/three/addons/passes/PostShaders.mjs';
 import { builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
 import { RasterGBufferPipeline } from '../packages/three/src/gbuffer/RasterGBufferPipeline.mjs';
 import { GBufferPipeline } from '../packages/three/src/renderer/GBufferPipeline.mjs';
@@ -43,13 +43,13 @@ test('Bloom lifetimes follow pass order and only disjoint equal-size resources a
 		descriptions.push( desc ); return { handle: descriptions.length + 100 };
 	} };
 	bloom._ensureResources( 640, 480 );
-	assert.equal( descriptions.length, 8 );
-	assert.deepEqual( descriptions.slice( 0, 8 ).map( ( entry ) => [
+	assert.equal( descriptions.length, 7 );
+	assert.deepEqual( descriptions.slice( 0, 7 ).map( ( entry ) => [
 		entry.lifetimeStartPass, entry.lifetimeEndPass ] ), [
-		[ 0, 8 ], [ 1, 2 ], [ 3, 7 ], [ 4, 6 ], [ 5, 6 ], [ 6, 7 ], [ 7, 8 ], [ 8, 9 ],
+		[ 0, 6 ], [ 1, 5 ], [ 2, 4 ], [ 3, 4 ], [ 4, 5 ], [ 5, 6 ], [ 6, 7 ],
 	] );
 	const groups = new Map();
-	for ( const entry of descriptions.slice( 0, 8 ) ) {
+	for ( const entry of descriptions.slice( 0, 7 ) ) {
 
 		for ( const prior of groups.get( entry.aliasGroup ) || [] ) {
 			assert.ok( entry.lifetimeEndPass < prior.lifetimeStartPass ||
@@ -58,7 +58,7 @@ test('Bloom lifetimes follow pass order and only disjoint equal-size resources a
 		groups.set( entry.aliasGroup, [ ...( groups.get( entry.aliasGroup ) || [] ), entry ] );
 
 	}
-	assert.ok( groups.get( 8 ).length === 2 );
+	assert.equal( groups.size, 7 );
 
 } );
 
@@ -81,9 +81,9 @@ test('Bloom soft-knee threshold response is continuous at both knee boundaries',
 
 test('Depth of field uses a continuous half-pixel circle-of-confusion cutoff', () => {
 
-	assert.match( DOF_SOURCE, /max\(0\.0f,abs\(cocSigned\)-0\.5f\)/ );
-	assert.match( DOF_SOURCE, /if \(coc <= 0\.01f\)/ );
-	assert.doesNotMatch( DOF_SOURCE, /focusTolerance|focus \* 0\.20f/ );
+	assert.match( DOF_PREFILTER_SOURCE, /max\(0\.0f,\s*abs\(raw\)\s*-\s*0\.5f\)/ );
+	assert.match( DOF_BOKEH_SOURCE, /if \(maxTileCoc <= 0\.25f\)/ );
+	assert.doesNotMatch( DOF_PREFILTER_SOURCE, /focusTolerance|focus \* 0\.20f/ );
 
 } );
 
