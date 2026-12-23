@@ -137,9 +137,10 @@ test('ray query shaders exhaust candidates and path depth is not inverted', () =
   assert.match(denoise, /sum\s*\+=\s*sampleValue\.rgb\s*\*\s*w/);
 });
 
-test('post passes depend on transparent forward output by default', () => {
+test('denoise and path tracing passes expose expected default dependencies', () => {
+  assert.deepEqual(new ATrousDenoisePass().dependencies, ['TransparentForwardPass']);
+  assert.deepEqual(new PathTracingPass().dependencies, ['OpaqueForwardPass']);
   for (const Pass of [ATrousDenoisePass, PathTracingPass]) {
-    assert.deepEqual(new Pass().dependencies, ['TransparentForwardPass']);
     const dependencies = ['TransparentForwardPass', 'CustomPass'];
     const pass = new Pass({ dependencies });
     dependencies.length = 0;
@@ -391,9 +392,14 @@ test('ReSTIR first frame binds valid distinct reservoirs and Path takeover targe
     restir.dispatches[0].constants[9]);
 
   const path = passHarness(new PathTracingPass({ takeover: true }));
+  const barriers = [];
+  const origRecord = path.record;
   path.pass.outputTarget = { handle: 203 };
-  path.record();
+  path.pass.record({ barrier(list) { barriers.push(...list); }, dispatchCompute(desc) { path.dispatches.push(desc); } },
+    { scene: {}, lights: { count: 0, srvIndex: 0 } });
   assert.equal(path.pass.lastConstants[9] > 0, true);
   assert.equal(path.requests.some((entry) =>
     entry.handle === 203 && entry.view === 'uav'), true);
+  assert.equal(barriers.some((b) => b.resource?.handle === 203), true);
+  void origRecord;
 });
