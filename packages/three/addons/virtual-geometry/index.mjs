@@ -15,6 +15,9 @@ export {
 	VgMaterialFlag,
 	VirtualGeometryMaterialTable,
 } from './VirtualGeometryMaterialTable.mjs';
+export { VirtualGeometryMaterialBins } from './VirtualGeometryMaterialBins.mjs';
+export { VisBufferHLSLNodeBuilder, buildWpoHwMeshHlsl } from './VisBufferHLSLNodeBuilder.mjs';
+export * from './VirtualGeometryBinningShaders.mjs';
 export { VirtualGeometryMesh } from './VirtualGeometryMesh.mjs';
 export { InstancedVirtualGeometryMesh } from './InstancedVirtualGeometryMesh.mjs';
 export {

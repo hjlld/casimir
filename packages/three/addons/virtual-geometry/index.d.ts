@@ -26,6 +26,19 @@ export {
 	VirtualGeometryMaterialTable,
 } from './VirtualGeometryMaterialTable.d.ts';
 export type { VirtualGeometryBatchMaterialSpan } from './VirtualGeometryMaterialTable.d.ts';
+export { VirtualGeometryMaterialBins } from './VirtualGeometryMaterialBins.d.ts';
+export type {
+	VirtualGeometryBinEntry,
+	VirtualGeometryTiledResolveParams,
+} from './VirtualGeometryMaterialBins.d.ts';
+export { VisBufferHLSLNodeBuilder, buildWpoHwMeshHlsl } from './VisBufferHLSLNodeBuilder.d.ts';
+export type {
+	CompiledVisBufferBinShaders,
+	CustomHlslBinMaterial,
+	VisBufferNodeBuilderOptions,
+	VisBufferUniformBinding,
+} from './VisBufferHLSLNodeBuilder.d.ts';
+export * from './VirtualGeometryBinningShaders.d.ts';
 export { VirtualGeometryMesh } from './VirtualGeometryMesh.d.ts';
 export type { RayTracingProxyGeometry, VirtualGeometryMeshOptions } from './VirtualGeometryMesh.d.ts';
 export { InstancedVirtualGeometryMesh } from './InstancedVirtualGeometryMesh.d.ts';

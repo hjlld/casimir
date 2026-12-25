@@ -22,6 +22,10 @@ export interface VirtualGeometryBatchMaterialSpan {
 	materialCount: number;
 	/** True when any slot on this mesh uses alpha-test masking. */
 	hasMasked: boolean;
+	/** True when any slot on this mesh resolves through a custom TSL/HLSL material bin (1..31). */
+	hasCustomBin: boolean;
+	/** Conservative maximum WPO displacement in local meters across this mesh's materials. */
+	maxWpoDisplacement: number;
 }
 
 /** GPU material record table supporting Bin 0 Uber-PBR resolve and Alpha-Test masking. */
@@ -43,6 +47,7 @@ export class VirtualGeometryMaterialTable {
 	sync(
 		meshes: VirtualGeometryMesh[],
 		textureIndexer?: ( ( texture: unknown ) => number ) | null,
+		binResolver?: ( ( material: unknown ) => number ) | null,
 	): VirtualGeometryBatchMaterialSpan[];
 	/** Releases the GPU material table buffer. */
 	dispose(): void;

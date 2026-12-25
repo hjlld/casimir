@@ -130,7 +130,7 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 
 	float worldScale = VgMatrixMaxScale(model);
 	float3 worldCenter = mul(model, float4(batch.boundsSphere.xyz, 1.0f)).xyz;
-	float worldRadius = batch.boundsSphere.w * worldScale;
+	float worldRadius = (batch.boundsSphere.w + max(batch.maxWpoDisplacement, 0.0f)) * worldScale;
 
 	if (!isPostPass && (batch.instanceFlags & 1u) != 0u) {
 		if (!VgSphereInFrustum(worldCenter, worldRadius)) return;
@@ -175,7 +175,7 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 	ai.errorScale = asfloat(batch.errorScaleBits);
 	ai.materialBase = batch.materialBase;
 	ai.materialCount = batch.materialCount;
-	ai.pad0 = 0u;
+	ai.maxWpoDisplacement = max(batch.maxWpoDisplacement, 0.0f);
 	ai.pad1 = 0u;
 	activeInsts[outSlot] = ai;
 }
@@ -272,11 +272,11 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 		}
 
 		float3 worldCenter = mul(inst.model, float4(cl.boundsCenter, 1.0f)).xyz;
-		float worldRadius = cl.boundsRadius * inst.worldMaxScale;
+		float worldRadius = (cl.boundsRadius + inst.maxWpoDisplacement) * inst.worldMaxScale;
 
 		if (frustumEnabled && !VgSphereInFrustum(worldCenter, worldRadius)) continue;
 
-		if (coneEnabled && (cl.flags & 4u) == 0u && cl.coneCutoff < 0.999f) {
+		if (coneEnabled && inst.maxWpoDisplacement <= 0.0f && (cl.flags & 4u) == 0u && cl.coneCutoff < 0.999f) {
 			float3 away = worldCenter - cameraPosNear.xyz;
 			float dist = length(away);
 			if (dist > 0.0001f) {
@@ -290,7 +290,7 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 		float diameterPx = (2.0f * worldRadius / max(distToCam - worldRadius, max(cameraPosNear.w, 0.001f))) *
 			(viewportProj.z * 0.5f) * viewportProj.y;
 
-		bool isMasked = (cl.flags & 1u) != 0u;
+		bool isMasked = (cl.flags & 1u) != 0u || (inst.maxWpoDisplacement > 0.0f);
 		if (!isMasked && fallbackSrvs.y != 0u) {
 			StructuredBuffer<VgMaterialRecord> mats = ResourceDescriptorHeap[NonUniformResourceIndex(fallbackSrvs.y)];
 			uint matIdx = inst.materialBase + min(cl.materialSlot, max(1u, inst.materialCount) - 1u);
@@ -375,7 +375,7 @@ void PostCullClustersCS(uint3 tid : SV_DispatchThreadID) {
 	VgClusterHeader cl = VgLoadClusterHeader(pageBuf, pageBase, vc.localClusterIdx);
 
 	float3 worldCenter = mul(inst.model, float4(cl.boundsCenter, 1.0f)).xyz;
-	float worldRadius = cl.boundsRadius * inst.worldMaxScale;
+	float worldRadius = (cl.boundsRadius + inst.maxWpoDisplacement) * inst.worldMaxScale;
 	uint hzbMipCount = hzbAndQueues.x & 0xffffu;
 
 	if (VgIsSphereHzbOccluded(

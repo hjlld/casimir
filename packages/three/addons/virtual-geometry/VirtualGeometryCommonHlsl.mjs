@@ -34,7 +34,7 @@ struct VgDrawBatch {
 	uint errorScaleBits;            // asfloat(errorScaleBits)
 	uint materialBase;              // starting index in VgMaterialRecord[]
 	uint materialCount;             // material slot count for this batch
-	uint reserved;
+	float maxWpoDisplacement;       // conservative WPO padding in local meters
 };
 
 // 176-byte GPU-culled active instance with pre-composed current and previous world transforms.
@@ -48,7 +48,7 @@ struct VgActiveInstance {
 	float errorScale;
 	uint materialBase;
 	uint materialCount;
-	uint pad0;
+	float maxWpoDisplacement;
 	uint pad1;
 };
 

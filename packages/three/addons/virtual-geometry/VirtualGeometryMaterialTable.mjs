@@ -101,12 +101,13 @@ export class VirtualGeometryMaterialTable {
 
 	/**
 	 * Packs materials for all visible virtual geometry meshes and uploads them to GPU.
-	 * Returns per-mesh material span descriptors `{ materialBase, materialCount, hasMasked }`.
+	 * Returns per-mesh material span descriptors `{ materialBase, materialCount, hasMasked, hasCustomBin, maxWpoDisplacement }`.
 	 * @param {import('./VirtualGeometryMesh.mjs').VirtualGeometryMesh[]} meshes - Visible virtual geometry meshes.
 	 * @param {((texture: unknown) => number) | null} [textureIndexer=null] - Bindless texture SRV resolver.
+	 * @param {((material: unknown) => number) | null} [binResolver=null] - Optional custom material bin ID resolver.
 	 * @returns {import('./VirtualGeometryMaterialTable.d.ts').VirtualGeometryBatchMaterialSpan[]} Per-mesh material spans.
 	 */
-	sync( meshes, textureIndexer = null ) {
+	sync( meshes, textureIndexer = null, binResolver = null ) {
 
 		let totalSlots = 0;
 		const spans = [];
@@ -117,7 +118,13 @@ export class VirtualGeometryMaterialTable {
 				mesh.asset?.header?.materialSlotCount || 1,
 				Array.isArray( mesh.material ) ? mesh.material.length : 1,
 			);
-			spans.push( { materialBase: totalSlots, materialCount: slotCount, hasMasked: false } );
+			spans.push( {
+				materialBase: totalSlots,
+				materialCount: slotCount,
+				hasMasked: false,
+				hasCustomBin: false,
+				maxWpoDisplacement: 0,
+			} );
 			totalSlots += slotCount;
 
 		}
@@ -182,9 +189,16 @@ export class VirtualGeometryMaterialTable {
 				u32[ base + 13 ] = normalMap;
 				u32[ base + 14 ] = roughMap;
 				u32[ base + 15 ] = metalMap;
+				const resolvedBin = typeof binResolver === 'function'
+					? Math.max( 0, Math.trunc( Number( binResolver( mat ) ) || 0 ) )
+					: Math.max( 0, Math.trunc( Number( mat.virtualGeometryBinId ) || 0 ) );
+				const wpoDisp = Math.max( 0, Number( mat.maxWpoDisplacement ) || 0 );
+				if ( resolvedBin > 0 ) span.hasCustomBin = true;
+				if ( wpoDisp > span.maxWpoDisplacement ) span.maxWpoDisplacement = wpoDisp;
+
 				u32[ base + 16 ] = emissiveMap;
 				u32[ base + 17 ] = flags;
-				u32[ base + 18 ] = Math.max( 0, Math.trunc( Number( mat.virtualGeometryBinId ) || 0 ) );
+				u32[ base + 18 ] = resolvedBin;
 				u32[ base + 19 ] = 0;
 
 			}

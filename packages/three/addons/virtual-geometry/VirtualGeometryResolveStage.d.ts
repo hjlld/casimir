@@ -17,7 +17,7 @@ export function recordVirtualGeometrySyncArgs(
 	transitionArgsToIndirect?: boolean,
 ): void;
 
-/** Records hybrid SW Compute + HW Mesh Shader (opaque and optional alpha-masked) rasterization. */
+/** Records hybrid SW Compute + HW Mesh Shader (opaque and optional alpha-masked/WPO) rasterization. */
 export function recordVirtualGeometryRasterStage(
 	encoder: BinaryCommandEncoder,
 	pass: VirtualGeometryPass,
@@ -27,6 +27,8 @@ export function recordVirtualGeometryRasterStage(
 	height: number,
 	clearTargets: boolean,
 	hasMasked: boolean,
+	wpoPso?: GpuResource<'pipeline'> | null,
+	elapsedTimeBits?: number,
 ): void;
 
 /** Parameters for recordVirtualGeometryDepthExport. */
@@ -128,3 +130,36 @@ export function recordVirtualGeometryPbrResolve(
 	encoder: BinaryCommandEncoder,
 	params: VirtualGeometryPbrResolveParams,
 ): boolean;
+
+/** Parameters for recordVirtualGeometryOutputStage. */
+export interface VirtualGeometryOutputStageParams {
+	/** Active RenderGraph execution context. */
+	context: import('./VirtualGeometryPass.d.ts').VirtualGeometryRecordContext;
+	/** Mutable 64-word frame constants array. */
+	u32: Uint32Array;
+	/** Viewport width in pixels. */
+	width: number;
+	/** Viewport height in pixels. */
+	height: number;
+	/** Current-frame Reversed-Z view-projection matrix. */
+	viewProjRevZ: Float32Array;
+	/** Bindless SRV of 64-bit VisBuffer or fallback depth texture. */
+	hzbSrcSrv: number;
+	/** Clear RGB triple. */
+	clearRgb: number[];
+	/** Bindless texture SRV resolver. */
+	texIndexer: ( texture: unknown ) => number;
+	/** True when any visible mesh uses a custom TSL/HLSL material bin. */
+	hasCustomBins: boolean;
+	/** Current elapsed scene time in seconds. */
+	elapsedTime: number;
+	/** Frame delta time in seconds. */
+	deltaTime: number;
+}
+
+/** Records Stage 4 output shading (Depth Export + Tiled Bins / Bin 0 PBR / Debug). */
+export function recordVirtualGeometryOutputStage(
+	encoder: BinaryCommandEncoder,
+	pass: VirtualGeometryPass,
+	opts: VirtualGeometryOutputStageParams,
+): void;

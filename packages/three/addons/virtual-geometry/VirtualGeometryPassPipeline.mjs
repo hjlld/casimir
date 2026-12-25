@@ -275,7 +275,7 @@ export function packAndUploadDrawBatches( device, meshes, materialSpans, batchF3
 		batchF32[ base + 48 ] = mesh.errorScale;
 		batchU32[ base + 49 ] = span.materialBase;
 		batchU32[ base + 50 ] = span.materialCount;
-		batchU32[ base + 51 ] = 0;
+		batchF32[ base + 51 ] = Number( span.maxWpoDisplacement ) || 0;
 		instCursor += instCount;
 
 	}
