@@ -63,13 +63,23 @@
 				enableStreaming: true,
 				twoPassOcclusion: true,
 				streamingOptions: { maxPagesPerFrame: 12, maxConcurrentFetches: 6 },
+				onFirstPaint: ( ev ) => {
+
+					state.firstPaint = ev;
+
+				},
 			} );
 
 			const state = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, lastError: '',
-				streamingStats: null, header: null,
+				streamingStats: null, header: null, firstPaint: null, detailReady: null,
 				inspect: () => renderer.inspectRenderGraph?.() || null,
 			};
+			vgPass.whenDetailReady().then( ( ev ) => {
+
+				state.detailReady = ev;
+
+			} );
 			window.__vgExample = state;
 
 			const resize = () => {
@@ -120,7 +130,7 @@
 					state.streamingStats = st;
 					state.ready = state.frames >= 25;
 					status.innerHTML = `<strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>` +
-						`Pages: ${asset.header.rootPageCount} root + ${st.residentStreamingPages}/${asset.header.streamingPageCount} resident · ` +
+						`Phase: ${vgPass.lifecycleState.phase} · Pages: ${asset.header.rootPageCount} root + ${st.residentStreamingPages}/${asset.header.streamingPageCount} resident · ` +
 						`Streamed: ${st.streamedPages} · Evicted: ${st.evictedPages} · HTTP206: ${st.httpRangeTransfers} · Readbacks: ${st.readbacksCompleted}`;
 					requestAnimationFrame( tick );
 

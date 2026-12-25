@@ -47,6 +47,7 @@ import {
   ProxyBlasBackend,
   SkinnedVirtualGeometryMesh,
   VirtualGeometryAsset,
+  VirtualGeometryLifecycle,
   VirtualGeometryLoader,
   VirtualGeometryMesh,
   VirtualGeometryPass,
@@ -177,7 +178,21 @@ graph.setShadingRate('OpaqueForwardPass', { image: texture.gpuResource!, baseRat
 dlss.dispose(); fsr.dispose(); reflex.dispose(); video.dispose(); pool.dispose();
 for (const pass of postPasses) pass.dispose();
 const vgLoader = new VirtualGeometryLoader({ mode: 'streaming' });
-const vgPass = new VirtualGeometryPass({ pagePoolBudgetMB: 256, renderMode: 'pbr', twoPassOcclusion: true });
+const vgPass = new VirtualGeometryPass({
+  pagePoolBudgetMB: 256,
+  renderMode: 'pbr',
+  twoPassOcclusion: true,
+  detailStableReadbacks: 3,
+  onFirstPaint: (ev) => void ev.elapsedMs,
+  onStreamingProgress: (ev) => void ev.progress,
+  onDetailReady: (ev) => void ev.residentStreamingPages,
+});
+const vgUnsub: () => void = vgPass.on('detailReady', (ev) => void ev.phase);
+vgUnsub();
+void vgPass.whenFirstPaint({ timeoutMs: 5000 });
+void vgPass.whenDetailReady({ stableReadbacks: 2, waitForNextCycle: true });
+vgPass.resetDetailState();
+void [vgPass.lifecycleState.phase, new VirtualGeometryLifecycle().getState()];
 const vgRtBackend = probeClusterAccelerationBackend(renderer.device);
 const vgAssetPromise: Promise<VirtualGeometryAsset> = vgLoader.load('assets/scene.cvg');
 void vgAssetPromise.then((asset) => {

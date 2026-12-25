@@ -36,6 +36,7 @@ test( 'VG-8: @casimir-gpu/three/addons/virtual-geometry package export resolves 
 		'SkinnedVirtualGeometryMesh',
 		'ProxyBlasBackend',
 		'probeClusterAccelerationBackend',
+		'VirtualGeometryLifecycle',
 		'VirtualGeometryPass',
 		'buildReversedZViewProj',
 	] ) {

@@ -10,6 +10,7 @@ import { CvgFeatureFlag } from './CvgFormat.mjs';
 import { GpuPagePool } from './GpuPagePool.mjs';
 import { HzbPyramid } from './HzbPyramid.mjs';
 import { PageStreamingManager } from './PageStreamingManager.mjs';
+import { VirtualGeometryLifecycle } from './VirtualGeometryLifecycle.mjs';
 import { VirtualGeometryMaterialBins } from './VirtualGeometryMaterialBins.mjs';
 import { VirtualGeometryMaterialTable } from './VirtualGeometryMaterialTable.mjs';
 import {
@@ -122,12 +123,148 @@ export class VirtualGeometryPass {
 		this._batchU32 = null;
 		this._prevViewProjRevZ = null;
 		this._prevTime = 0;
+		this._monotonicFrame = 0;
 		this._prevJitter = [ 0, 0 ];
 		this._frameConstants = new Uint32Array( 64 );
 		this._frameConstantsF32 = new Float32Array( this._frameConstants.buffer );
 		this._resolveConstants = new Uint32Array( 64 );
 		this._resolveConstantsF32 = new Float32Array( this._resolveConstants.buffer );
 		this._cameraPos = new Vector3();
+		this._lifecycle = new VirtualGeometryLifecycle( options );
+
+	}
+
+	/**
+	 * Current immutable lifecycle state snapshot (phase, frame, progress, streaming counts).
+	 * @type {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleEvent}
+	 */
+	get lifecycleState() {
+
+		return this._lifecycle.getState();
+
+	}
+
+	/**
+	 * Consecutive zero-request GPU readbacks required before detailReady fires.
+	 * @type {number}
+	 */
+	get detailStableReadbacks() {
+
+		return this._lifecycle.detailStableReadbacks;
+
+	}
+
+	/**
+	 * Sets the required consecutive zero-request GPU readbacks before detailReady fires.
+	 * @param {number} value - Positive integer readback count.
+	 */
+	set detailStableReadbacks( value ) {
+
+		this._lifecycle.detailStableReadbacks = Math.max( 1, Math.trunc( Number( value ) || 3 ) );
+
+	}
+
+	/**
+	 * Option callback invoked once after the first Virtual Geometry frame (root LOD) is recorded.
+	 * @type {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback | null}
+	 */
+	get onFirstPaint() {
+
+		return this._lifecycle.onFirstPaint;
+
+	}
+
+	/**
+	 * Sets the option callback invoked once on firstPaint.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback | null} fn - Callback function or null.
+	 */
+	set onFirstPaint( fn ) {
+
+		this._lifecycle.onFirstPaint = typeof fn === 'function' ? fn : null;
+
+	}
+
+	/**
+	 * Option callback invoked whenever streaming residency or convergence progress updates.
+	 * @type {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback | null}
+	 */
+	get onStreamingProgress() {
+
+		return this._lifecycle.onStreamingProgress;
+
+	}
+
+	/**
+	 * Sets the option callback invoked on streaming progress updates.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback | null} fn - Callback function or null.
+	 */
+	set onStreamingProgress( fn ) {
+
+		this._lifecycle.onStreamingProgress = typeof fn === 'function' ? fn : null;
+
+	}
+
+	/**
+	 * Option callback invoked whenever LOD streaming converges for the current view.
+	 * @type {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback | null}
+	 */
+	get onDetailReady() {
+
+		return this._lifecycle.onDetailReady;
+
+	}
+
+	/**
+	 * Sets the option callback invoked on detailReady convergence.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback | null} fn - Callback function or null.
+	 */
+	set onDetailReady( fn ) {
+
+		this._lifecycle.onDetailReady = typeof fn === 'function' ? fn : null;
+
+	}
+
+	/**
+	 * Subscribes a listener to 'firstPaint', 'streamingProgress', or 'detailReady'.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleEventType} eventType - Lifecycle event name.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleCallback} listener - Callback invoked with lifecycle telemetry.
+	 * @returns {() => void} Unsubscribe function.
+	 */
+	on( eventType, listener ) {
+
+		return this._lifecycle.on( eventType, listener );
+
+	}
+
+	/**
+	 * Resolves when the first Virtual Geometry frame (root LOD) has been recorded.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryWaitOptions} [options] - Optional timeout and AbortSignal.
+	 * @returns {Promise<import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleEvent>} First-paint lifecycle event.
+	 */
+	whenFirstPaint( options = {} ) {
+
+		return this._lifecycle.whenFirstPaint( options );
+
+	}
+
+	/**
+	 * Resolves when LOD streaming has converged for the active camera view.
+	 * @param {import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryDetailWaitOptions} [options] - Convergence threshold, timeout, and abort options.
+	 * @returns {Promise<import('./VirtualGeometryLifecycle.d.ts').VirtualGeometryLifecycleEvent>} Detail-ready lifecycle event.
+	 */
+	whenDetailReady( options = {} ) {
+
+		return this._lifecycle.whenDetailReady( options );
+
+	}
+
+	/**
+	 * Resets convergence counters so subsequent frames re-verify LOD settlement.
+	 * @returns {void}
+	 */
+	resetDetailState() {
+
+		this._lifecycle.resetDetailState();
 
 	}
 
@@ -150,7 +287,10 @@ export class VirtualGeometryPass {
 		} ).ensureInitialized();
 		this.hzb = await new HzbPyramid( device, this.useInt64Atomics ).compile();
 		this.streaming = this.enableStreaming
-			? new PageStreamingManager( device, this.pagePool, this.streamingOptions ).ensureInitialized()
+			? new PageStreamingManager( device, this.pagePool, {
+				...this.streamingOptions,
+				onActivity: ( activity ) => this._lifecycle.onStreamingActivity( activity ),
+			} ).ensureInitialized()
 			: null;
 		this.materialTable = new VirtualGeometryMaterialTable( device );
 		this.materialBins = await new VirtualGeometryMaterialBins( device, this.useInt64Atomics ).compile();
@@ -229,16 +369,31 @@ export class VirtualGeometryPass {
 		} );
 		if ( vgMeshes.length === 0 ) return false;
 
-		const frameIndex = renderer?.info?.render?.frame ?? 0;
+		const rawFrame = context.frame ?? renderer?.info?.render?.frame;
+		const frameIndex = Number.isFinite( rawFrame )
+			? Math.max( this._monotonicFrame ++, Math.trunc( rawFrame ) )
+			: this._monotonicFrame ++;
 		this.pagePool.reclaimRetired( frameIndex );
 		let maxGroupsPerBatch = 1;
 		let anyBakedMasked = false;
+		let rootPages = 0;
+		let totalStreamingPages = 0;
+		let hasStreamingAssets = false;
 		for ( const mesh of vgMeshes ) {
 
 			mesh.asset.uploadResident( this.device, this.pagePool );
 			if ( this.streaming ) this.streaming.registerAsset( mesh.asset );
-			maxGroupsPerBatch = Math.max( maxGroupsPerBatch, mesh.asset.header.totalGroupCount );
-			if ( ( mesh.asset.header.featureFlags & CvgFeatureFlag.HAS_ALPHA_MASKED ) !== 0 ) anyBakedMasked = true;
+			const h = mesh.asset.header;
+			maxGroupsPerBatch = Math.max( maxGroupsPerBatch, h.totalGroupCount );
+			rootPages += h.rootPageCount;
+			totalStreamingPages += h.streamingPageCount;
+			if ( this.streaming && mesh.asset.streamingMode && h.streamingPageCount > 0 ) {
+
+				hasStreamingAssets = true;
+
+			}
+
+			if ( ( h.featureFlags & CvgFeatureFlag.HAS_ALPHA_MASKED ) !== 0 ) anyBakedMasked = true;
 
 		}
 
@@ -451,6 +606,14 @@ export class VirtualGeometryPass {
 		for ( const mesh of vgMeshes ) mesh.commitWorldMatrix?.();
 		this._prevViewProjRevZ = viewProjRevZ;
 		this._prevTime = elapsedTime;
+		this._lifecycle.onFrameRecorded( {
+			frame: frameIndex,
+			meshCount: vgMeshes.length,
+			rootPages,
+			totalStreamingPages,
+			hasStreamingAssets,
+			streamingStats: this.streaming ? this.streaming.getStats() : null,
+		} );
 		return true;
 
 	}
@@ -491,6 +654,7 @@ export class VirtualGeometryPass {
 	 */
 	dispose() {
 
+		this._lifecycle.dispose();
 		if ( ! this.device ) return;
 		for ( const pso of Object.values( this._pipelines ) ) this.device.destroy( pso );
 		for ( const shader of this._shaders ) this.device.destroy( shader );
@@ -509,6 +673,7 @@ export class VirtualGeometryPass {
 		this._shaders = [];
 		this._buffers = {};
 		this._visBuf = this._fallbackVisId = this._fallbackDepth = this._batchBuffer = null;
+		this._monotonicFrame = 0;
 		this.compiled = false;
 
 	}

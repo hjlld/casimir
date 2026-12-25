@@ -26,6 +26,13 @@ export interface PageStreamingManagerOptions {
 	preferDirectStorage?: boolean;
 	/** Optional fallback GDeflate decompressor for HTTP Range streaming. */
 	decompressGDeflate?: VirtualGeometryGDeflateDecoder | null;
+	/** Optional internal activity callback notified on readback ingestion and page commits. */
+	onActivity?: ( ( activity: {
+		kind: 'readback' | 'commit';
+		frameIndex: number;
+		rawRequestCount: number;
+		stats: PageStreamingStats;
+	} ) => void ) | null;
 }
 
 /** Runtime telemetry reported by PageStreamingManager. */
@@ -50,6 +57,8 @@ export interface PageStreamingStats {
 	inFlightFetches: number;
 	/** Currently in-flight async GPU readbacks. */
 	activeReadbacks: number;
+	/** Raw missing page count reported by the most recent completed GPU readback. */
+	lastReadbackRequestCount: number;
 }
 
 /** Out-of-Core virtual geometry page streaming manager with 3-frame async readback and 2-frame safe LRU. */

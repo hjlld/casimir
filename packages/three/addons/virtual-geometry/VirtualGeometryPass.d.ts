@@ -3,6 +3,14 @@ import type { Camera, Material, NativeRenderer, Scene } from '../../index.d.ts';
 import type { GpuPagePool } from './GpuPagePool.d.ts';
 import type { HzbPyramid } from './HzbPyramid.d.ts';
 import type { PageStreamingManager, PageStreamingManagerOptions } from './PageStreamingManager.d.ts';
+import type {
+	VirtualGeometryDetailWaitOptions,
+	VirtualGeometryLifecycleCallback,
+	VirtualGeometryLifecycleEvent,
+	VirtualGeometryLifecycleEventType,
+	VirtualGeometryLifecycleOptions,
+	VirtualGeometryWaitOptions,
+} from './VirtualGeometryLifecycle.d.ts';
 import type { VirtualGeometryMaterialBins } from './VirtualGeometryMaterialBins.d.ts';
 import type { VirtualGeometryMaterialTable } from './VirtualGeometryMaterialTable.d.ts';
 import type { VirtualGeometryGBufferTargets } from './VirtualGeometryResolveStage.d.ts';
@@ -13,6 +21,8 @@ export interface VirtualGeometryRecordContext {
 	scene: Scene;
 	/** Active camera used to render the view. */
 	camera: Camera;
+	/** Optional monotonic frame index supplied by RenderGraph execution. */
+	frame?: number;
 	/** Color target receiving the lit HDR or diagnostic output. */
 	frameTarget?: TextureResource | null;
 	/** Optional Standard-Z depth target override (defaults to gBuffer.depth or renderer._depthTarget). */
@@ -50,7 +60,7 @@ export type VirtualGeometryRenderMode = 'pbr' | 'debug';
 export type VirtualGeometryDebugView = 'cluster' | 'triangle' | 'rasterMode' | 'lod';
 
 /** Configuration options for VirtualGeometryPass. */
-export interface VirtualGeometryPassOptions {
+export interface VirtualGeometryPassOptions extends VirtualGeometryLifecycleOptions {
 	/** RenderGraph pass identifier (default 'VirtualGeometryPass'). */
 	id?: string;
 	/** RenderGraph display name. */
@@ -161,9 +171,27 @@ export class VirtualGeometryPass {
 	useInt64Atomics: boolean;
 	/** True once pipelines and buffers are compiled. */
 	compiled: boolean;
+	/** Current immutable lifecycle state snapshot. */
+	readonly lifecycleState: VirtualGeometryLifecycleEvent;
+	/** Consecutive zero-request GPU readbacks required before detailReady fires. */
+	detailStableReadbacks: number;
+	/** Option callback invoked once after the first Virtual Geometry frame (root LOD) is recorded. */
+	onFirstPaint: VirtualGeometryLifecycleCallback | null;
+	/** Option callback invoked whenever streaming residency or convergence progress updates. */
+	onStreamingProgress: VirtualGeometryLifecycleCallback | null;
+	/** Option callback invoked whenever LOD streaming converges for the current view. */
+	onDetailReady: VirtualGeometryLifecycleCallback | null;
 
 	/** Creates a VirtualGeometryPass. */
 	constructor( options?: VirtualGeometryPassOptions );
+	/** Subscribes a listener to 'firstPaint', 'streamingProgress', or 'detailReady'. */
+	on( eventType: VirtualGeometryLifecycleEventType, listener: VirtualGeometryLifecycleCallback ): () => void;
+	/** Resolves when the first Virtual Geometry frame (root LOD) has been recorded. */
+	whenFirstPaint( options?: VirtualGeometryWaitOptions ): Promise<VirtualGeometryLifecycleEvent>;
+	/** Resolves when LOD streaming has converged for the active camera view. */
+	whenDetailReady( options?: VirtualGeometryDetailWaitOptions ): Promise<VirtualGeometryLifecycleEvent>;
+	/** Resets convergence counters so subsequent frames re-verify LOD settlement. */
+	resetDetailState(): void;
 	/** Compiles SM 6.6 culling, HZB, rasterization, depth export, and Uber-PBR resolve pipelines. */
 	compile( device: NativeGpuDevice ): Promise<this>;
 	/** Pre-compiles and registers a custom TSL NodeMaterial or HLSLMaterial into a dedicated bin (1..31). */

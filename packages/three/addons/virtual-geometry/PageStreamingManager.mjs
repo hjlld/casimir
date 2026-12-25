@@ -85,6 +85,8 @@ export class PageStreamingManager {
 		this.maxInFlightReadbacks = Math.max( 1, Math.min( 3, Math.trunc( Number( options.maxInFlightReadbacks ) || 3 ) ) );
 		this.preferDirectStorage = options.preferDirectStorage !== false;
 		this.decompressGDeflate = typeof options.decompressGDeflate === 'function' ? options.decompressGDeflate : null;
+		this._onActivity = typeof options.onActivity === 'function' ? options.onActivity : null;
+		this._lastReadbackRawCount = 0;
 
 		this._directLoader = null;
 		if ( this.preferDirectStorage && device?.isNative && typeof device.loadAssetToBuffer === 'function' ) {
@@ -184,8 +186,8 @@ export class PageStreamingManager {
 			this._activeReadbacks = Math.max( 0, this._activeReadbacks - 1 );
 			if ( bytes && bytes.byteLength >= VG_PAGE_REQUEST_RING_BYTES ) {
 
-				this.ingestReadbackBytes( bytes, capturedFrame );
 				this.stats.readbacksCompleted ++;
+				this.ingestReadbackBytes( bytes, capturedFrame );
 
 			}
 
@@ -246,6 +248,8 @@ export class PageStreamingManager {
 
 		}
 
+		this._lastReadbackRawCount = count;
+		this._notifyActivity( 'readback', frameIndex, count );
 		return queued;
 
 	}
@@ -407,6 +411,7 @@ export class PageStreamingManager {
 
 			}
 
+			this._inFlight.delete( key );
 			this._commitResidentPage( asset, pageId, key, slot, this._currentFrame );
 			this.stats.httpRangeTransfers ++;
 
@@ -433,6 +438,19 @@ export class PageStreamingManager {
 		}
 
 		this.stats.streamedPages ++;
+		this._notifyActivity( 'commit', frame, 0 );
+
+	}
+
+	_notifyActivity( kind, frameIndex, rawRequestCount ) {
+
+		if ( ! this._onActivity ) return;
+		this._onActivity( {
+			kind,
+			frameIndex,
+			rawRequestCount,
+			stats: this.getStats(),
+		} );
 
 	}
 
@@ -448,6 +466,7 @@ export class PageStreamingManager {
 			pendingRequests: this._pendingQueue.size,
 			inFlightFetches: this._inFlight.size,
 			activeReadbacks: this._activeReadbacks,
+			lastReadbackRequestCount: this._lastReadbackRawCount,
 		};
 
 	}

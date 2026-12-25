@@ -26,6 +26,7 @@ export {
 	ProxyBlasBackend,
 	probeClusterAccelerationBackend,
 } from './VirtualGeometryRayTracing.mjs';
+export { VirtualGeometryLifecycle } from './VirtualGeometryLifecycle.mjs';
 export { VirtualGeometryPass, buildReversedZViewProj } from './VirtualGeometryPass.mjs';
 export * from './VirtualGeometryHzbShaders.mjs';
 export * from './VirtualGeometryCullShaders.mjs';

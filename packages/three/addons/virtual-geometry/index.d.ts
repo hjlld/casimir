@@ -54,6 +54,18 @@ export {
 	probeClusterAccelerationBackend,
 } from './VirtualGeometryRayTracing.js';
 export type { IClusterAccelerationBackend } from './VirtualGeometryRayTracing.js';
+export { VirtualGeometryLifecycle } from './VirtualGeometryLifecycle.js';
+export type {
+	VirtualGeometryDetailWaitOptions,
+	VirtualGeometryFrameRecordInfo,
+	VirtualGeometryLifecycleCallback,
+	VirtualGeometryLifecycleEvent,
+	VirtualGeometryLifecycleEventType,
+	VirtualGeometryLifecycleOptions,
+	VirtualGeometryLifecyclePhase,
+	VirtualGeometryStreamingActivity,
+	VirtualGeometryWaitOptions,
+} from './VirtualGeometryLifecycle.js';
 export { VirtualGeometryPass, buildReversedZViewProj } from './VirtualGeometryPass.js';
 export type {
 	VirtualGeometryDebugView,
