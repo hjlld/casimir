@@ -6,9 +6,11 @@ import {
 } from '@casimir-gpu/gpu';
 import { Vector3 } from '../../src/math.mjs';
 import { waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
+import { CvgFeatureFlag } from './CvgFormat.mjs';
 import { GpuPagePool } from './GpuPagePool.mjs';
 import { HzbPyramid } from './HzbPyramid.mjs';
 import { PageStreamingManager } from './PageStreamingManager.mjs';
+import { VirtualGeometryMaterialTable } from './VirtualGeometryMaterialTable.mjs';
 import {
 	VG_BATCH_STRIDE_BYTES,
 	VG_BATCH_STRIDE_WORDS,
@@ -17,11 +19,16 @@ import {
 	createVirtualGeometryVisTargets,
 	packAndUploadDrawBatches,
 } from './VirtualGeometryPassPipeline.mjs';
+import {
+	recordVirtualGeometryDepthExport,
+	recordVirtualGeometryPbrResolve,
+	recordVirtualGeometryRasterStage,
+	recordVirtualGeometrySyncArgs,
+} from './VirtualGeometryResolveStage.mjs';
 
 const DEBUG_VIEW_MODES = Object.freeze( { cluster: 0, triangle: 1, rasterMode: 2, lod: 3 } );
 const SYNC_RESET = 0;
 const SYNC_MAIN_GROUPS = 1;
-const SYNC_RASTER = 2;
 const SYNC_POST_PREPARE = 3;
 const SYNC_POST_GROUPS = 4;
 const SYNC_FINALIZE_STATS = 5;
@@ -63,13 +70,14 @@ function parseClearRgb( clearColor ) {
 
 /**
  * Opt-in RenderGraph pass executing GPU Instance Culling, Two-Pass HZB occlusion,
- * clusterlod.h DAG Cut, hybrid SW/HW 64-bit Atomic VisBuffer rasterization, and debug views.
+ * Out-of-Core page streaming, hybrid SW/HW opaque + alpha-masked VisBuffer rasterization,
+ * Standard-Z Depth Export, and Bin 0 Bindless Uber-PBR deferred material resolve.
  */
 export class VirtualGeometryPass {
 
 	/**
 	 * Creates a VirtualGeometryPass.
-	 * @param {import('./VirtualGeometryPass.d.ts').VirtualGeometryPassOptions} [options] - Pool, occlusion, threshold, and debug options.
+	 * @param {import('./VirtualGeometryPass.d.ts').VirtualGeometryPassOptions} [options] - Pool, occlusion, streaming, shading, and debug options.
 	 */
 	constructor( options = {} ) {
 
@@ -85,13 +93,16 @@ export class VirtualGeometryPass {
 		this.twoPassOcclusion = options.twoPassOcclusion !== false;
 		this.enableStreaming = options.enableStreaming !== false;
 		this.streamingOptions = options.streamingOptions || {};
+		this.renderMode = options.renderMode || ( options.debugView !== undefined ? 'debug' : 'pbr' );
 		this.debugView = options.debugView || 'cluster';
+		this.exportDepth = options.exportDepth !== false;
 		this.forceHardwareFallback = options.forceHardwareFallback === true;
 
 		this.device = null;
 		this.pagePool = null;
 		this.hzb = null;
 		this.streaming = null;
+		this.materialTable = null;
 		this.useInt64Atomics = false;
 		this.compiled = false;
 		this._pipelines = {};
@@ -107,14 +118,17 @@ export class VirtualGeometryPass {
 		this._batchF32 = null;
 		this._batchU32 = null;
 		this._prevViewProjRevZ = null;
+		this._prevJitter = [ 0, 0 ];
 		this._frameConstants = new Uint32Array( 64 );
 		this._frameConstantsF32 = new Float32Array( this._frameConstants.buffer );
+		this._resolveConstants = new Uint32Array( 64 );
+		this._resolveConstantsF32 = new Float32Array( this._resolveConstants.buffer );
 		this._cameraPos = new Vector3();
 
 	}
 
 	/**
-	 * Compiles SM 6.6 culling, HZB, rasterization, and visualization pipelines.
+	 * Compiles SM 6.6 culling, HZB, rasterization, depth export, and Uber-PBR resolve pipelines.
 	 * @param {import('@casimir-gpu/gpu').NativeGpuDevice} device - Native GPU device.
 	 * @returns {Promise<this>} Compiled pass instance.
 	 */
@@ -134,6 +148,7 @@ export class VirtualGeometryPass {
 		this.streaming = this.enableStreaming
 			? new PageStreamingManager( device, this.pagePool, this.streamingOptions ).ensureInitialized()
 			: null;
+		this.materialTable = new VirtualGeometryMaterialTable( device );
 
 		const bundle = await compileVirtualGeometryPipelines( device, this.useInt64Atomics );
 		this._pipelines = bundle.pipelines;
@@ -177,90 +192,8 @@ export class VirtualGeometryPass {
 
 	}
 
-	_syncArgs( encoder, u32, baseFlags, mode, transitionArgsToIndirect = true ) {
-
-		const argsUav = this.device.getDescriptorIndex( this._buffers.dispatchArgs, 'uav' );
-		encoder.barrier( [
-			{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: this._buffers.counters },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.dispatchArgs, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		u32[ 35 ] = argsUav;
-		u32[ 39 ] = ( baseFlags & ~ 0xe0 ) | ( ( mode & 7 ) << 5 );
-		encoder.dispatchCompute( {
-			pipeline: this._pipelines.syncArgs, workgroups: [ 1, 1, 1 ],
-			constants: Array.from( u32 ), explicitSync: true,
-		} );
-		if ( transitionArgsToIndirect ) {
-
-			encoder.barrier( [
-				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.dispatchArgs, state: ResourceState.INDIRECT_ARGUMENT },
-			] );
-
-		}
-
-		u32[ 39 ] = baseFlags;
-
-	}
-
-	_recordRasterStage( encoder, u32, baseFlags, width, height, clearTargets ) {
-
-		const dev = this.device;
-		this._syncArgs( encoder, u32, baseFlags, SYNC_RASTER, true );
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.visibleClusters, state: ResourceState.SHADER_READ_ALL },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.swQueue, state: ResourceState.SHADER_READ_ALL },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.hwQueue, state: ResourceState.SHADER_READ_ALL },
-		] );
-		u32[ 30 ] = dev.getDescriptorIndex( this._buffers.visibleClusters, 'srv' );
-		u32[ 32 ] = dev.getDescriptorIndex( this._buffers.swQueue, 'srv' );
-		u32[ 33 ] = dev.getDescriptorIndex( this._buffers.hwQueue, 'srv' );
-		u32[ 34 ] = this._visBuf ? dev.getDescriptorIndex( this._visBuf, 'uav' ) : 0;
-		u32[ 45 ] = dev.getDescriptorIndex( this._buffers.activeInstances, 'srv' );
-		const constants = Array.from( u32 );
-
-		if ( this.useInt64Atomics ) {
-
-			encoder.barrier( [
-				{ kind: BarrierKind.TRANSITION, buffer: this._visBuf, state: ResourceState.UNORDERED_ACCESS },
-			] );
-			encoder.executeIndirect( {
-				kind: 'compute', pipeline: this._pipelines.swRaster,
-				argsBuffer: this._buffers.dispatchArgs, argsOffsetBytes: 0,
-				maxCommandCount: 1, constants, explicitSync: true,
-			} );
-			encoder.beginRenderPass( { colors: [], depth: null, width, height } );
-			encoder.setViewportScissor( { x: 0, y: 0, width, height } );
-			encoder.executeIndirect( {
-				kind: 'mesh', pipeline: this._pipelines.hwInt64Mesh,
-				argsBuffer: this._buffers.dispatchArgs, argsOffsetBytes: 16,
-				maxCommandCount: 1, constants, explicitSync: true,
-			} );
-			encoder.endRenderPass();
-			encoder.barrier( [
-				{ kind: BarrierKind.TRANSITION, buffer: this._visBuf, state: ResourceState.SHADER_READ_ALL },
-			] );
-
-		} else {
-
-			const op = clearTargets ? 'clear' : 'load';
-			encoder.beginRenderPass( {
-				colors: [ { texture: this._fallbackVisId, loadOp: op, clear: [ 0, 0, 0, 0 ] } ],
-				depth: { texture: this._fallbackDepth, loadOp: op, clear: 0 },
-			} );
-			encoder.setViewportScissor( { x: 0, y: 0, width, height } );
-			encoder.executeIndirect( {
-				kind: 'mesh', pipeline: this._pipelines.hwFallbackMesh,
-				argsBuffer: this._buffers.dispatchArgs, argsOffsetBytes: 16,
-				maxCommandCount: 1, constants, explicitSync: true,
-			} );
-			encoder.endRenderPass();
-
-		}
-
-	}
-
 	/**
-	 * Records Main Pass (prev HZB), HZB build, Post Pass (curr HZB disocclusion), and visualization.
+	 * Records Main Pass, HZB build, Post Pass, Depth Export, and Uber-PBR Deferred Resolve / Debug view.
 	 * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Active frame command encoder.
 	 * @param {import('./VirtualGeometryPass.d.ts').VirtualGeometryRecordContext} context - RenderGraph frame execution context.
 	 * @returns {boolean} True when virtual geometry objects were recorded.
@@ -268,7 +201,7 @@ export class VirtualGeometryPass {
 	record( encoder, context ) {
 
 		if ( ! this.enabled || ! this.compiled ) return false;
-		const { scene, camera, frameTarget, viewport, renderer, renderState } = context;
+		const { scene, camera, frameTarget, gBuffer, lights, viewport, renderer, renderState } = context;
 		const vgMeshes = [];
 		scene?.traverseVisible?.( ( obj ) => {
 
@@ -280,19 +213,24 @@ export class VirtualGeometryPass {
 		const frameIndex = renderer?.info?.render?.frame ?? 0;
 		this.pagePool.reclaimRetired( frameIndex );
 		let maxGroupsPerBatch = 1;
+		let anyBakedMasked = false;
 		for ( const mesh of vgMeshes ) {
 
 			mesh.asset.uploadResident( this.device, this.pagePool );
 			if ( this.streaming ) this.streaming.registerAsset( mesh.asset );
 			maxGroupsPerBatch = Math.max( maxGroupsPerBatch, mesh.asset.header.totalGroupCount );
+			if ( ( mesh.asset.header.featureFlags & CvgFeatureFlag.HAS_ALPHA_MASKED ) !== 0 ) anyBakedMasked = true;
 
 		}
 
 		if ( this.streaming ) this.streaming.processPending( frameIndex );
+		const texIndexer = renderer?._currentFrame?.textureIndexer || ( ( t ) => renderer?._textureIndex?.( t ) ?? 0 );
+		const materialSpans = this.materialTable.sync( vgMeshes, texIndexer );
+		const hasMasked = anyBakedMasked || materialSpans.some( ( s ) => s.hasMasked );
 
 		this._ensureBatchBuffer( vgMeshes.length );
 		const totalInstances = packAndUploadDrawBatches(
-			this.device, vgMeshes, this._batchF32, this._batchU32, this._batchBuffer,
+			this.device, vgMeshes, materialSpans, this._batchF32, this._batchU32, this._batchBuffer,
 		);
 		if ( totalInstances === 0 ) return false;
 
@@ -332,8 +270,8 @@ export class VirtualGeometryPass {
 		const baseFlags = ( this.useInt64Atomics ? 1 : 0 ) | ( ( ( DEBUG_VIEW_MODES[ this.debugView ] ?? 0 ) & 3 ) << 1 ) |
 			( runTwoPass ? 8 : 0 );
 		u32[ 39 ] = baseFlags;
-		u32[ 40 ] = this._fallbackVisId ? dev.getDescriptorIndex( this._fallbackVisId, 'srv' ) : 0;
-		u32[ 41 ] = this._fallbackDepth ? dev.getDescriptorIndex( this._fallbackDepth, 'srv' ) : 0;
+		u32[ 40 ] = dev.getDescriptorIndex( this._buffers.hwMaskedQueue, 'uav' );
+		u32[ 41 ] = this.materialTable.srvIndex;
 		u32[ 42 ] = prevHzbSrv;
 		u32[ 43 ] = this.hzb.mipInfoSrv;
 		u32[ 44 ] = ( this.hzb.mips.length & 0xffff ) | ( ( maxGroupTilesY & 0xffff ) << 16 );
@@ -351,8 +289,9 @@ export class VirtualGeometryPass {
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.postClusters, state: ResourceState.UNORDERED_ACCESS },
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.swQueue, state: ResourceState.UNORDERED_ACCESS },
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.hwQueue, state: ResourceState.UNORDERED_ACCESS },
+			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.hwMaskedQueue, state: ResourceState.UNORDERED_ACCESS },
 		] );
-		this._syncArgs( encoder, u32, baseFlags, SYNC_RESET, false );
+		recordVirtualGeometrySyncArgs( encoder, this, u32, baseFlags, SYNC_RESET, false );
 		if ( this.streaming ) {
 
 			encoder.barrier( [
@@ -385,7 +324,7 @@ export class VirtualGeometryPass {
 			pipeline: this._pipelines.cullInstances, workgroups: [ Math.ceil( totalInstances / 64 ), 1, 1 ],
 			constants: Array.from( u32 ), explicitSync: true,
 		} );
-		this._syncArgs( encoder, u32, baseFlags, SYNC_MAIN_GROUPS, true );
+		recordVirtualGeometrySyncArgs( encoder, this, u32, baseFlags, SYNC_MAIN_GROUPS, true );
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.activeInstances, state: ResourceState.SHADER_READ_ALL },
 		] );
@@ -399,8 +338,8 @@ export class VirtualGeometryPass {
 			maxCommandCount: 1, constants: Array.from( u32 ), explicitSync: true,
 		} );
 
-		// === STAGE 2: Main Pass Hybrid SW+HW Rasterization ===
-		this._recordRasterStage( encoder, u32, baseFlags, width, height, true );
+		// === STAGE 2: Main Pass Hybrid SW+HW (Opaque + Alpha-Masked) Rasterization ===
+		recordVirtualGeometryRasterStage( encoder, this, u32, baseFlags, width, height, true, hasMasked );
 
 		// === STAGE 3: Build Current HZB + Optional Post Pass Disocclusion ===
 		const hzbSrcSrv = this.useInt64Atomics
@@ -411,7 +350,7 @@ export class VirtualGeometryPass {
 		let finalFlags = baseFlags;
 		if ( runTwoPass ) {
 
-			finalFlags = baseFlags | 16; // isPostPass = true
+			finalFlags = baseFlags | 16;
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.activeInstances, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.occludedInstances, state: ResourceState.SHADER_READ_ALL },
@@ -419,24 +358,27 @@ export class VirtualGeometryPass {
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.visibleClusters, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.swQueue, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.hwQueue, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.hwMaskedQueue, state: ResourceState.UNORDERED_ACCESS },
 			] );
 			u32[ 30 ] = dev.getDescriptorIndex( this._buffers.visibleClusters, 'uav' );
 			u32[ 32 ] = dev.getDescriptorIndex( this._buffers.swQueue, 'uav' );
 			u32[ 33 ] = dev.getDescriptorIndex( this._buffers.hwQueue, 'uav' );
 			u32[ 37 ] = this.maxActiveInstances;
+			u32[ 40 ] = dev.getDescriptorIndex( this._buffers.hwMaskedQueue, 'uav' );
+			u32[ 41 ] = this.materialTable.srvIndex;
 			u32[ 42 ] = this.hzb.getCurrentSrv();
 			u32[ 45 ] = dev.getDescriptorIndex( this._buffers.activeInstances, 'uav' );
 			u32[ 46 ] = dev.getDescriptorIndex( this._buffers.postClusters, 'srv' );
 			u32[ 47 ] = dev.getDescriptorIndex( this._buffers.occludedInstances, 'srv' );
 			f32.set( viewProjRevZ, 48 );
 
-			this._syncArgs( encoder, u32, finalFlags, SYNC_POST_PREPARE, true );
+			recordVirtualGeometrySyncArgs( encoder, this, u32, finalFlags, SYNC_POST_PREPARE, true );
 			encoder.executeIndirect( {
 				kind: 'compute', pipeline: this._pipelines.cullInstances,
 				argsBuffer: this._buffers.dispatchArgs, argsOffsetBytes: 48,
 				maxCommandCount: 1, constants: Array.from( u32 ), explicitSync: true,
 			} );
-			this._syncArgs( encoder, u32, finalFlags, SYNC_POST_GROUPS, true );
+			recordVirtualGeometrySyncArgs( encoder, this, u32, finalFlags, SYNC_POST_GROUPS, true );
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.activeInstances, state: ResourceState.SHADER_READ_ALL },
 			] );
@@ -454,32 +396,72 @@ export class VirtualGeometryPass {
 				argsBuffer: this._buffers.dispatchArgs, argsOffsetBytes: 80,
 				maxCommandCount: 1, constants: Array.from( u32 ), explicitSync: true,
 			} );
-			this._recordRasterStage( encoder, u32, finalFlags, width, height, false );
+			recordVirtualGeometryRasterStage( encoder, this, u32, finalFlags, width, height, false, hasMasked );
 			this.hzb.recordBuild( encoder, hzbSrcSrv, width, height );
 
 		}
 
-		this._syncArgs( encoder, u32, finalFlags, SYNC_FINALIZE_STATS, false );
+		recordVirtualGeometrySyncArgs( encoder, this, u32, finalFlags, SYNC_FINALIZE_STATS, false );
 		if ( this.streaming ) this.streaming.scheduleReadback( frameIndex );
 		if ( this.twoPassOcclusion ) this.hzb.commitFrame();
-		this._prevViewProjRevZ = viewProjRevZ;
 
-		// === STAGE 4: Diagnostic Visualization -> frameTarget ===
+		// === STAGE 4: Depth Export + Bin 0 Uber-PBR Resolve (or Debug View) ===
+		const depthTarget = context.depthTarget || gBuffer?.depth || renderer?._depthTarget || null;
+		if ( this.exportDepth && depthTarget && this._pipelines.depthExport ) {
+
+			recordVirtualGeometryDepthExport( encoder, {
+				device: dev, pipeline: this._pipelines.depthExport, depthTarget,
+				srcSrv: hzbSrcSrv, width, height, useInt64Atomics: this.useInt64Atomics,
+			} );
+
+		}
+
 		if ( frameTarget ) {
 
-			if ( this.useInt64Atomics ) u32[ 34 ] = dev.getDescriptorIndex( this._visBuf, 'srv' );
-			u32[ 35 ] = dev.getDescriptorIndex( frameTarget, 'uav' );
-			encoder.barrier( [ { kind: BarrierKind.TRANSITION, texture: frameTarget, state: ResourceState.UNORDERED_ACCESS } ] );
-			encoder.dispatchCompute( {
-				pipeline: this._pipelines.debugVisualize,
-				workgroups: [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ],
-				constants: Array.from( u32 ), explicitSync: true,
-			} );
-			encoder.barrier( [ { kind: BarrierKind.TRANSITION, texture: frameTarget, state: ResourceState.SHADER_READ_ALL } ] );
+			if ( this.renderMode === 'pbr' ) {
+
+				const visSrv = this.useInt64Atomics
+					? dev.getDescriptorIndex( this._visBuf, 'srv' )
+					: dev.getDescriptorIndex( this._fallbackVisId, 'srv' );
+				const fbDepthSrv = this.useInt64Atomics ? 0 : dev.getDescriptorIndex( this._fallbackDepth, 'srv' );
+				const currJitter = renderState?.jitter || [ 0, 0 ];
+				recordVirtualGeometryPbrResolve( encoder, {
+					device: dev, pipeline: this._pipelines.pbrResolve, frameTarget, gBuffer: gBuffer || renderState?.gBuffer,
+					width, height, viewProjRevZ, prevViewProj: this._prevViewProjRevZ || viewProjRevZ,
+					cameraPos: this._cameraPos, clearRgb, visSrv, fallbackDepthSrv: fbDepthSrv,
+					visibleClustersSrv: dev.getDescriptorIndex( this._buffers.visibleClusters, 'srv' ),
+					activeInstancesSrv: dev.getDescriptorIndex( this._buffers.activeInstances, 'srv' ),
+					poolSrvTableIndex: this.pagePool.poolSrvTableIndex,
+					materialsSrv: this.materialTable.srvIndex,
+					slotSizeBytes: this.pagePool.slotSizeBytes,
+					scene, renderer, contextLights: lights || null,
+					jitter: currJitter, prevJitter: this._prevJitter,
+					scratchU32: this._resolveConstants, scratchF32: this._resolveConstantsF32,
+				} );
+				this._prevJitter = [ Number( currJitter[ 0 ] ) || 0, Number( currJitter[ 1 ] ) || 0 ];
+
+			} else {
+
+				u32[ 34 ] = this.useInt64Atomics ? dev.getDescriptorIndex( this._visBuf, 'srv' ) : 0;
+				u32[ 35 ] = dev.getDescriptorIndex( frameTarget, 'uav' );
+				u32[ 40 ] = this._fallbackVisId ? dev.getDescriptorIndex( this._fallbackVisId, 'srv' ) : 0;
+				u32[ 41 ] = this._fallbackDepth ? dev.getDescriptorIndex( this._fallbackDepth, 'srv' ) : 0;
+				encoder.barrier( [ { kind: BarrierKind.TRANSITION, texture: frameTarget, state: ResourceState.UNORDERED_ACCESS } ] );
+				encoder.dispatchCompute( {
+					pipeline: this._pipelines.debugVisualize,
+					workgroups: [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ],
+					constants: Array.from( u32 ), explicitSync: true,
+				} );
+				encoder.barrier( [ { kind: BarrierKind.TRANSITION, texture: frameTarget, state: ResourceState.SHADER_READ_ALL } ] );
+
+			}
+
 			if ( renderState ) renderState.targetsPrepopulated = true;
 
 		}
 
+		for ( const mesh of vgMeshes ) mesh.commitWorldMatrix?.();
+		this._prevViewProjRevZ = viewProjRevZ;
 		return true;
 
 	}
@@ -515,7 +497,7 @@ export class VirtualGeometryPass {
 	}
 
 	/**
-	 * Releases all GPU pipelines, shaders, HZB buffers, VisBuffer targets, and the page pool.
+	 * Releases all GPU pipelines, shaders, material table, streaming manager, HZB, VisBuffer, and page pool.
 	 * @returns {void}
 	 */
 	dispose() {
@@ -528,10 +510,11 @@ export class VirtualGeometryPass {
 		if ( this._fallbackVisId ) this.device.destroy( this._fallbackVisId );
 		if ( this._fallbackDepth ) this.device.destroy( this._fallbackDepth );
 		if ( this._batchBuffer ) this.device.destroy( this._batchBuffer );
+		this.materialTable?.dispose();
 		this.streaming?.dispose();
 		this.hzb?.dispose();
 		this.pagePool?.dispose();
-		this.streaming = null;
+		this.materialTable = this.streaming = null;
 		this._pipelines = {};
 		this._shaders = [];
 		this._buffers = {};

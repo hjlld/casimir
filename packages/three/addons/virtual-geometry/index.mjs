@@ -10,9 +10,20 @@ export {
 } from './PageStreamingManager.mjs';
 export { VirtualGeometryAsset } from './VirtualGeometryAsset.mjs';
 export { VirtualGeometryLoader } from './VirtualGeometryLoader.mjs';
+export {
+	VG_MATERIAL_RECORD_BYTES,
+	VgMaterialFlag,
+	VirtualGeometryMaterialTable,
+} from './VirtualGeometryMaterialTable.mjs';
 export { VirtualGeometryMesh } from './VirtualGeometryMesh.mjs';
 export { InstancedVirtualGeometryMesh } from './InstancedVirtualGeometryMesh.mjs';
+export {
+	DEFAULT_PROXY_BLAS_BACKEND,
+	ProxyBlasBackend,
+	probeClusterAccelerationBackend,
+} from './VirtualGeometryRayTracing.mjs';
 export { VirtualGeometryPass, buildReversedZViewProj } from './VirtualGeometryPass.mjs';
 export * from './VirtualGeometryHzbShaders.mjs';
 export * from './VirtualGeometryCullShaders.mjs';
 export * from './VirtualGeometryRasterShaders.mjs';
+export * from './VirtualGeometryResolveShaders.mjs';

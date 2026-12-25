@@ -1,7 +1,17 @@
-import { VG_COMMON_HLSL } from './VirtualGeometryCommonHlsl.mjs';
+import {
+	VG_CLEAR_PAGE_SEEN_HLSL,
+	VG_CLEAR_VISBUF_HLSL,
+	VG_COMMON_HLSL,
+	VG_SYNC_ARGS_HLSL,
+} from './VirtualGeometryCommonHlsl.mjs';
 import { VG_HZB_SAMPLE_HLSL } from './VirtualGeometryHzbShaders.mjs';
 
-export { VG_COMMON_HLSL };
+export {
+	VG_CLEAR_PAGE_SEEN_HLSL,
+	VG_CLEAR_VISBUF_HLSL,
+	VG_COMMON_HLSL,
+	VG_SYNC_ARGS_HLSL,
+};
 
 const CULL_HELPERS_HLSL = `
 ${VG_HZB_SAMPLE_HLSL}
@@ -58,115 +68,6 @@ float3 VgTransformNormal(float4x4 m, float3 n) {
 `;
 
 /**
- * Single-thread compute shader synchronizing UAV counters into the dedicated
- * INDIRECT_ARGUMENT dispatchArgs buffer (zero D3D12 UAV/INDIRECT state overlap).
- * @type {string}
- */
-export const VG_SYNC_ARGS_HLSL = `
-${VG_COMMON_HLSL}
-[numthreads(1, 1, 1)]
-void SyncArgsCS(uint3 tid : SV_DispatchThreadID) {
-	if (tid.x != 0u) return;
-	RWByteAddressBuffer counters = ResourceDescriptorHeap[NonUniformResourceIndex(buffers0.w)];
-	RWByteAddressBuffer args = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
-	uint mode = (params0.w >> 5u) & 7u;
-	uint maxGroupTilesY = max(1u, hzbAndQueues.x >> 16u);
-
-	if (mode == 0u) {
-		// Reset all counters and dispatch args.
-		counters.Store4(0u, uint4(0u, 0u, 0u, 0u));
-		counters.Store4(16u, uint4(0u, 0u, 0u, 0u));
-		counters.Store4(32u, uint4(0u, 0u, 0u, 0u));
-		counters.Store4(48u, uint4(0u, 0u, 0u, 0u));
-		args.Store4(0u, uint4(0u, 1u, 1u, 0u));
-		args.Store4(16u, uint4(0u, 1u, 1u, 0u));
-		args.Store4(32u, uint4(0u, maxGroupTilesY, 1u, 0u));
-		args.Store4(48u, uint4(0u, 1u, 1u, 0u));
-		args.Store4(64u, uint4(0u, maxGroupTilesY, 1u, 0u));
-		args.Store4(80u, uint4(0u, 1u, 1u, 0u));
-	} else if (mode == 1u) {
-		// Prepare Main CullGroups dispatch args from counters[3] (mainActiveInstCount).
-		uint mainInst = min(counters.Load(12u), 65535u);
-		args.Store4(32u, uint4(mainInst, maxGroupTilesY, 1u, 0u));
-	} else if (mode == 2u) {
-		// Prepare SW Raster & HW Mesh dispatch args from counters[0..1].
-		args.Store4(0u, uint4(counters.Load(0u), 1u, 1u, 0u));
-		args.Store4(16u, uint4(counters.Load(4u), 1u, 1u, 0u));
-	} else if (mode == 3u) {
-		// Latch Main telemetry, populate Post instance/cluster args, reset SW/HW counters.
-		uint mainSw = counters.Load(0u);
-		uint mainHw = counters.Load(4u);
-		uint totalVis = counters.Load(8u);
-		uint mainInst = counters.Load(12u);
-		uint occInst = counters.Load(20u);
-		uint occClust = counters.Load(24u);
-		counters.Store4(32u, uint4(mainSw, mainHw, 0u, 0u));
-		counters.Store4(48u, uint4(totalVis, occInst, occClust, mainInst));
-		args.Store4(48u, uint4((occInst + 63u) >> 6u, 1u, 1u, 0u));
-		args.Store4(80u, uint4((occClust + 63u) >> 6u, 1u, 1u, 0u));
-		counters.Store(0u, 0u);
-		counters.Store(4u, 0u);
-	} else if (mode == 4u) {
-		// Prepare Post CullGroups dispatch args from counters[4] (postActiveInstCount).
-		uint postInst = min(counters.Load(16u), 65535u);
-		args.Store4(64u, uint4(postInst, maxGroupTilesY, 1u, 0u));
-	} else if (mode == 5u) {
-		// Finalize telemetry snapshot for async readback.
-		bool isPostDone = (params0.w & 16u) != 0u;
-		if (isPostDone) {
-			counters.Store(40u, counters.Load(0u));
-			counters.Store(44u, counters.Load(4u));
-			counters.Store(48u, counters.Load(8u));
-		} else {
-			counters.Store4(32u, uint4(counters.Load(0u), counters.Load(4u), 0u, 0u));
-			counters.Store4(48u, uint4(counters.Load(8u), 0u, 0u, counters.Load(12u)));
-		}
-	}
-}
-`;
-
-/**
- * Compute shader clearing the 16KB PageSeenBitset, 4KB resident LRU touch bitset,
- * and PageRequestRing atomic counter at the start of each frame.
- * @type {string}
- */
-export const VG_CLEAR_PAGE_SEEN_HLSL = `
-${VG_COMMON_HLSL}
-[numthreads(64, 1, 1)]
-void ClearPageSeenCS(uint3 tid : SV_DispatchThreadID) {
-	if (tid.x < 4096u && buffers1.z != 0u) {
-		RWStructuredBuffer<uint> seenBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
-		seenBuf[tid.x] = 0u;
-	}
-	if (buffers1.w != 0u) {
-		RWByteAddressBuffer reqRing = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
-		if (tid.x == 0u) {
-			reqRing.Store4(0u, uint4(0u, 0u, 0u, 0u));
-		}
-		if (tid.x < 1024u) {
-			reqRing.Store(16400u + tid.x * 4u, 0u);
-		}
-	}
-}
-`;
-
-/**
- * Compute shader clearing the 8x8-tiled 64-bit VisBuffer to 0ull.
- * @type {string}
- */
-export const VG_CLEAR_VISBUF_HLSL = `
-${VG_COMMON_HLSL}
-[numthreads(8, 8, 1)]
-void ClearVisBufCS(uint3 tid : SV_DispatchThreadID) {
-	uint vw = uint(viewportProj.x);
-	uint vh = uint(viewportProj.y);
-	if (tid.x >= vw || tid.y >= vh) return;
-	RWStructuredBuffer<uint64_t> visBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
-	visBuf[VgVisBufIndex(tid.xy, vw)] = 0ull;
-}
-`;
-
-/**
  * Compute shader performing GPU-driven instance frustum + Two-Pass HZB culling
  * across single VirtualGeometryMesh and massive InstancedVirtualGeometryMesh batches.
  * @type {string}
@@ -215,9 +116,16 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 
 	VgDrawBatch batch = batches[batchId];
 	float4x4 model = batch.worldMatrix;
+	float4x4 prevModel = batch.prevWorldMatrix;
 	if (batch.instanceMatricesSrv != 0u) {
 		StructuredBuffer<float4x4> instMats = ResourceDescriptorHeap[NonUniformResourceIndex(batch.instanceMatricesSrv)];
 		model = mul(batch.worldMatrix, instMats[localIdx]);
+		if (batch.prevInstanceMatricesSrv != 0u) {
+			StructuredBuffer<float4x4> prevInstMats = ResourceDescriptorHeap[NonUniformResourceIndex(batch.prevInstanceMatricesSrv)];
+			prevModel = mul(batch.prevWorldMatrix, prevInstMats[localIdx]);
+		} else {
+			prevModel = mul(batch.prevWorldMatrix, instMats[localIdx]);
+		}
 	}
 
 	float worldScale = VgMatrixMaxScale(model);
@@ -259,11 +167,16 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 
 	VgActiveInstance ai;
 	ai.model = model;
+	ai.prevModel = prevModel;
 	ai.quantOriginStep = batch.quantOriginStep;
 	ai.batchId = batchId;
 	ai.localInstanceIdx = localIdx;
 	ai.worldMaxScale = worldScale;
 	ai.errorScale = asfloat(batch.errorScaleBits);
+	ai.materialBase = batch.materialBase;
+	ai.materialCount = batch.materialCount;
+	ai.pad0 = 0u;
+	ai.pad1 = 0u;
 	activeInsts[outSlot] = ai;
 }
 `;
@@ -376,13 +289,20 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 		bool nearClipped = (distToCam - worldRadius) <= max(cameraPosNear.w * 2.0f, 0.05f);
 		float diameterPx = (2.0f * worldRadius / max(distToCam - worldRadius, max(cameraPosNear.w, 0.001f))) *
 			(viewportProj.z * 0.5f) * viewportProj.y;
-		bool routeSw = useInt64 && !nearClipped && (diameterPx <= swAndClear.x);
+
+		bool isMasked = (cl.flags & 1u) != 0u;
+		if (!isMasked && fallbackSrvs.y != 0u) {
+			StructuredBuffer<VgMaterialRecord> mats = ResourceDescriptorHeap[NonUniformResourceIndex(fallbackSrvs.y)];
+			uint matIdx = inst.materialBase + min(cl.materialSlot, max(1u, inst.materialCount) - 1u);
+			isMasked = (mats[matIdx].texMaps1.y & 1u) != 0u;
+		}
+		bool routeSw = !isMasked && useInt64 && !nearClipped && (diameterPx <= swAndClear.x);
 
 		VgVisibleCluster vc;
 		vc.instanceId = activeInstId;
 		vc.pagePoolSlot = pagePoolSlot;
 		vc.localClusterIdx = localClusterIdx;
-		vc.depthAndFlags = (g.depth & 0xffu) | (routeSw ? 0x100u : 0u) | ((cl.materialSlot & 0xffffu) << 16u);
+		vc.depthAndFlags = (g.depth & 0xffu) | (routeSw ? 0x100u : 0u) | (isMasked ? 0x200u : 0u) | ((cl.materialSlot & 0xffffu) << 16u);
 		vc.globalClusterId = (groupIdx * 131u) ^ (localClusterIdx * 977u) ^ (activeInstId * 4099u);
 		vc.pad0 = 0u;
 		vc.pad1 = 0u;
@@ -410,7 +330,12 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 		if (visSlot >= params0.y) break;
 		visibleClusters[visSlot] = vc;
 
-		if (routeSw) {
+		if (isMasked && fallbackSrvs.x != 0u) {
+			RWStructuredBuffer<uint> maskedQueue = ResourceDescriptorHeap[NonUniformResourceIndex(fallbackSrvs.x)];
+			uint mIdx = 0u;
+			counters.InterlockedAdd(28u, 1u, mIdx);
+			maskedQueue[mIdx] = visSlot;
+		} else if (routeSw) {
 			uint swIdx = 0u;
 			counters.InterlockedAdd(0u, 1u, swIdx);
 			swQueue[swIdx] = visSlot;
@@ -466,8 +391,14 @@ void PostCullClustersCS(uint3 tid : SV_DispatchThreadID) {
 	RWStructuredBuffer<VgVisibleCluster> visibleClusters = ResourceDescriptorHeap[NonUniformResourceIndex(buffers0.z)];
 	visibleClusters[visSlot] = vc;
 
-	bool routeSw = (vc.depthAndFlags & 0x100u) != 0u;
-	if (routeSw) {
+	bool isMasked = (vc.depthAndFlags & 0x200u) != 0u;
+	bool routeSw = !isMasked && ((vc.depthAndFlags & 0x100u) != 0u);
+	if (isMasked && fallbackSrvs.x != 0u) {
+		RWStructuredBuffer<uint> maskedQueue = ResourceDescriptorHeap[NonUniformResourceIndex(fallbackSrvs.x)];
+		uint mIdx = 0u;
+		counters.InterlockedAdd(28u, 1u, mIdx);
+		maskedQueue[mIdx] = visSlot;
+	} else if (routeSw) {
 		RWStructuredBuffer<uint> swQueue = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.x)];
 		uint swIdx = 0u;
 		counters.InterlockedAdd(0u, 1u, swIdx);

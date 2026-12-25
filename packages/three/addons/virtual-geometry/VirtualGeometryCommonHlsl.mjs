@@ -10,36 +10,46 @@ cbuffer VgFrameUniforms : register(b0) {
 	float4 viewportProj;       // 20..23: x = W, y = H, z = projY, w = errorThresholdPx
 	float4 swAndClear;         // 24..27: x = swClusterThresholdPx, yzw = clearColorRGB
 	uint4 buffers0;            // 28..31: x = drawBatchSrv, y = poolSrvTableSrv, z = visibleClustersIdx, w = countersUav
-	uint4 buffers1;            // 32..35: x = swQueueIdx, y = hwQueueIdx, z = visBufIdx, w = outputTargetOrArgsUav
+	uint4 buffers1;            // 32..35: x = swQueueIdx, y = hwQueueIdx, z = visBufOrSeenIdx, w = outputOrArgsOrReqUav
 	uint4 params0;             // 36..39: x = batchCount, y = activeOrVisCap, z = slotSizeBytes, w = flags
-	uint4 fallbackSrvs;        // 40..43: x = fallbackVisIdSrv, y = fallbackDepthSrv, z = hzbBufSrv, w = hzbMipInfoSrv
-	uint4 hzbAndQueues;        // 44..47: x = hzbMipCount|(maxGroupTilesY<<16), y = activeInstancesIdx, z = postClustersIdx, w = occludedInstancesIdx
+	uint4 fallbackSrvs;        // 40..43: x = fallbackVisIdOrMaskedQ, y = fallbackDepthOrMatSrv, z = hzbBufSrv, w = hzbMipInfoSrv
+	uint4 hzbAndQueues;        // 44..47: x = hzbMipCount|(maxGroupTilesY<<16), y = activeInstancesIdx, z = postClustersOrMatSrv, w = occludedInstancesIdx
 	float4x4 hzbViewProjRevZ;  // 48..63: MainPass = prevViewProjRevZ, PostPass = currViewProjRevZ
 };
 
-// 128-byte draw batch describing one VirtualGeometryMesh or InstancedVirtualGeometryMesh.
+// 208-byte draw batch describing one VirtualGeometryMesh or InstancedVirtualGeometryMesh.
 struct VgDrawBatch {
 	float4x4 worldMatrix;
-	float4 quantOriginStep;    // xyz = boundsMin, w = quantStep
+	float4x4 prevWorldMatrix;
+	float4 quantOriginStep;         // xyz = boundsMin, w = quantStep
 	uint groupTableSrv;
 	uint pageTableSrv;
 	uint groupCount;
-	uint instanceFlags;        // bit0 = frustumCull, bit1 = coneCull
-	uint instanceMatricesSrv;  // 0 for single VirtualGeometryMesh, >0 for InstancedVirtualGeometryMesh
-	uint instanceStart;        // global linear start index across all batches
-	uint instanceCount;        // 1 for single mesh, N for instanced mesh
-	uint errorScaleBits;       // asfloat(errorScaleBits)
-	float4 boundsSphere;       // xyz = local center, w = local radius
+	uint instanceFlags;             // bit0 = frustumCull, bit1 = coneCull, upper16 = assetStreamId
+	uint instanceMatricesSrv;       // 0 for single VirtualGeometryMesh, >0 for InstancedVirtualGeometryMesh
+	uint prevInstanceMatricesSrv;   // 0 for single mesh, >0 for instanced previous-frame matrices
+	uint instanceStart;             // global linear start index across all batches
+	uint instanceCount;             // 1 for single mesh, N for instanced mesh
+	float4 boundsSphere;            // xyz = local center, w = local radius
+	uint errorScaleBits;            // asfloat(errorScaleBits)
+	uint materialBase;              // starting index in VgMaterialRecord[]
+	uint materialCount;             // material slot count for this batch
+	uint reserved;
 };
 
-// 96-byte GPU-culled active instance with pre-composed world transform.
+// 176-byte GPU-culled active instance with pre-composed current and previous world transforms.
 struct VgActiveInstance {
 	float4x4 model;
+	float4x4 prevModel;
 	float4 quantOriginStep;
 	uint batchId;
 	uint localInstanceIdx;
 	float worldMaxScale;
 	float errorScale;
+	uint materialBase;
+	uint materialCount;
+	uint pad0;
+	uint pad1;
 };
 
 struct VgGroupDesc {
@@ -59,7 +69,7 @@ struct VgVisibleCluster {
 	uint instanceId;           // index into activeInstances[]
 	uint pagePoolSlot;
 	uint localClusterIdx;
-	uint depthAndFlags;        // bits 0..7 = depth, bit 8 = isSw, bits 16..31 = materialSlot
+	uint depthAndFlags;        // bits 0..7 = depth, bit 8 = isSw, bit 9 = isMasked, bits 16..31 = materialSlot
 	uint globalClusterId;
 	uint pad0;
 	uint pad1;
@@ -79,6 +89,14 @@ struct VgClusterHeader {
 	uint vertexStart;
 	uint triangleStart;
 	uint flags;
+};
+
+struct VgMaterialRecord {
+	float4 baseColor;
+	float4 emissiveAndCutoff;
+	float4 pbrParams;
+	uint4 texMaps0;
+	uint4 texMaps1;
 };
 
 uint VgVisBufIndex(uint2 px, uint viewportW) {
@@ -140,5 +158,111 @@ precise float4 VgEvalClusterVertexClip(
 	precise float4 worldPos = mul(inst.model, float4(localPos, 1.0f));
 	precise float4 clipPos = mul(viewProjRevZ, worldPos);
 	return clipPos;
+}
+`;
+
+/**
+ * Single-thread compute shader synchronizing UAV counters into the dedicated
+ * INDIRECT_ARGUMENT dispatchArgs buffer (zero D3D12 UAV/INDIRECT state overlap).
+ * @type {string}
+ */
+export const VG_SYNC_ARGS_HLSL = `
+${VG_COMMON_HLSL}
+[numthreads(1, 1, 1)]
+void SyncArgsCS(uint3 tid : SV_DispatchThreadID) {
+	if (tid.x != 0u) return;
+	RWByteAddressBuffer counters = ResourceDescriptorHeap[NonUniformResourceIndex(buffers0.w)];
+	RWByteAddressBuffer args = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
+	uint mode = (params0.w >> 5u) & 7u;
+	uint maxGroupTilesY = max(1u, hzbAndQueues.x >> 16u);
+
+	if (mode == 0u) {
+		counters.Store4(0u, uint4(0u, 0u, 0u, 0u));
+		counters.Store4(16u, uint4(0u, 0u, 0u, 0u));
+		counters.Store4(32u, uint4(0u, 0u, 0u, 0u));
+		counters.Store4(48u, uint4(0u, 0u, 0u, 0u));
+		args.Store4(0u, uint4(0u, 1u, 1u, 0u));
+		args.Store4(16u, uint4(0u, 1u, 1u, 0u));
+		args.Store4(32u, uint4(0u, maxGroupTilesY, 1u, 0u));
+		args.Store4(48u, uint4(0u, 1u, 1u, 0u));
+		args.Store4(64u, uint4(0u, maxGroupTilesY, 1u, 0u));
+		args.Store4(80u, uint4(0u, 1u, 1u, 0u));
+		args.Store4(96u, uint4(0u, 1u, 1u, 0u));
+	} else if (mode == 1u) {
+		uint mainInst = min(counters.Load(12u), 65535u);
+		args.Store4(32u, uint4(mainInst, maxGroupTilesY, 1u, 0u));
+	} else if (mode == 2u) {
+		args.Store4(0u, uint4(counters.Load(0u), 1u, 1u, 0u));
+		args.Store4(16u, uint4(counters.Load(4u), 1u, 1u, 0u));
+		args.Store4(96u, uint4(counters.Load(28u), 1u, 1u, 0u));
+	} else if (mode == 3u) {
+		uint mainSw = counters.Load(0u);
+		uint mainHw = counters.Load(4u) + counters.Load(28u);
+		uint totalVis = counters.Load(8u);
+		uint mainInst = counters.Load(12u);
+		uint occInst = counters.Load(20u);
+		uint occClust = counters.Load(24u);
+		counters.Store4(32u, uint4(mainSw, mainHw, 0u, 0u));
+		counters.Store4(48u, uint4(totalVis, occInst, occClust, mainInst));
+		args.Store4(48u, uint4((occInst + 63u) >> 6u, 1u, 1u, 0u));
+		args.Store4(80u, uint4((occClust + 63u) >> 6u, 1u, 1u, 0u));
+		counters.Store(0u, 0u);
+		counters.Store(4u, 0u);
+		counters.Store(28u, 0u);
+	} else if (mode == 4u) {
+		uint postInst = min(counters.Load(16u), 65535u);
+		args.Store4(64u, uint4(postInst, maxGroupTilesY, 1u, 0u));
+	} else if (mode == 5u) {
+		bool isPostDone = (params0.w & 16u) != 0u;
+		if (isPostDone) {
+			counters.Store(40u, counters.Load(0u));
+			counters.Store(44u, counters.Load(4u) + counters.Load(28u));
+			counters.Store(48u, counters.Load(8u));
+		} else {
+			counters.Store4(32u, uint4(counters.Load(0u), counters.Load(4u) + counters.Load(28u), 0u, 0u));
+			counters.Store4(48u, uint4(counters.Load(8u), 0u, 0u, counters.Load(12u)));
+		}
+	}
+}
+`;
+
+/**
+ * Compute shader clearing the 16KB PageSeenBitset, 4KB resident LRU touch bitset,
+ * and PageRequestRing atomic counter at the start of each frame.
+ * @type {string}
+ */
+export const VG_CLEAR_PAGE_SEEN_HLSL = `
+${VG_COMMON_HLSL}
+[numthreads(64, 1, 1)]
+void ClearPageSeenCS(uint3 tid : SV_DispatchThreadID) {
+	if (tid.x < 4096u && buffers1.z != 0u) {
+		RWStructuredBuffer<uint> seenBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
+		seenBuf[tid.x] = 0u;
+	}
+	if (buffers1.w != 0u) {
+		RWByteAddressBuffer reqRing = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
+		if (tid.x == 0u) {
+			reqRing.Store4(0u, uint4(0u, 0u, 0u, 0u));
+		}
+		if (tid.x < 1024u) {
+			reqRing.Store(16400u + tid.x * 4u, 0u);
+		}
+	}
+}
+`;
+
+/**
+ * Compute shader clearing the 8x8-tiled 64-bit VisBuffer to 0ull.
+ * @type {string}
+ */
+export const VG_CLEAR_VISBUF_HLSL = `
+${VG_COMMON_HLSL}
+[numthreads(8, 8, 1)]
+void ClearVisBufCS(uint3 tid : SV_DispatchThreadID) {
+	uint vw = uint(viewportProj.x);
+	uint vh = uint(viewportProj.y);
+	if (tid.x >= vw || tid.y >= vh) return;
+	RWStructuredBuffer<uint64_t> visBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
+	visBuf[VgVisBufIndex(tid.xy, vw)] = 0ull;
 }
 `;

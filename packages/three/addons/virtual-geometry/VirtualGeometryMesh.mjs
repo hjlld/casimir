@@ -1,6 +1,7 @@
-import { Object3D } from '../../src/scene.mjs';
+import { Matrix4 } from '../../src/math.mjs';
 import { MeshStandardMaterial } from '../../src/materials.mjs';
-import { CVG_PROXY_VERTEX_BYTES } from './CvgFormat.mjs';
+import { Object3D } from '../../src/scene.mjs';
+import { DEFAULT_PROXY_BLAS_BACKEND } from './VirtualGeometryRayTracing.mjs';
 
 /**
  * Scene graph object rendering a VirtualGeometryAsset through VirtualGeometryPass.
@@ -32,6 +33,30 @@ export class VirtualGeometryMesh extends Object3D {
 		this.errorScale = Math.max( 0.01, Number( options.errorScale ) || 1.0 );
 		this.castShadow = options.castShadow !== false;
 		this.receiveShadow = options.receiveShadow !== false;
+		this.rayTracingBackend = options.rayTracingBackend || DEFAULT_PROXY_BLAS_BACKEND;
+		this._prevMatrixWorld = new Matrix4();
+		this._hasPrevMatrixWorld = false;
+
+	}
+
+	/**
+	 * Returns the previous frame's world transform matrix (or current matrixWorld on frame 0).
+	 * @returns {import('../../index.d.ts').Matrix4} Previous frame world matrix.
+	 */
+	getPreviousWorldMatrix() {
+
+		return this._hasPrevMatrixWorld ? this._prevMatrixWorld : this.matrixWorld;
+
+	}
+
+	/**
+	 * Snapshots current matrixWorld as previous-frame transform for motion vector calculation.
+	 * @returns {void}
+	 */
+	commitWorldMatrix() {
+
+		this._prevMatrixWorld.copy( this.matrixWorld );
+		this._hasPrevMatrixWorld = true;
 
 	}
 
@@ -41,30 +66,7 @@ export class VirtualGeometryMesh extends Object3D {
 	 */
 	getRayTracingGeometry() {
 
-		const vBuf = this.asset?.gpu?.proxyVertices;
-		const iBuf = this.asset?.gpu?.proxyIndices;
-		const h = this.asset?.header;
-		if ( ! vBuf?.handle || ! iBuf?.handle || ! h?.proxyVertexCount || ! h?.proxyIndexCount ) {
-
-			return null;
-
-		}
-
-		return {
-			source: this.asset,
-			vertexBuffer: vBuf,
-			vertexCount: h.proxyVertexCount,
-			vertexStride: CVG_PROXY_VERTEX_BYTES,
-			vertexByteOffset: 0,
-			normalByteOffset: 16,
-			uvByteOffset: 32,
-			indexBuffer: iBuf,
-			indexCount: h.proxyIndexCount,
-			indexByteOffset: 0,
-			indexFormat: 'uint32',
-			allowUpdate: false,
-			version: this.asset.version,
-		};
+		return this.rayTracingBackend.getGeometryDescriptor( this.asset );
 
 	}
 

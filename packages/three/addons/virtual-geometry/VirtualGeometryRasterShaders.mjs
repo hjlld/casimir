@@ -258,6 +258,149 @@ uint HwRasterFallbackPS(HwPsIn input) : SV_TARGET0 {
 `;
 
 /**
+ * Hardware Alpha-Test Masked Mesh Shader (ms_6_6) forwarding UV0 and material index
+ * for hardware pixel-shader alpha cutout before VisBuffer commitment.
+ * @type {string}
+ */
+export const VG_HW_MASKED_MESH_HLSL = `
+${VG_COMMON_HLSL}
+
+struct HwMaskedVert {
+	float4 position : SV_POSITION;
+	float2 uv : TEXCOORD0;
+};
+
+struct HwMaskedPrim {
+	nointerpolation uint visClusterId : TEXCOORD1;
+	nointerpolation uint triId : TEXCOORD2;
+	nointerpolation uint matIdx : TEXCOORD3;
+};
+
+[outputtopology("triangle")]
+[numthreads(128, 1, 1)]
+void HwRasterMaskedMS(
+	uint3 groupId : SV_GroupID,
+	uint tid : SV_GroupThreadID,
+	out vertices HwMaskedVert verts[64],
+	out primitives HwMaskedPrim prims[124],
+	out indices uint3 tris[124]) {
+	StructuredBuffer<uint> maskedQueue = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.y)];
+	StructuredBuffer<VgVisibleCluster> visibleClusters = ResourceDescriptorHeap[NonUniformResourceIndex(buffers0.z)];
+	StructuredBuffer<VgActiveInstance> activeInsts = ResourceDescriptorHeap[NonUniformResourceIndex(hzbAndQueues.y)];
+
+	uint visId = maskedQueue[groupId.x];
+	VgVisibleCluster vc = visibleClusters[visId];
+	VgActiveInstance inst = activeInsts[vc.instanceId];
+
+	uint chunkSrv = 0u;
+	uint pageBase = 0u;
+	VgDecodePageBase(vc.pagePoolSlot, params0.z, chunkSrv, pageBase);
+	ByteAddressBuffer pageBuf = ResourceDescriptorHeap[NonUniformResourceIndex(chunkSrv)];
+	VgClusterHeader cl = VgLoadClusterHeader(pageBuf, pageBase, vc.localClusterIdx);
+
+	uint vCount = min(cl.vertexCount, 64u);
+	uint tCount = min(cl.triangleCount, 124u);
+	SetMeshOutputCounts(vCount, tCount);
+
+	if (tid < vCount) {
+		uint pageFlags = pageBuf.Load(pageBase + 16u);
+		uint posOffset = pageBuf.Load(pageBase + 24u);
+		uint attrOffset = pageBuf.Load(pageBase + 28u);
+		int3 gridBase = asint(pageBuf.Load3(pageBase + 48u));
+		uint vIdx = cl.vertexStart + tid;
+		verts[tid].position = VgEvalClusterVertexClip(
+			pageBuf, pageBase, pageFlags, posOffset, gridBase, vIdx, inst);
+		uint2 attr = pageBuf.Load2(pageBase + attrOffset + vIdx * 8u);
+		verts[tid].uv = float2(f16tof32(attr.y & 0xffffu), f16tof32(attr.y >> 16u));
+	}
+
+	if (tid < tCount) {
+		uint triOffset = pageBuf.Load(pageBase + 32u);
+		uint packedTri = pageBuf.Load(pageBase + triOffset + (cl.triangleStart + tid) * 4u);
+		tris[tid] = uint3(packedTri & 0xffu, (packedTri >> 8u) & 0xffu, (packedTri >> 16u) & 0xffu);
+		prims[tid].visClusterId = visId;
+		prims[tid].triId = tid;
+		prims[tid].matIdx = inst.materialBase + min(cl.materialSlot, max(1u, inst.materialCount) - 1u);
+	}
+}
+`;
+
+/**
+ * Hardware Alpha-Test Masked 0-RTV Pixel Shader (ps_6_6) sampling baseColor alpha
+ * and discarding cutout pixels before atomic 64-bit VisBuffer write.
+ * @type {string}
+ */
+export const VG_HW_MASKED_PS_INT64_HLSL = `
+${VG_COMMON_HLSL}
+SamplerState CasimirLinearWrapSampler : register(s0);
+
+struct HwMaskedPsIn {
+	float4 position : SV_POSITION;
+	float2 uv : TEXCOORD0;
+	nointerpolation uint visClusterId : TEXCOORD1;
+	nointerpolation uint triId : TEXCOORD2;
+	nointerpolation uint matIdx : TEXCOORD3;
+};
+
+void HwRasterMaskedInt64PS(HwMaskedPsIn input) {
+	if (hzbAndQueues.z != 0u) {
+		StructuredBuffer<VgMaterialRecord> mats = ResourceDescriptorHeap[NonUniformResourceIndex(hzbAndQueues.z)];
+		VgMaterialRecord mat = mats[input.matIdx];
+		float alpha = mat.baseColor.a;
+		if (mat.texMaps0.x != 0u) {
+			Texture2D<float4> baseTex = ResourceDescriptorHeap[NonUniformResourceIndex(mat.texMaps0.x)];
+			alpha *= baseTex.Sample(CasimirLinearWrapSampler, float2(input.uv.x, 1.0f - input.uv.y)).a;
+		}
+		if (alpha < mat.emissiveAndCutoff.w) discard;
+	}
+	uint vw = uint(viewportProj.x);
+	uint vh = uint(viewportProj.y);
+	uint2 px = uint2(input.position.xy);
+	if (px.x >= vw || px.y >= vh) return;
+	float depthRevZ = saturate(input.position.z);
+	if (depthRevZ <= 0.0f) return;
+	uint visPayload = ((input.visClusterId + 1u) << 7u) | (input.triId & 0x7fu);
+	uint64_t packed = (uint64_t(asuint(depthRevZ)) << 32u) | uint64_t(visPayload);
+	RWStructuredBuffer<uint64_t> visBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
+	uint idx = VgVisBufIndex(px, vw);
+	if (visBuf[idx] < packed) {
+		InterlockedMax(visBuf[idx], packed);
+	}
+}
+`;
+
+/**
+ * Hardware Alpha-Test Masked Fallback Pixel Shader (ps_6_6) writing R32_UINT VisID + D32_FLOAT.
+ * @type {string}
+ */
+export const VG_HW_MASKED_PS_FALLBACK_HLSL = `
+${VG_COMMON_HLSL}
+SamplerState CasimirLinearWrapSampler : register(s0);
+
+struct HwMaskedPsIn {
+	float4 position : SV_POSITION;
+	float2 uv : TEXCOORD0;
+	nointerpolation uint visClusterId : TEXCOORD1;
+	nointerpolation uint triId : TEXCOORD2;
+	nointerpolation uint matIdx : TEXCOORD3;
+};
+
+uint HwRasterMaskedFallbackPS(HwMaskedPsIn input) : SV_TARGET0 {
+	if (hzbAndQueues.z != 0u) {
+		StructuredBuffer<VgMaterialRecord> mats = ResourceDescriptorHeap[NonUniformResourceIndex(hzbAndQueues.z)];
+		VgMaterialRecord mat = mats[input.matIdx];
+		float alpha = mat.baseColor.a;
+		if (mat.texMaps0.x != 0u) {
+			Texture2D<float4> baseTex = ResourceDescriptorHeap[NonUniformResourceIndex(mat.texMaps0.x)];
+			alpha *= baseTex.Sample(CasimirLinearWrapSampler, float2(input.uv.x, 1.0f - input.uv.y)).a;
+		}
+		if (alpha < mat.emissiveAndCutoff.w) discard;
+	}
+	return ((input.visClusterId + 1u) << 7u) | (input.triId & 0x7fu);
+}
+`;
+
+/**
  * Diagnostic Visualization Compute Shader (cs_6_6) rendering ClusterID, TriangleID,
  * SW-vs-HW raster routing split, or DAG LOD level directly to the output color target.
  * @type {string}
