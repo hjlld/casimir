@@ -8,6 +8,7 @@ import { Vector3 } from '../../src/math.mjs';
 import { waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
 import { GpuPagePool } from './GpuPagePool.mjs';
 import { HzbPyramid } from './HzbPyramid.mjs';
+import { PageStreamingManager } from './PageStreamingManager.mjs';
 import {
 	VG_BATCH_STRIDE_BYTES,
 	VG_BATCH_STRIDE_WORDS,
@@ -82,12 +83,15 @@ export class VirtualGeometryPass {
 		this.errorThresholdPx = Math.max( 0.1, Number( options.errorThresholdPx ) || 1.0 );
 		this.swClusterThresholdPx = Math.max( 2.0, Number( options.swClusterThresholdPx ) || 48.0 );
 		this.twoPassOcclusion = options.twoPassOcclusion !== false;
+		this.enableStreaming = options.enableStreaming !== false;
+		this.streamingOptions = options.streamingOptions || {};
 		this.debugView = options.debugView || 'cluster';
 		this.forceHardwareFallback = options.forceHardwareFallback === true;
 
 		this.device = null;
 		this.pagePool = null;
 		this.hzb = null;
+		this.streaming = null;
 		this.useInt64Atomics = false;
 		this.compiled = false;
 		this._pipelines = {};
@@ -127,6 +131,9 @@ export class VirtualGeometryPass {
 			budgetMB: this.pagePoolBudgetMB, slotSizeBytes: this.pageSlotSizeBytes,
 		} ).ensureInitialized();
 		this.hzb = await new HzbPyramid( device, this.useInt64Atomics ).compile();
+		this.streaming = this.enableStreaming
+			? new PageStreamingManager( device, this.pagePool, this.streamingOptions ).ensureInitialized()
+			: null;
 
 		const bundle = await compileVirtualGeometryPipelines( device, this.useInt64Atomics );
 		this._pipelines = bundle.pipelines;
@@ -207,6 +214,7 @@ export class VirtualGeometryPass {
 		u32[ 30 ] = dev.getDescriptorIndex( this._buffers.visibleClusters, 'srv' );
 		u32[ 32 ] = dev.getDescriptorIndex( this._buffers.swQueue, 'srv' );
 		u32[ 33 ] = dev.getDescriptorIndex( this._buffers.hwQueue, 'srv' );
+		u32[ 34 ] = this._visBuf ? dev.getDescriptorIndex( this._visBuf, 'uav' ) : 0;
 		u32[ 45 ] = dev.getDescriptorIndex( this._buffers.activeInstances, 'srv' );
 		const constants = Array.from( u32 );
 
@@ -269,14 +277,18 @@ export class VirtualGeometryPass {
 		} );
 		if ( vgMeshes.length === 0 ) return false;
 
-		this.pagePool.reclaimRetired( renderer?.info?.render?.frame ?? 0 );
+		const frameIndex = renderer?.info?.render?.frame ?? 0;
+		this.pagePool.reclaimRetired( frameIndex );
 		let maxGroupsPerBatch = 1;
 		for ( const mesh of vgMeshes ) {
 
 			mesh.asset.uploadResident( this.device, this.pagePool );
+			if ( this.streaming ) this.streaming.registerAsset( mesh.asset );
 			maxGroupsPerBatch = Math.max( maxGroupsPerBatch, mesh.asset.header.totalGroupCount );
 
 		}
+
+		if ( this.streaming ) this.streaming.processPending( frameIndex );
 
 		this._ensureBatchBuffer( vgMeshes.length );
 		const totalInstances = packAndUploadDrawBatches(
@@ -341,6 +353,23 @@ export class VirtualGeometryPass {
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.hwQueue, state: ResourceState.UNORDERED_ACCESS },
 		] );
 		this._syncArgs( encoder, u32, baseFlags, SYNC_RESET, false );
+		if ( this.streaming ) {
+
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, buffer: this.streaming.pageSeenBuffer, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.TRANSITION, buffer: this.streaming.pageRequestBuffer, state: ResourceState.UNORDERED_ACCESS },
+			] );
+			u32[ 34 ] = this.streaming.pageSeenUav;
+			u32[ 35 ] = this.streaming.pageRequestUav;
+			encoder.dispatchCompute( {
+				pipeline: this._pipelines.clearPageSeen, workgroups: [ 64, 1, 1 ],
+				constants: Array.from( u32 ), explicitSync: true,
+			} );
+			u32[ 34 ] = this._visBuf ? dev.getDescriptorIndex( this._visBuf, 'uav' ) : 0;
+			u32[ 35 ] = 0;
+
+		}
+
 		if ( this.useInt64Atomics ) {
 
 			encoder.barrier( [ { kind: BarrierKind.TRANSITION, buffer: this._visBuf, state: ResourceState.UNORDERED_ACCESS } ] );
@@ -360,6 +389,8 @@ export class VirtualGeometryPass {
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.activeInstances, state: ResourceState.SHADER_READ_ALL },
 		] );
+		u32[ 34 ] = this.streaming ? this.streaming.pageSeenUav : 0;
+		u32[ 35 ] = this.streaming ? this.streaming.pageRequestUav : 0;
 		u32[ 37 ] = this.maxVisibleClusters;
 		u32[ 45 ] = dev.getDescriptorIndex( this._buffers.activeInstances, 'srv' );
 		encoder.executeIndirect( {
@@ -409,6 +440,8 @@ export class VirtualGeometryPass {
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.activeInstances, state: ResourceState.SHADER_READ_ALL },
 			] );
+			u32[ 34 ] = this.streaming ? this.streaming.pageSeenUav : 0;
+			u32[ 35 ] = this.streaming ? this.streaming.pageRequestUav : 0;
 			u32[ 37 ] = this.maxVisibleClusters;
 			u32[ 45 ] = dev.getDescriptorIndex( this._buffers.activeInstances, 'srv' );
 			encoder.executeIndirect( {
@@ -427,6 +460,7 @@ export class VirtualGeometryPass {
 		}
 
 		this._syncArgs( encoder, u32, finalFlags, SYNC_FINALIZE_STATS, false );
+		if ( this.streaming ) this.streaming.scheduleReadback( frameIndex );
 		if ( this.twoPassOcclusion ) this.hzb.commitFrame();
 		this._prevViewProjRevZ = viewProjRevZ;
 
@@ -494,8 +528,10 @@ export class VirtualGeometryPass {
 		if ( this._fallbackVisId ) this.device.destroy( this._fallbackVisId );
 		if ( this._fallbackDepth ) this.device.destroy( this._fallbackDepth );
 		if ( this._batchBuffer ) this.device.destroy( this._batchBuffer );
+		this.streaming?.dispose();
 		this.hzb?.dispose();
 		this.pagePool?.dispose();
+		this.streaming = null;
 		this._pipelines = {};
 		this._shaders = [];
 		this._buffers = {};

@@ -3,18 +3,33 @@ export { GpuPagePool, INVALID_PAGE_SLOT } from './GpuPagePool.d.ts';
 export type { GpuPagePoolOptions, GpuPageSlotLocation } from './GpuPagePool.d.ts';
 export { HzbPyramid } from './HzbPyramid.d.ts';
 export type { HzbMipInfo } from './HzbPyramid.d.ts';
+export {
+	PageStreamingManager,
+	VG_MAX_PAGE_REQUESTS,
+	VG_PAGE_REQUEST_RING_BYTES,
+	VG_PAGE_SEEN_BITSET_BYTES,
+	VG_TOUCHED_BITSET_OFFSET,
+} from './PageStreamingManager.d.ts';
+export type { PageStreamingManagerOptions, PageStreamingStats } from './PageStreamingManager.d.ts';
 export { VirtualGeometryAsset } from './VirtualGeometryAsset.d.ts';
-export type { VirtualGeometryAssetInit } from './VirtualGeometryAsset.d.ts';
+export type {
+	VirtualGeometryAssetInit,
+	VirtualGeometryFromBufferOptions,
+	VirtualGeometryGDeflateDecoder,
+	VirtualGeometryRangeFetcher,
+} from './VirtualGeometryAsset.d.ts';
+export { VirtualGeometryLoader } from './VirtualGeometryLoader.d.ts';
+export type { VirtualGeometryLoadOptions, VirtualGeometryLoaderOptions } from './VirtualGeometryLoader.d.ts';
 export { VirtualGeometryMesh } from './VirtualGeometryMesh.d.ts';
 export type { RayTracingProxyGeometry, VirtualGeometryMeshOptions } from './VirtualGeometryMesh.d.ts';
 export { InstancedVirtualGeometryMesh } from './InstancedVirtualGeometryMesh.d.ts';
 export type { SyncedInstanceBuffers } from './InstancedVirtualGeometryMesh.d.ts';
 export { VirtualGeometryPass, buildReversedZViewProj } from './VirtualGeometryPass.d.ts';
 export type {
-  VirtualGeometryDebugView,
-  VirtualGeometryPassOptions,
-  VirtualGeometryRecordContext,
-  VirtualGeometryStats,
+	VirtualGeometryDebugView,
+	VirtualGeometryPassOptions,
+	VirtualGeometryRecordContext,
+	VirtualGeometryStats,
 } from './VirtualGeometryPass.d.ts';
 export * from './VirtualGeometryHzbShaders.d.ts';
 export * from './VirtualGeometryCullShaders.d.ts';

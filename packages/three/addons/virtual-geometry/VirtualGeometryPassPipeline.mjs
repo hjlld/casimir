@@ -8,6 +8,7 @@ import {
 } from '@casimir-gpu/gpu';
 import { waitShaderDiagnostic } from '../../src/renderer/UniformPacker.mjs';
 import {
+	VG_CLEAR_PAGE_SEEN_HLSL,
 	VG_CLEAR_VISBUF_HLSL,
 	VG_CULL_CLUSTERS_HLSL,
 	VG_CULL_INSTANCES_HLSL,
@@ -69,6 +70,7 @@ export async function compileVirtualGeometryPipelines( device, useInt64Atomics )
 	};
 
 	pipelines.syncArgs = await makeCompute( 'VG SyncArgsCS', VG_SYNC_ARGS_HLSL, 'SyncArgsCS' );
+	pipelines.clearPageSeen = await makeCompute( 'VG ClearPageSeenCS', VG_CLEAR_PAGE_SEEN_HLSL, 'ClearPageSeenCS' );
 	pipelines.cullInstances = await makeCompute( 'VG CullInstancesCS', VG_CULL_INSTANCES_HLSL, 'CullInstancesCS' );
 	pipelines.cullGroups = await makeCompute( 'VG CullGroupsCS', VG_CULL_CLUSTERS_HLSL, 'CullGroupsCS' );
 	pipelines.postCullClusters = await makeCompute( 'VG PostCullClustersCS', VG_POST_CULL_CLUSTERS_HLSL, 'PostCullClustersCS' );
@@ -212,7 +214,8 @@ export function packAndUploadDrawBatches( device, meshes, batchF32, batchU32, ba
 		batchU32[ base + 20 ] = mesh.asset.srvIndices.groupTable;
 		batchU32[ base + 21 ] = mesh.asset.srvIndices.pageTable;
 		batchU32[ base + 22 ] = h.totalGroupCount;
-		batchU32[ base + 23 ] = ( mesh.frustumCulled ? 1 : 0 ) | ( mesh.coneCulling ? 2 : 0 );
+		batchU32[ base + 23 ] = ( ( mesh.asset.id & 0xffff ) << 16 ) |
+			( mesh.frustumCulled ? 1 : 0 ) | ( mesh.coneCulling ? 2 : 0 );
 		batchU32[ base + 24 ] = instSync ? instSync.currSrv : 0;
 		batchU32[ base + 25 ] = instCursor;
 		batchU32[ base + 26 ] = instCount;

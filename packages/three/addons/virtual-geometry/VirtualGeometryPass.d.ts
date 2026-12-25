@@ -2,6 +2,7 @@ import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource } from '@ca
 import type { Camera, Scene } from '../../index.d.ts';
 import type { GpuPagePool } from './GpuPagePool.d.ts';
 import type { HzbPyramid } from './HzbPyramid.d.ts';
+import type { PageStreamingManager, PageStreamingManagerOptions } from './PageStreamingManager.d.ts';
 
 /** RenderGraph frame execution context consumed by VirtualGeometryPass.record. */
 export interface VirtualGeometryRecordContext {
@@ -44,6 +45,10 @@ export interface VirtualGeometryPassOptions {
   swClusterThresholdPx?: number;
   /** Enable Two-Pass HZB occlusion culling (default true). */
   twoPassOcclusion?: boolean;
+  /** Enable GPU-driven Out-of-Core page streaming (default true). */
+  enableStreaming?: boolean;
+  /** Configuration options forwarded to PageStreamingManager. */
+  streamingOptions?: PageStreamingManagerOptions;
   /** Active diagnostic visualization mode (default 'cluster'). */
   debugView?: VirtualGeometryDebugView;
   /** Force HW-only D32+R32 fallback path even when Options11 64-bit atomics are available. */
@@ -103,6 +108,10 @@ export class VirtualGeometryPass {
   swClusterThresholdPx: number;
   /** Whether Two-Pass HZB occlusion culling is enabled. */
   twoPassOcclusion: boolean;
+  /** Whether Out-of-Core page streaming is enabled. */
+  enableStreaming: boolean;
+  /** Options forwarded to PageStreamingManager on compile. */
+  streamingOptions: PageStreamingManagerOptions;
   /** Active diagnostic visualization mode. */
   debugView: VirtualGeometryDebugView;
   /** Whether HW-only fallback mode is forced. */
@@ -113,6 +122,8 @@ export class VirtualGeometryPass {
   pagePool: GpuPagePool | null;
   /** Double-buffered Min-Z HZB pyramid manager once compiled. */
   hzb: HzbPyramid | null;
+  /** Out-of-Core page streaming manager once compiled (when enableStreaming is true). */
+  streaming: PageStreamingManager | null;
   /** True when using the 64-bit descriptor-heap atomic hybrid SW+HW VisBuffer path. */
   useInt64Atomics: boolean;
   /** True once pipelines and buffers are compiled. */

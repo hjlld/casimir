@@ -11,6 +11,8 @@ export const VG_BATCH_STRIDE_WORDS: number;
 export interface VirtualGeometryPipelineMap {
 	/** Counter-to-indirect-argument sync pipeline. */
 	syncArgs: GpuResource<'pipeline'>;
+	/** Per-frame page seen and streaming request ring clear pipeline. */
+	clearPageSeen: GpuResource<'pipeline'>;
 	/** GPU instance frustum and HZB culling pipeline. */
 	cullInstances: GpuResource<'pipeline'>;
 	/** GPU DAG group cut and cluster culling pipeline. */

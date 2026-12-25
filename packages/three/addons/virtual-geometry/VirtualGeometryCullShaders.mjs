@@ -126,6 +126,31 @@ void SyncArgsCS(uint3 tid : SV_DispatchThreadID) {
 `;
 
 /**
+ * Compute shader clearing the 16KB PageSeenBitset, 4KB resident LRU touch bitset,
+ * and PageRequestRing atomic counter at the start of each frame.
+ * @type {string}
+ */
+export const VG_CLEAR_PAGE_SEEN_HLSL = `
+${VG_COMMON_HLSL}
+[numthreads(64, 1, 1)]
+void ClearPageSeenCS(uint3 tid : SV_DispatchThreadID) {
+	if (tid.x < 4096u && buffers1.z != 0u) {
+		RWStructuredBuffer<uint> seenBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
+		seenBuf[tid.x] = 0u;
+	}
+	if (buffers1.w != 0u) {
+		RWByteAddressBuffer reqRing = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
+		if (tid.x == 0u) {
+			reqRing.Store4(0u, uint4(0u, 0u, 0u, 0u));
+		}
+		if (tid.x < 1024u) {
+			reqRing.Store(16400u + tid.x * 4u, 0u);
+		}
+	}
+}
+`;
+
+/**
  * Compute shader clearing the 8x8-tiled 64-bit VisBuffer to 0ull.
  * @type {string}
  */
@@ -276,6 +301,17 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 	float parentErrPx = VgProjectErrorPx(g.simplifiedCenter, g.simplifiedRadius, g.simplifiedError, inst);
 	if (parentErrPx <= viewportProj.w) return;
 
+	uint assetStreamId = batch.instanceFlags >> 16u;
+	if (buffers1.w != 0u) {
+		RWByteAddressBuffer reqRing = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
+		uint touchBit = (((pagePoolSlot >> 20u) << 11u) | (pagePoolSlot & 0x7ffu)) & 32767u;
+		uint wordOff = 16400u + (touchBit >> 5u) * 4u;
+		uint bitMask = 1u << (touchBit & 31u);
+		if ((reqRing.Load(wordOff) & bitMask) == 0u) {
+			reqRing.InterlockedOr(wordOff, bitMask);
+		}
+	}
+
 	uint chunkSrv = 0u;
 	uint pageBase = 0u;
 	VgDecodePageBase(pagePoolSlot, params0.z, chunkSrv, pageBase);
@@ -297,11 +333,28 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 
 		if (cl.refinedGroup >= 0) {
 			VgGroupDesc childG = groupTable[uint(cl.refinedGroup)];
-			uint childSlot = pageTable[childG.pageId];
-			if (childSlot != 0xffffffffu) {
-				float childErrPx = VgProjectErrorPx(
-					childG.simplifiedCenter, childG.simplifiedRadius, childG.simplifiedError, inst);
-				if (childErrPx > viewportProj.w) continue;
+			float childErrPx = VgProjectErrorPx(
+				childG.simplifiedCenter, childG.simplifiedRadius, childG.simplifiedError, inst);
+			if (childErrPx > viewportProj.w) {
+				uint childSlot = pageTable[childG.pageId];
+				if (childSlot != 0xffffffffu) {
+					continue;
+				}
+				if (buffers1.z != 0u && buffers1.w != 0u) {
+					uint bitIdx = ((assetStreamId * 2654435761u) ^ childG.pageId) & 131071u;
+					RWStructuredBuffer<uint> seenBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
+					uint prevWord = 0u;
+					uint bitMask = 1u << (bitIdx & 31u);
+					InterlockedOr(seenBuf[bitIdx >> 5u], bitMask, prevWord);
+					if ((prevWord & bitMask) == 0u) {
+						RWByteAddressBuffer reqRing = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.w)];
+						uint reqSlot = 0u;
+						reqRing.InterlockedAdd(0u, 1u, reqSlot);
+						if (reqSlot < 1024u) {
+							reqRing.Store4(16u + reqSlot * 16u, uint4(assetStreamId, childG.pageId, asuint(childErrPx), 0u));
+						}
+					}
+				}
 			}
 		}
 
