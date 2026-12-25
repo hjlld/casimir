@@ -96,6 +96,30 @@ ${numericHelpers}
 
 static float2 gVgUvDx;
 static float2 gVgUvDy;
+static float3 gVgOutNormal;
+static float gVgOutRoughness;
+static float3 gVgOutAlbedo;
+static float gVgOutMetalness;
+
+void VgSetSurfaceGBuffer(float3 worldNormal, float roughness, float3 albedo, float metalness) {
+	float len = length(worldNormal);
+	gVgOutNormal = len > 1.0e-6f ? (worldNormal / len) : gVgOutNormal;
+	gVgOutRoughness = max(saturate(roughness), 0.04f);
+	gVgOutAlbedo = saturate(albedo);
+	gVgOutMetalness = saturate(metalness);
+}
+
+uint VgGetUserDataSrv() {
+	return binSrvs.y;
+}
+
+float3 VgEvaluatePbr(float3 worldPos, float3 baseColor, float roughness, float metalness, float3 emission, float3 worldNormal) {
+	return casimirEvaluatePbrSurface(
+		worldPos, cameraPosEnv.xyz, baseColor, max(saturate(roughness), 0.04f),
+		saturate(metalness), emission, worldNormal,
+		ambientTime.xyz, lighting.y, lighting.z, cameraPosEnv.w,
+		srvs1.z, lighting.x);
+}
 
 float4 CasimirTextureSample(uint srvIndex, float2 uvCoord) {
 	if (srvIndex == 0u) return float4(1.0f, 1.0f, 1.0f, 1.0f);

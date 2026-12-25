@@ -182,6 +182,21 @@ float4 VgEvalCustomSurface(VgSurfaceInput surf) {
 	}, true );
 	assert.ok( triplanarHlsl.resolveShader.includes( 'VgEvalCustomSurface' ) );
 
+	// 3. Custom HLSLMaterial with opt-in G-Buffer normal/roughness/albedo override + PBR + user buffer SRV
+	const gbufferHlsl = VisBufferHLSLNodeBuilder.buildFromHlslMaterial( {
+		vgSurfaceHlsl: `
+float4 VgEvalCustomSurface(VgSurfaceInput surf) {
+	uint userSrv = VgGetUserDataSrv();
+	float ripple = sin(surf.worldPosition.x * 6.0f + float(userSrv & 1u)) * 0.15f;
+	float3 n = normalize(surf.worldNormal + float3(ripple, 0.0f, 0.0f));
+	float3 alb = float3(0.76f, 0.58f, 0.36f);
+	float rough = 0.78f;
+	VgSetSurfaceGBuffer(n, rough, alb, 0.0f);
+	return float4(VgEvaluatePbr(surf.worldPosition, alb, rough, 0.0f, float3(0, 0, 0), n), 1.0f);
+}`,
+	}, true );
+	assert.ok( gbufferHlsl.resolveShader.includes( 'VgSetSurfaceGBuffer' ) );
+
 	// Compile generated shaders with real DXC SM 6.6 -HV 2021 -O3 -WX when available!
 	if ( fs.existsSync( DXC_PATH ) ) {
 
@@ -201,6 +216,7 @@ float4 VgEvalCustomSurface(VgSurfaceInput surf) {
 			compileOne( 'tsl_resolve', 'cs_6_6', 'ResolveBinCS', builder.resolveShader );
 			compileOne( 'tsl_wpo_ms', 'ms_6_6', 'HwRasterWpoMS', builder.wpoMeshShader );
 			compileOne( 'triplanar_resolve', 'cs_6_6', 'ResolveBinCS', triplanarHlsl.resolveShader );
+			compileOne( 'gbuffer_custom_resolve', 'cs_6_6', 'ResolveBinCS', gbufferHlsl.resolveShader );
 
 		} finally {
 

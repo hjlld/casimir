@@ -85,6 +85,10 @@ export interface VirtualGeometryTiledResolveParams {
 	prevTime: number;
 	/** Frame delta time in seconds. */
 	deltaTime: number;
+	/** Optional current-frame subpixel jitter in pixels. */
+	jitter?: number[] | null;
+	/** Optional previous-frame subpixel jitter in pixels. */
+	prevJitter?: number[] | null;
 	/** Reusable 64-word Uint32 scratch buffer. */
 	scratchU32: Uint32Array;
 	/** Float32 view sharing scratchU32's backing ArrayBuffer. */

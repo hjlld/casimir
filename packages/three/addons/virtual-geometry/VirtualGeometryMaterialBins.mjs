@@ -193,6 +193,10 @@ export class VirtualGeometryMaterialBins {
 			} );
 			uniformSrv = this.device.getDescriptorIndex( uniformBuffer, 'srv' );
 
+		} else if ( material.vgUserBuffer?.handle ) {
+
+			uniformSrv = this.device.getDescriptorIndex( material.vgUserBuffer, 'srv' );
+
 		}
 
 		const record = {
@@ -277,9 +281,16 @@ export class VirtualGeometryMaterialBins {
 
 		for ( const b of this._bins ) {
 
-			if ( ! b.uniformBuffer || b.uniformBindings.length === 0 ) continue;
-			const bytes = packVisBufferUserUniforms( b.uniformBindings, b.uniformBufferBytes, textureIndexer );
-			this.device.writeBuffer( b.uniformBuffer, 0, bytes );
+			if ( b.uniformBuffer && b.uniformBindings.length > 0 ) {
+
+				const bytes = packVisBufferUserUniforms( b.uniformBindings, b.uniformBufferBytes, textureIndexer );
+				this.device.writeBuffer( b.uniformBuffer, 0, bytes );
+
+			} else if ( b.material?.vgUserBuffer?.handle ) {
+
+				b.uniformSrv = this.device.getDescriptorIndex( b.material.vgUserBuffer, 'srv' );
+
+			}
 
 		}
 
@@ -299,7 +310,7 @@ export class VirtualGeometryMaterialBins {
 			poolSrvTableIndex, materialsSrv, slotSizeBytes,
 			frameTarget, gBuffer, clearRgb, viewProjRevZ, prevViewProj,
 			cameraPos, ambient, lightsSrv, lightCount, envSrv, envIsCube, envIntensity,
-			elapsedTime, prevTime, deltaTime, scratchU32, scratchF32,
+			elapsedTime, prevTime, deltaTime, jitter, prevJitter, scratchU32, scratchF32,
 		} = params;
 
 		const dev = this.device;
@@ -375,8 +386,13 @@ export class VirtualGeometryMaterialBins {
 		scratchU32[ 50 ] = lightsSrv; scratchU32[ 51 ] = slotSizeBytes;
 		scratchU32[ 52 ] = colorUav; scratchU32[ 53 ] = nrUav; scratchU32[ 54 ] = amUav; scratchU32[ 55 ] = mvUav;
 		scratchU32[ 56 ] = lightCount; scratchU32[ 57 ] = envSrv; scratchU32[ 58 ] = envIsCube;
+		const invW = 1.0 / Math.max( 1, width );
+		const invH = 1.0 / Math.max( 1, height );
 		scratchU32[ 59 ] = ( tileListsSrv & 0xffff ) | ( ( maxTiles & 0xffff ) << 16 );
-		scratchF32[ 60 ] = 0; scratchF32[ 61 ] = 0; scratchF32[ 62 ] = 0; scratchF32[ 63 ] = 0;
+		scratchF32[ 60 ] = ( Number( jitter?.[ 0 ] ) || 0 ) * invW;
+		scratchF32[ 61 ] = ( Number( jitter?.[ 1 ] ) || 0 ) * invH;
+		scratchF32[ 62 ] = ( Number( prevJitter?.[ 0 ] ) || 0 ) * invW;
+		scratchF32[ 63 ] = ( Number( prevJitter?.[ 1 ] ) || 0 ) * invH;
 		encoder.executeIndirect( {
 			kind: 'compute', pipeline: this._pipelines.bin0Tiled,
 			argsBuffer: this._binDispatchArgs, argsOffsetBytes: 0,

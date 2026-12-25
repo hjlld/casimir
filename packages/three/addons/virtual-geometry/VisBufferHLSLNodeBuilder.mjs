@@ -342,6 +342,10 @@ void ResolveBinCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 	gVgUvDy = float2(uvDyRaw.x, -uvDyRaw.y);
 	float3 localN = normalize(n0 * bary.x + n1 * bary.y + n2 * bary.z);
 	float3 worldNormal = VgTransformNormal3(inst.model, localN);
+	gVgOutNormal = worldNormal;
+	gVgOutRoughness = max(saturate(mat.pbrParams.x), 0.04f);
+	gVgOutAlbedo = float3(-1.0f, -1.0f, -1.0f);
+	gVgOutMetalness = saturate(mat.pbrParams.y);
 
 ${surfaceBody}
 
@@ -349,11 +353,12 @@ ${surfaceBody}
 	outColor[px] = shaded;
 	if (targets.y != 0u) {
 		RWTexture2D<float4> outNR = ResourceDescriptorHeap[NonUniformResourceIndex(targets.y)];
-		outNR[px] = float4(worldNormal * 0.5f + 0.5f, max(saturate(mat.pbrParams.x), 0.04f));
+		outNR[px] = float4(gVgOutNormal * 0.5f + 0.5f, gVgOutRoughness);
 	}
 	if (targets.z != 0u) {
 		RWTexture2D<float4> outAM = ResourceDescriptorHeap[NonUniformResourceIndex(targets.z)];
-		outAM[px] = float4(saturate(shaded.rgb), saturate(mat.pbrParams.y));
+		float3 outAlb = (gVgOutAlbedo.x >= 0.0f) ? gVgOutAlbedo : saturate(shaded.rgb);
+		outAM[px] = float4(outAlb, gVgOutMetalness);
 	}
 	if (targets.w != 0u) {
 		float3 prevLp0 = baseLp0 + VgEvalWpoOffset(baseLp0, n0, uv0, timeViewport.x, inst.localInstanceIdx);

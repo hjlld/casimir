@@ -35,6 +35,8 @@ export interface CustomHlslBinMaterial {
 	vgWpoHlsl?: string;
 	/** Conservative maximum WPO displacement in local meters for cluster bounds padding. */
 	maxWpoDisplacement?: number;
+	/** Optional bindless GPU buffer exposed to custom HLSL via `VgGetUserDataSrv()`. */
+	vgUserBuffer?: { handle?: number } | null;
 }
 
 /** Compiled resolve and optional WPO mesh shader bundle for one custom material bin. */

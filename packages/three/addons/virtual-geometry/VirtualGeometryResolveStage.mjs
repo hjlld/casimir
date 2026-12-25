@@ -367,6 +367,7 @@ export function recordVirtualGeometryOutputStage( encoder, pass, opts ) {
 				envSrv, envIsCube: envTex?.isCubeTexture ? 1 : 0,
 				envIntensity: typeof scene?.environmentIntensity === 'number' ? scene.environmentIntensity : 1.0,
 				elapsedTime, prevTime: pass._prevTime, deltaTime,
+				jitter: currJitter, prevJitter: pass._prevJitter,
 				scratchU32: pass._resolveConstants, scratchF32: pass._resolveConstantsF32,
 			} );
 
