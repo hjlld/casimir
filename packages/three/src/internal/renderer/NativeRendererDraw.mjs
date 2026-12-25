@@ -82,6 +82,8 @@ export function forwardPass( renderer, encoder, bucket ) {
 	const vrs = shadingRate ? { texture: shadingRate.image || shadingRate.texture,
 		baseRate: shadingRate.baseRate, combiner: shadingRate.combiner } : null;
 	const bucketObjects = bucket === 'transparent' ? frame.transparentObjects : frame.opaqueObjects;
+	const prepopulated = bucket === 'opaque' && renderer._renderState?.targetsPrepopulated === true;
+	const opaqueLoadOp = prepopulated ? 'load' : 'clear';
 
 	if ( bucket === 'opaque' && frame.mrtActive && renderer.gBuffer?.mode === 'mrt' ) {
 
@@ -101,12 +103,12 @@ export function forwardPass( renderer, encoder, bucket ) {
 
 		const mrtPass = {
 			colors: [
-				{ texture: target, loadOp: 'clear', clear: rgba( renderer.clearColor, renderer.clearAlpha ) },
-				{ texture: g.normalRoughness, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
-				{ texture: g.albedoMetallic, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
-				{ texture: g.motionVectors, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
+				{ texture: target, loadOp: opaqueLoadOp, clear: rgba( renderer.clearColor, renderer.clearAlpha ) },
+				{ texture: g.normalRoughness, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
+				{ texture: g.albedoMetallic, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
+				{ texture: g.motionVectors, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
 			],
-			depth: { texture: renderer._depthTarget, loadOp: 'clear', clear: 1 },
+			depth: { texture: renderer._depthTarget, loadOp: opaqueLoadOp, clear: 1 },
 			...( vrs ? { vrs } : {} ),
 		};
 		encoder.beginRenderPass( mrtPass );
@@ -132,9 +134,9 @@ export function forwardPass( renderer, encoder, bucket ) {
 
 	}
 
-	const renderPass = { colors: [ { texture: target, loadOp: bucket === 'opaque' ? 'clear' : 'load',
+	const renderPass = { colors: [ { texture: target, loadOp: bucket === 'opaque' ? opaqueLoadOp : 'load',
 		clear: rgba( renderer.clearColor, renderer.clearAlpha ) } ], depth: { texture: renderer._depthTarget,
-		loadOp: bucket === 'opaque' ? 'clear' : 'load', clear: 1 }, ...( vrs ? { vrs } : {} ) };
+		loadOp: bucket === 'opaque' ? opaqueLoadOp : 'load', clear: 1 }, ...( vrs ? { vrs } : {} ) };
 	encoder.beginRenderPass( renderPass );
 	encoder.setViewportScissor( vp );
 	for ( const object of bucketObjects ) drawObject( renderer, encoder, object, frame, false );

@@ -138,14 +138,16 @@ export class RayTracingSceneTable {
 			emissiveB: material.emissive?.b, emissiveIntensity: material.emissiveIntensity,
 			roughness: material.roughness, metalness: material.metalness,
 			opacity: material.opacity, alphaTest: material.alphaTest } );
-		const packed = object.isMeshletMesh === true;
+		const customRt = typeof object.getRayTracingGeometry === 'function';
+		const packed = object.isMeshletMesh === true || customRt;
+		const stride = descriptor.vertexStride || ( packed ? 48 : 12 );
 		const record = packed ? null : this.renderer.cache.getGeometry( object );
 		const position = record?.attributes.get( 'position' );
 		const normal = record?.attributes.get( 'normal' );
 		const uv = record?.attributes.get( 'uv' );
-		header.tail = [ packed ? 48 : ( position?.attribute?.gpuBuffer?.stride || 0 ),
-			packed ? 48 : ( normal?.attribute?.gpuBuffer?.stride || 0 ),
-			packed ? 48 : ( uv?.attribute?.gpuBuffer?.stride || 0 ) ];
+		header.tail = [ packed ? stride : ( position?.attribute?.gpuBuffer?.stride || 0 ),
+			packed ? stride : ( normal?.attribute?.gpuBuffer?.stride || 0 ),
+			packed ? stride : ( uv?.attribute?.gpuBuffer?.stride || 0 ) ];
 		const words = header.words, floats = header.floats;
 		const put = ( slot, value ) => {
 
@@ -156,19 +158,19 @@ export class RayTracingSceneTable {
 		put( 0, this.device.getDescriptorIndex( descriptor.vertexBuffer, 'srv' ) );
 		put( 1, this.device.getDescriptorIndex(
 			mapped?.generatedIndex || entry.generatedIndex || descriptor.indexBuffer, 'srv' ) );
-		put( 2, descriptor.vertexStride || ( packed ? 48 : 12 ) );
+		put( 2, stride );
 		put( 3, descriptor.indexByteOffset || 0 );
 		put( 4, descriptor.vertexByteOffset || 0 );
 		put( 5, packed ? 0 : ( position?.offset || 0 ) );
 		put( 6, normal?.resource
 			? this.device.getDescriptorIndex( normal.resource, 'srv' ) : 0 );
 		put( 7, normal?.offset || 0 );
-		put( 8, packed ? 16 :
-			( normal?.stride || descriptor.vertexStride || 12 ) );
+		put( 8, packed ? ( descriptor.normalByteOffset ?? 16 ) :
+			( normal?.stride || stride ) );
 		put( 9, uv?.resource
 			? this.device.getDescriptorIndex( uv.resource, 'srv' ) : 0 );
 		put( 10, uv?.offset || 0 );
-		put( 11, packed ? 32 : ( uv?.stride || 8 ) );
+		put( 11, packed ? ( descriptor.uvByteOffset ?? 32 ) : ( uv?.stride || 8 ) );
 		put( 12, packed ? 1 : 0 );
 		put( 13, object.userData?.opaque === false ||
 		Number( material.alphaTest ) > 0 ? 0 : 1 );

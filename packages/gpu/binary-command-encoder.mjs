@@ -188,11 +188,13 @@ export class BinaryCommandEncoder {
 	beginRenderPass( desc = {} ) {
 
 		const colors = desc.colors || desc.colorAttachments || [];
-		const payload = this._begin( OP.BEGIN_RENDER_PASS )._u32( count( colors.length, 0, 4 ) );
+		const colorCount = count( colors.length, 0, 4 );
+		const depthHandle = handle( desc.depth?.texture || desc.depth );
+		const payload = this._begin( OP.BEGIN_RENDER_PASS )._u32( colorCount );
 		for ( let index = 0; index < 4; index ++ ) payload._u32( handle( colors[ index ]?.texture ) );
 		for ( let index = 0; index < 4; index ++ ) payload._u32( colors[ index ]?.loadOp === 'clear' ? 1 : 0 );
 		for ( let index = 0; index < 4; index ++ ) payload._floats( colors[ index ]?.clear || [ 0, 0, 0, 1 ], 4 );
-		payload._u32( handle( desc.depth?.texture || desc.depth ) )
+		payload._u32( depthHandle )
 			._u32( ( desc.depth?.loadOp ?? desc.depthLoadOp ) === 'clear' ? 1 : 0 )
 			._f32( desc.depth?.clear ?? desc.depthClear ?? 1 );
 		const vrs = desc.vrs || desc;
@@ -203,6 +205,14 @@ export class BinaryCommandEncoder {
 		const stencil = desc.stencil || {};
 		payload._u32( ( stencil.loadOp ?? desc.stencilLoadOp ) === 'clear' ? 1 : 0 )
 			._u32( stencil.clear ?? desc.stencilClear ?? 0 );
+		const renderWidth = Math.max( 0, Math.trunc( Number( desc.width ?? desc.renderWidth ?? 0 ) || 0 ) );
+		const renderHeight = Math.max( 0, Math.trunc( Number( desc.height ?? desc.renderHeight ?? 0 ) || 0 ) );
+		if ( colorCount === 0 && depthHandle === 0 && renderWidth > 0 && renderHeight > 0 ) {
+
+			payload._u32( renderWidth )._u32( renderHeight );
+
+		}
+
 		return this._push( OP.BEGIN_RENDER_PASS );
 
 	}
