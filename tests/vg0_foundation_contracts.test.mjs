@@ -8,10 +8,12 @@ import {
 	AccelerationStructureManager,
 	MeshStandardMaterial,
 	Object3D,
+	PerspectiveCamera,
 	Scene,
 } from '@casimir-gpu/three';
 import { forwardPass } from '../packages/three/src/internal/renderer/NativeRendererDraw.mjs';
 import { PBR_HELPER } from '../packages/three/src/renderer/BuiltinPipelineShaders.mjs';
+import { GBufferPipeline } from '../packages/three/src/renderer/GBufferPipeline.mjs';
 import {
 	PBR_COMMON_BRDF_HLSL,
 	PBR_COMMON_ENV_HLSL,
@@ -211,5 +213,42 @@ test( 'VG-0: PbrCommonHlsl shares identical core BRDF & environment helpers with
 	assert.ok( PBR_HELPER.includes( 'casimirEvaluatePbrSurface' ) );
 	assert.ok( PBR_HELPER.includes( 'casimirSampleEnvDirection' ) );
 	assert.ok( PBR_HELPER.includes( 'shadePbr(' ) );
+
+} );
+
+test( 'VG-0: GBufferPipeline.syncCameraMatrices computes exact invVP across all 360-deg pivot angles', () => {
+
+	const gbp = new GBufferPipeline( null, null );
+	const cam = new PerspectiveCamera( 50, 16 / 9, 0.12, 2200 );
+	cam.position.set( 0.8, 5, 36.5 );
+	for ( let deg = 0; deg < 360; deg += 15 ) {
+
+		for ( const pitchDeg of [ - 45, 0, 45 ] ) {
+
+			cam.rotation.order = 'YXZ';
+			cam.rotation.y = deg * Math.PI / 180;
+			cam.rotation.x = pitchDeg * Math.PI / 180;
+			cam.updateMatrixWorld( true );
+			const vp = gbp._viewProjection( cam );
+			gbp.syncCameraMatrices( cam );
+			const inv = gbp._viewProjectionInverse;
+			let maxErr = 0;
+			for ( let c = 0; c < 4; c ++ ) {
+
+				for ( let r = 0; r < 4; r ++ ) {
+
+					let sum = 0;
+					for ( let k = 0; k < 4; k ++ ) sum += vp[ k * 4 + r ] * inv[ c * 4 + k ];
+					maxErr = Math.max( maxErr, Math.abs( sum - ( r === c ? 1 : 0 ) ) );
+
+				}
+
+			}
+
+			assert.ok( maxErr < 1e-3, `Expected exact invVP at yaw=${deg}, pitch=${pitchDeg}, got err=${maxErr}` );
+
+		}
+
+	}
 
 } );
