@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Virtual Geometry 02 — Out-of-Core Streaming City</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #070b11; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #dce6ec; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>256 MB Chunked VRAM Page Pool · DirectStorage 1.2 / HTTP Range 206 + 2-Frame Safe LRU</output>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/three/addons/virtual-geometry": "../packages/three/addons/virtual-geometry/index.mjs",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			import {
+				AmbientLight, DirectionalLight, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, Scene,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import {
+				VirtualGeometryLoader,
+				VirtualGeometryMesh,
+				VirtualGeometryPass,
+			} from '@casimir-gpu/three/addons/virtual-geometry';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const assetUrl = new URLSearchParams( location.search ).get( 'asset' ) || './assets/city.cvg';
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x070b11 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 50, 1, 0.2, 2000 );
+			camera.position.set( 0, 28, 65 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.autoRotate = true;
+			controls.autoRotateSpeed = 0.45;
+
+			scene.add( new AmbientLight( 0x94aec9, 0.55 ) );
+			const sun = new DirectionalLight( 0xfff0d4, 4.2 );
+			sun.position.set( 40, 80, 30 );
+			scene.add( sun );
+
+			const vgPass = new VirtualGeometryPass( {
+				pagePoolBudgetMB: 256,
+				enableStreaming: true,
+				twoPassOcclusion: true,
+				streamingOptions: { maxPagesPerFrame: 8, maxConcurrentFetches: 6 },
+			} );
+
+			async function main() {
+
+				await renderer.ready( scene );
+				await vgPass.compile( renderer.device );
+				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+
+				// Streaming mode transfers only header + DAG metadata + pinned root pages initially.
+				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
+				const asset = await loader.load( assetUrl );
+				scene.add( new VirtualGeometryMesh( asset, new MeshStandardMaterial( { color: 0xbac3cf, roughness: 0.65 } ) ) );
+
+				const tick = () => {
+
+					controls.update();
+					renderer.render( scene, camera );
+					const st = vgPass.streaming.getStats();
+					status.innerHTML = `<strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>` +
+						`Pages: ${asset.header.rootPageCount} root + ${st.residentStreamingPages}/${asset.header.streamingPageCount} resident · ` +
+						`Streamed: ${st.streamedPages} · Evicted: ${st.evictedPages} · DS1.2: ${st.directStorageTransfers} · HTTP: ${st.httpRangeTransfers}`;
+					requestAnimationFrame( tick );
+
+				};
+
+				requestAnimationFrame( tick );
+
+			}
+
+			main().catch( ( err ) => {
+
+				status.innerHTML = `<strong>Virtual Geometry 02 — Streaming Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 10000000 --materials 4 --out examples/assets/city.cvg (${err.message})`;
+
+			} );
+		</script>
+	</body>
+</html>

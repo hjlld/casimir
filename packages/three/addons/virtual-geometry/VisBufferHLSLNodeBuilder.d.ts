@@ -1,5 +1,5 @@
-import type { Camera, Material } from '../../index.d.ts';
-import type { HLSLNodeBuilder } from '../../src/tsl/HLSLNodeBuilder.mjs';
+import type { Camera, Material, NativeRenderer } from '@casimir-gpu/three';
+import { HLSLNodeBuilder } from '@casimir-gpu/three/tsl';
 
 /** Descriptor for one live uniform binding extracted from a TSL NodeMaterial. */
 export interface VisBufferUniformBinding {
@@ -77,7 +77,7 @@ export class VisBufferHLSLNodeBuilder extends HLSLNodeBuilder {
 	/** Creates a VisBufferHLSLNodeBuilder for one TSL NodeMaterial. */
 	constructor(
 		material: Material,
-		renderer?: Record<string, unknown>,
+		renderer?: NativeRenderer | Record<string, unknown>,
 		options?: VisBufferNodeBuilderOptions,
 	);
 	/** Emits the tiled cs_6_6 VisBuffer Resolve shader and optional WPO mesh shader. */

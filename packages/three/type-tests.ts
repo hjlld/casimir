@@ -42,6 +42,17 @@ import { DirectorStage } from '@casimir-gpu/three/addons/director/DirectorStage'
 import { OfflineExporter } from '@casimir-gpu/three/addons/exporters/OfflineExporter';
 import { buildVisemeEnvelopeFromWav, sampleVisemeWeights } from '@casimir-gpu/three/addons/exporters/AudioLipsync';
 import { GLSLCompat, expandGLSLChunks, normalizeShaderSecurityOptions } from '@casimir-gpu/three/addons/compat/GLSLCompat';
+import {
+  InstancedVirtualGeometryMesh,
+  ProxyBlasBackend,
+  SkinnedVirtualGeometryMesh,
+  VirtualGeometryAsset,
+  VirtualGeometryLoader,
+  VirtualGeometryMesh,
+  VirtualGeometryPass,
+  VisBufferHLSLNodeBuilder,
+  probeClusterAccelerationBackend,
+} from '@casimir-gpu/three/addons/virtual-geometry';
 
 const curve = new CatmullRomCurve3([new Vector3(), new Vector3(1, 0, 0)]);
 const tube = new TubeGeometry(curve);
@@ -165,4 +176,15 @@ graph.setShadingRate('OpaqueForwardPass', { image: texture.gpuResource!, baseRat
   .clearShadingRate('OpaqueForwardPass');
 dlss.dispose(); fsr.dispose(); reflex.dispose(); video.dispose(); pool.dispose();
 for (const pass of postPasses) pass.dispose();
+const vgLoader = new VirtualGeometryLoader({ mode: 'streaming' });
+const vgPass = new VirtualGeometryPass({ pagePoolBudgetMB: 256, renderMode: 'pbr', twoPassOcclusion: true });
+const vgRtBackend = probeClusterAccelerationBackend(renderer.device);
+const vgAssetPromise: Promise<VirtualGeometryAsset> = vgLoader.load('assets/scene.cvg');
+void vgAssetPromise.then((asset) => {
+  const staticVg = new VirtualGeometryMesh(asset, material);
+  const instVg = new InstancedVirtualGeometryMesh(asset, material, 1024);
+  const skinVg = new SkinnedVirtualGeometryMesh(asset, material, { boneCount: 32 });
+  const nodeBuilder = new VisBufferHLSLNodeBuilder(standardNode, renderer);
+  void [staticVg, instVg, skinVg, nodeBuilder, vgPass, vgRtBackend, ProxyBlasBackend];
+});
 function forceBool(_value: boolean): void {}

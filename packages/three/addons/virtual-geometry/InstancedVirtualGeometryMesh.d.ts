@@ -1,8 +1,8 @@
 import type { NativeGpuDevice } from '@casimir-gpu/gpu';
 import type { InstancedBufferAttribute, Material, Matrix4 } from '../../index.d.ts';
-import type { VirtualGeometryAsset } from './VirtualGeometryAsset.d.ts';
-import { VirtualGeometryMesh } from './VirtualGeometryMesh.d.ts';
-import type { VirtualGeometryMeshOptions } from './VirtualGeometryMesh.d.ts';
+import type { VirtualGeometryAsset } from './VirtualGeometryAsset.js';
+import { VirtualGeometryMesh } from './VirtualGeometryMesh.js';
+import type { VirtualGeometryMeshOptions } from './VirtualGeometryMesh.js';
 
 /** Bindless SRV handles for synced GPU instance transform buffers. */
 export interface SyncedInstanceBuffers {

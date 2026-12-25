@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Virtual Geometry 03 — TSL + WPO Instanced Forest</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #070d0a; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #dcece2; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>100,000 GPU-Culled Instances · Two-Pass HZB · 8x8 Tile Material Binning &amp; Shared Wind WPO</output>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/tsl": "../packages/three/tsl.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/three/addons/virtual-geometry": "../packages/three/addons/virtual-geometry/index.mjs",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			import {
+				AmbientLight, DirectionalLight, Matrix4,
+				NativeRenderer, PerspectiveCamera, Scene, Vector3,
+			} from '@casimir-gpu/three';
+			import { MeshBasicNodeMaterial, mix, sin, uniform, uv, vec3, vec4 } from '@casimir-gpu/three/tsl';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import {
+				InstancedVirtualGeometryMesh,
+				VirtualGeometryLoader,
+				VirtualGeometryPass,
+			} from '@casimir-gpu/three/addons/virtual-geometry';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const assetUrl = new URLSearchParams( location.search ).get( 'asset' ) || './assets/tree.cvg';
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x070d0a } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 50, 1, 0.2, 2000 );
+			camera.position.set( 0, 18, 52 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+
+			scene.add( new AmbientLight( 0x7aa28c, 0.5 ) );
+			const sun = new DirectionalLight( 0xfff3d1, 4.0 );
+			sun.position.set( 35, 65, 25 );
+			scene.add( sun );
+
+			const windMix = uniform( 0.4 );
+			const foliageMat = new MeshBasicNodeMaterial();
+			foliageMat.colorNode = vec4(
+				mix( vec3( 0.14, 0.42, 0.18 ), vec3( 0.45, 0.68, 0.24 ), sin( uv().y.mul( 6.28318 ) ).mul( 0.5 ).add( 0.5 ).mul( windMix ) ),
+				1.0,
+			);
+			foliageMat.maxWpoDisplacement = 0.35;
+			foliageMat.vgWpoHlsl = `
+float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, uint instanceIdx) {
+	float sway = sin(elapsedTime * 1.8f + lp.x * 0.7f + float(instanceIdx) * 0.19f) * 0.30f * saturate(lp.y * 0.25f);
+	return float3(sway, 0.0f, sway * 0.45f);
+}`;
+
+			const vgPass = new VirtualGeometryPass( { pagePoolBudgetMB: 256, twoPassOcclusion: true } );
+
+			async function main() {
+
+				await renderer.ready( scene );
+				await vgPass.compile( renderer.device );
+				await vgPass.registerMaterial( foliageMat, renderer );
+				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+
+				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
+				const asset = await loader.load( assetUrl );
+				const instanceCount = 100000;
+				const forest = new InstancedVirtualGeometryMesh( asset, foliageMat, instanceCount );
+				const mat = new Matrix4();
+				const grid = Math.ceil( Math.sqrt( instanceCount ) );
+				for ( let i = 0; i < instanceCount; i ++ ) {
+
+					const gx = ( i % grid ) - grid * 0.5;
+					const gz = Math.floor( i / grid ) - grid * 0.5;
+					mat.makeTranslation( gx * 4.5, 0, gz * 4.5 );
+					forest.setMatrixAt( i, mat );
+
+				}
+
+				scene.add( forest );
+				let t = 0;
+				const tick = () => {
+
+					t += 0.016;
+					windMix.value = 0.35 + 0.25 * Math.sin( t );
+					controls.update();
+					renderer.render( scene, camera );
+					requestAnimationFrame( tick );
+
+				};
+
+				requestAnimationFrame( tick );
+
+			}
+
+			main().catch( ( err ) => {
+
+				status.innerHTML = `<strong>Virtual Geometry 03 — Tree Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 200000 --out examples/assets/tree.cvg (${err.message})`;
+
+			} );
+		</script>
+	</body>
+</html>

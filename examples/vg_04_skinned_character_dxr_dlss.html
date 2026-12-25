@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Virtual Geometry 04 — Skinned Character + DXR + DLSS</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #090a10; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e2e6f0; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Virtual Geometry 04 — Skinned Character + DXR + DLSS</strong>Visible-Cut 4-Bone LBS · Dual-Frame Motion Vectors · Proxy BLAS DXR Shadows &amp; Regular Mesh Coexistence</output>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/three/addons/virtual-geometry": "../packages/three/addons/virtual-geometry/index.mjs",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Matrix4, Mesh,
+				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry, Scene,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { DXRShadowPass } from '@casimir-gpu/three/addons/passes/DXRShadowPass.mjs';
+			import {
+				SkinnedVirtualGeometryMesh,
+				VirtualGeometryLoader,
+				VirtualGeometryPass,
+			} from '@casimir-gpu/three/addons/virtual-geometry';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const assetUrl = new URLSearchParams( location.search ).get( 'asset' ) || './assets/hero_skinned.cvg';
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x090a10 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 45, 1, 0.1, 200 );
+			camera.position.set( 0, 2.4, 6.2 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+
+			scene.add( new AmbientLight( 0x8ea0c4, 0.45 ) );
+			const key = new DirectionalLight( 0xffe8cb, 4.2 );
+			key.position.set( - 4, 7, 5 );
+			scene.add( key );
+
+			// Standard THREE.Mesh floor and translucent glass panel coexisting with Virtual Geometry depth.
+			const floor = new Mesh( new PlaneGeometry( 18, 18 ), new MeshStandardMaterial( { color: 0x222630, roughness: 0.72 } ) );
+			floor.rotation.x = - Math.PI * 0.5;
+			floor.position.y = - 1.2;
+			scene.add( floor );
+			const glass = new Mesh(
+				new BoxGeometry( 1.2, 2.2, 0.08 ),
+				new MeshStandardMaterial( { color: 0x76d4ff, transparent: true, opacity: 0.35, depthWrite: false } ),
+			);
+			glass.position.set( 2.2, 0.1, 1.0 );
+			scene.add( glass );
+
+			const vgPass = new VirtualGeometryPass( { pagePoolBudgetMB: 256, exportDepth: true } );
+			const shadowPass = new DXRShadowPass( { mode: 'rtpso', lightRadius: 0.03 } );
+
+			async function main() {
+
+				await renderer.ready( scene );
+				await vgPass.compile( renderer.device );
+				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', shadowPass );
+
+				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
+				const asset = await loader.load( assetUrl );
+				const boneCount = 24;
+				const hero = new SkinnedVirtualGeometryMesh(
+					asset,
+					new MeshStandardMaterial( { color: 0xd9a77e, roughness: 0.38, metalness: 0.15 } ),
+					{ boneCount },
+				);
+				scene.add( hero );
+
+				const boneMat = new Matrix4();
+				let elapsed = 0;
+				const tick = () => {
+
+					elapsed += 0.016;
+					for ( let b = 0; b < boneCount; b ++ ) {
+
+						const angle = Math.sin( elapsed * 2.4 + b * 0.25 ) * 0.18;
+						boneMat.makeRotationZ( angle );
+						hero.setBoneMatrixAt( b, boneMat );
+
+					}
+
+					controls.update();
+					renderer.render( scene, camera );
+					requestAnimationFrame( tick );
+
+				};
+
+				requestAnimationFrame( tick );
+
+			}
+
+			main().catch( ( err ) => {
+
+				status.innerHTML = `<strong>Virtual Geometry 04 — Skinned Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 500000 --skinned --bones 24 --out examples/assets/hero_skinned.cvg (${err.message})`;
+
+			} );
+		</script>
+	</body>
+</html>

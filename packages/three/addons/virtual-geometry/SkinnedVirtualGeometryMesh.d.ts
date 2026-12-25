@@ -1,7 +1,8 @@
 import type { NativeGpuDevice } from '@casimir-gpu/gpu';
 import type { Material, Matrix4, Skeleton } from '../../index.d.ts';
-import type { VirtualGeometryAsset } from './VirtualGeometryAsset.d.ts';
-import type { VirtualGeometryMesh, VirtualGeometryMeshOptions } from './VirtualGeometryMesh.d.ts';
+import type { VirtualGeometryAsset } from './VirtualGeometryAsset.js';
+import { VirtualGeometryMesh } from './VirtualGeometryMesh.js';
+import type { VirtualGeometryMeshOptions } from './VirtualGeometryMesh.js';
 
 /** Options for SkinnedVirtualGeometryMesh. */
 export interface SkinnedVirtualGeometryMeshOptions extends VirtualGeometryMeshOptions {

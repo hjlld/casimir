@@ -5,7 +5,7 @@ import type {
 	NativeGpuDevice,
 	TextureResource,
 } from '@casimir-gpu/gpu';
-import type { Material, Vector3 } from '../../index.d.ts';
+import type { Material, NativeRenderer, Vector3 } from '../../index.d.ts';
 import type { VirtualGeometryGBufferTargets } from './VirtualGeometryResolveStage.d.ts';
 import type { VisBufferUniformBinding } from './VisBufferHLSLNodeBuilder.d.ts';
 
@@ -105,7 +105,7 @@ export class VirtualGeometryMaterialBins {
 	/** Compiles Tile Classifier, Bin Sync, and Bin 0 Tiled Uber-PBR pipelines. */
 	compile(): Promise<this>;
 	/** Registers and compiles a custom TSL NodeMaterial or HLSLMaterial into a dedicated bin (1..31). */
-	registerMaterial( material: Material, renderer?: Record<string, unknown> ): Promise<number>;
+	registerMaterial( material: Material, renderer?: NativeRenderer | Record<string, unknown> ): Promise<number>;
 	/** Returns the assigned bin ID (0 for Uber-PBR, 1..31 for registered custom materials). */
 	getBinId( material: Material ): number;
 	/** Returns all registered custom material bins. */

@@ -1,5 +1,5 @@
 import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource } from '@casimir-gpu/gpu';
-import type { Camera, Material, Scene } from '../../index.d.ts';
+import type { Camera, Material, NativeRenderer, Scene } from '../../index.d.ts';
 import type { GpuPagePool } from './GpuPagePool.d.ts';
 import type { HzbPyramid } from './HzbPyramid.d.ts';
 import type { PageStreamingManager, PageStreamingManagerOptions } from './PageStreamingManager.d.ts';
@@ -167,7 +167,7 @@ export class VirtualGeometryPass {
 	/** Compiles SM 6.6 culling, HZB, rasterization, depth export, and Uber-PBR resolve pipelines. */
 	compile( device: NativeGpuDevice ): Promise<this>;
 	/** Pre-compiles and registers a custom TSL NodeMaterial or HLSLMaterial into a dedicated bin (1..31). */
-	registerMaterial( material: Material, renderer?: Record<string, unknown> ): Promise<number>;
+	registerMaterial( material: Material, renderer?: NativeRenderer | Record<string, unknown> ): Promise<number>;
 	/** Records the full Virtual Geometry frame into the active command encoder. */
 	record( encoder: BinaryCommandEncoder, context: VirtualGeometryRecordContext ): boolean;
 	/** Reads back the most recent frame's GPU SW/HW routing and two-pass occlusion telemetry asynchronously. */

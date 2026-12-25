@@ -4,8 +4,39 @@
   "description": "Offline native C++ virtual geometry compiler (.glb/.gltf/.obj/.ply -> .cvg) powered by meshoptimizer clusterlod.h and DirectStorage GDeflate.",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
+  "homepage": "https://casimir.graphics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hjlld/casimir.git",
+    "directory": "tools/casimir-vgeo"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "main": "./bin/casimir-vgeo.mjs",
+  "types": "./bin/casimir-vgeo.d.ts",
+  "exports": {
+    ".": {
+      "types": "./bin/casimir-vgeo.d.ts",
+      "import": "./bin/casimir-vgeo.mjs"
+    }
+  },
   "bin": {
     "casimir-vgeo": "./bin/casimir-vgeo.mjs"
+  },
+  "files": [
+    "bin",
+    "scripts",
+    "src",
+    "CMakeLists.txt",
+    "README.md"
+  ],
+  "optionalDependencies": {
+    "@casimir-gpu/vgeo-cli-win32-x64": "0.20261223.0",
+    "@casimir-gpu/vgeo-cli-linux-x64": "0.20261223.0",
+    "@casimir-gpu/vgeo-cli-darwin-arm64": "0.20261223.0",
+    "@casimir-gpu/vgeo-cli-darwin-x64": "0.20261223.0"
   },
   "scripts": {
     "build:native": "node scripts/build.mjs",

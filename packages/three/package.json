@@ -40,6 +40,10 @@
     "./upstream": {
       "import": "./src/upstream/index.mjs"
     },
+    "./addons/virtual-geometry": {
+      "types": "./addons/virtual-geometry/index.d.ts",
+      "import": "./addons/virtual-geometry/index.mjs"
+    },
     "./addons/*": {
       "types": "./addons/*.d.ts",
       "import": "./addons/*.mjs"
