@@ -1,0 +1,17 @@
+{
+  "name": "@casimir-gpu/vgeo-cli",
+  "version": "0.20261223.0",
+  "description": "Offline native C++ virtual geometry compiler (.glb/.gltf/.obj/.ply -> .cvg) powered by meshoptimizer clusterlod.h and DirectStorage GDeflate.",
+  "type": "module",
+  "license": "(MIT OR Apache-2.0)",
+  "bin": {
+    "casimir-vgeo": "./bin/casimir-vgeo.mjs"
+  },
+  "scripts": {
+    "build:native": "node scripts/build.mjs",
+    "check": "node --check bin/casimir-vgeo.mjs && node --check scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
