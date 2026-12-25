@@ -150,9 +150,10 @@ export class BinaryCommandEncoder {
 
 			}
 
-			const stateAfter = typeof entry.stateAfter === 'number'
-				? entry.stateAfter
-				: ( RESOURCE_STATES[ String( entry.stateAfter ?? entry.state ?? 'common' ).toLowerCase() ] ?? 0 );
+			const rawState = entry.stateAfter ?? entry.state;
+			const stateAfter = typeof rawState === 'number'
+				? rawState
+				: ( RESOURCE_STATES[ String( rawState ?? 'common' ).toLowerCase() ] ?? 0 );
 			const subresource = entry.subresource === undefined || entry.subresource === null
 				? 0xffffffff : count( entry.subresource );
 			payload._u32( kind )._u32( resKind )._u32( handle( res ) )

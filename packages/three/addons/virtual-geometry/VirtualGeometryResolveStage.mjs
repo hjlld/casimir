@@ -20,6 +20,7 @@ export function recordVirtualGeometrySyncArgs( encoder, pass, u32, baseFlags, mo
 	encoder.barrier( [
 		{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._buffers.counters },
 		{ kind: BarrierKind.TRANSITION, buffer: pass._buffers.dispatchArgs, state: ResourceState.UNORDERED_ACCESS },
+		{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._buffers.dispatchArgs },
 	] );
 	u32[ 35 ] = argsUav;
 	u32[ 39 ] = ( baseFlags & ~ 0xe0 ) | ( ( mode & 7 ) << 5 );
@@ -28,7 +29,7 @@ export function recordVirtualGeometrySyncArgs( encoder, pass, u32, baseFlags, mo
 		constants: Array.from( u32 ), explicitSync: true,
 	} );
 	const postBarriers = [];
-	if ( mode === 0 || mode === 3 ) {
+	if ( mode === 0 || mode === 3 || mode === 5 ) {
 
 		postBarriers.push( {
 			kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._buffers.counters,
@@ -40,6 +41,12 @@ export function recordVirtualGeometrySyncArgs( encoder, pass, u32, baseFlags, mo
 
 		postBarriers.push( {
 			kind: BarrierKind.TRANSITION, buffer: pass._buffers.dispatchArgs, state: ResourceState.INDIRECT_ARGUMENT,
+		} );
+
+	} else {
+
+		postBarriers.push( {
+			kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._buffers.dispatchArgs,
 		} );
 
 	}

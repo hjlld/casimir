@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BinaryCommandEncoder, GpuTextureFormat, requestNativeDevice } from '@casimir-gpu/gpu';
+import {
+	BarrierKind,
+	BinaryCommandEncoder,
+	GpuTextureFormat,
+	ResourceState,
+	requestNativeDevice,
+} from '@casimir-gpu/gpu';
 import {
 	normalizeTextureFormat,
 	textureFormatEnum,
@@ -216,6 +222,79 @@ test( 'headless readback fallback submits queued background work before the read
 		assert.equal( u32( bytes, 0 ), 28 );
 		assert.equal( u32( bytes, 52 ), 41 );
 		assert.equal( device._pendingBinaryCommands.length, 0 );
+
+	} finally {
+
+		globalThis.casimir = previous;
+
+	}
+
+} );
+
+test( 'BinaryCommandEncoder.barrier encodes numeric ResourceState passed via entry.state', () => {
+
+	let captured = null;
+	const encoder = new BinaryCommandEncoder( ( bytes ) => {
+
+		captured = bytes.slice();
+		return true;
+
+	} );
+	encoder.barrier( [
+		{ kind: BarrierKind.TRANSITION, buffer: { handle: 11, kind: 'buffer' }, state: ResourceState.UNORDERED_ACCESS },
+		{ kind: BarrierKind.TRANSITION, buffer: { handle: 12, kind: 'buffer' }, state: ResourceState.INDIRECT_ARGUMENT },
+		{ kind: BarrierKind.TRANSITION, buffer: { handle: 13, kind: 'buffer' }, stateAfter: ResourceState.SHADER_READ_ALL },
+	] );
+	encoder.submit();
+	assert.ok( captured instanceof Uint8Array );
+	// Header (8B) + count/queue (8B) = offset 16; each entry is 24 bytes: [kind, resKind, handle, subres, stateAfter, pad]
+	assert.equal( u32( captured, 16 + 16 ), ResourceState.UNORDERED_ACCESS );
+	assert.equal( u32( captured, 16 + 24 + 16 ), ResourceState.INDIRECT_ARGUMENT );
+	assert.equal( u32( captured, 16 + 48 + 16 ), ResourceState.SHADER_READ_ALL );
+
+} );
+
+test( 'readbackBufferAsync serializes concurrent calls against the single native readback slot', async () => {
+
+	const previous = globalThis.casimir;
+	let activeSlot = null;
+	let inFlightCount = 0;
+	let maxConcurrent = 0;
+	const raw = {
+		submitBinaryCommands( bytes, active ) {
+
+			if ( active && bytes.byteLength >= 24 && u32( bytes, 0 ) === 41 ) {
+
+				const reqId = u32( bytes, 20 );
+				const payload = reqId === 101 ? [ 1, 2, 3, 4 ] : [ 5, 6, 7, 8 ];
+				inFlightCount ++;
+				maxConcurrent = Math.max( maxConcurrent, inFlightCount );
+				activeSlot = { valid: true, requestId: reqId, status: 1, data: Uint8Array.from( payload ) };
+				inFlightCount --;
+
+			}
+
+			return true;
+
+		},
+		pumpFrame() {},
+		getBufferReadback() {
+
+			return activeSlot;
+
+		},
+	};
+	globalThis.casimir = { gpu: raw };
+	try {
+
+		const device = requestNativeDevice( { canvas: fakeCanvas() } );
+		const [ first, second ] = await Promise.all( [
+			device.readbackBufferAsync( 3, 0, 4, { requestId: 101, intervalMs: 1, maxAttempts: 40 } ),
+			device.readbackBufferAsync( 4, 0, 4, { requestId: 202, intervalMs: 1, maxAttempts: 40 } ),
+		] );
+		assert.deepEqual( Array.from( first ), [ 1, 2, 3, 4 ] );
+		assert.deepEqual( Array.from( second ), [ 5, 6, 7, 8 ] );
+		assert.equal( maxConcurrent, 1 );
 
 	} finally {
 

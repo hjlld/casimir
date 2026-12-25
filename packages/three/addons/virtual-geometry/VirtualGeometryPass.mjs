@@ -89,7 +89,9 @@ export class VirtualGeometryPass {
 		this.maxVisibleClusters = Math.max( 1024, Math.trunc( Number( options.maxVisibleClusters ) || 262144 ) );
 		this.maxActiveInstances = Math.max( 1024, Math.trunc( Number( options.maxActiveInstances ) || 131072 ) );
 		this.errorThresholdPx = Math.max( 0.1, Number( options.errorThresholdPx ) || 1.0 );
-		this.swClusterThresholdPx = Math.max( 2.0, Number( options.swClusterThresholdPx ) || 128.0 );
+		this.swClusterThresholdPx = options.swClusterThresholdPx !== undefined
+			? Math.max( 0.0, Number( options.swClusterThresholdPx ) || 0.0 )
+			: 128.0;
 		this.twoPassOcclusion = options.twoPassOcclusion !== false;
 		this.enableStreaming = options.enableStreaming !== false;
 		this.streamingOptions = options.streamingOptions || {};
@@ -322,6 +324,8 @@ export class VirtualGeometryPass {
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, buffer: this.streaming.pageSeenBuffer, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this.streaming.pageRequestBuffer, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: this.streaming.pageSeenBuffer },
+				{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: this.streaming.pageRequestBuffer },
 			] );
 			u32[ 34 ] = this.streaming.pageSeenUav;
 			u32[ 35 ] = this.streaming.pageRequestUav;
