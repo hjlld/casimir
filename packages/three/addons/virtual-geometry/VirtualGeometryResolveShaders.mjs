@@ -189,7 +189,7 @@ float3 VgTransformNormal3(float4x4 m, float3 n) {
 	float3 c1 = cross(m2, m0);
 	float3 c2 = cross(m0, m1);
 	float det = dot(m0, c0);
-	float3 t = n.x * c0 + n.y * c1 + n.z * c2;
+	float3 t = float3(dot(c0, n), dot(c1, n), dot(c2, n));
 	if (det < 0.0f) t = -t;
 	float len = length(t);
 	return len > 1.0e-7f ? (t / len) : float3(0.0f, 1.0f, 0.0f);
