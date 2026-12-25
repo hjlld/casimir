@@ -329,6 +329,10 @@ export class VirtualGeometryPass {
 				pipeline: this._pipelines.clearPageSeen, workgroups: [ 64, 1, 1 ],
 				constants: Array.from( u32 ), explicitSync: true,
 			} );
+			encoder.barrier( [
+				{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: this.streaming.pageSeenBuffer },
+				{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: this.streaming.pageRequestBuffer },
+			] );
 			u32[ 34 ] = this._visBuf ? dev.getDescriptorIndex( this._visBuf, 'uav' ) : 0;
 			u32[ 35 ] = 0;
 

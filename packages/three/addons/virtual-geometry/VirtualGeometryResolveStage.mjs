@@ -27,13 +27,24 @@ export function recordVirtualGeometrySyncArgs( encoder, pass, u32, baseFlags, mo
 		pipeline: pass._pipelines.syncArgs, workgroups: [ 1, 1, 1 ],
 		constants: Array.from( u32 ), explicitSync: true,
 	} );
-	if ( transitionArgsToIndirect ) {
+	const postBarriers = [];
+	if ( mode === 0 || mode === 3 ) {
 
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, buffer: pass._buffers.dispatchArgs, state: ResourceState.INDIRECT_ARGUMENT },
-		] );
+		postBarriers.push( {
+			kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._buffers.counters,
+		} );
 
 	}
+
+	if ( transitionArgsToIndirect ) {
+
+		postBarriers.push( {
+			kind: BarrierKind.TRANSITION, buffer: pass._buffers.dispatchArgs, state: ResourceState.INDIRECT_ARGUMENT,
+		} );
+
+	}
+
+	if ( postBarriers.length > 0 ) encoder.barrier( postBarriers );
 
 	u32[ 39 ] = baseFlags;
 
@@ -94,12 +105,16 @@ export function recordVirtualGeometryRasterStage(
 
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, buffer: pass._visBuf, state: ResourceState.UNORDERED_ACCESS },
+			{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._visBuf },
 		] );
 		encoder.executeIndirect( {
 			kind: 'compute', pipeline: pass._pipelines.swRaster,
 			argsBuffer: pass._buffers.dispatchArgs, argsOffsetBytes: 0,
 			maxCommandCount: 1, constants: opaqueConstants, explicitSync: true,
 		} );
+		encoder.barrier( [
+			{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: pass._visBuf },
+		] );
 		encoder.beginRenderPass( { colors: [], depth: null, width, height } );
 		encoder.setViewportScissor( { x: 0, y: 0, width, height } );
 		encoder.executeIndirect( {

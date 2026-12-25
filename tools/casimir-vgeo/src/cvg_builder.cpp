@@ -680,9 +680,12 @@ bool BuildCvgFile(const SourceScene& scene,
   auto emitPageBatches = [&](const std::vector<uint32_t>& ids, bool isRoot) {
     std::vector<uint32_t> currentBatch;
     uint32_t batchBytes = sizeof(CvgPageHeader) + 64u;
+    uint32_t batchDepth = UINT32_MAX;
     for (uint32_t gi : ids) {
       const uint32_t gBytes = allGroups[gi].estimatedBytes;
-      if (!currentBatch.empty() && batchBytes + gBytes > pageBudget) {
+      const uint32_t gDepth = allGroups[gi].desc.depth;
+      const bool depthChanged = !isRoot && batchDepth != UINT32_MAX && gDepth != batchDepth;
+      if (!currentBatch.empty() && (depthChanged || batchBytes + gBytes > pageBudget)) {
         PackedPage pp{};
         pp.isRoot = isRoot;
         const uint32_t pageId = static_cast<uint32_t>(pages.size());
@@ -695,6 +698,7 @@ bool BuildCvgFile(const SourceScene& scene,
       }
       currentBatch.push_back(gi);
       batchBytes += gBytes;
+      batchDepth = gDepth;
     }
     if (!currentBatch.empty()) {
       PackedPage pp{};

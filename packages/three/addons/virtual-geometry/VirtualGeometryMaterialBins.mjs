@@ -1,5 +1,6 @@
 import {
 	BarrierKind,
+	BarrierResourceKind,
 	BufferUsage,
 	GpuTextureFormat,
 	ResourceState,
@@ -337,6 +338,9 @@ export class VirtualGeometryMaterialBins {
 		encoder.dispatchCompute( {
 			pipeline: this._pipelines.resetBins, workgroups: [ 1, 1, 1 ], constants: classifyConsts, explicitSync: true,
 		} );
+		encoder.barrier( [
+			{ kind: BarrierKind.UAV, resourceKind: BarrierResourceKind.BUFFER, buffer: this._binCounters },
+		] );
 		encoder.dispatchCompute( {
 			pipeline: this._pipelines.classifyTiles,
 			workgroups: [ Math.ceil( width / 8 ), Math.ceil( height / 8 ), 1 ],
