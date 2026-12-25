@@ -421,7 +421,7 @@ bool BuildCvgFile(const SourceScene& scene,
         ++out.clusterCount;
       }
 
-      bg.estimatedBytes = EstimateGroupBytes(bg, false);
+      bg.estimatedBytes = EstimateGroupBytes(bg, true) + 64u;
       out.groups.push_back(std::move(bg));
       return localGroupId;
     });
