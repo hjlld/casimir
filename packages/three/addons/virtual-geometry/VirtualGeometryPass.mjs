@@ -89,7 +89,7 @@ export class VirtualGeometryPass {
 		this.maxVisibleClusters = Math.max( 1024, Math.trunc( Number( options.maxVisibleClusters ) || 262144 ) );
 		this.maxActiveInstances = Math.max( 1024, Math.trunc( Number( options.maxActiveInstances ) || 131072 ) );
 		this.errorThresholdPx = Math.max( 0.1, Number( options.errorThresholdPx ) || 1.0 );
-		this.swClusterThresholdPx = Math.max( 2.0, Number( options.swClusterThresholdPx ) || 48.0 );
+		this.swClusterThresholdPx = Math.max( 2.0, Number( options.swClusterThresholdPx ) || 128.0 );
 		this.twoPassOcclusion = options.twoPassOcclusion !== false;
 		this.enableStreaming = options.enableStreaming !== false;
 		this.streamingOptions = options.streamingOptions || {};

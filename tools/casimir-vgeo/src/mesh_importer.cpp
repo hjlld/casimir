@@ -614,10 +614,10 @@ bool GenerateProceduralScene(uint32_t targetTriangles,
     const float offsetZ = static_cast<float>(m / 4u) * 6.0f;
     for (uint32_t y = 0; y < rows; ++y) {
       const float v = static_cast<float>(y) / static_cast<float>(seg);
-      const float phi = v * kTwoPi;
+      const float phi = (y == seg) ? 0.0f : (v * kTwoPi);
       for (uint32_t x = 0; x < cols; ++x) {
         const float u = static_cast<float>(x) / static_cast<float>(seg);
-        const float theta = u * kTwoPi;
+        const float theta = (x == seg) ? 0.0f : (u * kTwoPi);
         const float rMinor = 0.65f + 0.12f * std::sin(theta * 5.0f + phi * 3.0f);
         const float rMajor = 1.85f;
         const float cosP = std::cos(phi);
@@ -635,7 +635,8 @@ bool GenerateProceduralScene(uint32_t targetTriangles,
         sv.u = u * 4.0f;
         sv.v = v * 4.0f;
         if (skinned) {
-          const float bonePos = v * static_cast<float>(safeBones - 1u);
+          const float bonePhase = 0.5f - 0.5f * cosP;
+          const float bonePos = bonePhase * static_cast<float>(safeBones - 1u);
           const uint32_t b0 = std::min(safeBones - 1u, static_cast<uint32_t>(std::floor(bonePos)));
           const uint32_t b1 = std::min(safeBones - 1u, b0 + 1u);
           const float t = bonePos - static_cast<float>(b0);

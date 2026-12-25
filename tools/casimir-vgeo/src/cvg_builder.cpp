@@ -487,10 +487,10 @@ bool BuildCvgFile(const SourceScene& scene,
         const meshopt_Bounds mb = meshopt_computeClusterBounds(
             cl.indices, cl.index_count, &weldedVerts[0].px, uniqueVerts,
             sizeof(SourceVertex));
-        bc.desc.boundsCenter[0] = cl.bounds.center[0];
-        bc.desc.boundsCenter[1] = cl.bounds.center[1];
-        bc.desc.boundsCenter[2] = cl.bounds.center[2];
-        bc.desc.boundsRadius = cl.bounds.radius;
+        bc.desc.boundsCenter[0] = mb.center[0];
+        bc.desc.boundsCenter[1] = mb.center[1];
+        bc.desc.boundsCenter[2] = mb.center[2];
+        bc.desc.boundsRadius = mb.radius;
         bc.desc.coneAxis[0] = mb.cone_axis[0];
         bc.desc.coneAxis[1] = mb.cone_axis[1];
         bc.desc.coneAxis[2] = mb.cone_axis[2];

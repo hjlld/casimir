@@ -47,12 +47,11 @@
 
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x070b11 } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 50, 1, 0.2, 2000 );
-			camera.position.set( 0, 28, 65 );
+			const camera = new PerspectiveCamera( 48, 1, 0.2, 2000 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
 			controls.autoRotate = true;
-			controls.autoRotateSpeed = 0.45;
+			controls.autoRotateSpeed = 0.65;
 
 			scene.add( new AmbientLight( 0x94aec9, 0.55 ) );
 			const sun = new DirectionalLight( 0xfff0d4, 4.2 );
@@ -63,28 +62,66 @@
 				pagePoolBudgetMB: 256,
 				enableStreaming: true,
 				twoPassOcclusion: true,
-				streamingOptions: { maxPagesPerFrame: 8, maxConcurrentFetches: 6 },
+				streamingOptions: { maxPagesPerFrame: 12, maxConcurrentFetches: 6 },
 			} );
+
+			const state = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, lastError: '',
+				streamingStats: null, header: null,
+				inspect: () => renderer.inspectRenderGraph?.() || null,
+			};
+			window.__vgExample = state;
+
+			const resize = () => {
+
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( 1 );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+
+			};
+
+			window.addEventListener( 'resize', resize );
+			resize();
 
 			async function main() {
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
 				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+				state.backend = String( renderer.backend );
 
-				// Streaming mode transfers only header + DAG metadata + pinned root pages initially.
 				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
 				const asset = await loader.load( assetUrl );
-				scene.add( new VirtualGeometryMesh( asset, new MeshStandardMaterial( { color: 0xbac3cf, roughness: 0.65 } ) ) );
+				state.header = asset.header;
+				const [ cx, cy, cz ] = asset.header.boundsCenter;
+				const r = Math.max( 1.0, asset.header.boundsRadius );
+				controls.target.set( cx, cy, cz );
+				camera.position.set( cx + r * 0.5, cy + r * 0.85, cz + r * 1.65 );
+				camera.lookAt( cx, cy, cz );
+				controls.update();
+
+				const palette = [
+					new MeshStandardMaterial( { color: 0xbac5d4, roughness: 0.52, metalness: 0.25 } ),
+					new MeshStandardMaterial( { color: 0x7a9cc6, roughness: 0.35, metalness: 0.60 } ),
+					new MeshStandardMaterial( { color: 0xc99c72, roughness: 0.58, metalness: 0.15 } ),
+					new MeshStandardMaterial( { color: 0x8db39a, roughness: 0.45, metalness: 0.20 } ),
+				];
+				scene.add( new VirtualGeometryMesh( asset, palette ) );
 
 				const tick = () => {
 
-					controls.update();
-					renderer.render( scene, camera );
+					controls.update( 1 / 60 );
+					renderer.render( scene, camera, 1 / 60 );
+					state.frames ++;
+					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
 					const st = vgPass.streaming.getStats();
+					state.streamingStats = st;
+					state.ready = state.frames >= 25;
 					status.innerHTML = `<strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>` +
 						`Pages: ${asset.header.rootPageCount} root + ${st.residentStreamingPages}/${asset.header.streamingPageCount} resident · ` +
-						`Streamed: ${st.streamedPages} · Evicted: ${st.evictedPages} · DS1.2: ${st.directStorageTransfers} · HTTP: ${st.httpRangeTransfers}`;
+						`Streamed: ${st.streamedPages} · Evicted: ${st.evictedPages} · HTTP206: ${st.httpRangeTransfers} · Readbacks: ${st.readbacksCompleted}`;
 					requestAnimationFrame( tick );
 
 				};
@@ -95,7 +132,8 @@
 
 			main().catch( ( err ) => {
 
-				status.innerHTML = `<strong>Virtual Geometry 02 — Streaming Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 10000000 --materials 4 --out examples/assets/city.cvg (${err.message})`;
+				state.lastError = String( err?.message || err );
+				status.innerHTML = `<strong>Virtual Geometry 02 — Streaming Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 10000000 --materials 4 --out examples/assets/city.cvg (${state.lastError})`;
 
 			} );
 		</script>

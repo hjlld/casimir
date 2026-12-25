@@ -182,9 +182,12 @@ export function recordVirtualGeometryDepthExport( encoder, params ) {
 		depth: { texture: depthTarget, loadOp: 'clear', clear: 1 },
 	} );
 	encoder.setViewportScissor( { x: 0, y: 0, width, height } );
-	encoder.setPipeline( pipeline );
-	encoder.setConstants( [ srcSrv, width, height, useInt64Atomics ? 1 : 0 ] );
-	encoder.draw( 3, 1, 0, 0 );
+	encoder.dispatchMesh( {
+		pipeline,
+		workgroups: [ 1, 1, 1 ],
+		constants: [ srcSrv, width, height, useInt64Atomics ? 1 : 0 ],
+		explicitSync: true,
+	} );
 	encoder.endRenderPass();
 	return true;
 

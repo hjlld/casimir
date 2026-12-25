@@ -158,19 +158,9 @@ function makeMockEncoder() {
 			ops.push( { op: 'setViewportScissor', width: desc.width, height: desc.height } );
 
 		},
-		setPipeline( pipeline ) {
+		dispatchMesh( desc ) {
 
-			ops.push( { op: 'setPipeline', pipeline } );
-
-		},
-		setConstants( constants ) {
-
-			ops.push( { op: 'setConstants', constants } );
-
-		},
-		draw( vCount, iCount ) {
-
-			ops.push( { op: 'draw', vCount, iCount } );
+			ops.push( { op: 'dispatchMesh', pipeline: desc.pipeline, workgroups: desc.workgroups, constants: desc.constants } );
 
 		},
 		endRenderPass() {
@@ -294,10 +284,10 @@ test( 'VG-5: VirtualGeometryPass runs Depth Export, Bin 0 Uber-PBR Resolve + G-B
 		const maskedDraw = enc.ops.find( ( o ) => o.op === 'executeIndirect' && o.argsOffsetBytes === 96 );
 		assert.ok( maskedDraw, 'Alpha-masked material must trigger HW masked mesh indirect draw at offset 96' );
 
-		// 2. Fullscreen Standard-Z Depth Export pass must write into gBuffer.depth!
+		// 2. Fullscreen Standard-Z Depth Export pass must write into gBuffer.depth via bindless dispatchMesh(1,1,1)!
 		const depthPass = enc.ops.find( ( o ) => o.op === 'beginRenderPass' && o.depthTexture === depthTex );
 		assert.ok( depthPass, 'Standard-Z Depth Export must target NativeRenderer/GBuffer depth texture' );
-		assert.ok( enc.ops.some( ( o ) => o.op === 'draw' && o.vCount === 3 ) );
+		assert.ok( enc.ops.some( ( o ) => o.op === 'dispatchMesh' && o.pipeline === pass._pipelines.depthExport ) );
 
 		// 3. Bin 0 Uber-PBR Resolve must receive all 4 output UAVs + lights + materials!
 		const resolveDispatch = enc.ops.find( ( o ) => o.op === 'dispatchCompute' && o.pipeline === pass._pipelines.pbrResolve );

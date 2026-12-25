@@ -1,21 +1,23 @@
 import { PBR_COMMON_BRDF_HLSL, PBR_COMMON_ENV_HLSL } from '../../src/renderer/PbrCommonHlsl.mjs';
 
 /**
- * Fullscreen-triangle Vertex Shader (vs_6_6) driving Depth Export to NativeRenderer._depthTarget.
+ * Fullscreen-triangle Mesh Shader (ms_6_6) driving Depth Export to NativeRenderer._depthTarget
+ * via bindless dispatchMesh(1, 1, 1) with zero vertex buffers or CBVs.
  * @type {string}
  */
-export const VG_DEPTH_EXPORT_VS_HLSL = `
-struct VgDepthExportVsOut {
+export const VG_DEPTH_EXPORT_MS_HLSL = `
+struct VgDepthExportMsOut {
 	float4 position : SV_POSITION;
 };
 
-VgDepthExportVsOut DepthExportVS(uint vid : SV_VertexID) {
-	float2 pos = float2(
-		(vid == 1u) ? 3.0f : -1.0f,
-		(vid == 2u) ? 3.0f : -1.0f);
-	VgDepthExportVsOut o;
-	o.position = float4(pos, 0.0f, 1.0f);
-	return o;
+[outputtopology("triangle")]
+[numthreads(1, 1, 1)]
+void DepthExportMS(out vertices VgDepthExportMsOut verts[3], out indices uint3 tris[1]) {
+	SetMeshOutputCounts(3u, 1u);
+	verts[0].position = float4(-1.0f, -1.0f, 0.0f, 1.0f);
+	verts[1].position = float4( 3.0f, -1.0f, 0.0f, 1.0f);
+	verts[2].position = float4(-1.0f,  3.0f, 0.0f, 1.0f);
+	tris[0] = uint3(0u, 1u, 2u);
 }
 `;
 

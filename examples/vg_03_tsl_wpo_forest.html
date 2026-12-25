@@ -15,7 +15,7 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>100,000 GPU-Culled Instances · Two-Pass HZB · 8x8 Tile Material Binning &amp; Shared Wind WPO</output>
+		<output id="status"><strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>GPU-Culled Instances · Two-Pass HZB · 8x8 Tile Material Binning &amp; Shared Wind WPO</output>
 		<script type="importmap">
 			{
 				"imports": {
@@ -33,7 +33,7 @@
 		<script type="module">
 			import {
 				AmbientLight, DirectionalLight, Matrix4,
-				NativeRenderer, PerspectiveCamera, Scene, Vector3,
+				NativeRenderer, PerspectiveCamera, Scene,
 			} from '@casimir-gpu/three';
 			import { MeshBasicNodeMaterial, mix, sin, uniform, uv, vec3, vec4 } from '@casimir-gpu/three/tsl';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
@@ -45,53 +45,76 @@
 
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
-			const assetUrl = new URLSearchParams( location.search ).get( 'asset' ) || './assets/tree.cvg';
+			const params = new URLSearchParams( location.search );
+			const assetUrl = params.get( 'asset' ) || './assets/tree.cvg';
+			const instanceCount = Math.max( 16, Math.trunc( Number( params.get( 'instances' ) ) || 4096 ) );
 
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x070d0a } );
 			const scene = new Scene();
 			const camera = new PerspectiveCamera( 50, 1, 0.2, 2000 );
-			camera.position.set( 0, 18, 52 );
+			camera.position.set( 0, 22, 48 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
+			controls.target.set( 0, 0, 0 );
 
 			scene.add( new AmbientLight( 0x7aa28c, 0.5 ) );
 			const sun = new DirectionalLight( 0xfff3d1, 4.0 );
 			sun.position.set( 35, 65, 25 );
 			scene.add( sun );
 
-			const windMix = uniform( 0.4 );
+			const windMix = uniform( 0.55 );
 			const foliageMat = new MeshBasicNodeMaterial();
 			foliageMat.colorNode = vec4(
-				mix( vec3( 0.14, 0.42, 0.18 ), vec3( 0.45, 0.68, 0.24 ), sin( uv().y.mul( 6.28318 ) ).mul( 0.5 ).add( 0.5 ).mul( windMix ) ),
+				mix( vec3( 0.14, 0.48, 0.20 ), vec3( 0.55, 0.82, 0.28 ), sin( uv().y.mul( 6.28318 ) ).mul( 0.5 ).add( 0.5 ).mul( windMix ) ),
 				1.0,
 			);
 			foliageMat.maxWpoDisplacement = 0.35;
 			foliageMat.vgWpoHlsl = `
 float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, uint instanceIdx) {
-	float sway = sin(elapsedTime * 1.8f + lp.x * 0.7f + float(instanceIdx) * 0.19f) * 0.30f * saturate(lp.y * 0.25f);
+	float sway = sin(elapsedTime * 2.0f + lp.x * 0.7f + float(instanceIdx) * 0.19f) * 0.28f;
 	return float3(sway, 0.0f, sway * 0.45f);
 }`;
 
 			const vgPass = new VirtualGeometryPass( { pagePoolBudgetMB: 256, twoPassOcclusion: true } );
+			const state = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, lastError: '',
+				instanceCount, binId: 0, stats: null,
+				inspect: () => renderer.inspectRenderGraph?.() || null,
+			};
+			window.__vgExample = state;
+
+			const resize = () => {
+
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( 1 );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+
+			};
+
+			window.addEventListener( 'resize', resize );
+			resize();
 
 			async function main() {
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
-				await vgPass.registerMaterial( foliageMat, renderer );
+				state.binId = await vgPass.registerMaterial( foliageMat, renderer );
 				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+				state.backend = String( renderer.backend );
 
-				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
+				const loader = new VirtualGeometryLoader( { mode: 'resident' } );
 				const asset = await loader.load( assetUrl );
-				const instanceCount = 100000;
 				const forest = new InstancedVirtualGeometryMesh( asset, foliageMat, instanceCount );
 				const mat = new Matrix4();
 				const grid = Math.ceil( Math.sqrt( instanceCount ) );
+				const spacing = Math.max( 4.5, asset.header.boundsRadius * 2.6 );
 				for ( let i = 0; i < instanceCount; i ++ ) {
 
 					const gx = ( i % grid ) - grid * 0.5;
 					const gz = Math.floor( i / grid ) - grid * 0.5;
-					mat.makeTranslation( gx * 4.5, 0, gz * 4.5 );
+					mat.makeTranslation( gx * spacing, 0, gz * spacing );
 					forest.setMatrixAt( i, mat );
 
 				}
@@ -100,10 +123,14 @@ float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, 
 				let t = 0;
 				const tick = () => {
 
-					t += 0.016;
-					windMix.value = 0.35 + 0.25 * Math.sin( t );
-					controls.update();
-					renderer.render( scene, camera );
+					t += 1 / 60;
+					windMix.value = 0.45 + 0.35 * Math.sin( t * 1.5 );
+					controls.update( 1 / 60 );
+					renderer.render( scene, camera, 1 / 60 );
+					state.frames ++;
+					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
+					state.ready = state.frames >= 12;
+					status.innerHTML = `<strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>${instanceCount.toLocaleString()} instances · ${( instanceCount * asset.header.sourceTriangleCount ).toLocaleString()} virtual tris · Custom TSL Bin #${state.binId}`;
 					requestAnimationFrame( tick );
 
 				};
@@ -114,7 +141,8 @@ float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, 
 
 			main().catch( ( err ) => {
 
-				status.innerHTML = `<strong>Virtual Geometry 03 — Tree Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 200000 --out examples/assets/tree.cvg (${err.message})`;
+				state.lastError = String( err?.message || err );
+				status.innerHTML = `<strong>Virtual Geometry 03 — Tree Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 100000 --out examples/assets/tree.cvg (${state.lastError})`;
 
 			} );
 		</script>

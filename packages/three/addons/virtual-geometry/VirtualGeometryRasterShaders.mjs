@@ -107,7 +107,7 @@ void SwRasterCS(uint3 groupId : SV_GroupID, uint tid : SV_GroupThreadID) {
 	if (minX > maxX || minY > maxY) return;
 
 	// Guard against runaway screen-filling triangles in SW queue.
-	if ((maxX - minX + 1) * (maxY - minY + 1) > 4096) return;
+	if ((maxX - minX + 1) * (maxY - minY + 1) > 16384) return;
 
 	// Edge equations E_ab(P) = (b.y - a.y)*(P.x - a.x) - (b.x - a.x)*(P.y - a.y) >= 0 inside.
 	int64_t a01 = int64_t(fp1.y - fp0.y), b01 = int64_t(fp0.x - fp1.x);

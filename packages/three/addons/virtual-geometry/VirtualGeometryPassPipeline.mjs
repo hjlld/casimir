@@ -1,8 +1,5 @@
 import {
-	BlendMode,
 	BufferUsage,
-	CullMode,
-	DepthFunc,
 	GpuTextureFormat,
 	TextureUsage,
 } from '@casimir-gpu/gpu';
@@ -26,8 +23,8 @@ import {
 	VG_SW_RASTER_HLSL,
 } from './VirtualGeometryRasterShaders.mjs';
 import {
+	VG_DEPTH_EXPORT_MS_HLSL,
 	VG_DEPTH_EXPORT_PS_HLSL,
-	VG_DEPTH_EXPORT_VS_HLSL,
 	VG_PBR_RESOLVE_HLSL,
 } from './VirtualGeometryResolveShaders.mjs';
 
@@ -96,11 +93,11 @@ export async function compileVirtualGeometryPipelines( device, useInt64Atomics )
 		);
 		pipelines.hwInt64Mesh = device.createMeshPipeline( {
 			meshShader: hwMs, pixelShader: hwPs, colorFormats: [], depthFormat: GpuTextureFormat.INVALID,
-			depthTest: false, depthWrite: false, blendMode: BlendMode.OPAQUE, cullMode: CullMode.BACK,
+			depthWrite: false, blendMode: 'replace', cullMode: 'back',
 		} );
 		pipelines.hwMaskedInt64Mesh = device.createMeshPipeline( {
 			meshShader: hwMaskedMs, pixelShader: hwMaskedPs, colorFormats: [], depthFormat: GpuTextureFormat.INVALID,
-			depthTest: false, depthWrite: false, blendMode: BlendMode.OPAQUE, cullMode: CullMode.NONE,
+			depthWrite: false, blendMode: 'replace', cullMode: 'none',
 		} );
 
 	} else {
@@ -111,13 +108,13 @@ export async function compileVirtualGeometryPipelines( device, useInt64Atomics )
 		);
 		pipelines.hwFallbackMesh = device.createMeshPipeline( {
 			meshShader: hwMs, pixelShader: fbPs, colorFormats: [ GpuTextureFormat.R32_UINT ],
-			depthFormat: GpuTextureFormat.D32_FLOAT, depthTest: true, depthWrite: true,
-			depthCompare: DepthFunc.GREATER_EQUAL, blendMode: BlendMode.OPAQUE, cullMode: CullMode.BACK,
+			depthFormat: GpuTextureFormat.D32_FLOAT, depthWrite: true,
+			depthCompare: 'greater-equal', blendMode: 'replace', cullMode: 'back',
 		} );
 		pipelines.hwMaskedFallbackMesh = device.createMeshPipeline( {
 			meshShader: hwMaskedMs, pixelShader: fbMaskedPs, colorFormats: [ GpuTextureFormat.R32_UINT ],
-			depthFormat: GpuTextureFormat.D32_FLOAT, depthTest: true, depthWrite: true,
-			depthCompare: DepthFunc.GREATER_EQUAL, blendMode: BlendMode.OPAQUE, cullMode: CullMode.NONE,
+			depthFormat: GpuTextureFormat.D32_FLOAT, depthWrite: true,
+			depthCompare: 'greater-equal', blendMode: 'replace', cullMode: 'none',
 		} );
 
 	}
@@ -126,18 +123,14 @@ export async function compileVirtualGeometryPipelines( device, useInt64Atomics )
 	pipelines.pbrResolve = await makeCompute( 'VG PbrResolveCS', int64Def + VG_PBR_RESOLVE_HLSL, 'PbrResolveCS' );
 	pipelines.debugVisualize = await makeCompute( 'VG DebugVisualizeCS', int64Def + VG_DEBUG_VISUALIZE_HLSL, 'DebugVisualizeCS' );
 
-	if ( typeof device.createGraphicsPipeline === 'function' ) {
-
-		const depthVs = await makeShader( 'VG DepthExportVS', VG_DEPTH_EXPORT_VS_HLSL, 'vertex', 'DepthExportVS', 'vs_6_6' );
-		const depthPs = await makeShader( 'VG DepthExportPS', int64Def + VG_DEPTH_EXPORT_PS_HLSL, 'fragment', 'DepthExportPS', 'ps_6_6' );
-		pipelines.depthExport = device.createGraphicsPipeline( {
-			vertexShader: depthVs, pixelShader: depthPs,
-			colorFormats: [], depthFormat: GpuTextureFormat.D32_FLOAT,
-			depthTest: true, depthWrite: true, depthCompare: DepthFunc.ALWAYS,
-			blendMode: BlendMode.OPAQUE, cullMode: CullMode.NONE, inputStreams: [],
-		} );
-
-	}
+	const depthMs = await makeShader( 'VG DepthExportMS', VG_DEPTH_EXPORT_MS_HLSL, 'mesh', 'DepthExportMS', 'ms_6_6' );
+	const depthPs = await makeShader( 'VG DepthExportPS', int64Def + VG_DEPTH_EXPORT_PS_HLSL, 'fragment', 'DepthExportPS', 'ps_6_6' );
+	pipelines.depthExport = device.createMeshPipeline( {
+		meshShader: depthMs, pixelShader: depthPs,
+		colorFormats: [], depthFormat: GpuTextureFormat.D32_FLOAT,
+		depthWrite: true, depthCompare: 'always',
+		blendMode: 'replace', cullMode: 'none',
+	} );
 
 	return { pipelines, shaders };
 

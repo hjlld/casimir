@@ -48,44 +48,76 @@
 
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x090a10 } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 45, 1, 0.1, 200 );
-			camera.position.set( 0, 2.4, 6.2 );
+			const camera = new PerspectiveCamera( 45, 1, 0.1, 300 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
 
-			scene.add( new AmbientLight( 0x8ea0c4, 0.45 ) );
+			scene.add( new AmbientLight( 0x8ea0c4, 0.5 ) );
 			const key = new DirectionalLight( 0xffe8cb, 4.2 );
-			key.position.set( - 4, 7, 5 );
+			key.position.set( - 5, 8, 6 );
 			scene.add( key );
 
-			// Standard THREE.Mesh floor and translucent glass panel coexisting with Virtual Geometry depth.
-			const floor = new Mesh( new PlaneGeometry( 18, 18 ), new MeshStandardMaterial( { color: 0x222630, roughness: 0.72 } ) );
+			const floor = new Mesh( new PlaneGeometry( 24, 24 ), new MeshStandardMaterial( { color: 0x262c3a, roughness: 0.68 } ) );
 			floor.rotation.x = - Math.PI * 0.5;
-			floor.position.y = - 1.2;
+			floor.position.y = - 1.5;
 			scene.add( floor );
 			const glass = new Mesh(
-				new BoxGeometry( 1.2, 2.2, 0.08 ),
-				new MeshStandardMaterial( { color: 0x76d4ff, transparent: true, opacity: 0.35, depthWrite: false } ),
+				new BoxGeometry( 1.8, 2.8, 0.14 ),
+				new MeshStandardMaterial( { color: 0x6cd2ff, transparent: true, opacity: 0.42, depthWrite: false } ),
 			);
-			glass.position.set( 2.2, 0.1, 1.0 );
+			glass.position.set( 1.5, 0.1, 2.2 );
 			scene.add( glass );
 
 			const vgPass = new VirtualGeometryPass( { pagePoolBudgetMB: 256, exportDepth: true } );
 			const shadowPass = new DXRShadowPass( { mode: 'rtpso', lightRadius: 0.03 } );
+
+			const state = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, lastError: '',
+				header: null,
+				inspect: () => renderer.inspectRenderGraph?.() || null,
+			};
+			window.__vgExample = state;
+
+			const resize = () => {
+
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( 1 );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+
+			};
+
+			window.addEventListener( 'resize', resize );
+			resize();
 
 			async function main() {
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
 				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
-				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', shadowPass );
+				if ( renderer.device?.getAdapterInfo?.()?.features?.dxr11 ) {
 
-				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
+					renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', shadowPass );
+
+				}
+
+				state.backend = String( renderer.backend );
+
+				const loader = new VirtualGeometryLoader( { mode: 'resident' } );
 				const asset = await loader.load( assetUrl );
+				state.header = asset.header;
+				const [ cx, cy, cz ] = asset.header.boundsCenter;
+				const r = Math.max( 0.8, asset.header.boundsRadius );
+				controls.target.set( cx, cy, cz );
+				camera.position.set( cx + r * 0.5, cy + r * 0.75, cz + r * 2.2 );
+				camera.lookAt( cx, cy, cz );
+				controls.update();
+
 				const boneCount = 24;
 				const hero = new SkinnedVirtualGeometryMesh(
 					asset,
-					new MeshStandardMaterial( { color: 0xd9a77e, roughness: 0.38, metalness: 0.15 } ),
+					new MeshStandardMaterial( { color: 0xd9a77e, roughness: 0.36, metalness: 0.22 } ),
 					{ boneCount },
 				);
 				scene.add( hero );
@@ -94,17 +126,21 @@
 				let elapsed = 0;
 				const tick = () => {
 
-					elapsed += 0.016;
+					elapsed += 1 / 60;
 					for ( let b = 0; b < boneCount; b ++ ) {
 
-						const angle = Math.sin( elapsed * 2.4 + b * 0.25 ) * 0.18;
+						const angle = Math.sin( elapsed * 2.2 + b * 0.22 ) * 0.22;
 						boneMat.makeRotationZ( angle );
 						hero.setBoneMatrixAt( b, boneMat );
 
 					}
 
-					controls.update();
-					renderer.render( scene, camera );
+					controls.update( 1 / 60 );
+					renderer.render( scene, camera, 1 / 60 );
+					state.frames ++;
+					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
+					state.ready = state.frames >= 12;
+					status.innerHTML = `<strong>Virtual Geometry 04 — Skinned Character + DXR + DLSS</strong>${asset.header.sourceTriangleCount.toLocaleString()} skinned tris · ${boneCount} bones · Standard Mesh + Translucent Glass Coexistence`;
 					requestAnimationFrame( tick );
 
 				};
@@ -115,7 +151,8 @@
 
 			main().catch( ( err ) => {
 
-				status.innerHTML = `<strong>Virtual Geometry 04 — Skinned Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 500000 --skinned --bones 24 --out examples/assets/hero_skinned.cvg (${err.message})`;
+				state.lastError = String( err?.message || err );
+				status.innerHTML = `<strong>Virtual Geometry 04 — Skinned Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 500000 --skinned --bones 24 --out examples/assets/hero_skinned.cvg (${state.lastError})`;
 
 			} );
 		</script>

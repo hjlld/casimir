@@ -38,7 +38,7 @@
 		<script type="module">
 			import {
 				AmbientLight, DirectionalLight, MeshStandardMaterial,
-				NativeRenderer, PerspectiveCamera, Scene,
+				NativeRenderer, PerspectiveCamera, PointLight, Scene,
 			} from '@casimir-gpu/three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import {
@@ -50,25 +50,32 @@
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const modeBtn = document.getElementById( 'modeBtn' );
-			const assetUrl = new URLSearchParams( location.search ).get( 'asset' ) || './assets/sculpture.cvg';
+			const params = new URLSearchParams( location.search );
+			const assetUrl = params.get( 'asset' ) || './assets/sculpture.cvg';
+			const forceFallback = params.get( 'fallback' ) === '1';
 
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x080b10 } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 45, 1, 0.1, 200 );
-			camera.position.set( 0, 1.5, 5.5 );
+			const camera = new PerspectiveCamera( 45, 1, 0.1, 500 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
 
-			scene.add( new AmbientLight( 0x8ea4c2, 0.5 ) );
-			const key = new DirectionalLight( 0xffe4c4, 3.8 );
-			key.position.set( - 4, 6, 5 );
+			scene.add( new AmbientLight( 0x8ea4c2, 0.55 ) );
+			const key = new DirectionalLight( 0xffe4c4, 4.0 );
+			key.position.set( - 6, 8, 7 );
 			scene.add( key );
+			const rim = new PointLight( 0x58b8ff, 22, 40, 1.5 );
+			rim.position.set( 6, 4, - 6 );
+			scene.add( rim );
 
 			const vgPass = new VirtualGeometryPass( {
 				pagePoolBudgetMB: 256,
-				renderMode: 'pbr',
+				renderMode: params.get( 'mode' ) || 'pbr',
+				debugView: params.get( 'debugView' ) || 'cluster',
 				twoPassOcclusion: true,
-				errorThresholdPx: 1.0,
+				errorThresholdPx: Number( params.get( 'error' ) ) || 1.0,
+				swClusterThresholdPx: Number( params.get( 'swThreshold' ) ) || 128.0,
+				forceHardwareFallback: forceFallback,
 			} );
 
 			const views = [
@@ -79,34 +86,97 @@
 				{ label: 'DAG LOD', renderMode: 'debug', debugView: 'lod' },
 			];
 			let viewIndex = 0;
+			const setView = ( renderMode, debugView ) => {
+
+				vgPass.renderMode = renderMode;
+				if ( debugView ) vgPass.debugView = debugView;
+				const idx = views.findIndex( ( v ) => v.renderMode === renderMode && ( renderMode === 'pbr' || v.debugView === debugView ) );
+				if ( idx >= 0 ) viewIndex = idx;
+				modeBtn.textContent = `View: ${views[ viewIndex ].label}`;
+
+			};
+
 			modeBtn.addEventListener( 'click', () => {
 
 				viewIndex = ( viewIndex + 1 ) % views.length;
-				vgPass.renderMode = views[ viewIndex ].renderMode;
-				vgPass.debugView = views[ viewIndex ].debugView;
-				modeBtn.textContent = `View: ${views[ viewIndex ].label}`;
+				setView( views[ viewIndex ].renderMode, views[ viewIndex ].debugView );
 
 			} );
+
+			const state = {
+				ready: false, frames: 0, backend: 'initializing', useInt64Atomics: false,
+				errorSeq: 0, lastError: '', stats: null, header: null, setView,
+				inspect: () => renderer.inspectRenderGraph?.() || null,
+			};
+			window.__vgExample = state;
+
+			const resize = () => {
+
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( 1 );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+
+			};
+
+			window.addEventListener( 'resize', resize );
+			resize();
 
 			async function main() {
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
 				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+				state.backend = String( renderer.backend );
+				state.useInt64Atomics = vgPass.useInt64Atomics;
 
 				const loader = new VirtualGeometryLoader( { mode: 'resident' } );
 				const asset = await loader.load( assetUrl );
+				state.header = asset.header;
+				const [ cx, cy, cz ] = asset.header.boundsCenter;
+				const r = Math.max( 0.5, asset.header.boundsRadius );
+				controls.target.set( cx, cy, cz );
+				camera.position.set( cx + r * 0.4, cy + r * 0.65, cz + r * 2.1 );
+				camera.lookAt( cx, cy, cz );
+				controls.update();
+
 				const mesh = new VirtualGeometryMesh(
 					asset,
-					new MeshStandardMaterial( { color: 0xdca574, roughness: 0.32, metalness: 0.25 } ),
+					new MeshStandardMaterial( { color: 0xe0a268, roughness: 0.30, metalness: 0.35 } ),
 				);
 				scene.add( mesh );
 
+				const pollStats = async () => {
+
+					for ( ;; ) {
+
+						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+						if ( state.frames >= 4 ) {
+
+							try {
+
+								state.stats = await vgPass.readStatsAsync();
+
+							} catch {}
+
+						}
+
+					}
+
+				};
+
+				void pollStats();
 				const tick = () => {
 
-					controls.update();
-					renderer.render( scene, camera );
-					status.innerHTML = `<strong>Virtual Geometry 01 — Static Sculpture</strong>${asset.header.sourceTriangleCount.toLocaleString()} tris · ${asset.header.totalClusterCount.toLocaleString()} clusters · Mode: ${views[ viewIndex ].label}`;
+					controls.update( 1 / 60 );
+					renderer.render( scene, camera, 1 / 60 );
+					state.frames ++;
+					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
+					state.ready = state.frames >= 10;
+					const s = state.stats;
+					const routeTxt = s ? ` · SW:${s.swClusters} HW:${s.hwClusters} Post:${s.postSwClusters + s.postHwClusters}` : '';
+					status.innerHTML = `<strong>Virtual Geometry 01 — Static Sculpture</strong>${asset.header.sourceTriangleCount.toLocaleString()} tris · ${asset.header.totalClusterCount.toLocaleString()} clusters · ${vgPass.useInt64Atomics ? '64-bit Hybrid' : 'HW Fallback'} · ${views[ viewIndex ].label}${routeTxt}`;
 					requestAnimationFrame( tick );
 
 				};
@@ -117,7 +187,8 @@
 
 			main().catch( ( err ) => {
 
-				status.innerHTML = `<strong>Virtual Geometry 01 — Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 5000000 --out examples/assets/sculpture.cvg (${err.message})`;
+				state.lastError = String( err?.message || err );
+				status.innerHTML = `<strong>Virtual Geometry 01 — Asset Required</strong>Generate with: npx casimir-vgeo bench-gen --tris 5000000 --out examples/assets/sculpture.cvg (${state.lastError})`;
 
 			} );
 		</script>

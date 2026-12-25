@@ -1,9 +1,6 @@
 import {
 	BarrierKind,
-	BlendMode,
 	BufferUsage,
-	CullMode,
-	DepthFunc,
 	GpuTextureFormat,
 	ResourceState,
 } from '@casimir-gpu/gpu';
@@ -173,13 +170,13 @@ export class VirtualGeometryMaterialBins {
 				? this.device.createMeshPipeline( {
 					meshShader: wpoMs, pixelShader: this._wpoPixelShader,
 					colorFormats: [], depthFormat: GpuTextureFormat.INVALID,
-					depthTest: false, depthWrite: false, blendMode: BlendMode.OPAQUE, cullMode: CullMode.NONE,
+					depthWrite: false, blendMode: 'replace', cullMode: 'none',
 				} )
 				: this.device.createMeshPipeline( {
 					meshShader: wpoMs, pixelShader: this._wpoPixelShader,
 					colorFormats: [ GpuTextureFormat.R32_UINT ], depthFormat: GpuTextureFormat.D32_FLOAT,
-					depthTest: true, depthWrite: true, depthCompare: DepthFunc.GREATER_EQUAL,
-					blendMode: BlendMode.OPAQUE, cullMode: CullMode.NONE,
+					depthWrite: true, depthCompare: 'greater-equal',
+					blendMode: 'replace', cullMode: 'none',
 				} );
 
 		}
