@@ -112,7 +112,8 @@ export class AccelerationStructureManager {
 		if ( typeof object.getRayTracingGeometry === 'function' ) {
 
 			const provided = object.getRayTracingGeometry();
-			if ( ! provided?.vertexBuffer || ! provided?.vertexCount ) {
+			if ( provided == null ) return null;
+			if ( ! provided.vertexBuffer || ! provided.vertexCount ) {
 
 				throw new Error( 'getRayTracingGeometry() must return a vertexBuffer and vertexCount' );
 
@@ -264,6 +265,7 @@ export class AccelerationStructureManager {
 		}
 
 		const descriptor = this._geometryDescriptor( object );
+		if ( ! descriptor ) return null;
 		descriptor.opaque = ! alphaCutout;
 		if ( ! sourceIds.has( descriptor.source ) ) sourceIds.set( descriptor.source, nextSourceId ++ );
 		const cacheKey = `${sourceIds.get( descriptor.source )}|${alphaCutout ? 0 : 1}`;
@@ -377,6 +379,7 @@ export class AccelerationStructureManager {
 		for ( const object of objects ) {
 
 			const blasRecord = this._ensureBlas( object, record );
+			if ( ! blasRecord ) continue;
 			instanceCount += this._instancesForObject( object, blasRecord.blas, blasRecord,
 				record.instances, instanceCount );
 

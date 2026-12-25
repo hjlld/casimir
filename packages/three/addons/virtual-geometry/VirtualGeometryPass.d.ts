@@ -15,6 +15,12 @@ import type { VirtualGeometryMaterialBins } from './VirtualGeometryMaterialBins.
 import type { VirtualGeometryMaterialTable } from './VirtualGeometryMaterialTable.d.ts';
 import type { VirtualGeometryGBufferTargets } from './VirtualGeometryResolveStage.d.ts';
 
+/** Pre-frame render context consumed by VirtualGeometryPass.beforeRender. */
+export interface VirtualGeometryBeforeRenderContext {
+	/** Active Three.js scene graph. */
+	scene?: Scene;
+}
+
 /** RenderGraph frame execution context consumed by VirtualGeometryPass.record. */
 export interface VirtualGeometryRecordContext {
 	/** Active Three.js scene graph. */
@@ -196,6 +202,8 @@ export class VirtualGeometryPass {
 	compile( device: NativeGpuDevice ): Promise<this>;
 	/** Pre-compiles and registers a custom TSL NodeMaterial or HLSLMaterial into a dedicated bin (1..31). */
 	registerMaterial( material: Material, renderer?: NativeRenderer | Record<string, unknown> ): Promise<number>;
+	/** Uploads visible VirtualGeometryMesh resident tables and Proxy BLAS buffers prior to DXR TLAS sync. */
+	beforeRender( context?: VirtualGeometryBeforeRenderContext ): void;
 	/** Records the full Virtual Geometry frame into the active command encoder. */
 	record( encoder: BinaryCommandEncoder, context: VirtualGeometryRecordContext ): boolean;
 	/** Reads back the most recent frame's GPU SW/HW routing and two-pass occlusion telemetry asynchronously. */

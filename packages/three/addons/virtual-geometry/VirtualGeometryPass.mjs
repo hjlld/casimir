@@ -352,6 +352,27 @@ export class VirtualGeometryPass {
 	}
 
 	/**
+	 * Ensures visible VirtualGeometryMesh assets upload their resident DAG tables and
+	 * embedded Proxy BLAS buffers before NativeRenderer synchronizes DXR acceleration structures.
+	 * @param {import('./VirtualGeometryPass.d.ts').VirtualGeometryBeforeRenderContext} [context={}] - Pre-frame render context.
+	 * @returns {void}
+	 */
+	beforeRender( context = {} ) {
+
+		if ( ! this.enabled || ! this.compiled || ! this.device || ! this.pagePool ) return;
+		context.scene?.traverseVisible?.( ( obj ) => {
+
+			if ( obj?.isVirtualGeometryMesh === true && obj.asset?.isVirtualGeometryAsset === true ) {
+
+				obj.asset.uploadResident( this.device, this.pagePool );
+
+			}
+
+		} );
+
+	}
+
+	/**
 	 * Records Main Pass, HZB build, Post Pass, Depth Export, and Uber-PBR Deferred Resolve / Debug view.
 	 * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Active frame command encoder.
 	 * @param {import('./VirtualGeometryPass.d.ts').VirtualGeometryRecordContext} context - RenderGraph frame execution context.

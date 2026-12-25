@@ -183,6 +183,25 @@ test( 'VG-0: AccelerationStructureManager supports duck-typed getRayTracingGeome
 	assert.equal( createdBlas.length, 1 );
 	assert.equal( createdTlas.length, 1 );
 
+	// Objects returning null from getRayTracingGeometry() must be skipped gracefully without throwing.
+	const noProxyObj = new Object3D();
+	noProxyObj.getRayTracingGeometry = () => null;
+	scene.add( noProxyObj );
+	scene.updateMatrixWorld( true );
+	const withSkipped = manager.ensure( scene );
+	assert.equal( withSkipped.instances.length, 1 );
+	assert.equal( createdBlas.length, 1 );
+
+	// Non-null malformed descriptors must still fail fast.
+	const badProxyObj = new Object3D();
+	badProxyObj.getRayTracingGeometry = () => ( {} );
+	scene.add( badProxyObj );
+	scene.updateMatrixWorld( true );
+	assert.throws(
+		() => manager.ensure( scene ),
+		/getRayTracingGeometry\(\) must return a vertexBuffer and vertexCount/,
+	);
+
 } );
 
 test( 'VG-0: PbrCommonHlsl shares identical core BRDF & environment helpers with BuiltinPipelineShaders', () => {

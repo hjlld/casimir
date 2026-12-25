@@ -5,9 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+	TextureUsage,
+} from '@casimir-gpu/gpu';
+import {
 	AccelerationStructureManager,
 	DoubleSide,
 	MeshStandardMaterial,
+	NativeRenderer,
 	PerspectiveCamera,
 	Scene,
 } from '@casimir-gpu/three';
@@ -313,12 +317,59 @@ test( 'VG-5: VirtualGeometryPass runs Depth Export, Bin 0 Uber-PBR Resolve + G-B
 		assert.equal( rtScene.instances.length, 1 );
 		pool.dispose();
 
+		// 6. Frame-0 streaming VG + DXR: beforeRender() must upload Proxy BLAS before record() runs.
+		const streamAsset = VirtualGeometryAsset.fromBuffer( fileBytes, null, { streamingMode: true } );
+		const streamMesh = new VirtualGeometryMesh( streamAsset, new MeshStandardMaterial() );
+		const streamScene = new Scene();
+		streamScene.add( streamMesh );
+		streamScene.updateMatrixWorld( true );
+		assert.equal( streamMesh.getRayTracingGeometry(), null );
+		pass.beforeRender( { scene: streamScene } );
+		const streamAccel = new AccelerationStructureManager( device, {} );
+		const streamRt = streamAccel.ensure( streamScene );
+		assert.equal( streamRt.instances.length, 1 );
+		streamAccel.dispose();
+		streamAsset.dispose();
+
 		asset.dispose();
 		pass.dispose();
 
 	} finally {
 
 		fs.rmSync( tmpDir, { recursive: true, force: true } );
+
+	}
+
+} );
+
+test( 'VG-5: NativeRenderer._ensureMrtTargets allocates STORAGE+RENDER_ATTACHMENT+SAMPLED for VG UAV resolve', () => {
+
+	const created = [];
+	const fakeDevice = {
+		isNative: true,
+		backend: 'd3d12',
+		createTexture( desc ) {
+
+			const tex = { handle: created.length + 1, kind: 'texture', ...desc };
+			created.push( tex );
+			return tex;
+
+		},
+		setTargetCanvasSize() {},
+		getAdapterInfo() {
+
+			return { valid: true, features: {} };
+
+		},
+	};
+	const renderer = new NativeRenderer( { device: fakeDevice, width: 320, height: 180 } );
+	created.length = 0;
+	const g = renderer._ensureMrtTargets();
+	assert.equal( created.length, 3 );
+	const expected = TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED | TextureUsage.STORAGE;
+	for ( const tex of [ g.normalRoughness, g.albedoMetallic, g.motionVectors ] ) {
+
+		assert.equal( ( tex.usage & expected ), expected, `${tex.label} must include STORAGE for compute G-Buffer writes` );
 
 	}
 

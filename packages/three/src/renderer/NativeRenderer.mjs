@@ -298,7 +298,7 @@ export class NativeRenderer {
 
 		const width = this.renderWidth || this.viewport.width;
 		const height = this.renderHeight || this.viewport.height;
-		const usage = TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED;
+		const usage = TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED | TextureUsage.STORAGE;
 		this._mrtNormalRoughness = this.device.createTexture( {
 			width, height, format: 'rgba16float', usage, bindless: true, label: 'MRT normalRoughness',
 		} );
