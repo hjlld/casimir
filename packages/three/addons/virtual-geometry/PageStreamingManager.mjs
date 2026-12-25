@@ -27,9 +27,15 @@ export const VG_PAGE_REQUEST_RING_BYTES = VG_TOUCHED_BITSET_OFFSET + 4096;
  */
 export const VG_PAGE_SEEN_BITSET_BYTES = 16384;
 
-function isRemoteHttpUri( uri ) {
+function isDirectStorageUri( uri ) {
 
-	return typeof uri === 'string' && /^https?:\/\//i.test( uri );
+	return typeof uri === 'string' && /^(casimir-asset:|file:|[a-zA-Z]:[\\/]|\\\\)/i.test( uri );
+
+}
+
+function isHttpFetchableUri( uri ) {
+
+	return typeof uri === 'string' && uri.length > 0 && ! isDirectStorageUri( uri );
 
 }
 
@@ -343,9 +349,7 @@ export class PageStreamingManager {
 
 		// Fast path 1: Local/native DirectStorage 1.2 DMA directly into Chunked Page Pool.
 		const canDirect = this._directLoader !== null &&
-			typeof asset.sourceUri === 'string' &&
-			asset.sourceUri.length > 0 &&
-			! isRemoteHttpUri( asset.sourceUri ) &&
+			isDirectStorageUri( asset.sourceUri ) &&
 			! asset.fetchRange;
 
 		if ( canDirect ) {
@@ -377,7 +381,7 @@ export class PageStreamingManager {
 		this._inFlight.add( key );
 		const fetchPromise = asset.fetchRange
 			? asset.fetchRange( dirEntry.fileOffset, dirEntry.compressedSize )
-			: isRemoteHttpUri( asset.sourceUri )
+			: isHttpFetchableUri( asset.sourceUri )
 				? fetchHttpRange( asset.sourceUri, dirEntry.fileOffset, dirEntry.compressedSize )
 				: Promise.reject( new Error( `No streaming transport available for asset ${asset.id} page ${pageId}` ) );
 

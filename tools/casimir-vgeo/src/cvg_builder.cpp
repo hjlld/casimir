@@ -539,11 +539,11 @@ bool BuildCvgFile(const SourceScene& scene,
           simpIdx.data(), weldedIndices.data(), weldedIndices.size(),
           &weldedVerts[0].px, uniqueVerts, sizeof(SourceVertex),
           targetProxyIndices, 0.05f, 0u, &simpErr);
-      if (simpCount == 0u) {
+      if (simpCount == 0u || simpCount > targetProxyIndices * 2u) {
         simpCount = meshopt_simplifySloppy(
             simpIdx.data(), weldedIndices.data(), weldedIndices.size(),
             &weldedVerts[0].px, uniqueVerts, sizeof(SourceVertex),
-            targetProxyIndices, 0.25f, &simpErr);
+            targetProxyIndices, 1.0f, &simpErr);
       }
       simpIdx.resize(simpCount);
     } else {

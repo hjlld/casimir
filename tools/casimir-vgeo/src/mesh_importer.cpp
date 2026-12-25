@@ -284,14 +284,47 @@ bool ImportGltf(const std::string& filePath,
   return true;
 }
 
+inline const char* SkipWs(const char* p) {
+  while (*p == ' ' || *p == '\t') ++p;
+  return p;
+}
+
+inline int32_t ParseFastInt(const char*& p) {
+  int32_t sign = 1;
+  if (*p == '-') { sign = -1; ++p; }
+  else if (*p == '+') { ++p; }
+  int32_t val = 0;
+  while (*p >= '0' && *p <= '9') {
+    val = val * 10 + (*p - '0');
+    ++p;
+  }
+  return sign * val;
+}
+
+inline float ParseFastFloat(const char*& p) {
+  p = SkipWs(p);
+  char* end = nullptr;
+  const float v = std::strtof(p, &end);
+  if (end && end != p) p = end;
+  return v;
+}
+
 bool ImportObj(const std::string& filePath,
                SourceScene& outScene,
                std::string& outError) {
-  std::ifstream in(filePath);
-  if (!in) {
+  FILE* fp = nullptr;
+#if defined(_MSC_VER)
+  fopen_s(&fp, filePath.c_str(), "rb");
+#else
+  fp = std::fopen(filePath.c_str(), "rb");
+#endif
+  if (!fp) {
     outError = "Failed to open OBJ file: " + filePath;
     return false;
   }
+  std::vector<char> ioBuf(4u * 1024u * 1024u);
+  std::setvbuf(fp, ioBuf.data(), _IOFBF, ioBuf.size());
+
   std::vector<float> pos;
   std::vector<float> norm;
   std::vector<float> uv;
@@ -299,47 +332,101 @@ bool ImportObj(const std::string& filePath,
   outScene.materials.push_back({"default", CVG_ALPHA_OPAQUE, 0.5f, false});
   std::unordered_map<std::string, uint32_t> matNameMap{{"default", 0u}};
   uint32_t currentMat = 0u;
-
-  struct ObjKey {
-    int32_t p, t, n;
-    bool operator==(const ObjKey& o) const { return p == o.p && t == o.t && n == o.n; }
-  };
-  struct ObjKeyHash {
-    size_t operator()(const ObjKey& k) const {
-      size_t h = static_cast<size_t>(k.p) * 73856093u;
-      h ^= static_cast<size_t>(k.t) * 19349663u;
-      h ^= static_cast<size_t>(k.n) * 83492791u;
-      return h;
-    }
-  };
-  std::vector<std::unordered_map<ObjKey, uint32_t, ObjKeyHash>> dedupMaps(1);
+  outScene.submeshes.clear();
   outScene.submeshes.resize(1);
   outScene.submeshes[0].materialSlot = 0u;
   bool anyNormal = false;
 
-  std::string line;
-  while (std::getline(in, line)) {
-    if (line.empty() || line[0] == '#') continue;
-    std::istringstream iss(line);
-    std::string tag;
-    iss >> tag;
-    if (tag == "v") {
-      float x = 0, y = 0, z = 0;
-      iss >> x >> y >> z;
+  char lineBuf[4096];
+  std::vector<SourceVertex> faceVerts;
+  faceVerts.reserve(16);
+
+  while (std::fgets(lineBuf, sizeof(lineBuf), fp)) {
+    const char* p = SkipWs(lineBuf);
+    if (*p == '\0' || *p == '#' || *p == '\r' || *p == '\n') continue;
+
+    if (p[0] == 'v' && (p[1] == ' ' || p[1] == '\t')) {
+      p += 2;
+      const float x = ParseFastFloat(p);
+      const float y = ParseFastFloat(p);
+      const float z = ParseFastFloat(p);
       pos.push_back(x); pos.push_back(y); pos.push_back(z);
-    } else if (tag == "vn") {
-      float x = 0, y = 1, z = 0;
-      iss >> x >> y >> z;
+    } else if (p[0] == 'v' && p[1] == 'n' && (p[2] == ' ' || p[2] == '\t')) {
+      p += 3;
+      const float x = ParseFastFloat(p);
+      const float y = ParseFastFloat(p);
+      const float z = ParseFastFloat(p);
       norm.push_back(x); norm.push_back(y); norm.push_back(z);
       anyNormal = true;
-    } else if (tag == "vt") {
-      float u = 0, v = 0;
-      iss >> u >> v;
+    } else if (p[0] == 'v' && p[1] == 't' && (p[2] == ' ' || p[2] == '\t')) {
+      p += 3;
+      const float u = ParseFastFloat(p);
+      const float v = ParseFastFloat(p);
       uv.push_back(u); uv.push_back(v);
       outScene.hasUv0 = true;
-    } else if (tag == "usemtl") {
-      std::string name;
-      iss >> name;
+    } else if (p[0] == 'f' && (p[1] == ' ' || p[1] == '\t')) {
+      p += 2;
+      faceVerts.clear();
+      const int32_t pCount = static_cast<int32_t>(pos.size() / 3u);
+      const int32_t tCount = static_cast<int32_t>(uv.size() / 2u);
+      const int32_t nCount = static_cast<int32_t>(norm.size() / 3u);
+
+      while (true) {
+        p = SkipWs(p);
+        if (*p == '\0' || *p == '\r' || *p == '\n') break;
+        int32_t pi = ParseFastInt(p);
+        int32_t ti = 0;
+        int32_t ni = 0;
+        if (*p == '/') {
+          ++p;
+          if (*p != '/' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && *p != '\0') {
+            ti = ParseFastInt(p);
+          }
+          if (*p == '/') {
+            ++p;
+            if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && *p != '\0') {
+              ni = ParseFastInt(p);
+            }
+          }
+        }
+        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') ++p;
+
+        pi = pi < 0 ? (pCount + pi) : (pi - 1);
+        ti = ti == 0 ? -1 : (ti < 0 ? (tCount + ti) : (ti - 1));
+        ni = ni == 0 ? -1 : (ni < 0 ? (nCount + ni) : (ni - 1));
+        if (pi < 0 || pi >= pCount) continue;
+
+        SourceVertex sv{};
+        sv.px = pos[static_cast<size_t>(pi) * 3u + 0u];
+        sv.py = pos[static_cast<size_t>(pi) * 3u + 1u];
+        sv.pz = pos[static_cast<size_t>(pi) * 3u + 2u];
+        if (ni >= 0 && ni < nCount) {
+          sv.nx = norm[static_cast<size_t>(ni) * 3u + 0u];
+          sv.ny = norm[static_cast<size_t>(ni) * 3u + 1u];
+          sv.nz = norm[static_cast<size_t>(ni) * 3u + 2u];
+        }
+        if (ti >= 0 && ti < tCount) {
+          sv.u = uv[static_cast<size_t>(ti) * 2u + 0u];
+          sv.v = uv[static_cast<size_t>(ti) * 2u + 1u];
+        }
+        faceVerts.push_back(sv);
+      }
+
+      if (faceVerts.size() >= 3u) {
+        auto& sub = outScene.submeshes[currentMat];
+        const uint32_t base = static_cast<uint32_t>(sub.vertices.size());
+        for (const auto& sv : faceVerts) sub.vertices.push_back(sv);
+        for (size_t k = 1u; k + 1u < faceVerts.size(); ++k) {
+          sub.indices.push_back(base);
+          sub.indices.push_back(base + static_cast<uint32_t>(k));
+          sub.indices.push_back(base + static_cast<uint32_t>(k + 1u));
+        }
+      }
+    } else if (std::strncmp(p, "usemtl", 6) == 0 && (p[6] == ' ' || p[6] == '\t')) {
+      p = SkipWs(p + 6);
+      const char* end = p;
+      while (*end != '\0' && *end != ' ' && *end != '\t' && *end != '\r' && *end != '\n') ++end;
+      std::string name(p, static_cast<size_t>(end - p));
       if (!name.empty()) {
         auto it = matNameMap.find(name);
         if (it == matNameMap.end()) {
@@ -347,71 +434,13 @@ bool ImportObj(const std::string& filePath,
           matNameMap[name] = currentMat;
           outScene.materials.push_back({name, CVG_ALPHA_OPAQUE, 0.5f, false});
           outScene.submeshes.push_back(SourceSubmesh{currentMat, {}, {}});
-          dedupMaps.emplace_back();
         } else {
           currentMat = it->second;
         }
       }
-    } else if (tag == "f") {
-      std::vector<uint32_t> faceVerts;
-      std::string tok;
-      auto& sub = outScene.submeshes[currentMat];
-      auto& dmap = dedupMaps[currentMat];
-      while (iss >> tok) {
-        int32_t pi = 0, ti = 0, ni = 0;
-        const size_t s1 = tok.find('/');
-        if (s1 == std::string::npos) {
-          pi = std::stoi(tok);
-        } else {
-          pi = std::stoi(tok.substr(0, s1));
-          const size_t s2 = tok.find('/', s1 + 1);
-          if (s2 == std::string::npos) {
-            if (s1 + 1 < tok.size()) ti = std::stoi(tok.substr(s1 + 1));
-          } else {
-            if (s2 > s1 + 1) ti = std::stoi(tok.substr(s1 + 1, s2 - s1 - 1));
-            if (s2 + 1 < tok.size()) ni = std::stoi(tok.substr(s2 + 1));
-          }
-        }
-        const int32_t pCount = static_cast<int32_t>(pos.size() / 3u);
-        const int32_t tCount = static_cast<int32_t>(uv.size() / 2u);
-        const int32_t nCount = static_cast<int32_t>(norm.size() / 3u);
-        pi = pi < 0 ? (pCount + pi) : (pi - 1);
-        ti = ti == 0 ? -1 : (ti < 0 ? (tCount + ti) : (ti - 1));
-        ni = ni == 0 ? -1 : (ni < 0 ? (nCount + ni) : (ni - 1));
-        if (pi < 0 || pi >= pCount) continue;
-
-        ObjKey key{pi, ti, ni};
-        auto it = dmap.find(key);
-        uint32_t idx = 0u;
-        if (it != dmap.end()) {
-          idx = it->second;
-        } else {
-          idx = static_cast<uint32_t>(sub.vertices.size());
-          dmap[key] = idx;
-          SourceVertex sv{};
-          sv.px = pos[static_cast<size_t>(pi) * 3u + 0u];
-          sv.py = pos[static_cast<size_t>(pi) * 3u + 1u];
-          sv.pz = pos[static_cast<size_t>(pi) * 3u + 2u];
-          if (ni >= 0 && ni < nCount) {
-            sv.nx = norm[static_cast<size_t>(ni) * 3u + 0u];
-            sv.ny = norm[static_cast<size_t>(ni) * 3u + 1u];
-            sv.nz = norm[static_cast<size_t>(ni) * 3u + 2u];
-          }
-          if (ti >= 0 && ti < tCount) {
-            sv.u = uv[static_cast<size_t>(ti) * 2u + 0u];
-            sv.v = uv[static_cast<size_t>(ti) * 2u + 1u];
-          }
-          sub.vertices.push_back(sv);
-        }
-        faceVerts.push_back(idx);
-      }
-      for (size_t k = 1u; k + 1u < faceVerts.size(); ++k) {
-        sub.indices.push_back(faceVerts[0]);
-        sub.indices.push_back(faceVerts[k]);
-        sub.indices.push_back(faceVerts[k + 1u]);
-      }
     }
   }
+  std::fclose(fp);
 
   outScene.submeshes.erase(
       std::remove_if(outScene.submeshes.begin(), outScene.submeshes.end(),
@@ -420,6 +449,16 @@ bool ImportObj(const std::string& filePath,
   if (outScene.submeshes.empty()) {
     outError = "OBJ contains no triangles: " + filePath;
     return false;
+  }
+  // Compact unused default material if all geometry used explicit usemtl slots.
+  if (outScene.materials.size() > 1u && outScene.submeshes[0].materialSlot > 0u) {
+    std::vector<SourceMaterial> compactMats;
+    for (auto& sub : outScene.submeshes) {
+      const uint32_t newSlot = static_cast<uint32_t>(compactMats.size());
+      compactMats.push_back(outScene.materials[sub.materialSlot]);
+      sub.materialSlot = newSlot;
+    }
+    outScene.materials = std::move(compactMats);
   }
   if (!anyNormal) {
     for (auto& sub : outScene.submeshes) ComputeMissingNormals(sub);
