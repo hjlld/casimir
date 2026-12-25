@@ -160,12 +160,18 @@ bool ImportGltf(const std::string& filePath,
     const cgltf_accessor* posAcc = nullptr;
     const cgltf_accessor* normAcc = nullptr;
     const cgltf_accessor* uvAcc = nullptr;
+    const cgltf_accessor* jointsAcc = nullptr;
+    const cgltf_accessor* weightsAcc = nullptr;
     for (cgltf_size a = 0; a < prim.attributes_count; ++a) {
       const auto& attr = prim.attributes[a];
       if (attr.type == cgltf_attribute_type_position) posAcc = attr.data;
       else if (attr.type == cgltf_attribute_type_normal) normAcc = attr.data;
       else if (attr.type == cgltf_attribute_type_texcoord && attr.index == 0) {
         uvAcc = attr.data;
+      } else if (attr.type == cgltf_attribute_type_joints && attr.index == 0) {
+        jointsAcc = attr.data;
+      } else if (attr.type == cgltf_attribute_type_weights && attr.index == 0) {
+        weightsAcc = attr.data;
       }
     }
     if (!posAcc || posAcc->count == 0u) return;
@@ -194,6 +200,23 @@ bool ImportGltf(const std::string& filePath,
         sv.u = uv[0];
         sv.v = uv[1];
         outScene.hasUv0 = true;
+      }
+      if (jointsAcc && weightsAcc && v < jointsAcc->count && v < weightsAcc->count) {
+        cgltf_uint j[4] = {0u, 0u, 0u, 0u};
+        float w[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+        cgltf_accessor_read_uint(jointsAcc, v, j, 4);
+        cgltf_accessor_read_float(weightsAcc, v, w, 4);
+        float sum = 0.0f;
+        for (int k = 0; k < 4; ++k) {
+          w[k] = std::max(0.0f, w[k]);
+          sum += w[k];
+          sv.joints[k] = static_cast<uint16_t>(std::min<cgltf_uint>(j[k], 65535u));
+          if (w[k] > 0.0f) outScene.boneCount = std::max(outScene.boneCount, static_cast<uint32_t>(sv.joints[k]) + 1u);
+        }
+        if (sum > 1e-6f) {
+          for (int k = 0; k < 4; ++k) sv.weights[k] = w[k] / sum;
+        }
+        outScene.hasSkinning = true;
       }
       sub.vertices[baseVertex + v] = sv;
     }
@@ -561,15 +584,20 @@ bool ImportMeshFile(const std::string& filePath,
 
 bool GenerateProceduralScene(uint32_t targetTriangles,
                              uint32_t materialCount,
-                             SourceScene& outScene) {
+                             SourceScene& outScene,
+                             bool skinned,
+                             uint32_t boneCount) {
   const uint32_t mats = std::max(1u, std::min(16u, materialCount));
   const uint32_t trisPerMat = std::max(256u, targetTriangles / mats);
   // Each subdivided displaced terrain/torus patch has 2 * seg * seg triangles.
   const uint32_t seg = std::max(12u, static_cast<uint32_t>(std::sqrt(static_cast<double>(trisPerMat) * 0.5)));
+  const uint32_t safeBones = skinned ? std::max(2u, std::min(256u, boneCount)) : 0u;
 
   outScene.materials.clear();
   outScene.submeshes.clear();
   outScene.hasUv0 = true;
+  outScene.hasSkinning = skinned;
+  outScene.boneCount = safeBones;
 
   constexpr float kTwoPi = 6.28318530718f;
   for (uint32_t m = 0; m < mats; ++m) {
@@ -606,6 +634,20 @@ bool GenerateProceduralScene(uint32_t targetTriangles,
         sv.nz = cosP * sinT;
         sv.u = u * 4.0f;
         sv.v = v * 4.0f;
+        if (skinned) {
+          const float bonePos = v * static_cast<float>(safeBones - 1u);
+          const uint32_t b0 = std::min(safeBones - 1u, static_cast<uint32_t>(std::floor(bonePos)));
+          const uint32_t b1 = std::min(safeBones - 1u, b0 + 1u);
+          const float t = bonePos - static_cast<float>(b0);
+          sv.joints[0] = static_cast<uint16_t>(b0);
+          sv.joints[1] = static_cast<uint16_t>(b1);
+          sv.joints[2] = static_cast<uint16_t>(b0 > 0u ? b0 - 1u : b0);
+          sv.joints[3] = static_cast<uint16_t>(b1 + 1u < safeBones ? b1 + 1u : b1);
+          sv.weights[0] = (1.0f - t) * 0.85f;
+          sv.weights[1] = t * 0.85f;
+          sv.weights[2] = 0.075f;
+          sv.weights[3] = 0.075f;
+        }
         sub.vertices[static_cast<size_t>(y) * cols + x] = sv;
       }
     }

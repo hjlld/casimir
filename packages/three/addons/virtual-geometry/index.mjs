@@ -20,6 +20,7 @@ export { VisBufferHLSLNodeBuilder, buildWpoHwMeshHlsl } from './VisBufferHLSLNod
 export * from './VirtualGeometryBinningShaders.mjs';
 export { VirtualGeometryMesh } from './VirtualGeometryMesh.mjs';
 export { InstancedVirtualGeometryMesh } from './InstancedVirtualGeometryMesh.mjs';
+export { SkinnedVirtualGeometryMesh } from './SkinnedVirtualGeometryMesh.mjs';
 export {
 	DEFAULT_PROXY_BLAS_BACKEND,
 	ProxyBlasBackend,

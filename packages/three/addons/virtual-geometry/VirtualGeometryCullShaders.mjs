@@ -115,9 +115,10 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 	}
 
 	VgDrawBatch batch = batches[batchId];
+	bool isSkinned = (batch.instanceFlags & 4u) != 0u;
 	float4x4 model = batch.worldMatrix;
 	float4x4 prevModel = batch.prevWorldMatrix;
-	if (batch.instanceMatricesSrv != 0u) {
+	if (!isSkinned && batch.instanceMatricesSrv != 0u) {
 		StructuredBuffer<float4x4> instMats = ResourceDescriptorHeap[NonUniformResourceIndex(batch.instanceMatricesSrv)];
 		model = mul(batch.worldMatrix, instMats[localIdx]);
 		if (batch.prevInstanceMatricesSrv != 0u) {
@@ -132,11 +133,11 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 	float3 worldCenter = mul(model, float4(batch.boundsSphere.xyz, 1.0f)).xyz;
 	float worldRadius = (batch.boundsSphere.w + max(batch.maxWpoDisplacement, 0.0f)) * worldScale;
 
-	if (!isPostPass && (batch.instanceFlags & 1u) != 0u) {
+	if (!isSkinned && !isPostPass && (batch.instanceFlags & 1u) != 0u) {
 		if (!VgSphereInFrustum(worldCenter, worldRadius)) return;
 	}
 
-	if (hzbEnabled) {
+	if (!isSkinned && hzbEnabled) {
 		bool occluded = VgIsSphereHzbOccluded(
 			worldCenter, worldRadius, hzbViewProjRevZ, cameraPosNear.xyz,
 			cameraPosNear.w, fallbackSrvs.z, fallbackSrvs.w, hzbMipCount);
@@ -176,7 +177,9 @@ void CullInstancesCS(uint3 tid : SV_DispatchThreadID) {
 	ai.materialBase = batch.materialBase;
 	ai.materialCount = batch.materialCount;
 	ai.maxWpoDisplacement = max(batch.maxWpoDisplacement, 0.0f);
-	ai.pad1 = 0u;
+	ai.skinBonesSrvs = isSkinned
+		? ((batch.instanceMatricesSrv & 0xffffu) | ((batch.prevInstanceMatricesSrv & 0xffffu) << 16u))
+		: 0u;
 	activeInsts[outSlot] = ai;
 }
 `;
@@ -271,12 +274,13 @@ void CullGroupsCS(uint3 groupId : SV_GroupID, uint3 gtid : SV_GroupThreadID) {
 			}
 		}
 
-		float3 worldCenter = mul(inst.model, float4(cl.boundsCenter, 1.0f)).xyz;
-		float worldRadius = (cl.boundsRadius + inst.maxWpoDisplacement) * inst.worldMaxScale;
+		float3 worldCenter;
+		float worldRadius;
+		VgComputeClusterWorldBounds(pageBuf, pageBase, localClusterIdx, cl, inst, worldCenter, worldRadius);
 
 		if (frustumEnabled && !VgSphereInFrustum(worldCenter, worldRadius)) continue;
 
-		if (coneEnabled && inst.maxWpoDisplacement <= 0.0f && (cl.flags & 4u) == 0u && cl.coneCutoff < 0.999f) {
+		if (coneEnabled && inst.skinBonesSrvs == 0u && inst.maxWpoDisplacement <= 0.0f && (cl.flags & 4u) == 0u && cl.coneCutoff < 0.999f) {
 			float3 away = worldCenter - cameraPosNear.xyz;
 			float dist = length(away);
 			if (dist > 0.0001f) {
@@ -374,8 +378,9 @@ void PostCullClustersCS(uint3 tid : SV_DispatchThreadID) {
 	ByteAddressBuffer pageBuf = ResourceDescriptorHeap[NonUniformResourceIndex(chunkSrv)];
 	VgClusterHeader cl = VgLoadClusterHeader(pageBuf, pageBase, vc.localClusterIdx);
 
-	float3 worldCenter = mul(inst.model, float4(cl.boundsCenter, 1.0f)).xyz;
-	float worldRadius = (cl.boundsRadius + inst.maxWpoDisplacement) * inst.worldMaxScale;
+	float3 worldCenter;
+	float worldRadius;
+	VgComputeClusterWorldBounds(pageBuf, pageBase, vc.localClusterIdx, cl, inst, worldCenter, worldRadius);
 	uint hzbMipCount = hzbAndQueues.x & 0xffffu;
 
 	if (VgIsSphereHzbOccluded(

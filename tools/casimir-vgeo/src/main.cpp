@@ -153,6 +153,8 @@ int main(int argc, char** argv) {
   cvg::BuildOptions opts{};
   uint32_t benchTris = 100000u;
   uint32_t benchMats = 2u;
+  bool benchSkinned = false;
+  uint32_t benchBones = 16u;
   bool verifyAfter = false;
   bool jsonOutput = false;
 
@@ -168,6 +170,8 @@ int main(int argc, char** argv) {
     else if (a == "--dstorage-dir") opts.dstorageDllDir = nextArg();
     else if (a == "--tris") benchTris = static_cast<uint32_t>(std::strtoul(nextArg().c_str(), nullptr, 10));
     else if (a == "--materials") benchMats = static_cast<uint32_t>(std::strtoul(nextArg().c_str(), nullptr, 10));
+    else if (a == "--skinned") benchSkinned = true;
+    else if (a == "--bones") benchBones = static_cast<uint32_t>(std::strtoul(nextArg().c_str(), nullptr, 10));
     else if (a == "--compress") {
       const std::string c = nextArg();
       if (c == "gdeflate") opts.compression = cvg::CompressionMode::GDeflate;
@@ -195,7 +199,7 @@ int main(int argc, char** argv) {
         return 3;
       }
     } else {
-      cvg::GenerateProceduralScene(benchTris, benchMats, scene);
+      cvg::GenerateProceduralScene(benchTris, benchMats, scene, benchSkinned, benchBones);
     }
 
     cvg::BuildReport report{};

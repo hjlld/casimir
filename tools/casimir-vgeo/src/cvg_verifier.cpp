@@ -180,6 +180,28 @@ bool VerifyCvgFile(const std::string& filePath,
       return fail("Page internal stream exceeds uncompressed page size on page " + std::to_string(pi));
     }
 
+    const bool hasSkin = (h.featureFlags & CVG_FEAT_HAS_SKINNING) != 0u;
+    if (hasSkin) {
+      const uint64_t skinBytes = uint64_t{ph.clusterCount} * sizeof(CvgClusterSkinBounds) +
+                                 uint64_t{ph.totalVertexCount} * sizeof(CvgPackedSkinVertex);
+      if (ph.skinningOffset == 0u || ph.skinningOffset + skinBytes > pageBytes.size()) {
+        return fail("Skinned page missing or truncated skinning section on page " + std::to_string(pi));
+      }
+      const auto* skinVerts = reinterpret_cast<const CvgPackedSkinVertex*>(
+          pageBytes.data() + ph.skinningOffset + uint64_t{ph.clusterCount} * sizeof(CvgClusterSkinBounds));
+      for (uint32_t vi = 0; vi < ph.totalVertexCount; ++vi) {
+        const uint32_t wsum = static_cast<uint32_t>(skinVerts[vi].weights[0]) +
+                              static_cast<uint32_t>(skinVerts[vi].weights[1]) +
+                              static_cast<uint32_t>(skinVerts[vi].weights[2]) +
+                              static_cast<uint32_t>(skinVerts[vi].weights[3]);
+        if (wsum != 255u) {
+          return fail("Skinned vertex quantized weights do not sum to 255 on page " + std::to_string(pi));
+        }
+      }
+    } else if (ph.skinningOffset != 0u) {
+      return fail("Static page unexpectedly carries non-zero skinningOffset on page " + std::to_string(pi));
+    }
+
     const auto* clusters = reinterpret_cast<const CvgClusterDesc*>(pageBytes.data() + ph.clustersOffset);
     const auto* tris = reinterpret_cast<const uint32_t*>(pageBytes.data() + ph.trianglesOffset);
     for (uint32_t ci = 0; ci < ph.clusterCount; ++ci) {

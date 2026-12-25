@@ -94,19 +94,89 @@ struct BuiltGroup {
   uint32_t estimatedBytes = 0u;
 };
 
-uint32_t EstimateGroupBytes(const BuiltGroup& g, bool floatPos) {
+uint32_t EstimateGroupBytes(const BuiltGroup& g, bool floatPos, bool hasSkinning) {
   uint32_t total = 0u;
   const uint32_t posStride = floatPos ? sizeof(CvgFloatPos) : sizeof(CvgQuantPos);
+  const uint32_t skinVertStride = hasSkinning ? sizeof(CvgPackedSkinVertex) : 0u;
+  const uint32_t skinClusterStride = hasSkinning ? sizeof(CvgClusterSkinBounds) : 0u;
   for (const auto& c : g.clusters) {
-    total += sizeof(CvgClusterDesc);
-    total += static_cast<uint32_t>(c.vertices.size()) * (posStride + sizeof(CvgPackedAttr));
+    total += sizeof(CvgClusterDesc) + skinClusterStride;
+    total += static_cast<uint32_t>(c.vertices.size()) * (posStride + sizeof(CvgPackedAttr) + skinVertStride);
     total += static_cast<uint32_t>(c.packedTriangles.size()) * sizeof(uint32_t);
   }
   return total;
 }
 
+inline CvgPackedSkinVertex PackSkinVertex(const SourceVertex& sv) {
+  // Sort top-4 weights descending and quantize so uint8 weights sum to exact 255.
+  int order[4] = {0, 1, 2, 3};
+  for (int i = 0; i < 4; ++i) {
+    for (int j = i + 1; j < 4; ++j) {
+      if (sv.weights[order[j]] > sv.weights[order[i]]) std::swap(order[i], order[j]);
+    }
+  }
+  float wf[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  uint16_t jf[4] = {0u, 0u, 0u, 0u};
+  float sum = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    wf[i] = std::max(0.0f, sv.weights[order[i]]);
+    jf[i] = sv.joints[order[i]];
+    sum += wf[i];
+  }
+  CvgPackedSkinVertex out{};
+  if (sum <= 1e-6f) {
+    out.joints[0] = jf[0];
+    out.weights[0] = 255u;
+    return out;
+  }
+  uint32_t qsum = 0u;
+  for (int i = 0; i < 4; ++i) {
+    out.joints[i] = jf[i];
+    const uint32_t q = static_cast<uint32_t>(std::lround((wf[i] / sum) * 255.0f));
+    out.weights[i] = static_cast<uint8_t>(std::min<uint32_t>(255u, q));
+    qsum += out.weights[i];
+  }
+  const int diff = 255 - static_cast<int>(qsum);
+  out.weights[0] = static_cast<uint8_t>(std::max(0, std::min(255, static_cast<int>(out.weights[0]) + diff)));
+  return out;
+}
+
+inline CvgClusterSkinBounds ComputeClusterSkinBounds(const BuiltCluster& c) {
+  std::vector<std::pair<uint16_t, float>> boneTotals;
+  float maxDist = c.desc.boundsRadius;
+  for (const auto& sv : c.vertices) {
+    const float dx = sv.px - c.desc.boundsCenter[0];
+    const float dy = sv.py - c.desc.boundsCenter[1];
+    const float dz = sv.pz - c.desc.boundsCenter[2];
+    maxDist = std::max(maxDist, std::sqrt(dx * dx + dy * dy + dz * dz));
+    for (int k = 0; k < 4; ++k) {
+      if (sv.weights[k] <= 1e-4f) continue;
+      bool found = false;
+      for (auto& bt : boneTotals) {
+        if (bt.first == sv.joints[k]) {
+          bt.second += sv.weights[k];
+          found = true;
+          break;
+        }
+      }
+      if (!found) boneTotals.emplace_back(sv.joints[k], sv.weights[k]);
+    }
+  }
+  std::sort(boneTotals.begin(), boneTotals.end(),
+            [](const auto& a, const auto& b) { return a.second > b.second; });
+  CvgClusterSkinBounds sb{};
+  const size_t uniqueCount = boneTotals.size();
+  const size_t storeCount = std::min<size_t>(4u, uniqueCount);
+  sb.boneCount = static_cast<uint16_t>(std::max<size_t>(1u, storeCount));
+  if (uniqueCount > 4u) sb.boneCount |= 0x8000u;
+  for (size_t i = 0; i < storeCount; ++i) sb.boneIndices[i] = boneTotals[i].first;
+  sb.maxBoneRadius = maxDist;
+  return sb;
+}
+
 bool PackPageBinary(uint32_t pageId,
                     bool isRootPage,
+                    bool hasSkinning,
                     const std::vector<uint32_t>& groupIndices,
                     std::vector<BuiltGroup>& allGroups,
                     const float globalOrigin[3],
@@ -157,8 +227,14 @@ bool PackPageBinary(uint32_t pageId,
       AlignUp32(positionsOffset + totalVertices * posStride, 16u);
   const uint32_t trianglesOffset =
       AlignUp32(attributesOffset + totalVertices * sizeof(CvgPackedAttr), 16u);
-  const uint32_t totalBytes =
+  const uint32_t trianglesEnd =
       AlignUp32(trianglesOffset + totalTriangles * sizeof(uint32_t), 16u);
+  const uint32_t skinningOffset = hasSkinning ? trianglesEnd : 0u;
+  const uint32_t totalBytes = hasSkinning
+      ? AlignUp32(skinningOffset +
+                  totalClusters * sizeof(CvgClusterSkinBounds) +
+                  totalVertices * sizeof(CvgPackedSkinVertex), 16u)
+      : trianglesEnd;
 
   outBytes.assign(totalBytes, 0u);
   CvgPageHeader header{};
@@ -167,13 +243,14 @@ bool PackPageBinary(uint32_t pageId,
   header.clusterCount = totalClusters;
   header.groupCount = static_cast<uint32_t>(groupIndices.size());
   header.pageFlags = (isRootPage ? CVG_PAGE_IS_ROOT : 0u) |
+                     (hasSkinning ? CVG_PAGE_HAS_SKINNING : 0u) |
                      (useFloatPos ? CVG_PAGE_FLOAT_POS : 0u) |
                      (anyMasked ? CVG_PAGE_ALPHA_MASKED : 0u);
   header.clustersOffset = clustersOffset;
   header.positionsOffset = positionsOffset;
   header.attributesOffset = attributesOffset;
   header.trianglesOffset = trianglesOffset;
-  header.skinningOffset = 0u;
+  header.skinningOffset = skinningOffset;
   header.totalVertexCount = totalVertices;
   header.totalTriangleCount = totalTriangles;
   header.pageGridBase[0] = minG.x;
@@ -184,6 +261,13 @@ bool PackPageBinary(uint32_t pageId,
   auto* dstClusters = reinterpret_cast<CvgClusterDesc*>(outBytes.data() + clustersOffset);
   auto* dstAttrs = reinterpret_cast<CvgPackedAttr*>(outBytes.data() + attributesOffset);
   auto* dstTris = reinterpret_cast<uint32_t*>(outBytes.data() + trianglesOffset);
+  auto* dstSkinBounds = hasSkinning
+      ? reinterpret_cast<CvgClusterSkinBounds*>(outBytes.data() + skinningOffset)
+      : nullptr;
+  auto* dstSkinVerts = hasSkinning
+      ? reinterpret_cast<CvgPackedSkinVertex*>(outBytes.data() + skinningOffset +
+                                               totalClusters * sizeof(CvgClusterSkinBounds))
+      : nullptr;
   uint8_t* dstPosRaw = outBytes.data() + positionsOffset;
 
   uint32_t clusterCursor = 0u;
@@ -203,6 +287,9 @@ bool PackPageBinary(uint32_t pageId,
       cd.triangleCount = static_cast<uint32_t>(c.packedTriangles.size());
       cd.vertexStart = vertexCursor;
       cd.triangleStart = triangleCursor;
+      if (hasSkinning) {
+        dstSkinBounds[clusterCursor] = ComputeClusterSkinBounds(c);
+      }
       dstClusters[clusterCursor++] = cd;
 
       for (size_t v = 0; v < c.vertices.size(); ++v) {
@@ -231,6 +318,9 @@ bool PackPageBinary(uint32_t pageId,
         pa.uvHalfX = meshopt_quantizeHalf(sv.u);
         pa.uvHalfY = meshopt_quantizeHalf(sv.v);
         dstAttrs[vertexCursor + v] = pa;
+        if (hasSkinning) {
+          dstSkinVerts[vertexCursor + v] = PackSkinVertex(sv);
+        }
       }
       for (size_t t = 0; t < c.packedTriangles.size(); ++t) {
         dstTris[triangleCursor + t] = c.packedTriangles[t];
@@ -333,15 +423,23 @@ bool BuildCvgFile(const SourceScene& scene,
     const bool matDoubleSided = mat.doubleSided;
     if (matMasked) out.anyMasked = true;
 
-    std::vector<float> attrs(uniqueVerts * 5u);
+    const bool hasSkin = scene.hasSkinning;
+    const size_t attrCount = hasSkin ? 9u : 5u;
+    std::vector<float> attrs(uniqueVerts * attrCount);
     for (size_t v = 0; v < uniqueVerts; ++v) {
-      attrs[v * 5u + 0u] = weldedVerts[v].nx;
-      attrs[v * 5u + 1u] = weldedVerts[v].ny;
-      attrs[v * 5u + 2u] = weldedVerts[v].nz;
-      attrs[v * 5u + 3u] = weldedVerts[v].u;
-      attrs[v * 5u + 4u] = weldedVerts[v].v;
+      attrs[v * attrCount + 0u] = weldedVerts[v].nx;
+      attrs[v * attrCount + 1u] = weldedVerts[v].ny;
+      attrs[v * attrCount + 2u] = weldedVerts[v].nz;
+      attrs[v * attrCount + 3u] = weldedVerts[v].u;
+      attrs[v * attrCount + 4u] = weldedVerts[v].v;
+      if (hasSkin) {
+        attrs[v * attrCount + 5u] = weldedVerts[v].weights[0];
+        attrs[v * attrCount + 6u] = weldedVerts[v].weights[1];
+        attrs[v * attrCount + 7u] = weldedVerts[v].weights[2];
+        attrs[v * attrCount + 8u] = weldedVerts[v].weights[3];
+      }
     }
-    static constexpr float kAttrWeights[5] = {0.5f, 0.5f, 0.5f, 0.25f, 0.25f};
+    static constexpr float kAttrWeights[9] = {0.5f, 0.5f, 0.5f, 0.25f, 0.25f, 2.0f, 2.0f, 2.0f, 2.0f};
 
     clodMesh cmesh{};
     cmesh.indices = weldedIndices.data();
@@ -350,9 +448,9 @@ bool BuildCvgFile(const SourceScene& scene,
     cmesh.vertex_positions = &weldedVerts[0].px;
     cmesh.vertex_positions_stride = sizeof(SourceVertex);
     cmesh.vertex_attributes = attrs.data();
-    cmesh.vertex_attributes_stride = sizeof(float) * 5u;
+    cmesh.vertex_attributes_stride = sizeof(float) * attrCount;
     cmesh.attribute_weights = kAttrWeights;
-    cmesh.attribute_count = 5u;
+    cmesh.attribute_count = attrCount;
 
     std::vector<unsigned int> localVerts(kCvgMaxClusterVertices);
     std::vector<unsigned char> localTris(kCvgMaxClusterTriangles * 3u);
@@ -371,6 +469,7 @@ bool BuildCvgFile(const SourceScene& scene,
       bg.isRoot = !std::isfinite(group.simplified.error) ||
                   group.simplified.error >= FLT_MAX * 0.5f;
       bg.desc.flags = (bg.isRoot ? CVG_GROUP_IS_ROOT : 0u) |
+                      (hasSkin ? CVG_GROUP_HAS_SKINNING : 0u) |
                       (matMasked ? CVG_GROUP_ALPHA_MASKED : 0u);
       out.maxDepth = std::max(out.maxDepth, bg.desc.depth);
 
@@ -400,6 +499,7 @@ bool BuildCvgFile(const SourceScene& scene,
         bc.desc.groupIndex = static_cast<uint32_t>(localGroupId);
         bc.desc.materialSlot = matSlot;
         bc.desc.flags = (matMasked ? CVG_CLUSTER_ALPHA_MASKED : 0u) |
+                        (hasSkin ? CVG_CLUSTER_HAS_SKINNING : 0u) |
                         (matDoubleSided ? CVG_CLUSTER_DOUBLE_SIDED : 0u);
 
         bc.vertices.resize(vCount);
@@ -421,7 +521,7 @@ bool BuildCvgFile(const SourceScene& scene,
         ++out.clusterCount;
       }
 
-      bg.estimatedBytes = EstimateGroupBytes(bg, true) + 64u;
+      bg.estimatedBytes = EstimateGroupBytes(bg, true, hasSkin) + 64u;
       out.groups.push_back(std::move(bg));
       return localGroupId;
     });
@@ -586,7 +686,7 @@ bool BuildCvgFile(const SourceScene& scene,
         PackedPage pp{};
         pp.isRoot = isRoot;
         const uint32_t pageId = static_cast<uint32_t>(pages.size());
-        if (PackPageBinary(pageId, isRoot, currentBatch, allGroups,
+        if (PackPageBinary(pageId, isRoot, scene.hasSkinning, currentBatch, allGroups,
                            boundsMin, quantStep, pp.rawBytes, pp.dir)) {
           pages.push_back(std::move(pp));
         }
@@ -600,7 +700,7 @@ bool BuildCvgFile(const SourceScene& scene,
       PackedPage pp{};
       pp.isRoot = isRoot;
       const uint32_t pageId = static_cast<uint32_t>(pages.size());
-      if (PackPageBinary(pageId, isRoot, currentBatch, allGroups,
+      if (PackPageBinary(pageId, isRoot, scene.hasSkinning, currentBatch, allGroups,
                          boundsMin, quantStep, pp.rawBytes, pp.dir)) {
         pages.push_back(std::move(pp));
       }
@@ -697,6 +797,7 @@ bool BuildCvgFile(const SourceScene& scene,
   header.version = kCvgVersion;
   header.featureFlags =
       (scene.hasUv0 ? CVG_FEAT_HAS_UV0 : 0u) |
+      (scene.hasSkinning ? CVG_FEAT_HAS_SKINNING : 0u) |
       (anyMasked ? CVG_FEAT_HAS_ALPHA_MASKED : 0u) |
       (!proxyVertices.empty() && !proxyIndices.empty() ? CVG_FEAT_HAS_PROXY_MESH : 0u) |
       (gdeflatePages > 0u ? CVG_FEAT_GDEFLATE_PAGES : 0u);

@@ -232,6 +232,22 @@ struct CvgPackedAttr {
 };
 static_assert(sizeof(CvgPackedAttr) == 8u, "CvgPackedAttr must be 8 bytes");
 
+// 16-byte per-cluster skinning bone bounds stored at pageBase + skinningOffset (when HAS_SKINNING).
+struct CvgClusterSkinBounds {
+  uint16_t boneIndices[4]; // Up to 4 dominant influencing bone indices
+  uint16_t boneCount;      // 1..4 unique influencing bones (bit 15 set if >4 bones influence cluster)
+  uint16_t pad;
+  float maxBoneRadius;     // Conservative cluster sphere radius around deformed bones
+};
+static_assert(sizeof(CvgClusterSkinBounds) == 16u, "CvgClusterSkinBounds must be 16 bytes");
+
+// 12-byte per-vertex skinning weights stored after CvgClusterSkinBounds[clusterCount].
+struct CvgPackedSkinVertex {
+  uint16_t joints[4]; // Direct bone palette indices (supports up to 65,535 bones)
+  uint8_t weights[4]; // Normalized unorm8 weights summing to exact 255
+};
+static_assert(sizeof(CvgPackedSkinVertex) == 12u, "CvgPackedSkinVertex must be 12 bytes");
+
 inline uint32_t ComputeCrc32(const void* data, size_t bytes) {
   const auto* p = static_cast<const uint8_t*>(data);
   uint32_t crc = 0xFFFFFFFFu;

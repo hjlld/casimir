@@ -43,6 +43,11 @@ export { VirtualGeometryMesh } from './VirtualGeometryMesh.d.ts';
 export type { RayTracingProxyGeometry, VirtualGeometryMeshOptions } from './VirtualGeometryMesh.d.ts';
 export { InstancedVirtualGeometryMesh } from './InstancedVirtualGeometryMesh.d.ts';
 export type { SyncedInstanceBuffers } from './InstancedVirtualGeometryMesh.d.ts';
+export { SkinnedVirtualGeometryMesh } from './SkinnedVirtualGeometryMesh.d.ts';
+export type {
+	SkinnedVirtualGeometryMeshOptions,
+	SyncedBoneBuffers,
+} from './SkinnedVirtualGeometryMesh.d.ts';
 export {
 	DEFAULT_PROXY_BLAS_BACKEND,
 	ProxyBlasBackend,

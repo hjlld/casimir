@@ -49,7 +49,7 @@ struct VgActiveInstance {
 	uint materialBase;
 	uint materialCount;
 	float maxWpoDisplacement;
-	uint pad1;
+	uint skinBonesSrvs;        // low16 = currBonesSrv, high16 = prevBonesSrv (0 = static)
 };
 
 struct VgGroupDesc {
@@ -137,7 +137,81 @@ VgClusterHeader VgLoadClusterHeader(ByteAddressBuffer pageBuf, uint pageBase, ui
 	return h;
 }
 
-// Bit-exact vertex decode + transform shared by SW Compute and HW Mesh Shader.
+// Bit-exact 4-bone Linear Blend Skinning shared across SW Compute, HW Mesh Shader, and Resolve.
+precise float3 VgEvalSkinnedLocalPos(
+	ByteAddressBuffer pageBuf,
+	uint pageBase,
+	uint skinOffset,
+	uint vertexIndex,
+	precise float3 restPos,
+	uint bonesSrv) {
+	if (skinOffset == 0u || bonesSrv == 0u) return restPos;
+	uint clusterCount = pageBuf.Load(pageBase + 8u);
+	uint vertSkinOff = pageBase + skinOffset + clusterCount * 16u + vertexIndex * 12u;
+	uint3 raw = pageBuf.Load3(vertSkinOff);
+	uint j0 = raw.x & 0xffffu;
+	uint j1 = raw.x >> 16u;
+	uint j2 = raw.y & 0xffffu;
+	uint j3 = raw.y >> 16u;
+	float w0 = float(raw.z & 0xffu) * (1.0f / 255.0f);
+	float w1 = float((raw.z >> 8u) & 0xffu) * (1.0f / 255.0f);
+	float w2 = float((raw.z >> 16u) & 0xffu) * (1.0f / 255.0f);
+	float w3 = float((raw.z >> 24u) & 0xffu) * (1.0f / 255.0f);
+	StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(bonesSrv)];
+	precise float4 p = float4(restPos, 1.0f);
+	precise float3 outPos = mul(bones[j0], p).xyz * w0;
+	if (w1 > 0.0f) outPos += mul(bones[j1], p).xyz * w1;
+	if (w2 > 0.0f) outPos += mul(bones[j2], p).xyz * w2;
+	if (w3 > 0.0f) outPos += mul(bones[j3], p).xyz * w3;
+	return outPos;
+}
+
+// Conservative dynamic bone-deformed world bounding sphere from CvgClusterSkinBounds.
+void VgComputeClusterWorldBounds(
+	ByteAddressBuffer pageBuf,
+	uint pageBase,
+	uint localClusterIdx,
+	VgClusterHeader cl,
+	VgActiveInstance inst,
+	out float3 worldCenter,
+	out float worldRadius) {
+	uint currBonesSrv = inst.skinBonesSrvs & 0xffffu;
+	uint skinOffset = pageBuf.Load(pageBase + 36u);
+	if (currBonesSrv == 0u || skinOffset == 0u) {
+		worldCenter = mul(inst.model, float4(cl.boundsCenter, 1.0f)).xyz;
+		worldRadius = (cl.boundsRadius + inst.maxWpoDisplacement) * inst.worldMaxScale;
+		return;
+	}
+	uint4 sb = pageBuf.Load4(pageBase + skinOffset + localClusterIdx * 16u);
+	uint bCount = max(1u, min(sb.z & 0x7fffu, 4u));
+	float maxBoneRad = max(cl.boundsRadius, asfloat(sb.w));
+	uint bIdx[4];
+	bIdx[0] = sb.x & 0xffffu;
+	bIdx[1] = sb.x >> 16u;
+	bIdx[2] = sb.y & 0xffffu;
+	bIdx[3] = sb.y >> 16u;
+	StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(currBonesSrv)];
+	float3 bMin = float3(1.0e30f, 1.0e30f, 1.0e30f);
+	float3 bMax = float3(-1.0e30f, -1.0e30f, -1.0e30f);
+	float maxBoneScale = 1.0f;
+	for (uint i = 0u; i < bCount; ++i) {
+		float4x4 bm = bones[bIdx[i]];
+		float3 tp = mul(bm, float4(cl.boundsCenter, 1.0f)).xyz;
+		bMin = min(bMin, tp);
+		bMax = max(bMax, tp);
+		float sx = length(float3(bm[0].x, bm[1].x, bm[2].x));
+		float sy = length(float3(bm[0].y, bm[1].y, bm[2].y));
+		float sz = length(float3(bm[0].z, bm[1].z, bm[2].z));
+		maxBoneScale = max(maxBoneScale, max(sx, max(sy, sz)));
+	}
+	float3 localCenter = 0.5f * (bMin + bMax);
+	float spread = 0.5f * length(bMax - bMin);
+	float localRadius = spread + maxBoneRad * maxBoneScale + inst.maxWpoDisplacement;
+	worldCenter = mul(inst.model, float4(localCenter, 1.0f)).xyz;
+	worldRadius = localRadius * inst.worldMaxScale;
+}
+
+// Bit-exact vertex decode + optional 4-bone LBS + transform shared by SW Compute and HW Mesh Shader.
 precise float4 VgEvalClusterVertexClip(
 	ByteAddressBuffer pageBuf,
 	uint pageBase,
@@ -154,6 +228,11 @@ precise float4 VgEvalClusterVertexClip(
 		uint2 raw = pageBuf.Load2(pageBase + positionsOffset + vertexIndex * 8u);
 		int3 q = int3(raw.x & 0xffffu, raw.x >> 16u, raw.y & 0xffffu);
 		localPos = inst.quantOriginStep.xyz + float3(pageGridBase + q) * inst.quantOriginStep.w;
+	}
+	uint currBonesSrv = inst.skinBonesSrvs & 0xffffu;
+	if (currBonesSrv != 0u) {
+		uint skinOffset = pageBuf.Load(pageBase + 36u);
+		localPos = VgEvalSkinnedLocalPos(pageBuf, pageBase, skinOffset, vertexIndex, localPos, currBonesSrv);
 	}
 	precise float4 worldPos = mul(inst.model, float4(localPos, 1.0f));
 	precise float4 clipPos = mul(viewProjRevZ, worldPos);

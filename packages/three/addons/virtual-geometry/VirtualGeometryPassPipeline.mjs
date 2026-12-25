@@ -248,6 +248,7 @@ export function packAndUploadDrawBatches( device, meshes, materialSpans, batchF3
 		const span = materialSpans?.[ i ] || { materialBase: 0, materialCount: 1 };
 		const base = i * VG_BATCH_STRIDE_WORDS;
 		const instSync = mesh.isInstancedVirtualGeometryMesh ? mesh.syncInstanceBuffers( device ) : null;
+		const skinSync = mesh.isSkinnedVirtualGeometryMesh ? mesh.syncBoneMatrices( device ) : null;
 		const instCount = instSync ? instSync.count : 1;
 		const prevMat = typeof mesh.getPreviousWorldMatrix === 'function'
 			? mesh.getPreviousWorldMatrix().elements
@@ -263,9 +264,9 @@ export function packAndUploadDrawBatches( device, meshes, materialSpans, batchF3
 		batchU32[ base + 37 ] = mesh.asset.srvIndices.pageTable;
 		batchU32[ base + 38 ] = h.totalGroupCount;
 		batchU32[ base + 39 ] = ( ( mesh.asset.id & 0xffff ) << 16 ) |
-			( mesh.frustumCulled ? 1 : 0 ) | ( mesh.coneCulling ? 2 : 0 );
-		batchU32[ base + 40 ] = instSync ? instSync.currSrv : 0;
-		batchU32[ base + 41 ] = instSync ? instSync.prevSrv : 0;
+			( mesh.frustumCulled ? 1 : 0 ) | ( mesh.coneCulling ? 2 : 0 ) | ( skinSync ? 4 : 0 );
+		batchU32[ base + 40 ] = skinSync ? skinSync.currBonesSrv : ( instSync ? instSync.currSrv : 0 );
+		batchU32[ base + 41 ] = skinSync ? skinSync.prevBonesSrv : ( instSync ? instSync.prevSrv : 0 );
 		batchU32[ base + 42 ] = instCursor;
 		batchU32[ base + 43 ] = instCount;
 		batchF32[ base + 44 ] = h.boundsCenter[ 0 ];

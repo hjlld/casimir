@@ -96,8 +96,8 @@ struct VgActiveInstance {
 	float errorScale;
 	uint materialBase;
 	uint materialCount;
-	uint pad0;
-	uint pad1;
+	float maxWpoDisplacement;
+	uint skinBonesSrvs;
 };
 
 struct VgVisibleCluster {
@@ -154,6 +154,29 @@ void VgDecodeAttr(ByteAddressBuffer pageBuf, uint pageBase, uint attrOffset, uin
 	uint2 raw = pageBuf.Load2(pageBase + attrOffset + vertIdx * 8u);
 	n = VgDecodeOctNormal(raw.x);
 	uv = float2(f16tof32(raw.y & 0xffffu), f16tof32(raw.y >> 16u));
+}
+
+void VgApplySkin4(
+	ByteAddressBuffer pageBuf, uint pageBase, uint skinOffset, uint vertIdx, uint bonesSrv,
+	inout float3 pos, inout float3 norm) {
+	if (skinOffset == 0u || bonesSrv == 0u) return;
+	uint clusterCount = pageBuf.Load(pageBase + 8u);
+	uint3 raw = pageBuf.Load3(pageBase + skinOffset + clusterCount * 16u + vertIdx * 12u);
+	uint j0 = raw.x & 0xffffu, j1 = raw.x >> 16u, j2 = raw.y & 0xffffu, j3 = raw.y >> 16u;
+	float w0 = float(raw.z & 0xffu) * (1.0f / 255.0f);
+	float w1 = float((raw.z >> 8u) & 0xffu) * (1.0f / 255.0f);
+	float w2 = float((raw.z >> 16u) & 0xffu) * (1.0f / 255.0f);
+	float w3 = float((raw.z >> 24u) & 0xffu) * (1.0f / 255.0f);
+	StructuredBuffer<float4x4> bones = ResourceDescriptorHeap[NonUniformResourceIndex(bonesSrv)];
+	float4 p = float4(pos, 1.0f);
+	float3 outP = mul(bones[j0], p).xyz * w0;
+	float3 outN = mul((float3x3)bones[j0], norm) * w0;
+	if (w1 > 0.0f) { outP += mul(bones[j1], p).xyz * w1; outN += mul((float3x3)bones[j1], norm) * w1; }
+	if (w2 > 0.0f) { outP += mul(bones[j2], p).xyz * w2; outN += mul((float3x3)bones[j2], norm) * w2; }
+	if (w3 > 0.0f) { outP += mul(bones[j3], p).xyz * w3; outN += mul((float3x3)bones[j3], norm) * w3; }
+	pos = outP;
+	float nLen = length(outN);
+	if (nLen > 1.0e-6f) norm = outN / nLen;
 }
 
 float3 VgTransformNormal3(float4x4 m, float3 n) {
@@ -286,6 +309,7 @@ void PbrResolveCS(uint3 tid : SV_DispatchThreadID) {
 	uint posOffset = pageBuf.Load(pageBase + 24u);
 	uint attrOffset = pageBuf.Load(pageBase + 28u);
 	uint triOffset = pageBuf.Load(pageBase + 32u);
+	uint skinOffset = pageBuf.Load(pageBase + 36u);
 	int3 gridBase = asint(pageBuf.Load3(pageBase + 48u));
 
 	uint clOff = pageBase + clustersOffset + vc.localClusterIdx * 64u;
@@ -300,9 +324,22 @@ void PbrResolveCS(uint3 tid : SV_DispatchThreadID) {
 	uint vertB = vertStart + ((packedTri >> 8u) & 0xffu);
 	uint vertC = vertStart + ((packedTri >> 16u) & 0xffu);
 
-	float3 lp0 = VgDecodeLocalPos(pageBuf, pageBase, pageFlags, posOffset, gridBase, vertA, inst.quantOriginStep);
-	float3 lp1 = VgDecodeLocalPos(pageBuf, pageBase, pageFlags, posOffset, gridBase, vertB, inst.quantOriginStep);
-	float3 lp2 = VgDecodeLocalPos(pageBuf, pageBase, pageFlags, posOffset, gridBase, vertC, inst.quantOriginStep);
+	float3 n0, n1, n2;
+	float2 uv0, uv1, uv2;
+	VgDecodeAttr(pageBuf, pageBase, attrOffset, vertA, n0, uv0);
+	VgDecodeAttr(pageBuf, pageBase, attrOffset, vertB, n1, uv1);
+	VgDecodeAttr(pageBuf, pageBase, attrOffset, vertC, n2, uv2);
+
+	float3 restLp0 = VgDecodeLocalPos(pageBuf, pageBase, pageFlags, posOffset, gridBase, vertA, inst.quantOriginStep);
+	float3 restLp1 = VgDecodeLocalPos(pageBuf, pageBase, pageFlags, posOffset, gridBase, vertB, inst.quantOriginStep);
+	float3 restLp2 = VgDecodeLocalPos(pageBuf, pageBase, pageFlags, posOffset, gridBase, vertC, inst.quantOriginStep);
+	float3 lp0 = restLp0, lp1 = restLp1, lp2 = restLp2;
+	uint currBonesSrv = inst.skinBonesSrvs & 0xffffu;
+	if (currBonesSrv != 0u && skinOffset != 0u) {
+		VgApplySkin4(pageBuf, pageBase, skinOffset, vertA, currBonesSrv, lp0, n0);
+		VgApplySkin4(pageBuf, pageBase, skinOffset, vertB, currBonesSrv, lp1, n1);
+		VgApplySkin4(pageBuf, pageBase, skinOffset, vertC, currBonesSrv, lp2, n2);
+	}
 
 	float3 wp0 = mul(inst.model, float4(lp0, 1.0f)).xyz;
 	float3 wp1 = mul(inst.model, float4(lp1, 1.0f)).xyz;
@@ -318,12 +355,6 @@ void PbrResolveCS(uint3 tid : SV_DispatchThreadID) {
 
 	float3 bary, dBaryDx, dBaryDy;
 	VgAnalyticBarycentrics(c0, c1, c2, pxNdc, invVp, bary, dBaryDx, dBaryDy);
-
-	float3 n0, n1, n2;
-	float2 uv0, uv1, uv2;
-	VgDecodeAttr(pageBuf, pageBase, attrOffset, vertA, n0, uv0);
-	VgDecodeAttr(pageBuf, pageBase, attrOffset, vertB, n1, uv1);
-	VgDecodeAttr(pageBuf, pageBase, attrOffset, vertC, n2, uv2);
 
 	float3 worldPos = wp0 * bary.x + wp1 * bary.y + wp2 * bary.z;
 	float3 worldDx = wp0 * dBaryDx.x + wp1 * dBaryDx.y + wp2 * dBaryDx.z;
@@ -390,7 +421,15 @@ void PbrResolveCS(uint3 tid : SV_DispatchThreadID) {
 		outAM[tid.xy] = float4(saturate(base), metalness);
 	}
 	if (targets.w != 0u) {
-		float3 localPos = lp0 * bary.x + lp1 * bary.y + lp2 * bary.z;
+		float3 prevLp0 = restLp0, prevLp1 = restLp1, prevLp2 = restLp2;
+		uint prevBonesSrv = inst.skinBonesSrvs >> 16u;
+		if (prevBonesSrv != 0u && skinOffset != 0u) {
+			float3 dn0 = n0, dn1 = n1, dn2 = n2;
+			VgApplySkin4(pageBuf, pageBase, skinOffset, vertA, prevBonesSrv, prevLp0, dn0);
+			VgApplySkin4(pageBuf, pageBase, skinOffset, vertB, prevBonesSrv, prevLp1, dn1);
+			VgApplySkin4(pageBuf, pageBase, skinOffset, vertC, prevBonesSrv, prevLp2, dn2);
+		}
+		float3 localPos = prevLp0 * bary.x + prevLp1 * bary.y + prevLp2 * bary.z;
 		float4 prevWorld = mul(inst.prevModel, float4(localPos, 1.0f));
 		float4 prevClip = mul(prevViewProj, prevWorld);
 		float2 prevUv = prevClip.xy / max(abs(prevClip.w), 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;

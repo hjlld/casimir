@@ -14,6 +14,8 @@ struct SourceVertex {
   float px = 0.0f, py = 0.0f, pz = 0.0f;
   float nx = 0.0f, ny = 1.0f, nz = 0.0f;
   float u = 0.0f, v = 0.0f;
+  uint16_t joints[4] = {0u, 0u, 0u, 0u};
+  float weights[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct SourceMaterial {
@@ -33,6 +35,8 @@ struct SourceScene {
   std::vector<SourceMaterial> materials;
   std::vector<SourceSubmesh> submeshes;
   bool hasUv0 = false;
+  bool hasSkinning = false;
+  uint32_t boneCount = 0u;
 };
 
 bool ImportMeshFile(const std::string& filePath,
@@ -40,9 +44,11 @@ bool ImportMeshFile(const std::string& filePath,
                     std::string& outError);
 
 // Generates a deterministic multi-material high-poly procedural UV sphere/terrain
-// mesh for benchmarking and automated CI verification without external assets.
+// mesh (static or multi-bone skinned) for benchmarking and automated CI verification.
 bool GenerateProceduralScene(uint32_t targetTriangles,
                              uint32_t materialCount,
-                             SourceScene& outScene);
+                             SourceScene& outScene,
+                             bool skinned = false,
+                             uint32_t boneCount = 16u);
 
 } // namespace cvg
