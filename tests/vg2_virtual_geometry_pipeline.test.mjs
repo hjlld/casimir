@@ -293,7 +293,7 @@ test( 'VG-2: VirtualGeometryPass records hybrid SW+HW 64-bit path, HW fallback p
 			renderState: {},
 		} );
 		assert.equal( recordedFb, true );
-		assert.equal( encoderFb.ops.some( ( o ) => o.op === 'executeIndirect' && o.kind === 'compute' ), false );
+		assert.equal( encoderFb.ops.some( ( o ) => o.op === 'executeIndirect' && o.kind === 'compute' && o.argsOffsetBytes === 0 ), false );
 		assert.ok( encoderFb.ops.some( ( o ) => o.op === 'beginRenderPass' && o.colors === 1 && o.hasDepth ) );
 		assert.ok( encoderFb.ops.some( ( o ) => o.op === 'executeIndirect' && o.kind === 'mesh' ) );
 

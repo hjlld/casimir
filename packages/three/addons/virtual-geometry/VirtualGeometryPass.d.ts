@@ -1,6 +1,7 @@
 import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource } from '@casimir-gpu/gpu';
 import type { Camera, Scene } from '../../index.d.ts';
 import type { GpuPagePool } from './GpuPagePool.d.ts';
+import type { HzbPyramid } from './HzbPyramid.d.ts';
 
 /** RenderGraph frame execution context consumed by VirtualGeometryPass.record. */
 export interface VirtualGeometryRecordContext {
@@ -35,24 +36,38 @@ export interface VirtualGeometryPassOptions {
   pageSlotSizeBytes?: number;
   /** Maximum surviving visible clusters per frame (default 262144). */
   maxVisibleClusters?: number;
+  /** Maximum surviving GPU-culled active instances per frame (default 131072). */
+  maxActiveInstances?: number;
   /** Screen-space geometric error threshold in pixels (default 1.0). */
   errorThresholdPx?: number;
   /** Projected cluster diameter threshold in pixels for SW Compute routing (default 48.0). */
   swClusterThresholdPx?: number;
+  /** Enable Two-Pass HZB occlusion culling (default true). */
+  twoPassOcclusion?: boolean;
   /** Active diagnostic visualization mode (default 'cluster'). */
   debugView?: VirtualGeometryDebugView;
   /** Force HW-only D32+R32 fallback path even when Options11 64-bit atomics are available. */
   forceHardwareFallback?: boolean;
 }
 
-/** GPU cluster routing telemetry returned by readStatsAsync(). */
+/** GPU cluster routing and two-pass occlusion telemetry returned by readStatsAsync(). */
 export interface VirtualGeometryStats {
-  /** Number of clusters routed to the SW Compute rasterizer. */
+  /** Main Pass clusters routed to the SW Compute rasterizer. */
   swClusters: number;
-  /** Number of clusters routed to the HW Mesh Shader rasterizer. */
+  /** Main Pass clusters routed to the HW Mesh Shader rasterizer. */
   hwClusters: number;
-  /** Total visible clusters emitted after DAG Cut and culling. */
+  /** Post Pass newly disoccluded clusters routed to the SW Compute rasterizer. */
+  postSwClusters: number;
+  /** Post Pass newly disoccluded clusters routed to the HW Mesh Shader rasterizer. */
+  postHwClusters: number;
+  /** Total visible clusters emitted across Main and Post passes. */
   totalVisibleClusters: number;
+  /** Instances occluded in Main Pass by previous-frame HZB. */
+  occludedInstances: number;
+  /** Clusters occluded in Main Pass by previous-frame HZB. */
+  occludedClusters: number;
+  /** Surviving Main Pass active instances. */
+  activeInstances: number;
 }
 
 /**
@@ -64,8 +79,8 @@ export interface VirtualGeometryStats {
 export function buildReversedZViewProj( camera: Camera ): Float32Array;
 
 /**
- * Opt-in RenderGraph pass executing GPU DAG Cut, hybrid SW/HW 64-bit Atomic VisBuffer
- * rasterization (with automatic HW D32+R32 fallback), and diagnostic visualization.
+ * Opt-in RenderGraph pass executing GPU Instance Culling, Two-Pass HZB occlusion,
+ * clusterlod.h DAG Cut, hybrid SW/HW 64-bit Atomic VisBuffer rasterization, and debug views.
  */
 export class VirtualGeometryPass {
   /** RenderGraph pass identifier. */
@@ -80,10 +95,14 @@ export class VirtualGeometryPass {
   readonly pageSlotSizeBytes: number;
   /** Maximum visible clusters per frame. */
   readonly maxVisibleClusters: number;
+  /** Maximum active GPU-culled instances per frame. */
+  readonly maxActiveInstances: number;
   /** Screen-space LOD error threshold in pixels. */
   errorThresholdPx: number;
   /** Projected cluster diameter threshold in pixels for SW Compute routing. */
   swClusterThresholdPx: number;
+  /** Whether Two-Pass HZB occlusion culling is enabled. */
+  twoPassOcclusion: boolean;
   /** Active diagnostic visualization mode. */
   debugView: VirtualGeometryDebugView;
   /** Whether HW-only fallback mode is forced. */
@@ -92,6 +111,8 @@ export class VirtualGeometryPass {
   device: NativeGpuDevice | null;
   /** Owned chunked GPU page pool once compiled. */
   pagePool: GpuPagePool | null;
+  /** Double-buffered Min-Z HZB pyramid manager once compiled. */
+  hzb: HzbPyramid | null;
   /** True when using the 64-bit descriptor-heap atomic hybrid SW+HW VisBuffer path. */
   useInt64Atomics: boolean;
   /** True once pipelines and buffers are compiled. */
@@ -99,15 +120,15 @@ export class VirtualGeometryPass {
 
   /**
    * Creates a VirtualGeometryPass.
-   * @param {VirtualGeometryPassOptions} [options] - Pool, threshold, and debug options.
+   * @param {VirtualGeometryPassOptions} [options] - Pool, occlusion, threshold, and debug options.
    */
   constructor( options?: VirtualGeometryPassOptions );
-  /** Compiles SM 6.6 culling, rasterization, and visualization pipelines and allocates core buffers. */
+  /** Compiles SM 6.6 culling, HZB, rasterization, and visualization pipelines. */
   compile( device: NativeGpuDevice ): Promise<this>;
-  /** Records GPU DAG culling, hybrid SW/HW VisBuffer rasterization, and visualization. */
+  /** Records Main Pass (prev HZB), HZB build, Post Pass (curr HZB disocclusion), and visualization. */
   record( encoder: BinaryCommandEncoder, context: VirtualGeometryRecordContext ): boolean;
-  /** Reads back the most recent frame's GPU SW/HW cluster routing counts asynchronously. */
+  /** Reads back the most recent frame's GPU SW/HW routing and two-pass occlusion telemetry asynchronously. */
   readStatsAsync(): Promise<VirtualGeometryStats>;
-  /** Releases all GPU pipelines, shaders, buffers, and the page pool. */
+  /** Releases all GPU pipelines, shaders, HZB buffers, VisBuffer targets, and the page pool. */
   dispose(): void;
 }

@@ -1,4 +1,4 @@
-import { VG_COMMON_HLSL } from './VirtualGeometryCullShaders.mjs';
+import { VG_COMMON_HLSL } from './VirtualGeometryCommonHlsl.mjs';
 
 /**
  * Software Compute Rasterizer (cs_6_6) for micro-triangle clusters.
@@ -47,8 +47,8 @@ void SwRasterCS(uint3 groupId : SV_GroupID, uint tid : SV_GroupThreadID) {
 	VgClusterHeader cl = VgLoadClusterHeader(pageBuf, sPageBase, vc.localClusterIdx);
 
 	if (tid < cl.vertexCount) {
-		StructuredBuffer<VgInstanceDesc> instances = ResourceDescriptorHeap[NonUniformResourceIndex(buffers0.x)];
-		VgInstanceDesc inst = instances[vc.instanceId];
+		StructuredBuffer<VgActiveInstance> activeInsts = ResourceDescriptorHeap[NonUniformResourceIndex(hzbAndQueues.y)];
+		VgActiveInstance inst = activeInsts[vc.instanceId];
 		uint pageFlags = pageBuf.Load(sPageBase + 16u);
 		uint posOffset = pageBuf.Load(sPageBase + 24u);
 		int3 gridBase = asint(pageBuf.Load3(sPageBase + 48u));
@@ -186,8 +186,8 @@ void HwRasterMS(
 	SetMeshOutputCounts(cl.vertexCount, cl.triangleCount);
 
 	if (tid < cl.vertexCount) {
-		StructuredBuffer<VgInstanceDesc> instances = ResourceDescriptorHeap[NonUniformResourceIndex(buffers0.x)];
-		VgInstanceDesc inst = instances[vc.instanceId];
+		StructuredBuffer<VgActiveInstance> activeInsts = ResourceDescriptorHeap[NonUniformResourceIndex(hzbAndQueues.y)];
+		VgActiveInstance inst = activeInsts[vc.instanceId];
 		uint pageFlags = pageBuf.Load(pageBase + 16u);
 		uint posOffset = pageBuf.Load(pageBase + 24u);
 		int3 gridBase = asint(pageBuf.Load3(pageBase + 48u));
@@ -287,7 +287,7 @@ void DebugVisualizeCS(uint3 tid : SV_DispatchThreadID) {
 	uint visPayload = 0u;
 	float depthRevZ = 0.0f;
 
-	#if defined(VG_USE_INT64_VISBUF)
+	#if defined(VG_USE_INT64_VISBUF) && (VG_USE_INT64_VISBUF != 0)
 	StructuredBuffer<uint64_t> visBuf = ResourceDescriptorHeap[NonUniformResourceIndex(buffers1.z)];
 	uint64_t packed = visBuf[VgVisBufIndex(tid.xy, vw)];
 	visPayload = uint(packed & 0xffffffffull);
