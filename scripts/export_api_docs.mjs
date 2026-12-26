@@ -18,6 +18,20 @@ const addonGroups = [
 	[ 'offline-exporter-and-lipsync', 'Offline export and lipsync', [ 'exporters/OfflineExporter', 'exporters/OfflineExportUi', 'exporters/OfflineExportValidation', 'exporters/AudioLipsync' ]],
 	[ 'director-stage', 'Director stage', [ 'director/DirectorStage', 'director/DirectorCamera', 'director/DirectorCharacter', 'director/DirectorAssets', 'director/DirectorTelemetry' ]],
 	[ 'glsl-compat', 'GLSL compatibility', [ 'compat/GLSLCompat', 'compat/ShaderChunkExpander', 'compat/Sha256' ]],
+	[ 'virtual-geometry', 'Virtual geometry', [
+		'virtual-geometry/index', 'virtual-geometry/CvgFormat', 'virtual-geometry/GpuPagePool',
+		'virtual-geometry/HzbPyramid', 'virtual-geometry/InstancedVirtualGeometryMesh',
+		'virtual-geometry/PageStreamingManager', 'virtual-geometry/SkinnedVirtualGeometryMesh',
+		'virtual-geometry/VirtualGeometryAsset', 'virtual-geometry/VirtualGeometryBinningShaders',
+		'virtual-geometry/VirtualGeometryCommonHlsl', 'virtual-geometry/VirtualGeometryCullShaders',
+		'virtual-geometry/VirtualGeometryHzbShaders', 'virtual-geometry/VirtualGeometryLifecycle',
+		'virtual-geometry/VirtualGeometryLoader', 'virtual-geometry/VirtualGeometryMaterialBins',
+		'virtual-geometry/VirtualGeometryMaterialTable', 'virtual-geometry/VirtualGeometryMesh',
+		'virtual-geometry/VirtualGeometryPass', 'virtual-geometry/VirtualGeometryPassPipeline',
+		'virtual-geometry/VirtualGeometryRasterShaders', 'virtual-geometry/VirtualGeometryRayTracing',
+		'virtual-geometry/VirtualGeometryResolveShaders', 'virtual-geometry/VirtualGeometryResolveStage',
+		'virtual-geometry/VisBufferHLSLNodeBuilder', 'virtual-geometry/VisBufferNodeTemplates',
+	]],
 ];
 const addonByFile = new Map( addonGroups.flatMap( ( [ slug, , files ] ) => (
 	files.map( ( file ) => [ `packages/three/addons/${file}.d.ts`, `three-addons/${slug}` ] )
