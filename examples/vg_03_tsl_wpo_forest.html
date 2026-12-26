@@ -93,10 +93,30 @@ float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, 
 
 			};
 
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
 			window.addEventListener( 'resize', resize );
 			resize();
 
+			let stopped = false;
+			let rafId = 0;
+			window.addEventListener( 'pagehide', () => {
+
+				stopped = true;
+				if ( rafId ) cancelAnimationFrame( rafId );
+				if ( resizeObserver ) resizeObserver.disconnect();
+				window.removeEventListener( 'resize', resize );
+				vgPass.dispose();
+				renderer.dispose();
+
+			}, { once: true } );
+
 			async function main() {
+
+				const loaderMode = params.get( 'loader' ) === 'resident' ? 'resident' : 'streaming';
+				const loader = new VirtualGeometryLoader( { mode: loaderMode } );
+				status.innerHTML = '<strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>Compiling TSL material bin &amp; loading root LOD...';
+				const assetPromise = loader.load( assetUrl );
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
@@ -104,8 +124,9 @@ float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, 
 				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
 				state.backend = String( renderer.backend );
 
-				const loader = new VirtualGeometryLoader( { mode: 'resident' } );
-				const asset = await loader.load( assetUrl );
+				status.innerHTML = '<strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>Loading foliage root pages...';
+				const asset = await assetPromise;
+				if ( stopped ) return;
 				const forest = new InstancedVirtualGeometryMesh( asset, foliageMat, instanceCount );
 				const mat = new Matrix4();
 				const grid = Math.ceil( Math.sqrt( instanceCount ) );
@@ -123,6 +144,7 @@ float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, 
 				let t = 0;
 				const tick = () => {
 
+					if ( stopped ) return;
 					t += 1 / 60;
 					windMix.value = 0.45 + 0.35 * Math.sin( t * 1.5 );
 					controls.update( 1 / 60 );
@@ -131,11 +153,11 @@ float3 VgEvalWpoOffset(float3 lp, float3 ln, float2 uvCoord, float elapsedTime, 
 					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
 					state.ready = state.frames >= 12;
 					status.innerHTML = `<strong>Virtual Geometry 03 — TSL + WPO Instanced Forest</strong>${instanceCount.toLocaleString()} instances · ${( instanceCount * asset.header.sourceTriangleCount ).toLocaleString()} virtual tris · Custom TSL Bin #${state.binId}`;
-					requestAnimationFrame( tick );
+					rafId = requestAnimationFrame( tick );
 
 				};
 
-				requestAnimationFrame( tick );
+				rafId = requestAnimationFrame( tick );
 
 			}
 

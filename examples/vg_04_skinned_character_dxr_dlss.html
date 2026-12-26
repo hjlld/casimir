@@ -44,7 +44,8 @@
 
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
-			const assetUrl = new URLSearchParams( location.search ).get( 'asset' ) || './assets/hero_skinned.cvg';
+			const params = new URLSearchParams( location.search );
+			const assetUrl = params.get( 'asset' ) || './assets/hero_skinned.cvg';
 
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x090a10 } );
 			const scene = new Scene();
@@ -88,10 +89,30 @@
 
 			};
 
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
 			window.addEventListener( 'resize', resize );
 			resize();
 
+			let stopped = false;
+			let rafId = 0;
+			window.addEventListener( 'pagehide', () => {
+
+				stopped = true;
+				if ( rafId ) cancelAnimationFrame( rafId );
+				if ( resizeObserver ) resizeObserver.disconnect();
+				window.removeEventListener( 'resize', resize );
+				vgPass.dispose();
+				renderer.dispose();
+
+			}, { once: true } );
+
 			async function main() {
+
+				const loaderMode = params.get( 'loader' ) === 'resident' ? 'resident' : 'streaming';
+				const loader = new VirtualGeometryLoader( { mode: loaderMode } );
+				status.innerHTML = '<strong>Virtual Geometry 04 — Skinned Character + DXR + DLSS</strong>Compiling D3D12 Virtual Geometry shaders &amp; loading root LOD...';
+				const assetPromise = loader.load( assetUrl );
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
@@ -104,8 +125,9 @@
 
 				state.backend = String( renderer.backend );
 
-				const loader = new VirtualGeometryLoader( { mode: 'resident' } );
-				const asset = await loader.load( assetUrl );
+				status.innerHTML = '<strong>Virtual Geometry 04 — Skinned Character + DXR + DLSS</strong>Loading skinned character root pages...';
+				const asset = await assetPromise;
+				if ( stopped ) return;
 				state.header = asset.header;
 				const [ cx, cy, cz ] = asset.header.boundsCenter;
 				const r = Math.max( 0.8, asset.header.boundsRadius );
@@ -126,6 +148,7 @@
 				let elapsed = 0;
 				const tick = () => {
 
+					if ( stopped ) return;
 					elapsed += 1 / 60;
 					for ( let b = 0; b < boneCount; b ++ ) {
 
@@ -141,11 +164,11 @@
 					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
 					state.ready = state.frames >= 12;
 					status.innerHTML = `<strong>Virtual Geometry 04 — Skinned Character + DXR + DLSS</strong>${asset.header.sourceTriangleCount.toLocaleString()} skinned tris · ${boneCount} bones · Standard Mesh + Translucent Glass Coexistence`;
-					requestAnimationFrame( tick );
+					rafId = requestAnimationFrame( tick );
 
 				};
 
-				requestAnimationFrame( tick );
+				rafId = requestAnimationFrame( tick );
 
 			}
 

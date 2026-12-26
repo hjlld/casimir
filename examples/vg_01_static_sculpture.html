@@ -120,10 +120,30 @@
 
 			};
 
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
 			window.addEventListener( 'resize', resize );
 			resize();
 
+			let stopped = false;
+			let rafId = 0;
+			window.addEventListener( 'pagehide', () => {
+
+				stopped = true;
+				if ( rafId ) cancelAnimationFrame( rafId );
+				if ( resizeObserver ) resizeObserver.disconnect();
+				window.removeEventListener( 'resize', resize );
+				vgPass.dispose();
+				renderer.dispose();
+
+			}, { once: true } );
+
 			async function main() {
+
+				const loaderMode = params.get( 'loader' ) === 'resident' ? 'resident' : 'streaming';
+				const loader = new VirtualGeometryLoader( { mode: loaderMode } );
+				status.innerHTML = '<strong>Virtual Geometry 01 — Static Sculpture</strong>Compiling D3D12 Virtual Geometry shaders &amp; loading root LOD...';
+				const assetPromise = loader.load( assetUrl );
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
@@ -131,8 +151,9 @@
 				state.backend = String( renderer.backend );
 				state.useInt64Atomics = vgPass.useInt64Atomics;
 
-				const loader = new VirtualGeometryLoader( { mode: 'resident' } );
-				const asset = await loader.load( assetUrl );
+				status.innerHTML = '<strong>Virtual Geometry 01 — Static Sculpture</strong>Loading root geometry pages...';
+				const asset = await assetPromise;
+				if ( stopped ) return;
 				state.header = asset.header;
 				const [ cx, cy, cz ] = asset.header.boundsCenter;
 				const r = Math.max( 0.5, asset.header.boundsRadius );
@@ -149,9 +170,10 @@
 
 				const pollStats = async () => {
 
-					for ( ;; ) {
+					while ( ! stopped ) {
 
 						await new Promise( ( resolve ) => requestAnimationFrame( resolve ) );
+						if ( stopped ) break;
 						if ( state.frames >= 4 ) {
 
 							try {
@@ -169,6 +191,7 @@
 				void pollStats();
 				const tick = () => {
 
+					if ( stopped ) return;
 					controls.update( 1 / 60 );
 					renderer.render( scene, camera, 1 / 60 );
 					state.frames ++;
@@ -177,11 +200,11 @@
 					const s = state.stats;
 					const routeTxt = s ? ` · SW:${s.swClusters} HW:${s.hwClusters} Post:${s.postSwClusters + s.postHwClusters}` : '';
 					status.innerHTML = `<strong>Virtual Geometry 01 — Static Sculpture</strong>${asset.header.sourceTriangleCount.toLocaleString()} tris · ${asset.header.totalClusterCount.toLocaleString()} clusters · ${vgPass.useInt64Atomics ? '64-bit Hybrid' : 'HW Fallback'} · ${views[ viewIndex ].label}${routeTxt}`;
-					requestAnimationFrame( tick );
+					rafId = requestAnimationFrame( tick );
 
 				};
 
-				requestAnimationFrame( tick );
+				rafId = requestAnimationFrame( tick );
 
 			}
 

@@ -92,18 +92,38 @@
 
 			};
 
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
 			window.addEventListener( 'resize', resize );
 			resize();
 
+			let stopped = false;
+			let rafId = 0;
+			window.addEventListener( 'pagehide', () => {
+
+				stopped = true;
+				if ( rafId ) cancelAnimationFrame( rafId );
+				if ( resizeObserver ) resizeObserver.disconnect();
+				window.removeEventListener( 'resize', resize );
+				vgPass.dispose();
+				renderer.dispose();
+
+			}, { once: true } );
+
 			async function main() {
+
+				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
+				status.innerHTML = '<strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>Compiling D3D12 Virtual Geometry shaders &amp; loading root LOD...';
+				const assetPromise = loader.load( assetUrl );
 
 				await renderer.ready( scene );
 				await vgPass.compile( renderer.device );
 				renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
 				state.backend = String( renderer.backend );
 
-				const loader = new VirtualGeometryLoader( { mode: 'streaming' } );
-				const asset = await loader.load( assetUrl );
+				status.innerHTML = '<strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>Loading city root pages...';
+				const asset = await assetPromise;
+				if ( stopped ) return;
 				state.header = asset.header;
 				const [ cx, cy, cz ] = asset.header.boundsCenter;
 				const r = Math.max( 1.0, asset.header.boundsRadius );
@@ -122,6 +142,7 @@
 
 				const tick = () => {
 
+					if ( stopped ) return;
 					controls.update( 1 / 60 );
 					renderer.render( scene, camera, 1 / 60 );
 					state.frames ++;
@@ -132,11 +153,11 @@
 					status.innerHTML = `<strong>Virtual Geometry 02 — Out-of-Core Streaming City</strong>` +
 						`Phase: ${vgPass.lifecycleState.phase} · Pages: ${asset.header.rootPageCount} root + ${st.residentStreamingPages}/${asset.header.streamingPageCount} resident · ` +
 						`Streamed: ${st.streamedPages} · Evicted: ${st.evictedPages} · HTTP206: ${st.httpRangeTransfers} · Readbacks: ${st.readbacksCompleted}`;
-					requestAnimationFrame( tick );
+					rafId = requestAnimationFrame( tick );
 
 				};
 
-				requestAnimationFrame( tick );
+				rafId = requestAnimationFrame( tick );
 
 			}
 

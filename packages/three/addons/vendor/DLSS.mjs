@@ -61,6 +61,34 @@ export class DLSS extends UpscalerPass {
 		const maxFrames = Math.max( 1, Math.min( 600, Math.floor( Number( options.maxFrames ?? 600 ) || 600 ) ) );
 		const intervalMs = Math.max( 0, Number( options.intervalMs ?? 20 ) || 0 );
 		const hardDllError = /no streamline|streamline.*(dll|missing|unavailable)|sl[._-]?dll|dlss.*not found/i;
+		const readHostCaps = () => {
+
+			try {
+
+				const host = globalThis.casimir;
+				return typeof host?.getCapabilities === 'function' ? host.getCapabilities() : null;
+
+			} catch {
+
+				return null;
+
+			}
+
+		};
+		const isProviderAbsent = ( caps ) => {
+
+			if ( ! caps ) return false;
+			if ( Number( caps.probeState ) >= 2 && caps.dlssSr !== true ) return true;
+			return Boolean( caps.dlssRrLastError && hardDllError.test( String( caps.dlssRrLastError ) ) );
+
+		};
+		if ( isProviderAbsent( readHostCaps() ) ) {
+
+			device._casimirVendorWarmupDone = true;
+			return false;
+
+		}
+
 		device._casimirVendorWarmupFrames = 0;
 		let providerResolved = false;
 		for ( let frame = 0; frame < maxFrames; frame ++ ) {
@@ -79,6 +107,12 @@ export class DLSS extends UpscalerPass {
 			const features = info.features || {};
 			const vendor = info.vendor || {};
 			if ( features.dlss === true ) {
+
+				providerResolved = true; break;
+
+			}
+
+			if ( isProviderAbsent( readHostCaps() ) ) {
 
 				providerResolved = true; break;
 
