@@ -16,6 +16,7 @@ import {
 	VirtualGeometryAsset,
 	VirtualGeometryMesh,
 	VirtualGeometryPass,
+	VisBufferHLSLNodeBuilder,
 	buildReversedZViewProj,
 } from '../packages/three/addons/virtual-geometry/index.mjs';
 import { isForwardObject } from '../packages/three/src/internal/renderer/NativeRendererDraw.mjs';
@@ -198,6 +199,34 @@ test( 'VG-2: buildReversedZViewProj maps near->1 and far->0 without mutating cam
 	assert.ok( Math.abs( nearPt.z - 1.0 ) < 1e-5, `Expected near Z=1, got ${nearPt.z}` );
 	assert.ok( Math.abs( farPt.z - 0.0 ) < 1e-5, `Expected far Z=0, got ${farPt.z}` );
 	assert.ok( midPt.z > 0.0 && midPt.z < 1.0 );
+
+	// Sub-pixel jitter must shift NDC by (+2*jx/W, -2*jy/H) uniformly across depths
+	// so screen UV shifts by (+jx/W, +jy/H) for exact DLSS/FSR3 motion-vector cancellation.
+	const w = 1280, h = 720, jx = 0.25, jy = - 0.375;
+	const jitRevZ = buildReversedZViewProj( camera, [ jx, jy ], w, h );
+	const projectJit = ( x, y, z ) => {
+
+		const cx = jitRevZ[ 0 ] * x + jitRevZ[ 4 ] * y + jitRevZ[ 8 ] * z + jitRevZ[ 12 ];
+		const cy = jitRevZ[ 1 ] * x + jitRevZ[ 5 ] * y + jitRevZ[ 9 ] * z + jitRevZ[ 13 ];
+		const cz = jitRevZ[ 2 ] * x + jitRevZ[ 6 ] * y + jitRevZ[ 10 ] * z + jitRevZ[ 14 ];
+		const cw = jitRevZ[ 3 ] * x + jitRevZ[ 7 ] * y + jitRevZ[ 11 ] * z + jitRevZ[ 15 ];
+		return { x: cx / cw, y: cy / cw, z: cz / cw };
+
+	};
+
+	for ( const pt of [[ 1.2, - 0.4, - 2.0 ], [ - 5.0, 3.0, - 40.0 ], [ 12.0, - 8.0, - 250.0 ]] ) {
+
+		const base = project( pt[ 0 ], pt[ 1 ], pt[ 2 ] );
+		const jit = projectJit( pt[ 0 ], pt[ 1 ], pt[ 2 ] );
+		assert.ok( Math.abs( ( jit.x - base.x ) - ( jx * 2 / w ) ) < 1e-5 );
+		assert.ok( Math.abs( ( jit.y - base.y ) - ( - jy * 2 / h ) ) < 1e-5 );
+		assert.ok( Math.abs( jit.z - base.z ) < 1e-6 );
+
+	}
+
+	const customBin = VisBufferHLSLNodeBuilder.buildFromHlslMaterial( { vgSurfaceHlsl: 'float4 VgEvalCustomSurface(VgSurfaceInput surf) { return float4(1,1,1,1); }' }, true );
+	assert.ok( customBin.resolveShader.includes( 'VgUnpackJitterUv(binSrvs.z, invVp)' ) );
+	assert.ok( customBin.resolveShader.includes( 'VgUnpackJitterUv(binSrvs.w, invVp)' ) );
 
 } );
 

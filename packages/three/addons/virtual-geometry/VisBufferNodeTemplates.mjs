@@ -113,6 +113,12 @@ uint VgGetUserDataSrv() {
 	return binSrvs.y;
 }
 
+float2 VgUnpackJitterUv(uint packed, float2 invVp) {
+	int ix = (int(packed << 16u)) >> 16;
+	int iy = (int(packed)) >> 16;
+	return (float2(ix, iy) * (1.0f / 32767.0f)) * invVp;
+}
+
 float3 VgEvaluatePbr(float3 worldPos, float3 baseColor, float roughness, float metalness, float3 emission, float3 worldNormal) {
 	return casimirEvaluatePbrSurface(
 		worldPos, cameraPosEnv.xyz, baseColor, max(saturate(roughness), 0.04f),

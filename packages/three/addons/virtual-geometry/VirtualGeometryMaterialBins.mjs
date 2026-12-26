@@ -20,6 +20,14 @@ import {
 import { VisBufferHLSLNodeBuilder } from './VisBufferHLSLNodeBuilder.mjs';
 import { packVisBufferUserUniforms } from './VisBufferNodeTemplates.mjs';
 
+function packJitterPx16( jx, jy ) {
+
+	const ix = Math.max( - 32767, Math.min( 32767, Math.round( ( Number( jx ) || 0 ) * 32767 ) ) ) & 0xffff;
+	const iy = Math.max( - 32767, Math.min( 32767, Math.round( ( Number( jy ) || 0 ) * 32767 ) ) ) & 0xffff;
+	return ( ix | ( iy << 16 ) ) >>> 0;
+
+}
+
 function isCustomVirtualGeometryMaterial( material ) {
 
 	if ( ! material ) return false;
@@ -404,6 +412,8 @@ export class VirtualGeometryMaterialBins {
 		scratchF32[ 40 ] = prevTime;
 		scratchF32[ 41 ] = deltaTime;
 		scratchU32[ 60 ] = tileListsSrv;
+		scratchU32[ 62 ] = packJitterPx16( jitter?.[ 0 ], jitter?.[ 1 ] );
+		scratchU32[ 63 ] = packJitterPx16( prevJitter?.[ 0 ], prevJitter?.[ 1 ] );
 		for ( const bin of this._bins ) {
 
 			scratchU32[ 59 ] = ( bin.binId & 0xff ) | ( ( maxTiles & 0xffffff ) << 8 );

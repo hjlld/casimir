@@ -367,8 +367,10 @@ ${surfaceBody}
 		float3 prevLocalPos = prevLp0 * bary.x + prevLp1 * bary.y + prevLp2 * bary.z;
 		float4 prevClip = mul(prevViewProj, mul(inst.prevModel, float4(prevLocalPos, 1.0f)));
 		float2 prevUv = prevClip.xy / max(abs(prevClip.w), 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
+		float2 stableCurrUv = currUv - VgUnpackJitterUv(binSrvs.z, invVp);
+		float2 stablePrevUv = prevUv - VgUnpackJitterUv(binSrvs.w, invVp);
 		RWTexture2D<float2> outMV = ResourceDescriptorHeap[NonUniformResourceIndex(targets.w)];
-		outMV[px] = prevUv - currUv;
+		outMV[px] = stablePrevUv - stableCurrUv;
 	}
 }
 `;

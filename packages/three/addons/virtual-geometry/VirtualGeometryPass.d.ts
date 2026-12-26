@@ -121,8 +121,13 @@ export interface VirtualGeometryStats {
 	activeInstances: number;
 }
 
-/** Computes a column-major Reversed-Z D3D12 view-projection matrix (Near=1, Far=0). */
-export function buildReversedZViewProj( camera: Camera ): Float32Array;
+/** Computes a column-major Reversed-Z D3D12 view-projection matrix (Near=1, Far=0) with optional sub-pixel jitter. */
+export function buildReversedZViewProj(
+	camera: Camera,
+	jitter?: readonly number[] | null,
+	width?: number,
+	height?: number,
+): Float32Array;
 
 /**
  * Opt-in RenderGraph pass executing GPU Instance Culling, Two-Pass HZB occlusion,

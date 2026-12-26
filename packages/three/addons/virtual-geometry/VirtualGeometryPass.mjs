@@ -37,10 +37,14 @@ const SYNC_FINALIZE_STATS = 5;
 /**
  * Computes a column-major Reversed-Z D3D12 view-projection matrix (Near=1, Far=0)
  * from a standard Three.js OpenGL-convention camera without mutating the camera.
+ * Optional sub-pixel screen jitter shifts NDC by (+2*jx/W, -2*jy/H) for DLSS/FSR3.
  * @param {import('../../index.d.ts').Camera} camera - Three.js perspective or orthographic camera.
+ * @param {readonly number[] | null} [jitter=null] - Sub-pixel screen jitter [jx, jy] in pixels.
+ * @param {number} [width=0] - Render viewport width in pixels.
+ * @param {number} [height=0] - Render viewport height in pixels.
  * @returns {Float32Array} 16-float column-major Reversed-Z view-projection matrix.
  */
-export function buildReversedZViewProj( camera ) {
+export function buildReversedZViewProj( camera, jitter = null, width = 0, height = 0 ) {
 
 	camera.updateMatrixWorld?.();
 	const projection = camera.projectionMatrix.clone();
@@ -50,6 +54,22 @@ export function buildReversedZViewProj( camera ) {
 		const z = col * 4 + 2;
 		const w = col * 4 + 3;
 		clip[ z ] = 0.5 * ( clip[ w ] - clip[ z ] );
+
+	}
+
+	const jx = Number( jitter?.[ 0 ] ) || 0;
+	const jy = Number( jitter?.[ 1 ] ) || 0;
+	if ( ( jx !== 0 || jy !== 0 ) && width > 0 && height > 0 ) {
+
+		const dxNdc = ( jx * 2 ) / width;
+		const dyNdc = - ( jy * 2 ) / height;
+		for ( let col = 0; col < 4; col ++ ) {
+
+			const w = clip[ col * 4 + 3 ];
+			clip[ col * 4 + 0 ] += dxNdc * w;
+			clip[ col * 4 + 1 ] += dyNdc * w;
+
+		}
 
 	}
 
@@ -331,6 +351,8 @@ export class VirtualGeometryPass {
 		this._visBuf = targets.visBuf;
 		this._fallbackVisId = targets.fallbackVisId;
 		this._fallbackDepth = targets.fallbackDepth;
+		this._prevViewProjRevZ = null;
+		this._prevJitter = [ 0, 0 ];
 		this.hzb.ensureSize( width, height );
 
 	}
@@ -441,7 +463,8 @@ export class VirtualGeometryPass {
 		const height = Math.max( 1, Math.trunc( viewport?.height || frameTarget?.height || 1 ) );
 		this._ensureVisTargets( width, height );
 
-		const viewProjRevZ = buildReversedZViewProj( camera );
+		const currJitter = context.renderState?.jitter || renderer?.gBufferPipeline?._jitter || [ 0, 0 ];
+		const viewProjRevZ = buildReversedZViewProj( camera, currJitter, width, height );
 		const prevHzbSrv = this.twoPassOcclusion ? this.hzb.getPreviousSrv() : 0;
 		const runTwoPass = this.twoPassOcclusion && prevHzbSrv !== 0 && this._prevViewProjRevZ !== null;
 		const maxGroupTilesY = Math.max( 1, Math.ceil( maxGroupsPerBatch / 64 ) );
