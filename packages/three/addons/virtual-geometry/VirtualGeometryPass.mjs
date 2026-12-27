@@ -339,21 +339,23 @@ export class VirtualGeometryPass {
 
 	}
 
-	_ensureVisTargets( width, height ) {
+	_ensureVisTargets( width, height, renderer = null ) {
 
 		if ( this._visWidth === width && this._visHeight === height ) return;
-		if ( this._visBuf ) this.device.destroy( this._visBuf );
-		if ( this._fallbackVisId ) this.device.destroy( this._fallbackVisId );
-		if ( this._fallbackDepth ) this.device.destroy( this._fallbackDepth );
-		this._visWidth = width;
-		this._visHeight = height;
+		const retire = ( res ) => {
+
+			if ( ! res?.handle ) return;
+			if ( Array.isArray( renderer?._retiredTargets ) ) renderer._retiredTargets.push( { resource: res, afterFrame: ( renderer.info?.render?.frame ?? 0 ) + 2 } );
+			else this.device.destroy( res );
+
+		};
+
+		retire( this._visBuf ); retire( this._fallbackVisId ); retire( this._fallbackDepth );
+		this._visWidth = width; this._visHeight = height;
 		const targets = createVirtualGeometryVisTargets( this.device, this.useInt64Atomics, width, height );
-		this._visBuf = targets.visBuf;
-		this._fallbackVisId = targets.fallbackVisId;
-		this._fallbackDepth = targets.fallbackDepth;
-		this._prevViewProjRevZ = null;
-		this._prevJitter = [ 0, 0 ];
-		this.hzb.ensureSize( width, height );
+		this._visBuf = targets.visBuf; this._fallbackVisId = targets.fallbackVisId; this._fallbackDepth = targets.fallbackDepth;
+		this._prevViewProjRevZ = null; this._prevJitter = [ 0, 0 ];
+		this.hzb.ensureSize( width, height, retire );
 
 	}
 
@@ -461,7 +463,7 @@ export class VirtualGeometryPass {
 
 		const width = Math.max( 1, Math.trunc( viewport?.width || frameTarget?.width || 1 ) );
 		const height = Math.max( 1, Math.trunc( viewport?.height || frameTarget?.height || 1 ) );
-		this._ensureVisTargets( width, height );
+		this._ensureVisTargets( width, height, renderer );
 
 		const currJitter = context.renderState?.jitter || renderer?.gBufferPipeline?._jitter || [ 0, 0 ];
 		const viewProjRevZ = buildReversedZViewProj( camera, currJitter, width, height );

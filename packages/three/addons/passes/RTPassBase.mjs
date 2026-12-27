@@ -139,11 +139,34 @@ export class RTPassBase {
 
 	}
 
-	_disposeReservoirs() {
+	_retireResource( resource ) {
+
+		if ( ! resource?.handle ) return;
+		if ( Array.isArray( this._renderer?._retiredTargets ) ) {
+
+			this._renderer._retiredTargets.push( {
+				resource,
+				afterFrame: ( this._renderer.info?.render?.frame ?? 0 ) + 2,
+			} );
+
+		} else {
+
+			this._device?.destroy( resource );
+
+		}
+
+	}
+
+	_disposeReservoirs( defer = false ) {
 
 		for ( const buffer of this._reservoirs || [] ) {
 
-			if ( buffer?.handle ) this._device.destroy( buffer );
+			if ( buffer?.handle ) {
+
+				if ( defer ) this._retireResource( buffer );
+				else this._device.destroy( buffer );
+
+			}
 
 		}
 
@@ -220,15 +243,15 @@ export class RTPassBase {
 			this.height = height;
 			if ( ! this.output?.handle ) {
 
-				this._output?.handle && this._device.destroy( this._output );
+				this._retireResource( this._output );
 				this._output = null;
 
 			}
 
-			this._history?.handle && this._device.destroy( this._history );
+			this._retireResource( this._history );
 			this._history = null;
 			this._historyValid = false;
-			this._disposeReservoirs();
+			this._disposeReservoirs( true );
 			this.outputResource = null;
 			if ( this._reservoirStride ) this._ensureReservoirs( this._reservoirStride );
 

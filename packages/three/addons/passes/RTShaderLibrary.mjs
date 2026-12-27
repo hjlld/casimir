@@ -8,6 +8,7 @@ import {
 		*/
 export const RT_COMMON_HEADER = `
 SamplerState CasimirLinearWrapSampler : register(s0);
+SamplerState CasimirLinearClampSampler : register(s1);
 cbuffer Params : register(b0) {
 		uint4 g0; uint4 g1; uint4 g2; uint4 g3;
 		float4 config;
@@ -423,42 +424,34 @@ float3 RTLightSurface(LightData light,RTSurface surface,uint lightCount){
 }`;
 
 const DENOISE = `
+float4 RTSampleDenoiseInput(uint idx, int2 p, uint2 dst) {
+		Texture2D<float4> t = ResourceDescriptorHeap[idx]; uint w = 0u, h = 0u; t.GetDimensions(w, h);
+		return (w == dst.x && h == dst.y) ? t.Load(int3(p, 0)) : t.SampleLevel(CasimirLinearClampSampler, (float2(p) + 0.5f) / float2(max(dst.x, 1u), max(dst.y, 1u)), 0);
+}
 [numthreads(8,8,1)] void Main(uint3 id : SV_DispatchThreadID){
 		if(id.x>=g2.z||id.y>=g2.w)return;
 		int2 gCenter = RTGBufferPixel(id.xy);
 		float depth = RTLoadDepth(g0.z, gCenter);
-		float4 center = RTLoad4(g1.x, id.xy);
-		if (depth >= 0.999999f) {
-		RTStore(g1.z, id.xy, float4(center.rgb, 1.0f));
-		return;
-		}
-		float4 normalRoughnessCenter = RTLoad4(g0.w, gCenter);
-		float3 normal = normalize(normalRoughnessCenter.xyz * 2.0f - 1.0f);
-		float roughnessCenter = normalRoughnessCenter.a;
-		float lumCenter = dot(center.rgb, float3(0.2126f, 0.7152f, 0.0722f));
+		float4 center = RTSampleDenoiseInput(g1.x, int2(id.xy), g2.zw);
+		if (depth >= 0.999999f) { RTStore(g1.z, id.xy, float4(center.rgb, 1.0f)); return; }
+		float4 nrC = RTLoad4(g0.w, gCenter);
+		float3 normal = normalize(nrC.xyz * 2.0f - 1.0f);
+		float lumC = dot(center.rgb, float3(0.2126f, 0.7152f, 0.0722f));
 		float3 sum = 0.0f; float weight = 0.0f; int step = max(1, (int)config.x);
 		float invDepth = config.z / max(abs(depth), 0.001f);
 		static const float kernel[3] = {0.25f, 0.5f, 0.25f};
-		[unroll] for (int ky = 0; ky < 3; ky++) {
-		[unroll] for (int kx = 0; kx < 3; kx++) {
+		[unroll] for (int ky = 0; ky < 3; ky++) { [unroll] for (int kx = 0; kx < 3; kx++) {
 		int2 p = clamp(int2(id.xy) + int2((kx - 1) * step, (ky - 1) * step), 0, int2(g2.zw) - 1);
 		int2 gp = RTGBufferPixel(uint2(p));
 		float dn = abs(RTLoadDepth(g0.z, gp) - depth);
-		float4 normalRoughnessSample = RTLoad4(g0.w, gp);
-		float3 nn = normalize(normalRoughnessSample.xyz * 2.0f - 1.0f);
-		float4 sampleValue = RTLoad4(g1.x, p);
-		float lumSample = dot(sampleValue.rgb, float3(0.2126f, 0.7152f, 0.0722f));
-		float spatial = kernel[kx] * kernel[ky];
-		float w = spatial * exp(-dn * invDepth) *
-			pow(saturate(dot(normal, nn)), config.w) *
-			exp(-abs(normalRoughnessSample.a - roughnessCenter) * 8.0f) *
-			exp(-abs(lumSample - lumCenter) * 4.0f);
-		sum += sampleValue.rgb * w;
-		weight += w;
-		}
-		}
-		sum /= max(weight, 0.0001f);
-		RTStore(g1.z, id.xy, float4(sum, 1.0f));
+		float4 nrS = RTLoad4(g0.w, gp);
+		float4 sampleValue = RTSampleDenoiseInput(g1.x, p, g2.zw);
+		float w = kernel[kx] * kernel[ky] * exp(-dn * invDepth) *
+			pow(saturate(dot(normal, normalize(nrS.xyz * 2.0f - 1.0f))), config.w) *
+			exp(-abs(nrS.a - nrC.a) * 8.0f) * exp(-abs(dot(sampleValue.rgb, float3(0.2126f, 0.7152f, 0.0722f)) - lumC) * 4.0f);
+		sum += sampleValue.rgb * w; weight += w;
+		} }
+		RTStore(g1.z, id.xy, float4(sum / max(weight, 0.0001f), 1.0f));
 }`;
 
 const PATH = `

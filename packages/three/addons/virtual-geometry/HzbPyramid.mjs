@@ -78,15 +78,16 @@ export class HzbPyramid {
 	 * Ensures double-buffered HZB storage matches the active viewport size.
 	 * @param {number} viewportWidth - Render viewport width in pixels.
 	 * @param {number} viewportHeight - Render viewport height in pixels.
+	 * @param {((resource: object) => void) | null} [retireFn=null] - Optional deferred-retirement callback for old buffers.
 	 * @returns {this} This HZB pyramid.
 	 */
-	ensureSize( viewportWidth, viewportHeight ) {
+	ensureSize( viewportWidth, viewportHeight, retireFn = null ) {
 
 		const m0W = Math.max( 1, prevPow2( Math.max( 1, viewportWidth ) ) );
 		const m0H = Math.max( 1, prevPow2( Math.max( 1, viewportHeight ) ) );
 		if ( this.width === m0W && this.height === m0H && this.buffers[ 0 ] ) return this;
 
-		this._destroySizeResources();
+		this._destroySizeResources( retireFn );
 		this.width = m0W;
 		this.height = m0H;
 		this.hasPreviousFrame = false;
@@ -221,16 +222,19 @@ export class HzbPyramid {
 
 	}
 
-	_destroySizeResources() {
+	_destroySizeResources( retireFn = null ) {
 
+		const release = typeof retireFn === 'function'
+			? retireFn
+			: ( res ) => this.device.destroy( res );
 		for ( let i = 0; i < 2; i ++ ) {
 
-			if ( this.buffers[ i ] ) this.device.destroy( this.buffers[ i ] );
+			if ( this.buffers[ i ] ) release( this.buffers[ i ] );
 			this.buffers[ i ] = null;
 
 		}
 
-		if ( this.mipInfoBuffer ) this.device.destroy( this.mipInfoBuffer );
+		if ( this.mipInfoBuffer ) release( this.mipInfoBuffer );
 		this.mipInfoBuffer = null;
 
 	}

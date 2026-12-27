@@ -208,6 +208,7 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 		forward[ 2 ] = - 1;
 
 	}
+
 	if ( renderer.gBuffer?.depth && renderer.gBuffer?.motionVectors &&
 		typeof encoder.setFrameGenerationInputs === 'function' ) {
 
@@ -262,13 +263,26 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 	}
 
 	renderer.cache.releaseRetired();
-	for ( let index = renderer._retiredTargets.length - 1; index >= 0; index -- ) {
+	if ( renderer._retiredTargets.length > 0 ) {
 
-		const entry = renderer._retiredTargets[ index ];
-		if ( renderer.info.render.frame >= entry.afterFrame ) {
+		const gpuFrame = Number( renderer.device.getAdapterInfo?.()?.framesExecuted ) || 0;
+		for ( let index = renderer._retiredTargets.length - 1; index >= 0; index -- ) {
 
-			if ( entry.resource?.handle ) renderer.device.destroy( entry.resource );
-			renderer._retiredTargets.splice( index, 1 );
+			const entry = renderer._retiredTargets[ index ];
+			if ( entry.afterGpuFrame === undefined ) {
+
+				entry.afterGpuFrame = gpuFrame > 0 ? gpuFrame + 2 : 0;
+
+			}
+
+			const gpuReady = ! entry.afterGpuFrame || gpuFrame >= entry.afterGpuFrame ||
+				renderer.info.render.frame >= entry.afterFrame + 120;
+			if ( renderer.info.render.frame >= entry.afterFrame && gpuReady ) {
+
+				if ( entry.resource?.handle ) renderer.device.destroy( entry.resource );
+				renderer._retiredTargets.splice( index, 1 );
+
+			}
 
 		}
 

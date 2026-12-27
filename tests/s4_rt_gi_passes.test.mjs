@@ -403,3 +403,82 @@ test('ReSTIR first frame binds valid distinct reservoirs and Path takeover targe
   assert.equal(barriers.some((b) => b.resource?.handle === 203), true);
   void origRecord;
 });
+
+test('ATrousDenoisePass honors resolutionScale without thrashing ping/pong and defers resize retirement', () => {
+  const destroyed = [];
+  const dispatches = [];
+  let nextTex = 300;
+  const gpu = {
+    createTexture(desc) { return { handle: nextTex++, ...desc }; },
+    getDescriptorIndex(resource, view) { return resource.handle * 10 + (view === 'uav' ? 2 : 1); },
+    destroy(resource) { destroyed.push(resource?.handle); return true; },
+  };
+  const retired = [];
+  const renderer = {
+    renderWidth: 256,
+    renderHeight: 128,
+    viewport: { width: 256, height: 128 },
+    _retiredTargets: retired,
+    info: { render: { frame: 10 } },
+    gBuffer: {
+      depth: { handle: 1, width: 256, height: 128 },
+      normalRoughness: { handle: 2, width: 256, height: 128 },
+      albedoMetallic: { handle: 3, width: 256, height: 128 },
+      motionVectors: { handle: 4, width: 256, height: 128 },
+    },
+    accelerationStructures: { get: () => ({ tlas: { handle: 9 }, srvIndex: 90 }) },
+    gBufferPipeline: {
+      table: { buffer: { handle: 8 }, signature: 'scene-scale' },
+      _viewProjectionInverse: new Float32Array(16),
+      _previousViewProj: new Float32Array(16),
+      _cameraPosition: [0, 0, 0, 1],
+    },
+  };
+  const upstream = { id: 'HalfShadow', enabled: true, outputResource: { handle: 55, width: 128, height: 64 } };
+  const pass = new ATrousDenoisePass({
+    resolutionScale: 0.5,
+    iterations: 2,
+    compose: true,
+    inputPass: upstream,
+  });
+  pass._device = gpu;
+  pass._renderer = renderer;
+  pass._compiled = { device: gpu, pipeline: { handle: 70 } };
+  pass._auxiliary = {
+    copy: { pipeline: { handle: 71 }, shader: { handle: 72 } },
+    compose: { pipeline: { handle: 73 }, shader: { handle: 74 } },
+  };
+  const encoder = { barrier() {}, dispatchCompute(desc) { dispatches.push(desc); } };
+  const ctx = { scene: {}, lights: { count: 0, srvIndex: 0 }, frameTarget: { handle: 88 } };
+
+  pass.record(encoder, ctx);
+  assert.equal(pass.width, 128);
+  assert.equal(pass.height, 64);
+  assert.equal(pass._ping.width, 128);
+  assert.equal(pass._ping.height, 64);
+  assert.equal(pass._frameSnapshot.width, 256);
+  assert.equal(pass._frameSnapshot.height, 128);
+  assert.equal(destroyed.length, 0);
+  const pingHandleFrame1 = pass._ping.handle;
+
+  // Second frame at same resolution must NOT reallocate or destroy ping/pong.
+  pass.record(encoder, ctx);
+  assert.equal(pass._ping.handle, pingHandleFrame1);
+  assert.equal(destroyed.length, 0);
+  assert.equal(retired.length, 0);
+
+  // Resize must defer old ping/pong/snapshot to renderer._retiredTargets (no immediate destroy).
+  renderer.renderWidth = 512;
+  renderer.renderHeight = 256;
+  renderer.viewport = { width: 512, height: 256 };
+  pass.record(encoder, ctx);
+  assert.equal(pass.width, 256);
+  assert.equal(pass.height, 128);
+  assert.equal(pass._frameSnapshot.width, 512);
+  assert.equal(pass._frameSnapshot.height, 256);
+  assert.equal(destroyed.length, 0);
+  assert.equal(retired.length, 3);
+  assert.equal(retired.every((e) => e.afterFrame === 12), true);
+  assert.match(buildRTShader('denoise'), /RTSampleDenoiseInput/);
+  assert.match(buildRTShader('denoise'), /GetDimensions/);
+});
