@@ -641,6 +641,19 @@ export class VirtualGeometryPass {
 
 		recordVirtualGeometrySyncArgs( encoder, this, u32, finalFlags, SYNC_FINALIZE_STATS, false );
 		if ( this.streaming ) this.streaming.scheduleReadback( frameIndex );
+		if ( context.renderState && this.hzb?.latestBuiltSrv > 0 ) {
+
+			context.renderState.hzb = {
+				pyramid: this.hzb,
+				srv: this.hzb.latestBuiltSrv,
+				mipInfoSrv: this.hzb.mipInfoSrv,
+				mipCount: this.hzb.mips.length,
+				viewportWidth: width,
+				viewportHeight: height,
+			};
+
+		}
+
 		if ( this.twoPassOcclusion ) this.hzb.commitFrame();
 
 		// === STAGE 4: Depth Export + Tiled Material Bins / Bin 0 Uber-PBR / Debug View ===

@@ -120,10 +120,11 @@ float2 VgUnpackJitterUv(uint packed, float2 invVp) {
 }
 
 float3 VgEvaluatePbr(float3 worldPos, float3 baseColor, float roughness, float metalness, float3 emission, float3 worldNormal) {
+	if ((lighting.z & 2u) != 0u) return emission;
 	return casimirEvaluatePbrSurface(
 		worldPos, cameraPosEnv.xyz, baseColor, max(saturate(roughness), 0.04f),
 		saturate(metalness), emission, worldNormal,
-		ambientTime.xyz, lighting.y, lighting.z, cameraPosEnv.w,
+		ambientTime.xyz, lighting.y, lighting.z & 1u, cameraPosEnv.w,
 		srvs1.z, lighting.x);
 }
 

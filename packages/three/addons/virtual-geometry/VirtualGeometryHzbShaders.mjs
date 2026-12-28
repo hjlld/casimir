@@ -139,6 +139,7 @@ void BuildHzbMip0CS(uint3 tid : SV_DispatchThreadID) {
 			float d = asfloat(uint(packed >> 32u));
 			#else
 			float d = depthTex.Load(int3(int(x), int(y), 0));
+			if (buffers.z != 0u) d = saturate(1.0f - d);
 			#endif
 			minD = min(minD, d);
 		}

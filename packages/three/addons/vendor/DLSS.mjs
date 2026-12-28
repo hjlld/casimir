@@ -75,6 +75,7 @@ export class DLSS extends UpscalerPass {
 			}
 
 		};
+
 		const isProviderAbsent = ( caps ) => {
 
 			if ( ! caps ) return false;
@@ -82,6 +83,7 @@ export class DLSS extends UpscalerPass {
 			return Boolean( caps.dlssRrLastError && hardDllError.test( String( caps.dlssRrLastError ) ) );
 
 		};
+
 		if ( isProviderAbsent( readHostCaps() ) ) {
 
 			device._casimirVendorWarmupDone = true;
@@ -95,12 +97,19 @@ export class DLSS extends UpscalerPass {
 
 			const executed = Number( device.getAdapterInfo?.()?.framesExecuted || 0 );
 			if ( executed === 0 || ( frame % 16 ) === 0 ) {
+
 				device.pumpFrame?.();
+
 			} else if ( typeof device.pumpNativeQueue === 'function' ) {
+
 				device.pumpNativeQueue();
+
 			} else {
+
 				device.pumpFrame?.();
+
 			}
+
 			device._casimirVendorWarmupFrames = frame + 1;
 			if ( intervalMs > 0 ) await new Promise( ( resolve ) => setTimeout( resolve, intervalMs ) );
 			const info = device.getAdapterInfo?.() || {};

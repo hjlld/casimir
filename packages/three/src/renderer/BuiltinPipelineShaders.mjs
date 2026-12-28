@@ -301,7 +301,7 @@ MrtOutput PSMain(VertexOutput input) {
 		float2 prevUv = input.prevStableClip.xy / max(input.prevStableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
 		MrtOutput o;
 		o.color = color;
-		o.normalRoughness = float4(normal * 0.5f + 0.5f, 1.0f);
+		o.normalRoughness = float4(normal * 0.5f + 0.5f, (flags & 0x4000u) != 0u ? -1.0f : 1.0f);
 		o.albedoMetallic = float4(saturate(color.rgb), 0.0f);
 		o.motion = prevUv - currUv;
 		return o;
@@ -337,7 +337,9 @@ MrtOutput PSMain(VertexOutput input) {
 		if (normalMapIndex != 0u) normal = perturbNormal(uvFlip, uvDx, uvDy, worldDx, worldDy,
 		normal, packedNormalScale());
 		float effRoughness = max(roughness, 0.04f);
-		float3 color = shadePbr(input, base, effRoughness, metalness, emission, normal);
+		float3 color = emission;
+		if ((flags & 0x4000u) == 0u) {
+		color = shadePbr(input, base, effRoughness, metalness, emission, normal);
 		float clearcoat = saturate(extendedParams.y);
 		if (clearcoat > 0.0f) {
 		float ior = max(extendedParams.w, 1.0f);
@@ -351,6 +353,7 @@ MrtOutput PSMain(VertexOutput input) {
 		sampleEnvironmentDirection(flags >> 16u, coatRefl,
 		clamp(coatRoughness * 4.0f, 0.0f, 4.0f));
 		color += clearcoat * coat * (0.35f + 0.65f * (1.0f - coatRoughness)) * coatEnv;
+		}
 		}
 		float2 currUv = input.stableClip.xy / max(input.stableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
 		float2 prevUv = input.prevStableClip.xy / max(input.prevStableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;

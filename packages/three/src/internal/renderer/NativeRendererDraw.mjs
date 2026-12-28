@@ -298,7 +298,12 @@ export function packBuiltinUniforms( renderer, frame ) {
 			renderer._prevModelUintView[ pOff + 19 ] = 0;
 			renderer._prevModelOffsets.set( object, pOff * 4 );
 			let stored = renderer._previousModels.get( object );
-			if ( ! stored ) { stored = new Float32Array( 16 ); renderer._previousModels.set( object, stored ); }
+			if ( ! stored ) {
+
+				stored = new Float32Array( 16 ); renderer._previousModels.set( object, stored );
+
+			}
+
 			stored.set( object.matrixWorld.elements );
 
 		}
@@ -394,7 +399,12 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 			}
 
 			cbvOffsets = cached.cbvOffsets; cbvOffsets[ 0 ] = uniformRingOffset;
-			if ( useMrt ) { cbvOffsets[ 1 ] = 0; cbvOffsets[ 2 ] = prevOffset; }
+			if ( useMrt ) {
+
+				cbvOffsets[ 1 ] = 0; cbvOffsets[ 2 ] = prevOffset;
+
+			}
+
 			cbvSizes = cached.cbvSizes; cbvSizes[ 0 ] = uniformRingSize;
 			vertexBufferHandles = cached.vertexBufferHandles;
 			vertexBufferOffsets = cached.vertexBufferOffsets;

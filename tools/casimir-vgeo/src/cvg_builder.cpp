@@ -558,7 +558,7 @@ bool BuildCvgFile(const SourceScene& scene,
           CvgProxyVertex pv{};
           pv.position[0] = sv.px; pv.position[1] = sv.py; pv.position[2] = sv.pz; pv.position[3] = 1.0f;
           pv.normal[0] = sv.nx;   pv.normal[1] = sv.ny;   pv.normal[2] = sv.nz;   pv.normal[3] = 0.0f;
-          pv.uv[0] = sv.u;        pv.uv[1] = sv.v;        pv.uv[2] = 0.0f;        pv.uv[3] = 0.0f;
+          pv.uv[0] = sv.u;        pv.uv[1] = sv.v;        pv.uv[2] = static_cast<float>(matSlot); pv.uv[3] = 0.0f;
           out.proxyVertices.push_back(pv);
         }
         out.proxyIndices.push_back(usedRemap[idx]);

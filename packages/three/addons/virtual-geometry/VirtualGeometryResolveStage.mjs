@@ -279,9 +279,10 @@ export function recordVirtualGeometryPbrResolve( encoder, params ) {
 	scratchU32[ 53 ] = nrTex ? device.getDescriptorIndex( nrTex, 'uav' ) : 0;
 	scratchU32[ 54 ] = amTex ? device.getDescriptorIndex( amTex, 'uav' ) : 0;
 	scratchU32[ 55 ] = mvTex ? device.getDescriptorIndex( mvTex, 'uav' ) : 0;
+	const splitBit = renderer?._currentFrame?.splitLightingActive === true ? 2 : 0;
 	scratchU32[ 56 ] = lightCount;
 	scratchU32[ 57 ] = env.srv;
-	scratchU32[ 58 ] = env.isCube;
+	scratchU32[ 58 ] = ( env.isCube ? 1 : 0 ) | splitBit;
 	scratchU32[ 59 ] = 0;
 
 	const invW = 1.0 / Math.max( 1, width );
@@ -364,7 +365,7 @@ export function recordVirtualGeometryOutputStage( encoder, pass, opts ) {
 				cameraPos: pass._cameraPos, ambient,
 				lightsSrv: Math.max( 0, Math.trunc( Number( frameLights?.srvIndex ) || 0 ) ),
 				lightCount: Math.max( 0, Math.trunc( Number( frameLights?.count ) || 0 ) ),
-				envSrv, envIsCube: envTex?.isCubeTexture ? 1 : 0,
+				envSrv, envIsCube: ( envTex?.isCubeTexture ? 1 : 0 ) | ( renderer?._currentFrame?.splitLightingActive === true ? 2 : 0 ),
 				envIntensity: typeof scene?.environmentIntensity === 'number' ? scene.environmentIntensity : 1.0,
 				elapsedTime, prevTime: pass._prevTime, deltaTime,
 				jitter: currJitter, prevJitter: pass._prevJitter,

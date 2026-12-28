@@ -41,6 +41,7 @@ export class HzbPyramid {
 		this.buffers = [ null, null ];
 		this.currSlot = 0;
 		this.hasPreviousFrame = false;
+		this.latestBuiltSrv = 0;
 		this._mip0Pso = null;
 		this._downsamplePso = null;
 		this._shaders = [];
@@ -170,14 +171,16 @@ export class HzbPyramid {
 	 * @param {number} srcSrv - Bindless SRV of 64-bit VisBuffer or fallback depth texture.
 	 * @param {number} viewportWidth - Source viewport width.
 	 * @param {number} viewportHeight - Source viewport height.
+	 * @param {boolean} [invertStandardZ=false] - Converts Standard-Z [0..1] depth into Reversed-Z [1..0].
 	 * @returns {void}
 	 */
-	recordBuild( encoder, srcSrv, viewportWidth, viewportHeight ) {
+	recordBuild( encoder, srcSrv, viewportWidth, viewportHeight, invertStandardZ = false ) {
 
 		const currBuf = this.buffers[ this.currSlot ];
 		if ( ! currBuf || this.mips.length === 0 ) return;
 		const dstUav = this.device.getDescriptorIndex( currBuf, 'uav' );
 		const m0 = this.mips[ 0 ];
+		const invertFlag = invertStandardZ === true ? 1 : 0;
 
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, buffer: currBuf, state: ResourceState.UNORDERED_ACCESS },
@@ -185,7 +188,7 @@ export class HzbPyramid {
 		encoder.dispatchCompute( {
 			pipeline: this._mip0Pso,
 			workgroups: [ Math.ceil( m0.width / 8 ), Math.ceil( m0.height / 8 ), 1 ],
-			constants: [ viewportWidth, viewportHeight, m0.width, m0.height, srcSrv, dstUav, 0, m0.offset ],
+			constants: [ viewportWidth, viewportHeight, m0.width, m0.height, srcSrv, dstUav, invertFlag, m0.offset ],
 			explicitSync: true,
 		} );
 
@@ -208,6 +211,7 @@ export class HzbPyramid {
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, buffer: currBuf, state: ResourceState.SHADER_READ_ALL },
 		] );
+		this.latestBuiltSrv = this.device.getDescriptorIndex( currBuf, 'srv' );
 
 	}
 

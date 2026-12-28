@@ -103,6 +103,7 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 	renderer.info.render.calls = 0; renderer.info.render.triangles = 0;
 	const needsGBuffer = renderer._needsGBuffer();
 	const needsFullGBuffer = renderer._needsFullGBuffer();
+	const splitLightingActive = renderer._needsSplitLighting?.() === true;
 	const useDepthOnlyGBuffer = needsGBuffer && ! needsFullGBuffer && renderer.gBufferMode !== 'rayquery';
 	const useSinglePassMrt = needsFullGBuffer && renderer._shouldUseSinglePassMrt( opaqueObjects );
 	renderer._currentFrame = { objects, opaqueObjects, transparentObjects, camera, scene,
@@ -113,6 +114,7 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 		previousUnjitteredViewProj: renderer._previousUnjitteredViewProj?.elements || unjitteredViewProj.elements,
 		ambient: lights?.ambient || [ 0.06, 0.06, 0.06 ],
 		mrtActive: useSinglePassMrt,
+		splitLightingActive,
 		textureIndexer: ( texture ) => renderer._textureIndex( texture ) };
 	renderer._packBuiltinUniforms( renderer._currentFrame );
 	renderer._renderState = {

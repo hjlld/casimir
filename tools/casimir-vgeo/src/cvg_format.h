@@ -166,7 +166,7 @@ static_assert(sizeof(CvgMaterialSlot) == 64u, "CvgMaterialSlot must be 64 bytes"
 struct CvgProxyVertex {
   float position[4]; // xyz, 1.0
   float normal[4];   // nx, ny, nz, 0.0
-  float uv[4];       // u, v, 0.0, 0.0
+  float uv[4];       // u, v, materialSlot, 0.0
 };
 static_assert(sizeof(CvgProxyVertex) == 48u, "CvgProxyVertex must be 48 bytes");
 

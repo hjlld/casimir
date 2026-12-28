@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Virtual Geometry 05 — Physical Radiance &amp; Messy Geometry Stage</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #07090e; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; max-width: 720px; color: #dce6f2; font-size: 12px; line-height: 1.6; pointer-events: none; text-shadow: 0 1px 8px #000c; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .05em; }
+			.controls { position: fixed; right: 20px; bottom: 20px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+			button, select { border: 1px solid #ffffff33; border-radius: 999px; padding: 8px 14px; color: #e2ecf5; background: #0e1520dd; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover, select:hover { border-color: #8ee8ff; color: #8ee8ff; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Virtual Geometry 05 — Physical Radiance &amp; Messy Geometry Stage</strong>Split-Lighting · 32-Bit Visibility Bitmask · 4-Cascade SHaRC Infinite-Bounce Cache · Hillaire Sky + MapAgX</output>
+		<div class="controls">
+			<button id="abBtn" type="button">Pipeline: Casimir Radiance</button>
+			<button id="sunBtn" type="button">Sun: Golden Hour (14°)</button>
+			<select id="debugSelect" aria-label="Radiance debug view">
+				<option value="none">View: Final AgX</option>
+				<option value="bent-normal">View: Bent Normal</option>
+				<option value="ao">View: Visibility Bitmask AO</option>
+				<option value="shadow">View: Contact + DXR Shadow</option>
+				<option value="diffuse-gi">View: SHaRC + ReSTIR Diffuse GI</option>
+				<option value="specular-gi">View: VNDF + Multi-Scatter Specular</option>
+				<option value="multi-scatter">View: Turquin Multi-Scatter Energy</option>
+			</select>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/three/addons/virtual-geometry": "../packages/three/addons/virtual-geometry/index.mjs",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+			import {
+				BoxGeometry, CylinderGeometry, DirectionalLight, Group, Mesh,
+				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, Scene,
+				SphereGeometry, SpotLight, TorusKnotGeometry,
+			} from '@casimir-gpu/three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { AutoExposurePass } from '@casimir-gpu/three/addons/passes/AutoExposurePass.mjs';
+			import { CasimirRadiancePass } from '@casimir-gpu/three/addons/passes/CasimirRadiancePass.mjs';
+			import { PostCompositePass } from '@casimir-gpu/three/addons/passes/PostCompositePass.mjs';
+			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
+			import {
+				VirtualGeometryLoader,
+				VirtualGeometryMesh,
+				VirtualGeometryPass,
+			} from '@casimir-gpu/three/addons/virtual-geometry';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const abBtn = document.getElementById( 'abBtn' );
+			const sunBtn = document.getElementById( 'sunBtn' );
+			const debugSelect = document.getElementById( 'debugSelect' );
+			const params = new URLSearchParams( location.search );
+			const assetUrl = params.get( 'asset' ) || '';
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x05070b } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 45, 1, 0.1, 300 );
+			camera.position.set( 4.6, 2.5, 7.2 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.target.set( 0, 1.35, - 0.6 );
+			controls.enableDamping = true;
+			controls.update();
+
+			const sunLight = new DirectionalLight( 0xffffff, 5.4 );
+			scene.add( sunLight );
+
+			// Aimed conical SpotLight inside the shaded alcove to verify zero 360-degree back-leak.
+			const alcoveSpot = new SpotLight( 0xffa458, 26.0, 14.0, Math.PI * 0.21, 0.42, 2.0 );
+			alcoveSpot.position.set( 2.3, 3.3, - 1.8 );
+			alcoveSpot.target.position.set( 1.2, 0.2, - 2.6 );
+			scene.add( alcoveSpot );
+			scene.add( alcoveSpot.target );
+
+			// Architectural courtyard with deep color-bleeding cavities, thin pergola slats, and rough metal array.
+			const stageGroup = new Group();
+			const plasterMat = new MeshStandardMaterial( { color: 0xd8d3c8, roughness: 0.78, metalness: 0.0 } );
+			const darkSlateMat = new MeshStandardMaterial( { color: 0x2b303a, roughness: 0.62, metalness: 0.08 } );
+			const terracottaWallMat = new MeshStandardMaterial( { color: 0xc93b24, roughness: 0.74, metalness: 0.0 } );
+			const cobaltWallMat = new MeshStandardMaterial( { color: 0x1e57b8, roughness: 0.72, metalness: 0.0 } );
+			const emissiveTrimMat = new MeshStandardMaterial( {
+				color: 0x181c22, emissive: 0xffb35c, emissiveIntensity: 3.4, roughness: 0.35,
+			} );
+
+			const addBox = ( w, h, d, x, y, z, mat ) => {
+
+				const m = new Mesh( new BoxGeometry( w, h, d ), mat );
+				m.position.set( x, y, z );
+				stageGroup.add( m );
+				return m;
+
+			};
+
+			addBox( 14, 0.3, 14, 0, - 0.15, 0, darkSlateMat );
+			addBox( 9.2, 4.2, 0.35, 0, 2.1, - 4.2, plasterMat );
+			addBox( 0.35, 4.2, 7.2, - 4.4, 2.1, - 0.8, terracottaWallMat );
+			addBox( 0.35, 4.2, 5.2, 4.4, 2.1, - 1.8, cobaltWallMat );
+			addBox( 4.6, 0.28, 3.6, 1.9, 4.05, - 2.3, plasterMat );
+			addBox( 0.12, 1.6, 0.12, 3.85, 1.1, - 3.6, emissiveTrimMat );
+
+			// Thin pergola louvers above courtyard to stress-test 32-bit Visibility Bitmask zero-halo AO & contact shadows.
+			for ( let i = 0; i < 9; i ++ ) {
+
+				addBox( 4.2, 0.08, 0.16, - 1.9, 3.95, - 3.5 + i * 0.45, plasterMat );
+
+			}
+
+			// Nested crevices & fluted columns for multi-bounce SHaRC cavity convergence.
+			for ( let c = 0; c < 4; c ++ ) {
+
+				const col = new Mesh( new CylinderGeometry( 0.24, 0.28, 3.8, 24 ), plasterMat );
+				col.position.set( - 2.8 + c * 1.85, 1.9, - 2.6 );
+				stageGroup.add( col );
+
+			}
+
+			const sculptureKnot = new Mesh(
+				new TorusKnotGeometry( 0.68, 0.22, 144, 28 ),
+				new MeshStandardMaterial( { color: 0xe2c799, roughness: 0.26, metalness: 0.85 } ),
+			);
+			sculptureKnot.position.set( - 1.35, 1.25, - 0.9 );
+			stageGroup.add( sculptureKnot );
+
+			// 7-sphere metallic roughness progression (0.04 -> 0.94) testing VNDF -> SHaRC cross-fade + Turquin multi-scatter.
+			for ( let i = 0; i < 7; i ++ ) {
+
+				const roughness = 0.04 + i * 0.15;
+				const sphere = new Mesh(
+					new SphereGeometry( 0.36, 36, 24 ),
+					new MeshStandardMaterial( { color: 0xf2c27b, roughness, metalness: 1.0 } ),
+				);
+				sphere.position.set( - 2.7 + i * 0.9, 0.38, 1.35 );
+				stageGroup.add( sphere );
+
+			}
+
+			// Translucent glass panel verifying TransparentForwardPass composites cleanly after CasimirRadiancePass.
+			const glass = new Mesh(
+				new BoxGeometry( 1.5, 2.2, 0.08 ),
+				new MeshStandardMaterial( { color: 0x8be2ff, roughness: 0.12, transparent: true, opacity: 0.34, depthWrite: false } ),
+			);
+			glass.position.set( 2.2, 1.1, 0.5 );
+			stageGroup.add( glass );
+			scene.add( stageGroup );
+
+			const sunPresets = [
+				{ label: 'Golden Hour (14°)', elevation: 14, azimuth: 32, turbidity: 2.6 },
+				{ label: 'High Noon (58°)', elevation: 58, azimuth: 48, turbidity: 2.0 },
+				{ label: 'Deep Sunset (3.5°)', elevation: 3.5, azimuth: 18, turbidity: 3.8 },
+			];
+			let sunIndex = 0;
+
+			const skyPass = new SkyAtmospherePass( {
+				sunLight,
+				sunElevation: Number( params.get( 'elevation' ) ?? sunPresets[ 0 ].elevation ),
+				sunAzimuth: Number( params.get( 'azimuth' ) ?? sunPresets[ 0 ].azimuth ),
+				turbidity: Number( params.get( 'turbidity' ) ?? sunPresets[ 0 ].turbidity ),
+			} );
+			const radiancePass = new CasimirRadiancePass( {
+				debugView: params.get( 'debugView' ) || 'none',
+			} );
+			const autoExposure = new AutoExposurePass( { minExposure: 0.18, maxExposure: 5.5, keyValue: 0.18 } );
+			const postComposite = new PostCompositePass( { mode: 'agx', exposure: autoExposure } );
+			let vgPass = null;
+
+			abBtn.addEventListener( 'click', () => {
+
+				radiancePass.enabled = ! radiancePass.enabled;
+				abBtn.textContent = `Pipeline: ${radiancePass.enabled ? 'Casimir Radiance' : 'Legacy Forward'}`;
+
+			} );
+			sunBtn.addEventListener( 'click', () => {
+
+				sunIndex = ( sunIndex + 1 ) % sunPresets.length;
+				const p = sunPresets[ sunIndex ];
+				skyPass.turbidity = p.turbidity;
+				skyPass.setSunAngles( p.elevation, p.azimuth );
+				radiancePass.reset();
+				sunBtn.textContent = `Sun: ${p.label}`;
+
+			} );
+			debugSelect.addEventListener( 'change', () => {
+
+				radiancePass.debugView = debugSelect.value;
+
+			} );
+
+			const state = {
+				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, lastError: '',
+				dxrActive: false, splitLightingActive: false, lutUpdates: 0, cvgLoaded: false,
+				setRadianceEnabled: ( flag ) => {
+
+					radiancePass.enabled = Boolean( flag );
+
+				},
+				setDebugView: ( view ) => {
+
+					radiancePass.debugView = view;
+
+				},
+				setSunAngles: ( elev, azim ) => {
+
+					skyPass.setSunAngles( elev, azim );
+					radiancePass.reset();
+
+				},
+				inspect: () => renderer.inspectRenderGraph?.() || null,
+			};
+			window.__casimirExample = state;
+			window.__vgExample = state;
+
+			const resize = () => {
+
+				const width = Math.max( 1, canvas.clientWidth ), height = Math.max( 1, canvas.clientHeight );
+				renderer.setPixelRatio( 1 );
+				renderer.setSize( width, height, false );
+				camera.aspect = width / height;
+				camera.updateProjectionMatrix();
+
+			};
+
+			const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver( resize ) : null;
+			if ( resizeObserver ) resizeObserver.observe( canvas );
+			window.addEventListener( 'resize', resize );
+			resize();
+
+			let stopped = false;
+			let rafId = 0;
+			window.addEventListener( 'pagehide', () => {
+
+				stopped = true;
+				if ( rafId ) cancelAnimationFrame( rafId );
+				if ( resizeObserver ) resizeObserver.disconnect();
+				window.removeEventListener( 'resize', resize );
+				postComposite.dispose();
+				autoExposure.dispose();
+				radiancePass.dispose();
+				skyPass.dispose();
+				vgPass?.dispose();
+				renderer.dispose();
+
+			}, { once: true } );
+
+			async function main() {
+
+				if ( assetUrl ) {
+
+					const loader = new VirtualGeometryLoader( { mode: 'resident' } );
+					const asset = await loader.load( assetUrl );
+					vgPass = new VirtualGeometryPass( { pagePoolBudgetMB: 128, exportDepth: true } );
+					const vgMaterials = [
+						new MeshStandardMaterial( { color: 0xd98a4e, roughness: 0.32, metalness: 0.78 } ),
+						new MeshStandardMaterial( { color: 0x4688c8, roughness: 0.54, metalness: 0.12 } ),
+						new MeshStandardMaterial( { color: 0x9fd67a, roughness: 0.42, metalness: 0.05 } ),
+					];
+					const vgMesh = new VirtualGeometryMesh( asset, vgMaterials );
+					const [ cx, cy, cz ] = asset.header.boundsCenter;
+					const vgScale = 1.25 / Math.max( 0.5, asset.header.boundsRadius );
+					vgMesh.scale.setScalar( vgScale );
+					vgMesh.position.set( 1.55 - cx * vgScale, 1.15 - cy * vgScale, - 2.05 - cz * vgScale );
+					scene.add( vgMesh );
+					state.cvgLoaded = true;
+
+				}
+
+				skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
+				radiancePass.attach( renderer, { before: 'TransparentForwardPass' } );
+				renderer.renderGraph.insertPassBefore( 'CompositePass', {
+					id: autoExposure.id, name: autoExposure.name,
+					pass: autoExposure, dependencies: [ 'TransparentForwardPass' ],
+				} );
+				await renderer.ready( scene );
+				if ( vgPass ) {
+
+					await vgPass.compile( renderer.device );
+					renderer.renderGraph.insertPassBefore( 'OpaqueForwardPass', vgPass );
+
+				}
+
+				postComposite.attach( renderer, { before: 'CompositePass' } );
+				await postComposite.compile( renderer.device, renderer );
+
+				state.backend = String( renderer.backend );
+				state.dxrActive = radiancePass.dxrActive;
+
+				const tick = () => {
+
+					if ( stopped ) return;
+					sculptureKnot.rotation.y += 0.008;
+					controls.update( 1 / 60 );
+					renderer.render( scene, camera, 1 / 60 );
+					state.frames ++;
+					state.errorSeq = Number( renderer.device?.getLastError?.().seq || 0 );
+					state.splitLightingActive = Boolean( renderer._needsSplitLighting?.() );
+					state.lutUpdates = skyPass.lutUpdateCount;
+					state.ready = state.frames >= 16;
+					status.innerHTML = `<strong>Virtual Geometry 05 — Physical Radiance &amp; Messy Geometry Stage</strong>` +
+						`DXR:${state.dxrActive ? 'ON' : 'SSGI-Fallback'} · Split-Lighting:${state.splitLightingActive ? 'ON' : 'OFF'} · ` +
+						`SkyLUT Rebuilds:${state.lutUpdates} · Frame:${state.frames}`;
+					rafId = requestAnimationFrame( tick );
+
+				};
+
+				rafId = requestAnimationFrame( tick );
+
+			}
+
+			main().catch( ( err ) => {
+
+				state.lastError = String( err?.message || err );
+				status.innerHTML = `<strong>Virtual Geometry 05 — Error</strong>${state.lastError}`;
+
+			} );
+		</script>
+	</body>
+</html>

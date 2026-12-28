@@ -407,10 +407,12 @@ void PbrResolveCS(uint3 tid : SV_DispatchThreadID) {
 	}
 
 	float effRoughness = max(roughness, 0.04f);
-	float3 lit = casimirEvaluatePbrSurface(
-		worldPos, cameraPosEnv.xyz, base, effRoughness, metalness, emission, worldNormal,
-		ambientClear.rgb, lighting.y, lighting.z, cameraPosEnv.w,
-		srvs1.z, lighting.x);
+	float3 lit = (lighting.z & 2u) != 0u
+		? emission
+		: casimirEvaluatePbrSurface(
+			worldPos, cameraPosEnv.xyz, base, effRoughness, metalness, emission, worldNormal,
+			ambientClear.rgb, lighting.y, lighting.z & 1u, cameraPosEnv.w,
+			srvs1.z, lighting.x);
 
 	outColor[tid.xy] = float4(lit, mat.baseColor.a);
 

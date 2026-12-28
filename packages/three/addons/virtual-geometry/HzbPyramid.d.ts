@@ -33,6 +33,8 @@ export class HzbPyramid {
   currSlot: number;
   /** True once at least one frame has built a valid HZB for temporal occlusion culling. */
   hasPreviousFrame: boolean;
+  /** Bindless SRV index of the most recently recorded HZB pyramid in the current frame. */
+  latestBuiltSrv: number;
 
   /**
    * Creates an HZB pyramid manager.
@@ -49,7 +51,7 @@ export class HzbPyramid {
   /** Returns SRV descriptor index of the current frame's HZB pyramid. */
   getCurrentSrv(): number;
   /** Records HZB Mip 0 extraction and full Min-Z mip-chain reduction into the current HZB buffer. */
-  recordBuild( encoder: BinaryCommandEncoder, srcSrv: number, viewportWidth: number, viewportHeight: number ): void;
+  recordBuild( encoder: BinaryCommandEncoder, srcSrv: number, viewportWidth: number, viewportHeight: number, invertStandardZ?: boolean ): void;
   /** Marks the current HZB valid and swaps double-buffer slots for the next frame. */
   commitFrame(): void;
   /** Releases all GPU pipelines, shaders, and buffers owned by this HZB pyramid. */
