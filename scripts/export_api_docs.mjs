@@ -9,7 +9,16 @@ const args = process.argv.slice( 2 );
 const outputRoot = path.resolve( root, args.includes( '--out' ) ? args[ args.indexOf( '--out' ) + 1 ] : 'F:/Code/casimir-website/src/content/docs/docs' );
 
 const addonGroups = [
-	[ 'rt-and-gi-passes', 'Ray tracing and global illumination passes', [ 'passes/DXRShadowPass', 'passes/DXRReflectionPass', 'passes/RTAOPass', 'passes/RTPassBase', 'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass', 'passes/ATrousDenoiseShader', 'passes/ReSTIRDIShader', 'passes/ReSTIRGIShader', 'passes/RTShaderLibrary', 'passes/RTShadowShader' ]],
+	[ 'rt-and-gi-passes', 'Ray tracing and global illumination passes', [
+		'passes/CasimirRadiancePass', 'passes/RadianceResolvePass', 'passes/RadianceResolveShader',
+		'passes/WorldRadianceCache', 'passes/WorldRadianceCacheShader',
+		'passes/ScreenSpaceBentNormalPass', 'passes/ScreenSpaceBentNormalShader',
+		'passes/DualChannelDenoiserPass', 'passes/DualChannelDenoiserShader',
+		'passes/SkyAtmospherePass', 'passes/SkyAtmosphereShader',
+		'passes/DXRShadowPass', 'passes/DXRReflectionPass', 'passes/RTAOPass', 'passes/RTPassBase',
+		'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass', 'passes/ATrousDenoiseShader',
+		'passes/ReSTIRDIShader', 'passes/ReSTIRGIShader', 'passes/RTShaderLibrary', 'passes/RTShaderModes', 'passes/RTShadowShader',
+	]],
 	[ 'pathtracing-and-denoise', 'Path tracing and denoise', [ 'passes/PathTracingPass', 'passes/PathTracingShader', 'passes/TransientTexturePool' ]],
 	[ 'vendor-upscalers-and-reflex', 'Upscalers and Reflex', [ 'vendor/DLSS', 'vendor/FSR3', 'vendor/FrameGeneration', 'vendor/MetalFX', 'vendor/Reflex', 'vendor/UpscalerPass', 'vendor/errors' ]],
 	[ 'post-processing-and-aa', 'Post processing and antialiasing', [ 'passes/TAAPass', 'passes/FXAAPass', 'passes/AutoExposurePass', 'passes/BloomPass', 'passes/DepthOfFieldPass', 'passes/MotionBlurPass', 'passes/ToneMappingPass', 'passes/HLSLPostPass', 'passes/PostCompositePass', 'passes/PostPassBase', 'passes/PostShaders' ]],
