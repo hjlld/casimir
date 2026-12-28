@@ -1,6 +1,7 @@
 import { BufferUsage } from '@casimir-gpu/gpu';
 import { builtinCullMode, builtinVariant, isBuiltinMaterial } from '../../renderer/BuiltinPipelines.mjs';
 import { prepareSpriteDraw } from '../../renderer/PrimitivePipelines.mjs';
+import { canNodeMaterialMrtSplit } from '../../tsl/HLSLNodeMrtHelper.mjs';
 
 export function rgba( color, alpha = 1 ) {
 
@@ -93,18 +94,23 @@ export function forwardPass( renderer, encoder, bucket ) {
 		for ( const object of bucketObjects ) {
 
 			const mat = firstVisibleMaterial( object.material );
-			const canMrt = ! object.isMeshletMesh && mat && isBasicRasterMaterial( mat ) &&
-				! mat.isNodeMaterial && ! mat.isHLSLMaterial && ! mat.isSpriteMaterial &&
-				! mat.isMeshNormalMaterial && ! mat.isMeshDepthMaterial;
+			const canMrtNode = mat?.isNodeMaterial === true && frame.splitLightingActive === true &&
+				canNodeMaterialMrtSplit( mat ) && renderer.nodeMaterials?.hasMrtVariant?.( mat ) === true;
+			const canMrt = ! object.isMeshletMesh && mat && (
+				( isBasicRasterMaterial( mat ) && ! mat.isNodeMaterial && ! mat.isHLSLMaterial &&
+					! mat.isSpriteMaterial && ! mat.isMeshNormalMaterial && ! mat.isMeshDepthMaterial ) ||
+				canMrtNode
+			);
 			if ( canMrt ) mrtObjects.push( object );
 			else customObjects.push( object );
 
 		}
 
+		const nrClear = frame.splitLightingActive ? [ 0.5, 0.5, 1.0, - 1.0 ] : [ 0, 0, 0, 0 ];
 		const mrtPass = {
 			colors: [
 				{ texture: target, loadOp: opaqueLoadOp, clear: rgba( renderer.clearColor, renderer.clearAlpha ) },
-				{ texture: g.normalRoughness, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
+				{ texture: g.normalRoughness, loadOp: opaqueLoadOp, clear: nrClear },
 				{ texture: g.albedoMetallic, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
 				{ texture: g.motionVectors, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
 			],
@@ -352,7 +358,7 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 	let reuseDraw = null, cacheBuiltinDraw = false, builtinVariantKey = null;
 	if ( material.isNodeMaterial ) {
 
-		const prepared = renderer.nodeMaterials.prepareDraw( renderer, object, material, geometry, frame );
+		const prepared = renderer.nodeMaterials.prepareDraw( renderer, object, material, geometry, frame, useMrt );
 		pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
 		nodeVertexBuffers = prepared.vertexBuffers;
 

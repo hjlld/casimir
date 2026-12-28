@@ -277,7 +277,7 @@ void PbrResolveCS(uint3 tid : SV_DispatchThreadID) {
 		outColor[tid.xy] = float4(ambientClear.w, clearViewport.x, clearViewport.y, 1.0f);
 		if (targets.y != 0u) {
 			RWTexture2D<float4> outNR = ResourceDescriptorHeap[NonUniformResourceIndex(targets.y)];
-			outNR[tid.xy] = float4(0.5f, 0.5f, 1.0f, 1.0f);
+			outNR[tid.xy] = float4(0.5f, 0.5f, 1.0f, ((lighting.z & 2u) != 0u) ? -1.0f : 1.0f);
 		}
 		if (targets.z != 0u) {
 			RWTexture2D<float4> outAM = ResourceDescriptorHeap[NonUniformResourceIndex(targets.z)];

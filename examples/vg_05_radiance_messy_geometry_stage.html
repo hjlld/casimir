@@ -37,6 +37,7 @@
 				"imports": {
 					"three": "../packages/three/index.mjs",
 					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/tsl": "../packages/three/tsl.mjs",
 					"@casimir-gpu/three/addons/": "../packages/three/addons/",
 					"@casimir-gpu/three/addons/virtual-geometry": "../packages/three/addons/virtual-geometry/index.mjs",
 					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
@@ -51,6 +52,10 @@
 				MeshStandardMaterial, NativeRenderer, PerspectiveCamera, Scene,
 				SphereGeometry, SpotLight, TorusKnotGeometry,
 			} from '@casimir-gpu/three';
+			import {
+				MeshBasicNodeMaterial, MeshStandardNodeMaterial,
+				color, float, mix, positionLocal, sin, uv,
+			} from '@casimir-gpu/three/tsl';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { AutoExposurePass } from '@casimir-gpu/three/addons/passes/AutoExposurePass.mjs';
 			import { CasimirRadiancePass } from '@casimir-gpu/three/addons/passes/CasimirRadiancePass.mjs';
@@ -158,6 +163,23 @@
 			);
 			glass.position.set( 2.2, 1.1, 0.5 );
 			stageGroup.add( glass );
+
+			// Opt-in 4-RT MRT Split-Lighting TSL procedural veined marble/gold orb receiving full deferred GI + DXR shadows.
+			const veinPattern = sin( positionLocal.x.mul( 11.0 ).add( sin( positionLocal.y.mul( 9.0 ) ).mul( 2.2 ) ) ).mul( 0.5 ).add( 0.5 );
+			const tslMarbleMat = new MeshStandardNodeMaterial( { splitLighting: true } );
+			tslMarbleMat.colorNode = mix( color( 0xebe6dc ), color( 0xd8a24a ), veinPattern );
+			tslMarbleMat.roughnessNode = mix( float( 0.58 ), float( 0.14 ), veinPattern );
+			tslMarbleMat.metalnessNode = mix( float( 0.02 ), float( 0.88 ), veinPattern );
+			const tslMarbleOrb = new Mesh( new SphereGeometry( 0.46, 36, 24 ), tslMarbleMat );
+			tslMarbleOrb.position.set( 0.35, 0.48, - 1.25 );
+			stageGroup.add( tslMarbleOrb );
+
+			// Default splitLighting: false custom TSL accent verifying -1.0 normalRoughness sentinel clean passthrough.
+			const tslBeaconMat = new MeshBasicNodeMaterial( { splitLighting: false } );
+			tslBeaconMat.colorNode = mix( color( 0x36c9ff ), color( 0xd8f6ff ), uv().y );
+			const tslBeacon = new Mesh( new BoxGeometry( 0.10, 1.1, 0.10 ), tslBeaconMat );
+			tslBeacon.position.set( - 3.95, 0.85, - 3.65 );
+			stageGroup.add( tslBeacon );
 			scene.add( stageGroup );
 
 			const sunPresets = [
@@ -204,7 +226,7 @@
 
 			const state = {
 				ready: false, frames: 0, backend: 'initializing', errorSeq: 0, lastError: '',
-				dxrActive: false, splitLightingActive: false, lutUpdates: 0, cvgLoaded: false,
+				dxrActive: false, splitLightingActive: false, tslSplitMrtReady: false, lutUpdates: 0, cvgLoaded: false,
 				setRadianceEnabled: ( flag ) => {
 
 					radiancePass.enabled = Boolean( flag );
@@ -299,6 +321,7 @@
 
 				state.backend = String( renderer.backend );
 				state.dxrActive = radiancePass.dxrActive;
+				state.tslSplitMrtReady = Boolean( renderer.nodeMaterials?.hasMrtVariant?.( tslMarbleMat ) );
 
 				const tick = () => {
 
