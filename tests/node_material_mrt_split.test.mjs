@@ -245,10 +245,16 @@ test( 'NodeMaterialRuntime compiles dual 1-RT/4-RT PSOs for splitLighting: true 
 
 	forwardPass( fullRenderer, encoder, 'opaque' );
 	assert.equal( renderPasses.length, 2 );
-	assert.deepEqual( renderPasses[ 0 ].desc.colors[ 1 ].clear, [ 0.5, 0.5, 1.0, - 1.0 ] );
-	assert.deepEqual( renderPasses[ 0 ].draws, [ mrtPso ] );
-	assert.equal( renderPasses[ 1 ].draws.length, 1 );
-	assert.notEqual( renderPasses[ 1 ].draws[ 0 ], mrtPso );
+	assert.equal( renderPasses[ 0 ].desc.colors.length, 1 );
+	assert.equal( renderPasses[ 0 ].desc.colors[ 0 ].loadOp, 'clear' );
+	assert.equal( renderPasses[ 0 ].draws.length, 1 );
+	assert.notEqual( renderPasses[ 0 ].draws[ 0 ], mrtPso );
+	assert.equal( renderPasses[ 1 ].desc.colors.length, 4 );
+	assert.equal( renderPasses[ 1 ].desc.colors[ 0 ].loadOp, 'load' );
+	assert.equal( renderPasses[ 1 ].desc.depth.loadOp, 'load' );
+	assert.equal( renderPasses[ 1 ].desc.colors[ 1 ].loadOp, 'clear' );
+	assert.deepEqual( renderPasses[ 1 ].desc.colors[ 1 ].clear, [ 0.5, 0.5, 1.0, - 1.0 ] );
+	assert.deepEqual( renderPasses[ 1 ].draws, [ mrtPso ] );
 
 	runtime.dispose();
 	cache.dispose();

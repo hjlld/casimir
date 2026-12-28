@@ -197,8 +197,8 @@ RTSurface RTScreenSurface(uint2 pixel, out float3 origin) {
 		surface.roughness = nr.a;
 		surface.baseColor = am.rgb;
 		surface.metalness = am.a;
-		surface.alpha = depth < 0.999999f ? 1.0f : 0.0f;
-		if (depth >= 0.999999f) return (RTSurface)0;
+		surface.alpha = (depth < 0.999999f && nr.a >= 0.0f) ? 1.0f : 0.0f;
+		if (depth >= 0.999999f || nr.a < 0.0f) return (RTSurface)0;
 		return surface;
 }
 float RTDiffuse(float3 normal, float3 lightDirection) {
@@ -222,14 +222,15 @@ uint RTSelectPrimaryLight(StructuredBuffer<LightData> lights, uint lightCount) {
 		if (id.x >= g2.z || id.y >= g2.w) return;
 		int2 gPixel = RTGBufferPixel(id.xy);
 		float depth = RTLoadDepth(g0.z, gPixel);
+		float4 nrSample = RTLoad4(g0.w, gPixel);
 		uint lightCount = g3.x;
-		if (depth >= 0.999999f || lightCount == 0u) {
+		if (depth >= 0.999999f || nrSample.a < 0.0f || lightCount == 0u) {
 		RTStore(g1.z, id.xy, float4(1.0f, 1.0f, 1.0f, 0.0f));
 		return;
 		}
 		float2 size = float2(g2.z, g2.w), uv = (float2(id.xy) + 0.5f) / size;
 		float3 origin = RTReconstruct(depth, uv);
-		float3 normal = normalize(RTLoad4(g0.w, gPixel).xyz * 2.0f - 1.0f);
+		float3 normal = normalize(nrSample.xyz * 2.0f - 1.0f);
 		RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[g0.x];
 		StructuredBuffer<RTSceneRecord> table = ResourceDescriptorHeap[g0.y];
 		StructuredBuffer<LightData> lights = ResourceDescriptorHeap[g1.w];

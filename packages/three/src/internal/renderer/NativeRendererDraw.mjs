@@ -107,6 +107,40 @@ export function forwardPass( renderer, encoder, bucket ) {
 		}
 
 		const nrClear = frame.splitLightingActive ? [ 0.5, 0.5, 1.0, - 1.0 ] : [ 0, 0, 0, 0 ];
+		const customFirst = frame.splitLightingActive === true && ! prepopulated &&
+			customObjects.length > 0 &&
+			mrtObjects.every( ( obj ) => firstVisibleMaterial( obj.material )?.depthTest !== false );
+
+		if ( customFirst ) {
+
+			const customPass = {
+				colors: [ { texture: target, loadOp: 'clear', clear: rgba( renderer.clearColor, renderer.clearAlpha ) } ],
+				depth: { texture: renderer._depthTarget, loadOp: 'clear', clear: 1 },
+				...( vrs ? { vrs } : {} ),
+			};
+			encoder.beginRenderPass( customPass );
+			encoder.setViewportScissor( vp );
+			for ( const object of customObjects ) drawObject( renderer, encoder, object, frame, false );
+			encoder.endRenderPass();
+
+			const mrtPass = {
+				colors: [
+					{ texture: target, loadOp: 'load', clear: rgba( renderer.clearColor, renderer.clearAlpha ) },
+					{ texture: g.normalRoughness, loadOp: 'clear', clear: nrClear },
+					{ texture: g.albedoMetallic, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
+					{ texture: g.motionVectors, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
+				],
+				depth: { texture: renderer._depthTarget, loadOp: 'load', clear: 1 },
+				...( vrs ? { vrs } : {} ),
+			};
+			encoder.beginRenderPass( mrtPass );
+			encoder.setViewportScissor( vp );
+			for ( const object of mrtObjects ) drawObject( renderer, encoder, object, frame, true );
+			encoder.endRenderPass();
+			return;
+
+		}
+
 		const mrtPass = {
 			colors: [
 				{ texture: target, loadOp: opaqueLoadOp, clear: rgba( renderer.clearColor, renderer.clearAlpha ) },

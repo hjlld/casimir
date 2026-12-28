@@ -93,7 +93,7 @@ void MergeGI(inout GIReservoir current, GIReservoir old,
 		GIReservoir reservoir = (GIReservoir)0;
 		reservoir.visiblePosition = surface.position;
 		float outHitDist = 0.0f;
-		if (centerDepth < 0.999999f) {
+		if (centerDepth < 0.999999f && surface.alpha > 0.0f) {
 		float3 bounce = RTCosineDirection(surface.normal, RTUnit3(seed).xy);
 		float cosInit = max(dot(surface.normal, bounce), 0.0f);
 		RTHit hit = RTTraceCone(tlas, table, surface.position +

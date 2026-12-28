@@ -83,7 +83,7 @@ bool DIConsistent(uint2 pixel, uint2 otherPixel, float centerDepth,
 		DIReservoir reservoir = (DIReservoir)0;
 		uint excludedPlusOne = asuint(jitter.z) >> 16u;
 		uint activeLightCount = (excludedPlusOne > 0u && lightCount > 1u) ? (lightCount - 1u) : lightCount;
-		if (centerDepth < 0.999999f && lightCount > 0u && !(excludedPlusOne == 1u && lightCount == 1u)) {
+		if (centerDepth < 0.999999f && surface.alpha > 0.0f && lightCount > 0u && !(excludedPlusOne == 1u && lightCount == 1u)) {
 		float3 viewDirection = normalize(cameraPosition.xyz - surface.position);
 		float targetPdf = 0.0f;
 		uint candidates = min(8u, activeLightCount);
