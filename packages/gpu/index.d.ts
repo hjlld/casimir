@@ -106,7 +106,10 @@ export interface GpuResource<K extends ResourceKind = ResourceKind> {
  * Type used for buffer resource values in the Casimir SDK.
  */
 
-export type BufferResource = GpuResource<'buffer'>;
+export type BufferResource = GpuResource<'buffer'> & {
+  /** Allocated buffer byte capacity. */
+  readonly sizeBytes: number;
+};
 /**
  * Type used for texture resource values in the Casimir SDK.
  */
@@ -127,7 +130,10 @@ export type ShaderResource = GpuResource<'shader'>;
  * Type used for pipeline resource values in the Casimir SDK.
  */
 
-export type PipelineResource = GpuResource<'pipeline'>;
+export type PipelineResource = GpuResource<'pipeline'> & {
+  /** Whether this pipeline was created with bindless root signature. */
+  readonly bindless?: boolean;
+};
 /**
  * Type used for BLAS resource values in the Casimir SDK.
  */
@@ -263,6 +269,12 @@ export interface ExecuteIndirectDrawIndexedDescriptor {
 /** Numeric command opcodes embedded in the native binary stream. */
 export const FrameOpcode: Readonly<{
   CREATE_BLAS: 7;
+  UPDATE_TLAS: 9;
+  DISPATCH_COMPUTE: 11;
+  RUN_DENOISER: 12;
+  COMPOSITE_CANVAS: 13;
+  RUN_RESTIR_DI: 15;
+  RUN_RESTIR_GI: 16;
   BEGIN_RENDER_PASS: 20;
   END_RENDER_PASS: 21;
   DISPATCH_MESH: 22;
@@ -270,27 +282,23 @@ export const FrameOpcode: Readonly<{
   QUEUE_SIGNAL: 25;
   QUEUE_WAIT: 26;
   DISPATCH_ASYNC_COMPUTE: 27;
+  CREATE_TRANSIENT_TEXTURE: 28;
   DISPATCH_RAYS: 30;
   ACQUIRE_TRANSIENT_TEXTURE: 37;
   RELEASE_TRANSIENT_TEXTURE: 38;
-  DISPATCH_COMPUTE: 11;
-  RUN_DENOISER: 12;
-  COMPOSITE_CANVAS: 13;
-  UPDATE_TLAS: 9;
   TIMESTAMP_MARKER: 39;
   UPDATE_BLAS: 40;
   READBACK_BUFFER: 41;
   SET_VIEWPORT_SCISSOR: 43;
-  CREATE_GRAPHICS_PIPELINE: 44;
   DRAW_INDEXED: 45;
-  RUN_RESTIR_DI: 15;
-  RUN_RESTIR_GI: 16;
   SET_REFLEX_MODE: 46;
   STEP_VIDEO_TEXTURE: 47;
+  COPY_BUFFER_TO_TEXTURE: 48;
   SET_FRAME_GENERATION_INPUTS: 50;
   RESOURCE_BARRIER: 51;
   CLEAR_UAV_UINT: 52;
   EXECUTE_INDIRECT_DRAW_INDEXED: 53;
+  CLEAR_BUFFER: 54;
 }>;
 /**
  * Named numeric values exposed as CompositeMode.
@@ -1254,6 +1262,44 @@ export interface MeshPipelineDescriptor {
   depthStencil?: DepthStencilStateDescriptor;
   /** Blend configuration. */
   blend?: BlendStateDescriptor;
+  /** Blend mode string ('replace' | 'alpha' | 'additive'). */
+  blendMode?: 'replace' | 'alpha' | 'additive' | string;
+  /** Cull mode ('none' | 'front' | 'back'). */
+  cullMode?: 'none' | 'front' | 'back' | string;
+  /** Enable depth writes. */
+  depthWrite?: boolean;
+  /** Depth comparison function ('less' | 'less-equal' | 'greater' | 'greater-equal' | 'always' | ...). */
+  depthCompare?: string;
+  /** Native rasterizer flags bitmask. */
+  rasterFlags?: number;
+  /** Integer depth bias. */
+  depthBias?: number;
+  /** Slope-scaled depth bias. */
+  slopeScaledDepthBias?: number;
+  /** Depth bias clamp. */
+  depthBiasClamp?: number;
+  /** Enable color writes (default true). */
+  colorWrite?: boolean;
+  /** Disable color writes. */
+  disableColorWrite?: boolean;
+  /** Enable stencil testing. */
+  stencilEnable?: boolean;
+  /** Enable stencil writes. */
+  stencilWrite?: boolean;
+  /** Stencil read mask (0..255). */
+  stencilReadMask?: number;
+  /** Stencil write mask (0..255). */
+  stencilWriteMask?: number;
+  /** Stencil reference value (0..255). */
+  stencilRef?: number;
+  /** Stencil comparison function. */
+  stencilFunc?: string | number;
+  /** Stencil fail operation. */
+  stencilFailOp?: string | number;
+  /** Stencil depth-fail operation. */
+  stencilDepthFailOp?: string | number;
+  /** Stencil pass operation. */
+  stencilPassOp?: string | number;
   /** Depth attachment format. */
   depthFormat?: TextureFormat;
   /** Color attachment formats. */
@@ -2413,11 +2459,13 @@ export interface RecorderResource extends GpuResource<'recorder'> {
  */
 
 export interface CommandConstants {
-/**
- * Packed shader constants uploaded for the dispatch or draw.
- */
-
-constants?: ArrayLike<number>; }
+  /** Packed shader constants uploaded for the dispatch or draw. */
+  constants?: ArrayLike<number>;
+  /** Skips implicit executor barrier scans when caller emitted explicit barriers. */
+  explicitSync?: boolean;
+  /** Synchronization mode ('implicit' or 'explicit'). */
+  sync?: 'implicit' | 'explicit';
+}
 /**
  * Describes the dispatch values consumed by the native API.
  */

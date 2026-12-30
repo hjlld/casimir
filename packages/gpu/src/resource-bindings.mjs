@@ -37,11 +37,17 @@ export function installResourceBindings( device, context ) {
 
 		createBuffer( desc = {} ) {
 
+			const sizeBytes = Math.max( 0, Math.trunc( Number( desc.size ?? desc.sizeBytes ?? 0 ) ) );
 			const h = context.raw ? context.raw.createBuffer( {
 				...desc,
-				size: desc.size ?? desc.sizeBytes ?? 0,
+				size: sizeBytes,
 			} ) : 0;
-			return makeResource( context.raw, 'buffer', h );
+			const resource = makeResource( context.raw, 'buffer', h );
+			Object.defineProperty( resource, 'sizeBytes', {
+				get: () => sizeBytes,
+				enumerable: true,
+			} );
+			return resource;
 
 		},
 

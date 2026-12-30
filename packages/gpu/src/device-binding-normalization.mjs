@@ -52,7 +52,7 @@ export function normalizeGraphicsPipeline( desc ) {
 		colorFormats,
 		depthFormat: textureFormat( depthFormatValue,
 			depthTest ? GpuTextureFormat.D32_FLOAT : GpuTextureFormat.INVALID ),
-		cullMode: enumValue( desc.cullMode,
+		cullMode: enumValue( desc.cullMode ?? desc.rasterizer?.cullMode,
 			cullNames, CullMode.NONE ),
 		blendMode: enumValue( desc.blendMode,
 			blendNames, BlendMode.OPAQUE ),
@@ -64,6 +64,12 @@ export function normalizeGraphicsPipeline( desc ) {
 				always: DepthFunc.ALWAYS }, DepthFunc.LESS ),
 		depthTest,
 		depthWrite,
+		frontFace: enumValue( desc.frontFace ?? desc.rasterizer?.frontFace,
+			{ 'counter-clockwise': 0, clockwise: 1 }, 0 ),
+		depthBias: Math.trunc( Number( desc.depthBias ?? desc.rasterizer?.depthBias ) || 0 ),
+		slopeScaledDepthBias: Number( desc.slopeScaledDepthBias ?? desc.rasterizer?.slopeScaledDepthBias ) || 0,
+		depthBiasClamp: Number( desc.depthBiasClamp ?? desc.rasterizer?.depthBiasClamp ) || 0,
+		stencilEnable: enabled( desc.stencilEnable ?? desc.depthStencil?.stencilEnable, false ),
 	};
 
 }

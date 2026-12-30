@@ -1,6 +1,7 @@
 import {
 	BlendMode, BufferUsage, CullMode, DepthFunc, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
+import { resolveMaterialDepthFunc } from '../internal/renderer/DepthConvention.mjs';
 import { Material, Texture } from '../materials.mjs';
 import { StorageBuffer } from './StorageBuffer.mjs';
 import {
@@ -143,10 +144,11 @@ export class HLSLMaterial extends Material {
 		* Compiles shaders, packs uniforms, and creates the graphics pipeline.
 		* @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["compile"]>[0]} device - Native graphics device.
 		* @param {Parameters<import('@casimir-gpu/three').HLSLMaterial["compile"]>[1]} [cache=null] - Resource cache.
+		* @param {import('./NativeRenderer.mjs').NativeRenderer | null} [renderer=null] - Active renderer for depth convention resolution.
 		* @returns {ReturnType<import('@casimir-gpu/three').HLSLMaterial["compile"]>} Compiled shader, reflection, pipeline, and uniform resources.
 		* @throws {Error} When compilation or pipeline creation fails.
 		*/
-	async compile( device, cache = null ) {
+	async compile( device, cache = null, renderer = null ) {
 
 		if ( ! device?.isNative ) throw new Error( 'HLSLMaterial.compile requires a native GPU device' );
 		if ( this._compiled?.device === device && this._compiledVersion === this.version ) return this._compiled;
@@ -182,7 +184,7 @@ export class HLSLMaterial extends Material {
 			vertexShader, fragmentShader, inputStreams: activeInputStreams,
 			cullMode: this.side === 0 ? CullMode.BACK : this.side === 1 ? CullMode.FRONT : CullMode.NONE,
 			depthTest: this.depthTest ? 1 : 0, depthWrite: this.depthWrite ? 1 : 0,
-			depthFunc: this.depthFunc ?? DepthFunc.GREATER_EQUAL, blendMode: this.blending ?? BlendMode.OPAQUE,
+			depthFunc: resolveMaterialDepthFunc( this, renderer ), blendMode: this.blending ?? BlendMode.OPAQUE,
 			colorFormat: GpuTextureFormat.RGBA16_FLOAT,
 			depthFormat: this.depthTest ? GpuTextureFormat.D32_FLOAT : GpuTextureFormat.INVALID,
 		} );

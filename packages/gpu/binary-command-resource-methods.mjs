@@ -51,7 +51,8 @@ export function installBinaryCommandResourceMethods( BinaryCommandEncoder ) {
 			return this._push( OP.CREATE_BLAS, this._begin( OP.CREATE_BLAS )._u32( handle( desc.handle || desc.blas ) )
 				._u32( handle( desc.vertexBuffer ) )._u32( count( desc.vertexCount ) )._u32( count( desc.vertexStride, 12 ) )
 				._u32( handle( desc.indexBuffer ) )._u32( count( desc.indexCount ) )._u32( desc.flags ?? 0 )
-				._u32( count( desc.vertexByteOffset ) )._u32( count( desc.indexByteOffset ) )._u32( count( desc.geometryFlags ) ) );
+				._u32( count( desc.vertexByteOffset ) )._u32( count( desc.indexByteOffset ) )
+				._u32( count( desc.geometryFlags ) )._u32( count( desc.vertexFormat ?? 0 ) ) );
 
 		}
 

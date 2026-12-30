@@ -209,6 +209,12 @@ export class BinaryCommandEncoder {
 	beginRenderPass( desc = {} ) {
 
 		const colors = desc.colors || desc.colorAttachments || [];
+		if ( colors.length > 4 ) {
+
+			throw new RangeError( `beginRenderPass supports at most 4 color attachments (received ${colors.length})` );
+
+		}
+
 		const colorCount = count( colors.length, 0, 4 );
 		const depthHandle = handle( desc.depth?.texture || desc.depth );
 		const payload = this._begin( OP.BEGIN_RENDER_PASS )._u32( colorCount );

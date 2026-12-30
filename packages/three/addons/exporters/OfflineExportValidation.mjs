@@ -310,9 +310,15 @@ export function normalizeAudioTracks( value ) {
 
 		}
 
-		const assetUri = track.pcm !== undefined
-			? encodePcmWavDataUri( track.pcm, track.sampleRate )
-			: normalizeAudioUri( track.assetUri ?? track.uri, `audioTracks[${index}].uri` );
+		if ( track.pcm !== undefined ) {
+
+			throw new TypeError(
+				`audioTracks[${index}].pcm is not supported by the hardware recorder; encode WAV and pass assetUri (casimir-asset:// or HTTP(S) .wav/.mp3)`,
+			);
+
+		}
+
+		const assetUri = normalizeAudioUri( track.assetUri ?? track.uri, `audioTracks[${index}].uri` );
 		const startSec = Number( track.startSec ?? 0 );
 		const volume = Number( track.volume ?? 1 );
 		if ( ! Number.isFinite( startSec ) || startSec < 0 ) {

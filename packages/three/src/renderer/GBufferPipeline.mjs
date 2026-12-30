@@ -301,7 +301,7 @@ export class GBufferPipeline {
 
 	_viewProjection( camera ) {
 
-		const projection = remapProjectionToD3D12( camera.projectionMatrix.clone(), isReversedZ( this.renderer ) );
+		const projection = remapProjectionToD3D12( camera.projectionMatrix.clone(), isReversedZ( this.renderer ), camera );
 		return multiply( projection.elements, camera.matrixWorldInverse.elements );
 
 	}

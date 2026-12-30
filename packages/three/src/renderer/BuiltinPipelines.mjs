@@ -2,6 +2,7 @@ import {
 	BlendMode, CBufferPacker, CullMode, GpuTextureFormat, VertexFormat,
 } from '@casimir-gpu/gpu';
 import { depthCompareOf } from '../internal/renderer/DepthConvention.mjs';
+import { nodeVertexFormat } from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
 import { packBuiltinDraw, packLegacyBuiltinUniforms } from './BuiltinUniformEncoder.mjs';
 import {
@@ -60,24 +61,28 @@ export function builtinVariant( record ) {
 	}
 
 	features.positionFloat4 = position.itemSize === 4;
-	add( 'POSITION', 'position', features.positionFloat4 ? VertexFormat.FLOAT4 : VertexFormat.FLOAT3 );
-	if ( record.attributes.get( 'normal' )?.itemSize === 3 ) {
+	const posFormat = nodeVertexFormat( features.positionFloat4 ? 'vec4' : 'vec3', position.attribute, position.itemSize );
+	add( 'POSITION', 'position', posFormat );
+	const normal = record.attributes.get( 'normal' );
+	if ( normal?.itemSize === 3 ) {
 
-		add( 'NORMAL', 'normal', VertexFormat.FLOAT3 ); flags |= VERTEX_FLAGS.HAS_NORMAL;
+		add( 'NORMAL', 'normal', nodeVertexFormat( 'vec3', normal.attribute, 3 ) ); flags |= VERTEX_FLAGS.HAS_NORMAL;
 
 	}
 
-	if ( record.attributes.get( 'uv' )?.itemSize === 2 ) {
+	const uv = record.attributes.get( 'uv' );
+	if ( uv?.itemSize === 2 ) {
 
-		add( 'TEXCOORD', 'uv', VertexFormat.FLOAT2 ); flags |= VERTEX_FLAGS.HAS_UV;
+		add( 'TEXCOORD', 'uv', nodeVertexFormat( 'vec2', uv.attribute, 2 ) ); flags |= VERTEX_FLAGS.HAS_UV;
 
 	}
 
 	const color = record.attributes.get( 'color' );
 	if ( color && ( color.itemSize === 3 || color.itemSize === 4 ) ) {
 
-		features.colorFloat3 = color.itemSize === 3;
-		add( 'COLOR', 'color', features.colorFloat3 ? VertexFormat.FLOAT3 : VertexFormat.FLOAT4 );
+		const colorFormat = nodeVertexFormat( color.itemSize === 3 ? 'vec3' : 'vec4', color.attribute, color.itemSize );
+		features.colorFloat3 = colorFormat === VertexFormat.FLOAT3;
+		add( 'COLOR', 'color', colorFormat );
 		flags |= VERTEX_FLAGS.HAS_VERTEX_COLOR;
 
 	}

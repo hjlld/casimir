@@ -3,6 +3,7 @@ import { EnvironmentMapCache, buildMipUploadChain, shouldGenerateMipmaps } from 
 import { GpuIblCompute } from './GpuIblCompute.mjs';
 import { GpuMipmapCompute } from './GpuMipmapCompute.mjs';
 import { extractTextureBytes } from './TexturePixelExtractor.mjs';
+import { awaitTextureImageReady } from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { recordUploadBytes, writeWithUploadRetry } from '../internal/renderer/ResourceUploadBackpressure.mjs';
 
 function textureFormat( texture ) {
@@ -213,6 +214,12 @@ export class TextureResourceStore {
 	}
 
 	async prepareTexture( texture ) {
+
+		if ( texture?.isTexture === true && ! texture.gpuResource ) {
+
+			await awaitTextureImageReady( texture );
+
+		}
 
 		if ( ! this.gpuMips || texture?.isTexture !== true || texture.gpuResource ||
 			! shouldGenerateMipmaps( texture ) ) return this.ensureTexture( texture );

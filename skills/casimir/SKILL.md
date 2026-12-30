@@ -144,17 +144,11 @@ Use `renderer.setPixelRatio( devicePixelRatio )` and `renderer.setSize( width, h
 
 ### Match HLSL materials to the native rasterizer
 
-`NativeRenderer` converts Three's projection to D3D12 clip space. For a custom shader that multiplies its own view-projection matrix, negate column 1's Y component and remap Z with `0.5 * ( z + w )` in every column before upload:
+`NativeRenderer` defaults to D3D12 Reversed-Z (`Near = 1.0`, `Far = 0.0`) with `+Y` up (no Y flip). For a custom `HLSLMaterial` shader that multiplies its own view-projection matrix, always use `renderer.getViewProjectionMatrix( camera )`:
 
 ```js
-const projection = camera.projectionMatrix.clone();
-const e = projection.elements;
-for ( let column = 0; column < 4; column ++ ) {
-	const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
-	e[ y ] = - e[ y ];
-	e[ z ] = 0.5 * ( e[ z ] + e[ w ] );
-}
-const mvp = projection.multiply( camera.matrixWorldInverse ).multiply( model.matrixWorld );
+const viewProjection = renderer.getViewProjectionMatrix( camera );
+const mvp = viewProjection.clone().multiply( model.matrixWorld );
 material.setUniform( 'mvp', mvp.elements );
 ```
 

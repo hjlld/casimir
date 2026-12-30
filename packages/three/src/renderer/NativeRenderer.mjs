@@ -42,7 +42,7 @@ export class NativeRenderer {
 		const canvasHeight = this.domElement?.clientHeight || this.domElement?.height || 480;
 		this.width = Math.max( 1, Math.floor( Number( options.width ) || canvasWidth ) );
 		this.height = Math.max( 1, Math.floor( Number( options.height ) || canvasHeight ) );
-		this.clearColor = options.clearColor ?? 0x101822; this.clearAlpha = options.clearAlpha ?? 1;
+		this._clearColor = options.clearColor ?? 0x101822; this.clearAlpha = options.clearAlpha ?? 1;
 		this.compositeMode = options.compositeMode ?? 'replace';
 		this.outputColorSpace = options.outputColorSpace ?? 'srgb';
 		this.toneMapping = options.toneMapping ?? 'aces';
@@ -470,7 +470,7 @@ export class NativeRenderer {
      */
 	setClearColor( color, alpha = this.clearAlpha ) {
 
-		this.clearColor = color; this.clearAlpha = alpha; return this;
+		this._clearColor = color; this.clearAlpha = alpha; return this;
 
 	}
 	/**
@@ -600,7 +600,9 @@ export class NativeRenderer {
 		const gpuMips = this.cache?.textures?.gpuMips;
 		if ( ! gpuMips || ! resource?.handle ) return false;
 		const format = options.format || resource.format || 'rgba16float';
-		if ( ! gpuMips.isPrepared( format ) ) await gpuMips.prepare( [ format ] );
+		const layers = Math.max( 1, Math.trunc( Number( resource.depthOrArrayLayers ?? resource.arrayLayers ) || 1 ) );
+		const isArray = layers > 1;
+		if ( ! gpuMips.isPrepared( format, isArray ) ) await gpuMips.prepare( [ format ], { includeArray: isArray } );
 		return gpuMips.generate( resource, format, resource.width || texture?.width || 1, resource.height || texture?.height || 1, options );
 
 	}	_materials( scene ) {
@@ -683,7 +685,7 @@ export class NativeRenderer {
 	getViewProjectionMatrix( camera, target = new Matrix4() ) {
 
 		camera.updateMatrixWorld?.();
-		const proj = remapProjectionToD3D12( camera.projectionMatrix.clone(), this.reversedDepthBuffer );
+		const proj = remapProjectionToD3D12( camera.projectionMatrix.clone(), this.reversedDepthBuffer, camera );
 		return target.multiplyMatrices( proj, camera.matrixWorldInverse );
 
 	}

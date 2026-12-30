@@ -18,14 +18,15 @@ import { StorageBuffer } from './StorageBuffer.mjs';
 import { HLSLNodeBuilder } from '../tsl/HLSLNodeBuilder.mjs';
 import { canNodeMaterialMrtSplit } from '../tsl/HLSLNodeMrtHelper.mjs';
 import {
-	geometryLayoutSignature, hashSource, mergeNodeMaterialReflections, nodeVertexFormat,
-	packComputeRootConstants, streamsFor, vectorValue,
+	collectReadyNodeTargets, geometryLayoutSignature, hashSource, materialLayoutKey,
+	mergeNodeMaterialReflections, nodeVertexFormat, packComputeRootConstants,
+	selectCompiledMaterialRecord, storeCompiledMaterialRecord, streamsFor, vectorValue,
 } from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { NodeUniformRing } from '../internal/renderer/NodeUniformRing.mjs';
 
 export { mergeNodeMaterialReflections, nodeVertexFormat, packComputeRootConstants };
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
-import { depthCompareOf } from '../internal/renderer/DepthConvention.mjs';
+import { depthCompareOf, depthConventionKey, resolveMaterialDepthFunc } from '../internal/renderer/DepthConvention.mjs';
 
 AmbientLight.registerNode( AmbientLightNode );
 DirectionalLight.registerNode( DirectionalLightNode );
@@ -53,6 +54,7 @@ export class NodeMaterialRuntime {
 		this.device = device; this.cache = cache; this.renderer = renderer;
 		this.pipelines = new Map(); this.materials = new WeakMap();
 		this._inflightCompiles = new WeakMap();
+		this._failedCompiles = new WeakMap();
 		this.computePipelines = new WeakMap();
 		this._pendingComputes = [];
 		this._uniformRing = new NodeUniformRing( device );
@@ -60,20 +62,35 @@ export class NodeMaterialRuntime {
 
 	}
 
+	_hasBufferGeometry( object ) {
+
+		return Boolean( object && ( object.geometry?.isBufferGeometry === true || object.isSprite === true ) );
+
+	}
+
 	_geometryLayoutSignature( object, geometry ) {
 
-		const geo = geometry || ( object ? this.cache.getGeometry( object ) : null );
+		const geo = geometry || ( this._hasBufferGeometry( object ) ? this.cache.getGeometry( object ) : null );
 		return geo ? geometryLayoutSignature( geo.attributes, Boolean( geo.instanceMatrix ), Boolean( geo.instanceColor ) ) : 'none';
 
 	}
 
-	isCompiled( material, object = null, geometry = null ) {
+	isCompiled( material, object = null, geometry = null, camera = null ) {
 
 		const compiled = this.materials.get( material );
 		if ( ! compiled || compiled.version !== material?.version ) return false;
-		if ( ! object && ! geometry ) return true;
+		const wantDepthKey = camera ? depthConventionKey( camera ) : null;
+		if ( ! object && ! geometry ) return ! wantDepthKey || compiled.cameraDepthKey === wantDepthKey;
 		const sig = this._geometryLayoutSignature( object, geometry );
-		return compiled.layoutSig === sig || Boolean( compiled.layoutVariants?.has( sig ) );
+		const variant = compiled.layoutVariants?.get( sig ) || ( ! compiled.customLayout && compiled.layoutSig === sig ? compiled : null );
+		return Boolean( variant ) && ( ! wantDepthKey || variant.cameraDepthKey === wantDepthKey );
+
+	}
+
+	hasFailed( material ) {
+
+		const failed = this._failedCompiles.get( material );
+		return Boolean( failed && failed.version === material?.version );
 
 	}
 
@@ -126,7 +143,7 @@ export class NodeMaterialRuntime {
 				vertexShader, fragmentShader, inputStreams: streams,
 				cullMode: material.side === 0 ? CullMode.BACK : material.side === 1 ? CullMode.FRONT : CullMode.NONE,
 				depthTest: material.depthTest === false ? 0 : 1, depthWrite: material.depthWrite === false ? 0 : 1,
-				depthFunc: material.depthFunc ?? depthCompareOf( this.renderer ), blendMode: resolvedBlend,
+				depthFunc: resolveMaterialDepthFunc( material, this.renderer ), blendMode: resolvedBlend,
 				...( blendStates ? { blendStates } : {} ),
 				...formatSpec, depthFormat,
 			} );
@@ -154,17 +171,20 @@ export class NodeMaterialRuntime {
 
 		const wantMrtSplit = canNodeMaterialMrtSplit( material );
 		const layoutSig = this._geometryLayoutSignature( object );
-		const hasCustomLayout = Boolean( options?.colorFormats?.length || options?.blendStates?.length || options?.depthFormat !== undefined );
+		const layoutKey = materialLayoutKey( options, GpuTextureFormat.D32_FLOAT );
+		const hasCustomLayout = layoutKey !== 'default';
+		const cameraDepthKey = depthConventionKey( camera );
 		const current = this.materials.get( material );
-		if ( ! hasCustomLayout && current && current.version === material.version && current.splitFlag === wantMrtSplit ) {
+		if ( current && current.version === material.version && current.splitFlag === wantMrtSplit ) {
 
-			if ( current.layoutSig === layoutSig ) return current;
-			const variant = current.layoutVariants?.get( layoutSig );
-			if ( variant ) return variant;
+			const hit = hasCustomLayout
+				? current.customLayouts?.get( `${ layoutSig }|${ layoutKey }` )
+				: ( current.layoutVariants?.get( layoutSig ) || ( ! current.customLayout && current.layoutSig === layoutSig ? current : null ) );
+			if ( hit && hit.cameraDepthKey === cameraDepthKey ) return hit;
 
 		}
 
-		const inflightKey = `${material.version ?? 0}:${wantMrtSplit ? 1 : 0}:${layoutSig}:${hasCustomLayout ? JSON.stringify( options ) : ''}`;
+		const inflightKey = `${material.version ?? 0}:${wantMrtSplit ? 1 : 0}:${layoutSig}:${cameraDepthKey}:${layoutKey}`;
 		let inflightByVariant = this._inflightCompiles.get( material );
 		if ( inflightByVariant?.has( inflightKey ) ) return inflightByVariant.get( inflightKey );
 		if ( ! inflightByVariant ) {
@@ -179,23 +199,17 @@ export class NodeMaterialRuntime {
 			if ( current ) this.recompilations ++;
 			const forward = await this._compile( object, material, scene, camera, false, options );
 			const mrtSplit = wantMrtSplit && ! hasCustomLayout ? await this._compile( object, material, scene, camera, true ) : null;
-			const record = { ...forward, mrtSplit, splitFlag: wantMrtSplit, layoutSig };
-			const existing = this.materials.get( material );
-			if ( existing && existing.version === material.version && existing.splitFlag === wantMrtSplit ) {
-
-				if ( ! existing.layoutVariants ) existing.layoutVariants = new Map( [ [ existing.layoutSig, existing ] ] );
-				existing.layoutVariants.set( layoutSig, record );
-
-			} else {
-
-				record.layoutVariants = new Map( [ [ layoutSig, record ] ] );
-				this.materials.set( material, record );
-
-			}
-
+			const record = { ...forward, mrtSplit, splitFlag: wantMrtSplit, layoutSig, layoutKey, customLayout: hasCustomLayout, cameraDepthKey };
+			this._failedCompiles.delete( material );
+			storeCompiledMaterialRecord( this.materials, material, record, hasCustomLayout, layoutSig, layoutKey, wantMrtSplit );
 			return record;
 
-		} )().finally( () => {
+		} )().catch( ( error ) => {
+
+			this._failedCompiles.set( material, { version: material?.version, error } );
+			throw error;
+
+		} ).finally( () => {
 
 			inflightByVariant.delete( inflightKey );
 
@@ -207,7 +221,10 @@ export class NodeMaterialRuntime {
 
 	hasMrtVariant( material ) {
 
-		return Boolean( this.materials.get( material )?.mrtSplit?.pipeline?.handle );
+		const entry = this.materials.get( material );
+		if ( entry?.mrtSplit?.pipeline?.handle ) return true;
+		for ( const variant of entry?.layoutVariants?.values() || [] ) if ( variant?.mrtSplit?.pipeline?.handle ) return true;
+		return false;
 
 	}
 
@@ -215,38 +232,7 @@ export class NodeMaterialRuntime {
 
 		if ( ! scene ) return;
 		camera ||= new PerspectiveCamera( 60, 1, 0.1, 1000 ); camera.updateMatrixWorld?.();
-		const uniqueTargets = [];
-		const seenKeys = new Set();
-		const visit = ( object ) => {
-
-			if ( ! object?.material ) return;
-			const layoutSig = this._geometryLayoutSignature( object );
-			for ( const material of Array.isArray( object.material ) ? object.material : [ object.material ] ) {
-
-				if ( ! material?.isNodeMaterial ) continue;
-				const targetKey = `${material.uuid || material.id || uniqueTargets.length}:${layoutSig}`;
-				if ( ! seenKeys.has( targetKey ) ) {
-
-					seenKeys.add( targetKey );
-					uniqueTargets.push( [ material, object ] );
-
-				}
-
-			}
-
-		};
-
-		if ( options.visibleOnly === true && typeof scene.traverseVisible === 'function' ) {
-
-			scene.traverseVisible( visit );
-
-		} else if ( typeof scene.traverse === 'function' ) {
-
-			scene.traverse( visit );
-
-		}
-
-		const entries = uniqueTargets;
+		const entries = collectReadyNodeTargets( scene, options, ( obj ) => this._geometryLayoutSignature( obj ) );
 		const concurrency = Math.max( 1, Math.floor( Number( options.concurrency ) || 4 ) );
 		const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
 		const signal = options.signal || null;
@@ -309,7 +295,7 @@ export class NodeMaterialRuntime {
 		if ( value?.isStorageBuffer ) return this.device.getDescriptorIndex( value.ensure( this.device ), 'uav' );
 		const storage = value?.gpuBuffer;
 		if ( storage?.ensure ) return this.device.getDescriptorIndex( storage.ensure( this.device ), 'uav' );
-		if ( value?.isStorageBufferAttribute ) {
+		if ( value?.isStorageBufferAttribute || value?.isStorageInstancedBufferAttribute ) {
 
 			const structured = /^(?:float|int|uint|[iu]?vec[24])$/.test( uniform.node.nodeType );
 			value.gpuBuffer ??= new StorageBuffer( value.array, { device: this.device, stride: structured ? value.itemSize * 4 : 0,
@@ -482,14 +468,12 @@ export class NodeMaterialRuntime {
 
 	}
 
-	prepareDraw( encoderState, object, material, geometry, frame, useMrt = false ) {
+	prepareDraw( encoderState, object, material, geometry, frame, useMrt = false, layout = null ) {
 
 		const baseCompiled = this.materials.get( material );
 		if ( ! baseCompiled ) throw new Error( `NodeMaterial is not compiled: ${material.type}` );
 		const layoutSig = this._geometryLayoutSignature( object, geometry );
-		const compiled = baseCompiled.layoutVariants?.get( layoutSig ) || baseCompiled;
-		const active = ( useMrt && frame?.splitLightingActive === true && compiled.mrtSplit )
-			? compiled.mrtSplit : compiled;
+		const active = selectCompiledMaterialRecord( baseCompiled, layoutSig, layout, useMrt, frame, GpuTextureFormat.D32_FLOAT );
 		active.builder._reflection = active.reflection;
 		const bytes = this._pack( active.builder, object, material, frame.scene, frame.camera, frame );
 		if ( active.builder.mrtSplitLighting === true && encoderState._previousModels ) {

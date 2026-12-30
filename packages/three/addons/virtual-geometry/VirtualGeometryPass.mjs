@@ -5,6 +5,7 @@ import {
 	ResourceState,
 } from '@casimir-gpu/gpu';
 import { Vector3 } from '../../src/math.mjs';
+import { remapProjectionToD3D12 } from '../../src/internal/renderer/DepthConvention.mjs';
 import { waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
 import { CvgFeatureFlag } from './CvgFormat.mjs';
 import { GpuPagePool } from './GpuPagePool.mjs';
@@ -47,15 +48,8 @@ const SYNC_FINALIZE_STATS = 5;
 export function buildReversedZViewProj( camera, jitter = null, width = 0, height = 0 ) {
 
 	camera.updateMatrixWorld?.();
-	const projection = camera.projectionMatrix.clone();
+	const projection = remapProjectionToD3D12( camera.projectionMatrix.clone(), true, camera );
 	const clip = projection.elements;
-	for ( let col = 0; col < 4; col ++ ) {
-
-		const z = col * 4 + 2;
-		const w = col * 4 + 3;
-		clip[ z ] = 0.5 * ( clip[ w ] - clip[ z ] );
-
-	}
 
 	const jx = Number( jitter?.[ 0 ] ) || 0;
 	const jy = Number( jitter?.[ 1 ] ) || 0;

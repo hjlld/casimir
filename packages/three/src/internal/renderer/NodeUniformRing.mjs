@@ -1,7 +1,8 @@
 import { BufferUsage } from '@casimir-gpu/gpu';
 
 const RING_ALIGN = 256;
-const INITIAL_RING_BYTES = 64 * 1024;
+const INITIAL_SLOT_BYTES = 64 * 1024;
+const RING_SLOTS = 4;
 
 function align256( value ) {
 
@@ -10,14 +11,15 @@ function align256( value ) {
 }
 
 /**
- * Per-frame GPU uniform ring buffer for NodeMaterial draws. Batches all per-draw
- * cbuffer writes within a frame into a single `device.writeBuffer` upload using
- * 256-byte D3D12 CBV-aligned dynamic offsets.
+ * Multi-slot GPU uniform ring buffer for NodeMaterial draws. Batches per-draw
+ * cbuffer writes within a submission into a single `device.writeBuffer` upload
+ * using 256-byte D3D12 CBV-aligned dynamic offsets while isolating sequential
+ * submissions (e.g. offscreen + main render) across non-overlapping ring slots.
  */
 export class NodeUniformRing {
 
 	/**
-	 * Creates a per-frame uniform ring allocator.
+	 * Creates a multi-slot uniform ring allocator.
 	 * @param {import('@casimir-gpu/gpu').NativeGpuDevice} device - Native GPU device.
 	 */
 	constructor( device ) {
@@ -25,6 +27,10 @@ export class NodeUniformRing {
 		this.device = device;
 		this.buffer = null;
 		this.capacity = 0;
+		this._slotStride = INITIAL_SLOT_BYTES;
+		this._slotCount = RING_SLOTS;
+		this._slot = - 1;
+		this._base = 0;
 		this._staging = null;
 		this.cursor = 0;
 		this.active = false;
@@ -33,11 +39,13 @@ export class NodeUniformRing {
 
 	}
 
-	_ensureCapacity( requiredBytes ) {
+	_ensureCapacity( requiredEndBytes ) {
 
-		if ( this.buffer?.handle && requiredBytes <= this.capacity ) return;
-		let nextCapacity = Math.max( INITIAL_RING_BYTES, this.capacity || INITIAL_RING_BYTES );
-		while ( nextCapacity < requiredBytes ) nextCapacity *= 2;
+		const requiredSlotBytes = requiredEndBytes - this._base;
+		if ( this.buffer?.handle && requiredSlotBytes <= this._slotStride && requiredEndBytes <= this.capacity ) return;
+		let nextSlotStride = Math.max( INITIAL_SLOT_BYTES, this._slotStride );
+		while ( nextSlotStride < requiredSlotBytes ) nextSlotStride *= 2;
+		const nextCapacity = nextSlotStride * this._slotCount;
 		const nextBuffer = this.device.createBuffer( {
 			sizeBytes: nextCapacity,
 			usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
@@ -50,26 +58,33 @@ export class NodeUniformRing {
 		}
 
 		const nextStaging = new Uint8Array( nextCapacity );
-		if ( this._staging && this.cursor > 0 ) {
+		const usedInSlot = Math.max( 0, this.cursor - this._base );
+		const nextBase = Math.max( 0, this._slot ) * nextSlotStride;
+		if ( this._staging && usedInSlot > 0 ) {
 
-			nextStaging.set( this._staging.subarray( 0, this.cursor ) );
+			nextStaging.set( this._staging.subarray( this._base, this.cursor ), nextBase );
 
 		}
 
 		if ( this.buffer?.handle ) this.device.destroy( this.buffer );
 		this.buffer = nextBuffer;
+		this._slotStride = nextSlotStride;
 		this.capacity = nextCapacity;
+		this._base = nextBase;
+		this.cursor = nextBase + usedInSlot;
 		this._staging = nextStaging;
 
 	}
 
 	/**
-	 * Starts a new frame's linear uniform allocation cursor.
+	 * Starts a new submission's linear uniform allocation slice in the next ring slot.
 	 * @returns {void}
 	 */
 	beginFrame() {
 
-		this.cursor = 0;
+		this._slot = ( this._slot + 1 ) % this._slotCount;
+		this._base = this._slot * this._slotStride;
+		this.cursor = this._base;
 		this.flushedDraws = 0;
 		this.flushedBytes = 0;
 		this.active = true;
@@ -77,15 +92,15 @@ export class NodeUniformRing {
 	}
 
 	/**
-	 * Allocates a 256-byte aligned slice inside the frame ring and copies packed bytes into staging.
+	 * Allocates a 256-byte aligned slice inside the active ring slot and copies packed bytes into staging.
 	 * @param {Uint8Array} bytes - Packed uniform bytes.
 	 * @returns {{ buffer: import('@casimir-gpu/gpu').BufferResource; offset: number; size: number }} Dynamic CBV binding descriptor.
 	 */
 	allocate( bytes ) {
 
 		const size = align256( bytes.byteLength );
+		this._ensureCapacity( this.cursor + size );
 		const offset = this.cursor;
-		this._ensureCapacity( offset + size );
 		if ( bytes.byteLength > 0 ) {
 
 			this._staging.set( bytes, offset );
@@ -105,12 +120,12 @@ export class NodeUniformRing {
 	}
 
 	/**
-	 * Uploads all staged uniform slices for the current frame in a single writeBuffer call.
+	 * Uploads all staged uniform slices for the current submission in a single writeBuffer call.
 	 * @returns {number} Bytes uploaded to GPU.
 	 */
 	flush() {
 
-		const uploaded = this.cursor;
+		const uploaded = Math.max( 0, this.cursor - this._base );
 		this.active = false;
 		if ( uploaded <= 0 || ! this.buffer?.handle || ! this._staging ) {
 
@@ -119,7 +134,7 @@ export class NodeUniformRing {
 
 		}
 
-		if ( ! this.device.writeBuffer( this.buffer, 0, this._staging.subarray( 0, uploaded ) ) ) {
+		if ( ! this.device.writeBuffer( this.buffer, this._base, this._staging.subarray( this._base, this.cursor ) ) ) {
 
 			throw new Error( 'NodeMaterial uniform ring upload failed' );
 

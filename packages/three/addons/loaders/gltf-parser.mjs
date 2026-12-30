@@ -343,12 +343,13 @@ export class GltfParser {
 		if ( ! base ) return null;
 		const desiredColorSpace = isSrgb ? SRGBColorSpace : base.colorSpace;
 		const desiredChannel = info.texCoord !== undefined ? Number( info.texCoord ) : ( base.channel ?? 0 );
-		if ( ( isSrgb && base.colorSpace !== SRGBColorSpace ) ||
-			( info.texCoord !== undefined && base.channel !== desiredChannel ) ) {
+		const needsColorChange = isSrgb && base.colorSpace !== SRGBColorSpace;
+		const needsChannelChange = info.texCoord !== undefined && Number.isFinite( desiredChannel ) && ( base.channel ?? 0 ) !== desiredChannel;
+		if ( needsColorChange || needsChannelChange ) {
 
-			const tex = base.colorSpace && base.colorSpace !== desiredColorSpace ? base.clone() : base;
-			if ( isSrgb ) tex.colorSpace = SRGBColorSpace;
-			if ( info.texCoord !== undefined && Number.isFinite( desiredChannel ) ) tex.channel = desiredChannel;
+			const tex = base.clone();
+			if ( isSrgb ) tex.colorSpace = desiredColorSpace;
+			if ( needsChannelChange ) tex.channel = desiredChannel;
 			return tex;
 
 		}

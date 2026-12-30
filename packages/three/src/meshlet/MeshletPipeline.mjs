@@ -1,7 +1,7 @@
 import {
 	BlendMode, CBufferPacker, CullMode, GpuTextureFormat,
 } from '@casimir-gpu/gpu';
-import { depthCompareOf } from '../internal/renderer/DepthConvention.mjs';
+import { depthCompareOf, resolveMaterialDepthFunc } from '../internal/renderer/DepthConvention.mjs';
 import { macroPrelude, waitNextFrame, waitShaderDiagnostic } from '../renderer/UniformPacker.mjs';
 import { MESHLET_SHADER_SOURCES } from './MeshletShaders.mjs';
 import { builtinCullMode } from '../renderer/BuiltinPipelines.mjs';
@@ -93,7 +93,7 @@ export class MeshletPipeline {
 			colorFormats: [ GpuTextureFormat.RGBA16_FLOAT ],
 			depthFormat: GpuTextureFormat.D32_FLOAT,
 			depthWrite: this.material?.depthWrite ?? ! isTransparent,
-			depthCompare: this.material?.depthFunc ?? depthCompareOf( this.renderer ), depthTest: true,
+			depthCompare: resolveMaterialDepthFunc( this.material, this.renderer ), depthTest: true,
 			blendMode: isTransparent ? BlendMode.ALPHA : BlendMode.OPAQUE,
 			cullMode: builtinCullMode( null, this.material ),
 		} );

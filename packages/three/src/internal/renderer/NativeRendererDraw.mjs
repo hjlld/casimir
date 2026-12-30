@@ -113,11 +113,12 @@ export function forwardPass( renderer, encoder, bucket ) {
 			mrtObjects.every( ( obj ) => firstVisibleMaterial( obj.material )?.depthTest !== false );
 
 		const dClear = depthClearOf( renderer );
+		const resolvedClear = typeof renderer.clearColor === 'function' ? renderer._clearColor : renderer.clearColor;
 		if ( customFirst ) {
 
 			const customPass = {
-				colors: [ { texture: target, loadOp: 'clear', clear: rgba( renderer.clearColor, renderer.clearAlpha ) } ],
-				depth: { texture: renderer._depthTarget, loadOp: 'clear', clear: dClear },
+				colors: [ { texture: target, loadOp: opaqueLoadOp, clear: rgba( resolvedClear, renderer.clearAlpha ) } ],
+				depth: { texture: renderer._depthTarget, loadOp: opaqueLoadOp, clear: dClear },
 				...( vrs ? { vrs } : {} ),
 			};
 			encoder.beginRenderPass( customPass );
@@ -127,7 +128,7 @@ export function forwardPass( renderer, encoder, bucket ) {
 
 			const mrtPass = {
 				colors: [
-					{ texture: target, loadOp: 'load', clear: rgba( renderer.clearColor, renderer.clearAlpha ) },
+					{ texture: target, loadOp: 'load', clear: rgba( resolvedClear, renderer.clearAlpha ) },
 					{ texture: g.normalRoughness, loadOp: 'clear', clear: nrClear },
 					{ texture: g.albedoMetallic, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
 					{ texture: g.motionVectors, loadOp: 'clear', clear: [ 0, 0, 0, 0 ] },
@@ -145,7 +146,7 @@ export function forwardPass( renderer, encoder, bucket ) {
 
 		const mrtPass = {
 			colors: [
-				{ texture: target, loadOp: opaqueLoadOp, clear: rgba( renderer.clearColor, renderer.clearAlpha ) },
+				{ texture: target, loadOp: opaqueLoadOp, clear: rgba( resolvedClear, renderer.clearAlpha ) },
 				{ texture: g.normalRoughness, loadOp: opaqueLoadOp, clear: nrClear },
 				{ texture: g.albedoMetallic, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
 				{ texture: g.motionVectors, loadOp: opaqueLoadOp, clear: [ 0, 0, 0, 0 ] },
@@ -161,7 +162,7 @@ export function forwardPass( renderer, encoder, bucket ) {
 		if ( customObjects.length > 0 ) {
 
 			const customPass = {
-				colors: [ { texture: target, loadOp: 'load', clear: rgba( renderer.clearColor, renderer.clearAlpha ) } ],
+				colors: [ { texture: target, loadOp: 'load', clear: rgba( resolvedClear, renderer.clearAlpha ) } ],
 				depth: { texture: renderer._depthTarget, loadOp: 'load', clear: dClear },
 				...( vrs ? { vrs } : {} ),
 			};
@@ -177,8 +178,9 @@ export function forwardPass( renderer, encoder, bucket ) {
 	}
 
 	const dClear = depthClearOf( renderer );
+	const resolvedClear = typeof renderer.clearColor === 'function' ? renderer._clearColor : renderer.clearColor;
 	const renderPass = { colors: [ { texture: target, loadOp: bucket === 'opaque' ? opaqueLoadOp : 'load',
-		clear: rgba( renderer.clearColor, renderer.clearAlpha ) } ], depth: { texture: renderer._depthTarget,
+		clear: rgba( resolvedClear, renderer.clearAlpha ) } ], depth: { texture: renderer._depthTarget,
 		loadOp: bucket === 'opaque' ? opaqueLoadOp : 'load', clear: dClear }, ...( vrs ? { vrs } : {} ) };
 	encoder.beginRenderPass( renderPass );
 	encoder.setViewportScissor( vp );
@@ -395,12 +397,17 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 	let reuseDraw = null, cacheBuiltinDraw = false, builtinVariantKey = null;
 	if ( material.isNodeMaterial ) {
 
-		if ( typeof renderer.nodeMaterials.isCompiled === 'function' && ! renderer.nodeMaterials.isCompiled( material, object, geometry ) ) {
+		if ( typeof renderer.nodeMaterials.isCompiled === 'function' && ! renderer.nodeMaterials.isCompiled( material, object, geometry, frame.camera ) ) {
 
 			const policy = renderer.missingMaterialPolicy ?? 'throw';
 			if ( policy === 'queue' ) {
 
-				renderer.nodeMaterials.compile( object, material, frame.scene, frame.camera ).catch( () => {} );
+				if ( ! renderer.nodeMaterials.hasFailed?.( material ) ) {
+
+					renderer.nodeMaterials.compile( object, material, frame.scene, frame.camera ).catch( () => {} );
+
+				}
+
 				return;
 
 			}
@@ -556,9 +563,24 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 		Math.min( object.count ?? 0, object.geometry?.instanceCount ?? Infinity ) ) : geoInstanceCount;
 	if ( ! index || ! instanceCount ) return;
 	object.onBeforeRender?.( renderer, frame.scene, frame.camera, object.geometry, material, null );
+	material.onBeforeRender?.( renderer, frame.scene, frame.camera, object.geometry, object, null );
 	const indirectAttr = object.geometry?.indirect;
-	const indirectGpu = indirectAttr?.gpuBuffer?.resource || ( indirectAttr?.gpuBuffer?.handle ? indirectAttr.gpuBuffer : null );
-	if ( indirectGpu && typeof encoder.executeIndirectDrawIndexed === 'function' && pipeline?.bindless === true ) {
+	const indirectGpu = indirectAttr?.gpuBuffer?.handle
+		? indirectAttr.gpuBuffer
+		: ( indirectAttr?.gpuBuffer?.buffer || indirectAttr?.gpuBuffer?.resource || null );
+	if ( indirectAttr && ! indirectGpu ) {
+
+		throw new Error( 'geometry.indirect requires a GPU buffer with INDIRECT_ARGUMENT usage' );
+
+	}
+
+	if ( indirectGpu && typeof encoder.executeIndirectDrawIndexed === 'function' ) {
+
+		if ( pipeline?.bindless !== true ) {
+
+			throw new Error( 'geometry.indirect requires a bindless indirect graphics pipeline' );
+
+		}
 
 		const offsets = Array.isArray( object.geometry.indirectOffset )
 			? object.geometry.indirectOffset : [ Number( object.geometry.indirectOffset || 0 ) ];
@@ -591,6 +613,7 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 
 	}
 
+	material.onAfterRender?.( renderer, frame.scene, frame.camera, object.geometry, object, null );
 	object.onAfterRender?.( renderer, frame.scene, frame.camera, object.geometry, material, null );
 
 }

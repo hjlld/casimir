@@ -206,7 +206,13 @@ export function installDeviceBindings( device, context ) {
 					} ) )
 					: [],
 			} );
-			return makeResource( context.raw, 'pipeline', h );
+			const resource = makeResource( context.raw, 'pipeline', h );
+			const isBindless = desc.bindless === true;
+			Object.defineProperty( resource, 'bindless', {
+				get: () => isBindless,
+				enumerable: true,
+			} );
+			return resource;
 
 		},
 
@@ -296,6 +302,17 @@ export function installDeviceBindings( device, context ) {
 
 		createMeshPipeline( desc = {} ) {
 
+			const raster = desc.rasterizer || null;
+			const ds = desc.depthStencil || null;
+			const blendNames = [ 'replace', 'alpha', 'additive' ];
+			const cullNames = [ 'none', 'front', 'back' ];
+			const depthNames = [ 'never', 'less', 'equal', 'less-equal', 'greater', 'not-equal', 'greater-equal', 'always' ];
+			const rawBlend = desc.blendMode ?? 'replace';
+			const rawCull = desc.cullMode ?? raster?.cullMode ?? 'none';
+			const rawDepth = desc.depthCompare ?? ds?.depthFunc ?? 'less';
+			const blendMode = typeof rawBlend === 'number' ? ( blendNames[ rawBlend ] ?? 'replace' ) : String( rawBlend || 'replace' );
+			const cullMode = typeof rawCull === 'number' ? ( cullNames[ rawCull ] ?? 'none' ) : String( rawCull || 'none' );
+			const depthCompare = typeof rawDepth === 'number' ? ( depthNames[ rawDepth ] ?? 'less' ) : String( rawDepth || 'less' );
 			const h = context.raw ? context.raw.createMeshPipeline( {
 				asShader: unwrap( desc.asShader ),
 				meshShader: unwrap( desc.meshShader ),
@@ -303,23 +320,23 @@ export function installDeviceBindings( device, context ) {
 				colorFormats: ( desc.colorFormats || [ 'bgra8unorm' ] ).map(
 					( format ) => textureFormatName( format ) ),
 				depthFormat: textureFormatName( desc.depthFormat ?? 'invalid' ),
-				blendMode: desc.blendMode || 'replace',
-				cullMode: desc.cullMode || 'none',
-				depthWrite: !! desc.depthWrite,
-				depthCompare: desc.depthCompare || 'less',
+				blendMode,
+				cullMode,
+				depthWrite: !! ( desc.depthWrite ?? ds?.depthWriteEnable ),
+				depthCompare,
 				rasterFlags: desc.rasterFlags || 0,
-				depthBias: Math.trunc( Number( desc.depthBias ) || 0 ),
-				slopeScaledDepthBias: Number( desc.slopeScaledDepthBias ) || 0,
-				depthBiasClamp: Number( desc.depthBiasClamp ) || 0,
+				depthBias: Math.trunc( Number( desc.depthBias ?? raster?.depthBias ) || 0 ),
+				slopeScaledDepthBias: Number( desc.slopeScaledDepthBias ?? raster?.slopeScaledDepthBias ) || 0,
+				depthBiasClamp: Number( desc.depthBiasClamp ?? raster?.depthBiasClamp ) || 0,
 				colorWrite: desc.colorWrite !== false,
 				disableColorWrite: desc.disableColorWrite === true,
-				stencilEnable: !! ( desc.stencilEnable ?? desc.stencilWrite ),
+				stencilEnable: !! ( desc.stencilEnable ?? desc.stencilWrite ?? ds?.stencilEnable ),
 				stencilWrite: desc.stencilWrite === true,
-				stencilReadMask: Number( desc.stencilReadMask ?? 0xFF ) & 0xFF,
-				stencilWriteMask: Number( desc.stencilWriteMask ?? 0xFF ) & 0xFF,
+				stencilReadMask: Number( desc.stencilReadMask ?? ds?.stencilReadMask ?? 0xFF ) & 0xFF,
+				stencilWriteMask: Number( desc.stencilWriteMask ?? ds?.stencilWriteMask ?? 0xFF ) & 0xFF,
 				stencilRef: Number( desc.stencilRef ?? 0 ) & 0xFF,
 				stencilFunc: normalizeStencilCompare(
-					desc.stencilFunc ?? desc.depthCompare, 'always' ),
+					desc.stencilFunc ?? desc.depthCompare ?? ds?.depthFunc, 'always' ),
 				stencilFailOp: normalizeStencilOp(
 					desc.stencilFailOp ?? desc.stencilFail, 'keep' ),
 				stencilDepthFailOp: normalizeStencilOp(

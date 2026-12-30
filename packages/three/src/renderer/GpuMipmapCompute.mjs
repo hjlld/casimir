@@ -87,11 +87,15 @@ export class GpuMipmapCompute {
 	 */
 	generate( resource, format, width, height, options = {} ) {
 
-		const totalLayers = Math.max( 1, Math.trunc( Number( resource?.arrayLayers ) || 1 ) );
+		const totalLayers = Math.max( 1, Math.trunc( Number( resource?.depthOrArrayLayers ?? resource?.arrayLayers ) || 1 ) );
 		const isArray = totalLayers > 1;
 		const key = isArray ? `${format}:array` : format;
-		const entry = this.pipelines.get( key ) || this.pipelines.get( format );
-		if ( ! entry ) throw new Error( `GPU mip generation pipeline is not prepared for ${key}` );
+		const entry = this.pipelines.get( key );
+		if ( ! entry ) {
+
+			throw new Error( `GPU mip generation pipeline is not prepared for ${key}${isArray ? ' (call prepare(formats, { includeArray: true }) first)' : ''}` );
+
+		}
 		const callerEncoder = options.encoder || null;
 		const encoder = callerEncoder || this.device.createCommandEncoder();
 		const baseLayer = Math.max( 0, Math.min( totalLayers - 1, Math.trunc( Number( options.baseArrayLayer ) || 0 ) ) );

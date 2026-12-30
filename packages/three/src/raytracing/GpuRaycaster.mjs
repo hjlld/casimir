@@ -104,7 +104,7 @@ export class GpuRaycaster {
 		this.near = 0;
 		this.far = Infinity;
 		this.layers = new Layers();
-		this.mask = 0xff;
+		this.mask = undefined;
 		this._compiled = null;
 		this._rayBuffer = null; this._hitBuffer = null;
 		this._rayBufferDevice = null; this._hitBufferDevice = null;
@@ -232,7 +232,8 @@ export class GpuRaycaster {
 
 			}
 
-			const layerMask = Math.max( 1, Number( this.mask ?? this.layers.mask ?? 0xff ) ) & 0xff;
+			const rawMask = this.mask !== undefined && this.mask !== null ? Number( this.mask ) : Number( this.layers?.mask ?? 0xff );
+			const layerMask = ( Number.isFinite( rawMask ) ? rawMask : 0xff ) & 0xff;
 			const near = Number.isFinite( rays[ 0 ]?.near ) ? rays[ 0 ].near : this.near;
 			const far = Number.isFinite( rays[ 0 ]?.far ) ? rays[ 0 ].far : this.far || 3.402823466e38;
 			const requestId = ( ( Math.random() * 0xFFFFFFFF ) >>> 0 ) || 1;

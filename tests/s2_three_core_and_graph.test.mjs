@@ -257,7 +257,7 @@ test('HLSL material packs reflected mixed types and bindless resource indices', 
   close(view.getFloat32(32, true), 1); close(view.getFloat32(92, true), 1);
   assert.deepEqual(compiled.inputStreams.map((stream) => stream.format), [VertexFormat.FLOAT3]);
   assert.equal(pipelineDescription.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
-  assert.equal(pipelineDescription.depthFunc, DepthFunc.LESS_EQUAL);
+  assert.equal(pipelineDescription.depthFunc, DepthFunc.GREATER_EQUAL);
   assert.equal(compiled.pipeline.handle, 60); material.dispose(); storage.dispose();
 });
 

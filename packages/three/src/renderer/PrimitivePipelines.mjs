@@ -275,7 +275,7 @@ export { variantOf as primitiveVariant };
 export function primitiveViewProjection( camera, reversedZ = true ) {
 
 	camera.updateMatrixWorld();
-	const projection = remapProjectionToD3D12( camera.projectionMatrix.clone(), reversedZ );
+	const projection = remapProjectionToD3D12( camera.projectionMatrix.clone(), reversedZ, camera );
 	return projection.multiply( camera.matrixWorldInverse ).elements;
 
 }

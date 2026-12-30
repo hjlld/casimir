@@ -229,10 +229,12 @@ export function recordOffscreenView( renderer, encoder, scene, camera, options =
 
 		renderer._packBuiltinUniforms( frame );
 		const dClear = depthClearOf( renderer );
-		const clearColor = rgbaClear( options.clearColor ?? renderer.clearColor, options.clearAlpha ?? renderer.clearAlpha );
+		const rawClear = options.clearColor ?? ( typeof renderer.clearColor === 'function' ? renderer._clearColor : renderer.clearColor );
+		const clearColor = rgbaClear( rawClear, options.clearAlpha ?? renderer.clearAlpha );
 		const colorLoadOp = options.clear === false ? 'load' : 'clear';
 		const depthLoadOp = options.clearDepth === false ? 'load' : 'clear';
-		const depthLayer = depthTarget?.arrayLayers > 1 ? arrayLayer : 0;
+		const depthLayers = Math.max( 1, Math.trunc( Number( depthTarget?.depthOrArrayLayers ?? depthTarget?.arrayLayers ) || 1 ) );
+		const depthLayer = depthLayers > 1 ? Math.min( arrayLayer, depthLayers - 1 ) : 0;
 		encoder.beginRenderPass( {
 			colors: explicitColors.map( ( tex ) => ( {
 				texture: tex, loadOp: colorLoadOp, clear: clearColor, arrayLayer, mipLevel,
@@ -344,7 +346,13 @@ export class OffscreenViewPass {
 			const cached = _renderTargetMap.get( this.renderTarget );
 			if ( cached ) {
 
-				if ( cached.color?.handle ) cached.device?.destroy?.( cached.color );
+				const colors = Array.isArray( cached.colors ) && cached.colors.length ? cached.colors : ( cached.color ? [ cached.color ] : [] );
+				for ( const colorTex of colors ) {
+
+					if ( colorTex?.handle ) cached.device?.destroy?.( colorTex );
+
+				}
+
 				if ( cached.depth?.handle ) cached.device?.destroy?.( cached.depth );
 				_renderTargetMap.delete( this.renderTarget );
 

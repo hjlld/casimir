@@ -161,6 +161,10 @@ export interface RendererRenderState {
   readonly jitter: readonly [number, number];
   /** Whether an earlier pass already populated the active color and depth attachments. */
   targetsPrepopulated?: boolean;
+  /** True when recording an offscreen view rather than the main swapchain pass. */
+  offscreen?: boolean;
+  /** Published ShadowMapPass state for the current frame, when ShadowMapPass executed. */
+  shadowMap?: Record<string, unknown> | null;
 }
 
 /** Built-in pass identifiers registered on every NativeRenderer render graph. */
@@ -266,12 +270,16 @@ export class GpuSceneBatcher {
   /** Compiles the compute frustum-cull and indirect graphics pipelines. */
   compile(options?: { includeMrt?: boolean; renderer?: NativeRenderer }): Promise<this>;
   /** Registers meshes and uploads their packed draw table, vertex, and index buffers. */
-  build(meshes: readonly Object3D[], cache: GpuResourceCache): this;
-  /** Records indirect argument clear, frustum culling, barriers, and ExecuteIndirect drawing. */
-  record(
+  build(meshes: readonly Object3D[], renderer: NativeRenderer): number;
+  /** Uploads updated world matrices for dynamic or all batched meshes. */
+  syncTransforms(renderer: NativeRenderer, dynamicOnly?: boolean): boolean;
+  /** Records compute frustum culling into the indirect command buffer. */
+  recordCull(encoder: BinaryCommandEncoder, frustumPlanes: ArrayLike<number>): boolean;
+  /** Records GPU-driven ExecuteIndirect drawing for the culled batch. */
+  recordDraw(
     encoder: BinaryCommandEncoder,
-    camera: Camera,
-    options?: { renderer?: NativeRenderer; useMrt?: boolean },
+    frame: Record<string, unknown>,
+    options?: { mrt?: boolean },
   ): boolean;
   /** Releases GPU pipelines, shaders, and buffers owned by the batcher. */
   dispose(): void;
@@ -2313,16 +2321,26 @@ export class NativeRenderer {
 export interface OffscreenRenderTargetBundle {
   /** Native device owning the attachments. */
   readonly device: NativeGpuDevice;
-  /** Color render-target texture (2D or Cube). */
+  /** Primary color render-target texture (2D or Cube). */
   readonly color: TextureResource;
-  /** Depth-stencil texture (`D32_FLOAT`). */
-  readonly depth: TextureResource;
+  /** All allocated color attachments (length 1..4). */
+  readonly colors: readonly TextureResource[];
+  /** Depth-stencil texture (`D32_FLOAT`), or null when `depthBuffer: false`. */
+  readonly depth: TextureResource | null;
   /** Attachment width in pixels. */
   readonly width: number;
   /** Attachment height in pixels. */
   readonly height: number;
   /** True when the color attachment is a 6-layer cube texture. */
   readonly isCube: boolean;
+  /** Number of color attachments. */
+  readonly count: number;
+  /** Whether a depth attachment was requested. */
+  readonly wantsDepth: boolean;
+  /** Number of mip levels allocated on the color attachments. */
+  readonly mipLevels: number;
+  /** Attachment format signature key. */
+  readonly formatSig: string;
 }
 
 /**
@@ -2345,12 +2363,20 @@ export interface OffscreenViewPassOptions {
   renderTarget?: RenderTarget | null;
   /** Explicit native color attachment texture. */
   colorTarget?: TextureResource | null;
+  /** Explicit MRT color attachment textures (1..4). */
+  colorTargets?: readonly TextureResource[] | null;
   /** Explicit native depth attachment texture. */
   depthTarget?: TextureResource | null;
   /** Target width override in pixels. */
   width?: number;
   /** Target height override in pixels. */
   height?: number;
+  /** Explicit viewport rectangle override. */
+  viewport?: { x: number; y: number; width: number; height: number } | null;
+  /** Explicit scissor rectangle override. */
+  scissor?: { x: number; y: number; width: number; height: number } | null;
+  /** Optional sub-pixel screen jitter `[jx, jy]` in pixels. */
+  jitter?: readonly [number, number] | null;
   /** Active cube face index (`0..5`). */
   activeCubeFace?: number;
   /** Active mipmap level. */

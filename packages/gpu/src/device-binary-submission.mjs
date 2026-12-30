@@ -64,7 +64,17 @@ export function installBinarySubmissionBindings( device, context ) {
 			const submitted = pending?.length
 				? mergeBinaryCommands( [ ...pending, bytes ] ) : bytes;
 			const accepted = !! context.raw.submitBinaryCommands( submitted, active !== false );
-			if ( accepted && pending?.length ) device._pendingBinaryCommands = [];
+			if ( pending?.length ) {
+
+				const status = accepted ? null : device.getLastSubmitStatus?.();
+				if ( accepted || ( status?.name !== 'background_tab' && status?.name !== 'retired' ) ) {
+
+					device._pendingBinaryCommands = [];
+
+				}
+
+			}
+
 			if ( accepted && active !== false ) device._presentGeneration ++;
 
 			// Inactive side-queue submissions (readback/picking) must not service

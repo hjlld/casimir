@@ -34,6 +34,48 @@ export function depthCompareOf( rendererOrFrame ) {
 }
 
 /**
+ * Returns a stable cache key for a camera's depth convention so compiled shaders
+ * distinguish OpenGL [-1, 1] cameras from WebGPU [0, 1] (and pre-reversed) cameras.
+ * @param {{ coordinateSystem?: number; _reversedDepth?: boolean } | null} [camera=null] - Source camera.
+ * @returns {string} Depth convention cache key.
+ */
+export function depthConventionKey( camera = null ) {
+
+	return camera?.coordinateSystem === 2001
+		? `2001:${camera._reversedDepth === true}`
+		: '2000';
+
+}
+
+/**
+ * Translates a Three.js Material depthFunc (NeverDepth=0, AlwaysDepth=1, LessDepth=2,
+ * LessEqualDepth=3, EqualDepth=4, GreaterEqualDepth=5, GreaterDepth=6, NotEqualDepth=7)
+ * into a native Casimir DepthFunc enum, inverting directional tests under Reversed-Z.
+ * @param {{ depthFunc?: number } | null | undefined} material - Three.js material.
+ * @param {{ reversedDepthBuffer?: boolean } | null | undefined} [rendererOrFrame=null] - Renderer or frame state.
+ * @returns {number} Native Casimir DepthFunc value.
+ */
+export function resolveMaterialDepthFunc( material, rendererOrFrame = null ) {
+
+	const reversed = isReversedZ( rendererOrFrame );
+	const mode = material?.depthFunc;
+	switch ( mode ) {
+
+		case 0: return DepthFunc.NEVER;
+		case 1: return DepthFunc.ALWAYS;
+		case 2: return reversed ? DepthFunc.GREATER : DepthFunc.LESS;
+		case 3: return reversed ? DepthFunc.GREATER_EQUAL : DepthFunc.LESS_EQUAL;
+		case 4: return DepthFunc.EQUAL;
+		case 5: return reversed ? DepthFunc.LESS_EQUAL : DepthFunc.GREATER_EQUAL;
+		case 6: return reversed ? DepthFunc.LESS : DepthFunc.GREATER;
+		case 7: return DepthFunc.NOT_EQUAL;
+		default: return depthCompareOf( rendererOrFrame );
+
+	}
+
+}
+
+/**
  * Remaps a camera projection matrix in-place to D3D12 [0, 1] clip-space depth
  * (Reversed-Z [1, 0] when reversedZ is true, Forward-Z [0, 1] when false).
  * Handles both OpenGL [-1, 1] cameras (default) and WebGPU [0, 1] cameras

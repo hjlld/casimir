@@ -20,6 +20,8 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 			renderTarget: renderer._activeRenderTarget,
 			activeCubeFace: renderer._activeCubeFace,
 			activeMipmapLevel: renderer._activeMipmapLevel,
+			clear: renderer.autoClear !== false,
+			clearDepth: renderer.autoClear !== false,
 		} );
 		if ( ! recorded ) return false;
 		return encoder.submit( false ) === true;
@@ -104,8 +106,15 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 	const jitter = renderer.gBufferPipeline?._jitter || [ 0, 0 ];
 	if ( jitter[ 0 ] || jitter[ 1 ] ) {
 
-		clip[ 12 ] += jitter[ 0 ] * 2 / ( renderer.renderWidth || renderer.viewport.width );
-		clip[ 13 ] -= jitter[ 1 ] * 2 / ( renderer.renderHeight || renderer.viewport.height );
+		const dxNdc = jitter[ 0 ] * 2 / ( renderer.renderWidth || renderer.viewport.width );
+		const dyNdc = - jitter[ 1 ] * 2 / ( renderer.renderHeight || renderer.viewport.height );
+		for ( let col = 0; col < 4; col ++ ) {
+
+			const w = clip[ col * 4 + 3 ];
+			clip[ col * 4 + 0 ] += dxNdc * w;
+			clip[ col * 4 + 1 ] += dyNdc * w;
+
+		}
 
 	}
 

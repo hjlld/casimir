@@ -1,6 +1,7 @@
 import {
 	BlendMode, BufferUsage, CullMode, DepthFunc, GpuTextureFormat,
 } from '@casimir-gpu/gpu';
+import { resolveMaterialDepthFunc } from '../internal/renderer/DepthConvention.mjs';
 import { HLSLMaterial } from '../renderer/HLSLMaterial.mjs';
 import { packUniforms, waitNextFrame } from '../renderer/UniformPacker.mjs';
 
@@ -17,7 +18,7 @@ export class CompatMaterial extends HLSLMaterial {
 
 	}
 
-	async compile( device, cache = null ) {
+	async compile( device, cache = null, renderer = null ) {
 
 		if ( ! device?.isNative ) throw new Error( 'GLSLCompat material requires a native GPU device' );
 		if ( this._compiled?.device === device && ! this.needsUpdate ) return this._compiled;
@@ -56,7 +57,7 @@ export class CompatMaterial extends HLSLMaterial {
 			vertexShader, fragmentShader, inputStreams: activeInputStreams,
 			cullMode: this.side === 0 ? CullMode.BACK : this.side === 1 ? CullMode.FRONT : CullMode.NONE,
 			depthTest: this.depthTest ? 1 : 0, depthWrite: this.depthWrite ? 1 : 0,
-			depthFunc: this.depthFunc ?? DepthFunc.GREATER_EQUAL, blendMode: this.blending ?? BlendMode.OPAQUE,
+			depthFunc: resolveMaterialDepthFunc( this, renderer ), blendMode: this.blending ?? BlendMode.OPAQUE,
 			colorFormat: GpuTextureFormat.RGBA16_FLOAT,
 			depthFormat: this.depthTest ? GpuTextureFormat.D32_FLOAT : GpuTextureFormat.INVALID,
 		} );

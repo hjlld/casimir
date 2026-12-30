@@ -39,20 +39,20 @@ class HLSLNodeFunction extends NodeFunction {
 
 	constructor( source ) {
 
+		if ( /^\s*(?:@\w+[\s\S]*?)?\bfn\s+[A-Za-z_]\w*\s*\(/.test( source ) ) {
+
+			throw new Error( 'HLSLNodeFunction: WGSL function syntax (`wgslFn`) is not supported by NativeRenderer; port custom shader functions to HLSL SM 6.6 using `hlslFn`.' );
+
+		}
+
+		if ( /\b(?:vec[234]|ivec[234]|uvec[234]|mat[234]|sampler2D|layout\s*\()/.test( source ) ) {
+
+			throw new Error( 'HLSLNodeFunction: GLSL function syntax (`glslFn`) is not supported by NativeRenderer; port custom shader functions to HLSL SM 6.6 using `hlslFn`.' );
+
+		}
+
 		const declaration = source.match( /^\s*([A-Za-z_]\w*(?:\d(?:x\d)?)?)\s+([A-Za-z_]\w*)\s*\(([\s\S]*?)\)\s*\{/ );
 		if ( ! declaration ) {
-
-			if ( /^\s*(?:@\w+[\s\S]*?)?\bfn\s+[A-Za-z_]\w*\s*\(/.test( source ) ) {
-
-				throw new Error( 'HLSLNodeFunction: WGSL function syntax (`wgslFn`) is not supported by NativeRenderer; port custom shader functions to HLSL SM 6.6 using `hlslFn`.' );
-
-			}
-
-			if ( /\b(?:vec[234]|ivec[234]|uvec[234]|mat[234]|sampler2D|layout\s*\()/.test( source ) ) {
-
-				throw new Error( 'HLSLNodeFunction: GLSL function syntax (`glslFn`) is not supported by NativeRenderer; port custom shader functions to HLSL SM 6.6 using `hlslFn`.' );
-
-			}
 
 			throw new Error( 'HLSLNodeFunction: Function is not an HLSL code declaration.' );
 

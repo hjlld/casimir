@@ -7,6 +7,7 @@ import {
 import { ComputePass } from '../../src/renderer/ComputePass.mjs';
 import { waitNextFrame } from '../../src/renderer/UniformPacker.mjs';
 import { Matrix4 } from '../../src/math.mjs';
+import { remapProjectionToD3D12 } from '../../src/internal/renderer/DepthConvention.mjs';
 import { Texture } from '../../src/upstream/textures/Texture.mjs';
 import { SKY_ATMOSPHERE_HLSL } from './SkyAtmosphereShader.mjs';
 
@@ -499,14 +500,7 @@ export class SkyAtmospherePass {
 		if ( camera?.projectionMatrix && camera?.matrixWorldInverse ) {
 
 			_clipProj.copy( camera.projectionMatrix );
-			const c = _clipProj.elements;
-			for ( let col = 0; col < 4; col ++ ) {
-
-				const z = col * 4 + 2, w = col * 4 + 3;
-				c[ z ] = reversedZ ? 0.5 * ( c[ w ] - c[ z ] ) : 0.5 * ( c[ z ] + c[ w ] );
-
-			}
-
+			remapProjectionToD3D12( _clipProj, reversedZ, camera );
 			_invViewProj.multiplyMatrices( _clipProj, camera.matrixWorldInverse ).invert();
 
 		} else {

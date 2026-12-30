@@ -83,7 +83,13 @@ export function createFacade( renderer, material = null ) {
 				const activeMrt = material?.mrtNode || ( typeof target.getMRT === 'function' ? target.getMRT() : null );
 				if ( activeMrt?.outputNodes ) {
 
-					return { textures: Object.keys( activeMrt.outputNodes ).map( ( name ) => ( { name } ) ) };
+					const w = Math.max( 1, Number( target.renderWidth ?? target.width ?? 1 ) || 1 );
+					const h = Math.max( 1, Number( target.renderHeight ?? target.height ?? 1 ) || 1 );
+					return {
+						width: w, height: h,
+						viewport: { x: 0, y: 0, z: w, w: h },
+						textures: Object.keys( activeMrt.outputNodes ).map( ( name ) => ( { name } ) ),
+					};
 
 				}
 

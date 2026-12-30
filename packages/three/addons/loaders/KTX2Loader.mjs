@@ -140,7 +140,6 @@ export class KTX2Loader {
 		const merged = {
 			...( this.options.format ? { format: this.options.format } : {} ),
 			...( this.options.srgb !== undefined ? { srgb: this.options.srgb } : {} ),
-			...( this.options.colorSpace ? { colorSpace: this.options.colorSpace } : {} ),
 			...( options || {} ),
 		};
 		const hasOptions = Object.keys( merged ).length > 0;
@@ -193,7 +192,8 @@ export class KTX2Loader {
 			mipLevels, arrayLayers: Number( state.arrayLayers ) || 1,
 			isCube: state.isCube === true,
 		};
-		texture.colorSpace = state.colorSpace === 'srgb' ? SRGBColorSpace : this.options.colorSpace || '';
+		const fallbackSpace = this.options.colorSpace === 'linear' ? 'srgb-linear' : ( this.options.colorSpace || '' );
+		texture.colorSpace = state.colorSpace === 'srgb' ? SRGBColorSpace : ( state.colorSpace === 'linear' ? 'srgb-linear' : fallbackSpace );
 		texture.needsUpdate = true;
 		return texture;
 

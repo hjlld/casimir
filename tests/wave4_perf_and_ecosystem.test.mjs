@@ -116,12 +116,15 @@ test( 'Wave 4 D-14: InstancedVirtualGeometryMesh setColorAt/getColorAt syncs col
 
 } );
 
-test( 'Wave 4 D-15 + D-21 + F-01: OfflineExporter accepts decoupled renderFrame/recordTarget/PCM audio, allocateTargets=false skips targets, and WebGPU camera skips double remap', () => {
+test( 'Wave 4 D-15 + D-21 + F-01: OfflineExporter accepts decoupled renderFrame/recordTarget, rejects unsupported PCM explicitly, allocateTargets=false skips targets, and WebGPU camera skips double remap', () => {
 
 	const pcm = new Float32Array( [ 0, 0.5, - 0.5, 1.0 ] );
-	const tracks = normalizeAudioTracks( [ { pcm, sampleRate: 48000 } ] );
+	assert.throws(
+		() => normalizeAudioTracks( [ { pcm, sampleRate: 48000 } ] ),
+		/pcm is not supported by the hardware recorder/i,
+	);
+	const tracks = normalizeAudioTracks( [ { assetUri: './speech.wav', startSec: 0, volume: 1 } ] );
 	assert.equal( tracks.length, 1 );
-	assert.equal( tracks[ 0 ].assetUri.startsWith( 'data:audio/wav;base64,' ), true );
 
 	const device = createMockNodeDevice();
 	const customTarget = { handle: 777 };
@@ -134,7 +137,7 @@ test( 'Wave 4 D-15 + D-21 + F-01: OfflineExporter accepts decoupled renderFrame/
 		fileName: 'clip.mp4',
 		renderFrame: () => true,
 		recordTarget: () => customTarget,
-		audioTracks: [ { pcm, sampleRate: 48000 } ],
+		audioTracks: [ { assetUri: './speech.wav' } ],
 	} );
 	assert.equal( exporter.isNative, true );
 	assert.equal( exporter.codec, 'av1-10' );

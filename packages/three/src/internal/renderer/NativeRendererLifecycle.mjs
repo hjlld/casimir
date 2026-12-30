@@ -2,6 +2,7 @@ import { TextureUsage } from '@casimir-gpu/gpu';
 import { builtinVariant } from '../../renderer/BuiltinPipelines.mjs';
 import { preparePrimitivePipelines } from '../../renderer/PrimitivePipelines.mjs';
 import { isBasicRasterMaterial, isForwardObject, materialList } from './NativeRendererDraw.mjs';
+import { ensureRenderTargetResources } from './OffscreenViewPass.mjs';
 import { pumpUploadBudget } from './ResourceUploadBackpressure.mjs';
 import { DLSS } from '../../../addons/vendor/DLSS.mjs';
 
@@ -28,12 +29,21 @@ function materialTextures( material ) {
 export function clearRendererTargets( renderer, color = true, depth = true, stencil = true ) {
 
 	if ( renderer._disposed || ! renderer.device?.createCommandEncoder ) return;
-	const colorTarget = renderer._activeRenderTarget?.texture?.gpuResource || renderer._frameTarget;
-	const depthTarget = renderer._activeRenderTarget?.depthTexture?.gpuResource || renderer._depthTarget;
+	let colorTarget = renderer._frameTarget;
+	let depthTarget = renderer._depthTarget;
+	if ( renderer._activeRenderTarget ) {
+
+		const bundle = ensureRenderTargetResources( renderer.device, renderer._activeRenderTarget );
+		colorTarget = renderer._activeRenderTarget.texture?.gpuResource || bundle?.color || null;
+		depthTarget = renderer._activeRenderTarget.depthTexture?.gpuResource || bundle?.depth || null;
+
+	}
+
 	if ( ! colorTarget && ! depthTarget ) return;
-	const c = typeof renderer.clearColor === 'number'
-		? [ ( ( renderer.clearColor >> 16 ) & 255 ) / 255, ( ( renderer.clearColor >> 8 ) & 255 ) / 255, ( renderer.clearColor & 255 ) / 255, renderer.clearAlpha ]
-		: [ renderer.clearColor?.r ?? 0, renderer.clearColor?.g ?? 0, renderer.clearColor?.b ?? 0, renderer.clearAlpha ];
+	const clearVal = typeof renderer.clearColor === 'function' ? renderer._clearColor : renderer.clearColor;
+	const c = typeof clearVal === 'number'
+		? [ ( ( clearVal >> 16 ) & 255 ) / 255, ( ( clearVal >> 8 ) & 255 ) / 255, ( clearVal & 255 ) / 255, renderer.clearAlpha ]
+		: [ clearVal?.r ?? 0, clearVal?.g ?? 0, clearVal?.b ?? 0, renderer.clearAlpha ];
 	const sub = renderer._activeRenderTarget
 		? { arrayLayer: renderer._activeCubeFace, mipLevel: renderer._activeMipmapLevel } : {};
 	const encoder = renderer.device.createCommandEncoder();
@@ -105,7 +115,7 @@ export async function prepareRenderer( renderer, scene, cameraOrOptions = null, 
 		const textures = new Set();
 		for ( const material of renderer._materials( scene ) ) {
 
-			if ( material?.isHLSLMaterial ) await material.compile( renderer.device, renderer.cache );
+			if ( material?.isHLSLMaterial ) await material.compile( renderer.device, renderer.cache, renderer );
 			for ( const value of materialTextures( material ) ) {
 
 				if ( value.isHardwareVideoTexture ) renderer._hasVideoTextures = true;

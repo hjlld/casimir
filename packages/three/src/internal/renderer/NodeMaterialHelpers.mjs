@@ -17,12 +17,13 @@ const vertexFormats = {
  * @param {import('../../upstream/core/BufferAttribute.mjs').BufferAttribute|null} [attribute=null] - Backing geometry attribute.
  * @returns {number} Native vertex format.
  */
-export function nodeVertexFormat( type, attribute = null ) {
+export function nodeVertexFormat( type, attribute = null, fallbackItemSize = 0 ) {
 
 	const array = attribute?.isInterleavedBufferAttribute ? attribute.data?.array : attribute?.array;
 	if ( array ) {
 
-		const itemSize = Number( attribute.itemSize ) || 1;
+		const inferredSize = /4$/.test( String( type ) ) ? 4 : /3$/.test( String( type ) ) ? 3 : /2$/.test( String( type ) ) ? 2 : 1;
+		const itemSize = Number( attribute.itemSize || fallbackItemSize ) || inferredSize;
 		const normalized = attribute.normalized === true;
 		if ( array instanceof Int16Array ) {
 
@@ -292,5 +293,121 @@ export function mergeNodeMaterialReflections( vertexReflection, fragmentReflecti
 		ok: fragmentReflection?.ok !== false && vertexReflection?.ok !== false,
 		cbuffers: [ ...( ( fragmentReflection || vertexReflection )?.cbuffers || [] )
 			.filter( ( entry ) => entry.name !== 'CasimirNodeUniforms' ), cbuffer ] };
+
+}
+
+/** Computes a stable layout cache key for NodeMaterial compile options. */
+export function materialLayoutKey( options = {}, defaultDepthFormat = 10 ) {
+
+	const customFormats = Array.isArray( options?.colorFormats ) && options.colorFormats.length > 0 ? options.colorFormats : null;
+	const depthFormat = options?.depthFormat;
+	const blendStates = Array.isArray( options?.blendStates ) && options.blendStates.length > 0 ? options.blendStates : null;
+	if ( ! customFormats && ! blendStates && depthFormat === undefined ) return 'default';
+	return `${ customFormats ? customFormats.join( ',' ) : 'default' }:${ depthFormat ?? defaultDepthFormat }:${ blendStates ? JSON.stringify( blendStates ) : '' }`;
+
+}
+
+/** Stores a compiled NodeMaterial record into default or custom layout maps without clobbering default variants. */
+export function storeCompiledMaterialRecord( materials, material, record, hasCustomLayout, layoutSig, layoutKey, wantMrtSplit ) {
+
+	const existing = materials.get( material );
+	if ( existing && existing.version === material.version && existing.splitFlag === wantMrtSplit ) {
+
+		if ( hasCustomLayout ) {
+
+			( existing.customLayouts ??= new Map() ).set( `${ layoutSig }|${ layoutKey }`, record );
+			return;
+
+		}
+
+		if ( ! existing.layoutVariants ) existing.layoutVariants = new Map( existing.customLayout ? [] : [ [ existing.layoutSig, existing ] ] );
+		existing.layoutVariants.set( layoutSig, record );
+		if ( existing.customLayout ) {
+
+			record.layoutVariants = existing.layoutVariants;
+			record.customLayouts = existing.customLayouts;
+			materials.set( material, record );
+
+		}
+
+		return;
+
+	}
+
+	record.layoutVariants = hasCustomLayout ? new Map() : new Map( [ [ layoutSig, record ] ] );
+	record.customLayouts = hasCustomLayout ? new Map( [ [ `${ layoutSig }|${ layoutKey }`, record ] ] ) : new Map();
+	materials.set( material, record );
+
+}
+
+/** Selects the matching compiled NodeMaterial record for a draw call and layout key. */
+export function selectCompiledMaterialRecord( baseCompiled, layoutSig, layout, useMrt, frame, defaultDepthFormat = 10 ) {
+
+	const requestedLayout = layout || frame?.layoutKey || frame?.layout || null;
+	const resolvedKey = typeof requestedLayout === 'string'
+		? requestedLayout
+		: ( requestedLayout ? materialLayoutKey( requestedLayout, defaultDepthFormat ) : 'default' );
+	const defaultRecord = baseCompiled.layoutVariants?.get( layoutSig ) || ( ! baseCompiled.customLayout ? baseCompiled : null );
+	const compiled = resolvedKey !== 'default'
+		? ( baseCompiled.customLayouts?.get( `${ layoutSig }|${ resolvedKey }` ) || defaultRecord || baseCompiled )
+		: ( defaultRecord || baseCompiled );
+	const mrtSource = defaultRecord || compiled;
+	return ( useMrt && frame?.splitLightingActive === true && mrtSource.mrtSplit )
+		? mrtSource.mrtSplit : compiled;
+
+}
+
+/** Waits for an in-flight HTMLImageElement to finish decoding or fail before texture upload. */
+export function awaitTextureImageReady( texture ) {
+
+	const img = texture?.image;
+	if ( ! img || img.complete !== false || typeof img.addEventListener !== 'function' ) return null;
+	return new Promise( ( resolve ) => {
+
+		const done = () => {
+
+			img.removeEventListener( 'load', done );
+			img.removeEventListener( 'error', done );
+			resolve();
+
+		};
+
+		img.addEventListener( 'load', done, { once: true } );
+		img.addEventListener( 'error', done, { once: true } );
+
+	} );
+
+}
+
+/** Collects unique `(NodeMaterial, Object3D)` compilation targets for `NodeMaterialRuntime.ready()`. */
+export function collectReadyNodeTargets( scene, options, layoutSigOf ) {
+
+	const uniqueTargets = [];
+	const seenKeys = new Set();
+	const visit = ( object ) => {
+
+		if ( ! object?.material || object.isMeshletMesh === true || object.isVirtualGeometryMesh === true ) return;
+		const mats = Array.isArray( object.material ) ? object.material : [ object.material ];
+		if ( ! mats.some( ( material ) => material?.isNodeMaterial === true ) ) return;
+		if ( object.geometry?.isBufferGeometry !== true && object.isSprite !== true ) return;
+		const layoutSig = layoutSigOf( object );
+		for ( const material of mats ) {
+
+			if ( ! material?.isNodeMaterial ) continue;
+			const targetKey = `${material.uuid || material.id || uniqueTargets.length}:${layoutSig}`;
+			if ( ! seenKeys.has( targetKey ) ) {
+
+				seenKeys.add( targetKey );
+				uniqueTargets.push( [ material, object ] );
+
+			}
+
+		}
+
+	};
+
+	if ( options.visibleOnly === true && typeof scene.traverseVisible === 'function' ) scene.traverseVisible( visit );
+	else if ( typeof scene.traverse === 'function' ) scene.traverse( visit );
+	return uniqueTargets;
 
 }
