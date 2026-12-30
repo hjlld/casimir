@@ -261,9 +261,16 @@ Keep ownership explicit. Remove constraints before removing the bodies they refe
 
 ### Record deterministic frames and audio
 
-`OfflineExporter( renderer, scene, camera, options )` captures the renderer's current dimensions, camera projection and render state. Drive every visible value from `onStep( { frameIndex, timeSec, ... } )` using the supplied exact time rather than page clocks or `requestAnimationFrame`. Request a hardware codec through `codec`, `fps`, `frameCount`, and a sanitized single-segment `fileName` such as `'capture.mp4'`; Casimir Browser chooses the managed export directory. Add synchronized audio with relative or HTTP(S) `.wav` / `.mp3` entries in `audioTracks`; WAV bytes must remain on the native muxing path.
+`OfflineExporter( renderer, scene, camera, options )` captures the renderer's current dimensions, camera projection and render state (or accepts `renderFrame` and `recordTarget` callbacks to decouple recording from `NativeRenderer.render`). Drive every visible value from `onStep( { frameIndex, timeSec, ... } )` using the supplied exact time rather than page clocks or `requestAnimationFrame`. Request a hardware codec through `codec` (`'h264'`, `'hevc'`, `'hevc-10bit'`, `'av1'`, `'av1-10'`), optional `hdrTransfer: 'sdr' | 'pq'`, `fps`, `frameCount`, and a sanitized single-segment `fileName` such as `'capture.mp4'`; Casimir Browser chooses the managed export directory. Add synchronized audio with relative/HTTP(S) `.wav` / `.mp3` entries or in-memory `pcm` (`Float32Array` / `AudioBuffer`) in `audioTracks`.
 
 Always await `renderRange()` inside `try` and `await exporter.dispose()` in `finally`. Verify the writer's completed frame count, GPU error sequence, and that live renderer dimensions and projection matrix match their pre-export snapshots. Resume the preview only after disposal.
+
+### Native depth, jitter, shadow, and command-budget contracts
+
+- **Depth convention**: `NativeRenderer` defaults to Reversed-Z (`near = 1`, `far = 0`). Both OpenGL-convention (`coordinateSystem = 2000`) and WebGPU-convention (`coordinateSystem = 2001`, optional `_reversedDepth`) cameras map cleanly to D3D12 `[0, 1]` without double-remapping.
+- **Jitter & motion vectors**: `setJitter( x, y )` shifts clip space by `(+x, +y)` pixels (`+x` right, `+y` down — opposite sign to `camera.setViewOffset`). NodeMaterials receive jitter via `casimirJitter` (opt out with `material.receiveJitter = false`) while keeping `cameraProjectionMatrix` unjittered. Built-in G-Buffer motion vectors are `RG16F` `prevUv - currUv`.
+- **Shadow defaults**: `Object3D.castShadow` and `Object3D.receiveShadow` default to `true`. Set them `false` on skyboxes or non-shadowed helpers.
+- **Per-frame command budget**: Native command streams cap at `2 MiB` per submitted frame; inspect `renderer.getCommandStreamStats()`. Unexecuted RenderGraph passes always report `timing: null`.
 
 ### Choreograph Director shots and WAV visemes
 

@@ -38,6 +38,7 @@
       "import": "./tsl.mjs"
     },
     "./upstream": {
+      "types": "./index.d.ts",
       "import": "./src/upstream/index.mjs"
     },
     "./addons/virtual-geometry": {

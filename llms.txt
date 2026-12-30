@@ -129,14 +129,21 @@ Map ordinary Three.js imports to the native package:
 
 Call `renderer.setPixelRatio( devicePixelRatio )` and `renderer.setSize( width, height )` for physical sizing. Await `renderer.ready( scene )`, then call `renderer.render( scene, camera, dt )`. Use `renderer.inspectRenderGraph()` to confirm executed passes, ordering, dependencies, resource roles, timing when available, and errors.
 
-### HLSL clip space, bindless textures, and live uniforms
+### HLSL clip space, jitter/motion conventions, and shadow defaults
 
-`NativeRenderer` defaults to **Reversed-Z** D3D12 clip space (`near -> 1.0`, `far -> 0.0`, clear `0.0`, `DepthFunc.GREATER_EQUAL`; opt out with `new NativeRenderer({ reversedDepthBuffer: false })`). Use `renderer.getViewProjectionMatrix( camera )` to build custom view-projection matrices that always match the active depth convention:
+`NativeRenderer` defaults to **Reversed-Z** D3D12 clip space (`near -> 1.0`, `far -> 0.0`, clear `0.0`, `DepthFunc.GREATER_EQUAL`; opt out with `new NativeRenderer({ reversedDepthBuffer: false })`). Both standard OpenGL-convention cameras (`coordinateSystem === 2000`) and WebGPU-convention cameras (`coordinateSystem === 2001`, optional `_reversedDepth`) are mapped cleanly to D3D12 `[0, 1]` without double-remapping. Use `renderer.getViewProjectionMatrix( camera )` to build custom view-projection matrices that always match the active depth convention:
 
 ```js
 const mvp = renderer.getViewProjectionMatrix( camera ).multiply( model.matrixWorld );
 material.setUniform( 'mvp', mvp.elements );
 ```
+
+Key native conventions to account for when porting Three.js scenes:
+- **Sub-pixel jitter & motion vectors**: `renderer.setJitter( x, y )` shifts clip space by `(+x, +y)` pixels (`+x` right, `+y` down — opposite sign to `camera.setViewOffset`). NodeMaterials receive this shift via `casimirJitter` while keeping `cameraProjectionMatrix` unjittered for screen-space reconstruction; opt out per material with `material.receiveJitter = false`. Built-in G-Buffer motion vectors are `RG16F` `prevUv - currUv` in top-left UV space (`+y` down).
+- **Default shadow flags**: `Object3D.castShadow` and `Object3D.receiveShadow` default to `true` in `@casimir-gpu/three` so native DXR/CSM shadows work out of the box (set `false` explicitly on non-shadowed helpers or skyboxes).
+- **Meshopt & KTX2**: `GLTFLoader` accepts opt-in `setMeshoptDecoder( decoder )` without bundling Meshopt WASM; `KTX2Loader.transcodeBufferAsync( bytes, { format, srgb, colorSpace } )` supports explicit BC1/BC3/BC4/BC5/BC7 target format and linear/sRGB selection.
+- **Command stream budget**: Each submitted frame command stream has a `2 MiB` native IPC cap; inspect `renderer.getCommandStreamStats()` and `renderer.inspectRenderGraph()` (unexecuted passes always report `timing: null`).
+- **Per-frame NodeMaterial uniforms**: `NativeRenderer` batches all `NodeMaterial` cbuffer updates in a frame into a single 256-byte-aligned GPU uniform ring upload.
 
 Let DXC reflection and `HLSLMaterial` pack named registers. Sample a bindless texture with `ResourceDescriptorHeap[ NonUniformResourceIndex( texIndex ) ]`. Update per-frame values with `material.setUniform( name, value )`; compiled materials repack and upload their uniform buffer without recreating shader modules or pipelines.
 

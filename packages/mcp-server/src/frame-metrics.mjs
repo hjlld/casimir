@@ -51,17 +51,11 @@ export function analyzeFrame( input = {} ) {
 		*/
 export function captureInPageExpression() {
 
-	return `() => {
+	return `async () => {
 		const state = globalThis.__sampleState || globalThis.__casimirDirectorStage || {};
-		if (typeof state.captureFrame === 'function') return state.captureFrame();
-		if (typeof state.capturePreview === 'function') return state.capturePreview();
-		const renderer = state.renderer || state.stage?.renderer || globalThis.__casimirRenderer;
-		const device = renderer?.device || globalThis.__casimirDevice;
-		if (device?.dumpFrame) {
-		const frame = device.dumpFrame();
-		return { width: frame.width, height: frame.height, channels: frame.channels || 4, pixels: Array.from(frame.pixels) };
-		}
-		throw new Error('Page does not expose captureFrame() or a dumpFrame-capable device');
+		if (typeof state.captureFrame === 'function') return await state.captureFrame();
+		if (typeof state.capturePreview === 'function') return await state.capturePreview();
+		throw new Error('Page does not expose captureFrame() or capturePreview(); falling back to Casimir host dump_frame pipe');
 		}`;
 
 }

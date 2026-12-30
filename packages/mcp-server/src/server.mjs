@@ -1,13 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { SCENE_TOOL_HANDLERS } from './scene-tools.mjs';
 import { invokeDirectorTool, isDirectorTool } from './director-tools.mjs';
 import { getCdpClient } from './cdp-client.mjs';
 import { TOOLS } from './tool-schemas.mjs';
 
+const pkg = JSON.parse( readFileSync( new URL( '../package.json', import.meta.url ), 'utf8' ) );
+
 /**
 		* MCP server identity reported during initialization.
 		* @type {typeof import('@casimir-gpu/mcp').SERVER_INFO}
 		*/
-export const SERVER_INFO = Object.freeze( { name: '@casimir-gpu/mcp', version: '0.20261219.1' } );
+export const SERVER_INFO = Object.freeze( { name: '@casimir-gpu/mcp', version: String( pkg.version || '0.0.0' ) } );
 /**
 		* JSON-RPC protocol version used by the server.
 		* @type {string}

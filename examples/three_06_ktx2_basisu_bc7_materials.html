@@ -62,7 +62,6 @@
 
 			// Step 1: The loader owns native transcode orchestration; no transcoder path is set.
 			const loader = new KTX2Loader( renderer.device );
-			loader.setMaxTextureSize?.( 1024 );
 
 			// Step 2: Await both KTX2 transfers and retain dimensions and native resource handles.
 			const colorTexture = await loader.loadAsync( './assets/kodim23.ktx2' );
