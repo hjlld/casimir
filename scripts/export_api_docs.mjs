@@ -19,6 +19,7 @@ const addonGroups = [
 		'passes/ShadowMapPass',
 		'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass', 'passes/ATrousDenoiseShader',
 		'passes/ReSTIRDIShader', 'passes/ReSTIRGIShader', 'passes/RTShaderLibrary', 'passes/RTShaderModes', 'passes/RTShadowShader',
+		'passes/WorldLightGridPass', 'passes/WorldLightGridShader',
 	]],
 	[ 'pathtracing-and-denoise', 'Path tracing and denoise', [ 'passes/PathTracingPass', 'passes/PathTracingShader', 'passes/TransientTexturePool' ]],
 	[ 'vendor-upscalers-and-reflex', 'Upscalers and Reflex', [ 'vendor/DLSS', 'vendor/FSR3', 'vendor/FrameGeneration', 'vendor/MetalFX', 'vendor/Reflex', 'vendor/UpscalerPass', 'vendor/errors' ]],
@@ -82,7 +83,7 @@ function corePage( name ) {
 	if ( /^(?:RenderGraph.*|RenderPassCallback)$/.test( name ) ) return 'three-core/render-graph';
 	if ( rendererNames.test( name ) ) return 'three-core/native-renderer';
 	if ( /^(?:Meshlet.*|PackedMeshletBuffers)$/.test( name ) ) return 'three-core/meshlets';
-	if ( /^(?:GpuRay.*|RayTracing.*|Acceleration.*|DenoiserResourceBinding)$/.test( name ) ) return 'three-core/ray-tracing';
+	if ( /^(?:GpuRay.*|RayTracing.*|Acceleration.*|DenoiserResourceBinding|EmissiveLightTable.*|WalkerAliasTable.*|buildWalkerAliasTable|RT_LIGHT_SAMPLING_HLSL)$/.test( name ) ) return 'three-core/ray-tracing';
 	if ( /^(?:HardwareVideo.*|StepVideoTextureOptions)$/.test( name ) ) return 'three-core/video-textures';
 	if ( /^(?:Vector[234]|Matrix[34]|Quaternion|Euler|Box[23]|Sphere|Plane|Ray|Frustum|MathUtils|Color|Cylindrical|Spherical|VectorLike)$/.test( name ) ) return 'three-core/math';
 	if ( /^(?:Object3D|Scene|Group|Camera|PerspectiveCamera|OrthographicCamera|ArrayCamera|CubeCamera|StereoCamera|EventDispatcher|EventLike|Layers|Fog|FogExp2|LOD)$/.test( name ) ) return 'three-core/scene-and-cameras';
