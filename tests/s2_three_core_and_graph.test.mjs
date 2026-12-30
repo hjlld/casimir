@@ -187,7 +187,7 @@ test('builtin PSO variants use dense matching streams and optional-attribute fla
     assert.equal(description.inputStreams[0].stride, 16);
     assert.equal(description.colorFormat, GpuTextureFormat.RGBA16_FLOAT);
     assert.equal(description.depthFormat, GpuTextureFormat.D32_FLOAT);
-    assert.equal(description.depthFunc, DepthFunc.LESS_EQUAL);
+    assert.equal(description.depthFunc, DepthFunc.GREATER_EQUAL);
     assert.equal([ CullMode.BACK, CullMode.FRONT, CullMode.NONE ].includes(description.cullMode), true);
   }
   assert.deepEqual(new Set(physicalDescriptions.map((description) => description.cullMode)),

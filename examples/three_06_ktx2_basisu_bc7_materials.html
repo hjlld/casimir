@@ -67,6 +67,8 @@
 			// Step 2: Await both KTX2 transfers and retain dimensions and native resource handles.
 			const colorTexture = await loader.loadAsync( './assets/kodim23.ktx2' );
 			const glassTexture = await loader.loadAsync( './assets/stained_glass_grill_alpha.ktx2' );
+			colorTexture.flipY = true;
+			glassTexture.flipY = true;
 			const loaded = [ colorTexture, glassTexture ];
 			example.metrics.texturesLoaded = loaded.length;
 			example.metrics.isCompressedTexture = loaded.every( ( texture ) => texture.isCompressedTexture === true );

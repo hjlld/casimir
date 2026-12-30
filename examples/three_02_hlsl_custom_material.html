@@ -166,7 +166,6 @@
 				for ( const item of buttons ) item.classList.toggle( 'active', item === button );
 
 			} );
-			const projection = new Matrix4();
 			const viewProjection = new Matrix4();
 			const mvp = new Matrix4();
 			const started = performance.now();
@@ -177,16 +176,7 @@
 				controls.update( 1 / 60 );
 				camera.updateMatrixWorld();
 				surface.updateMatrixWorld();
-				projection.copy( camera.projectionMatrix );
-				const clip = projection.elements;
-				for ( let column = 0; column < 4; column ++ ) {
-
-					const zIndex = column * 4 + 2, wIndex = column * 4 + 3;
-					clip[ zIndex ] = 0.5 * ( clip[ zIndex ] + clip[ wIndex ] );
-
-				}
-
-				viewProjection.multiplyMatrices( projection, camera.matrixWorldInverse );
+				renderer.getViewProjectionMatrix( camera, viewProjection );
 				mvp.multiplyMatrices( viewProjection, surface.matrixWorld );
 				material.setUniform( 'time', elapsed );
 				material.setUniform( 'mvp', mvp.elements );

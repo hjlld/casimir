@@ -119,8 +119,8 @@ test('ray query shaders exhaust candidates and path depth is not inverted', () =
   assert.match(RAY_TRACING_COMMON_HLSL, /ids\[j\] \* rec\.normalStride/);
   assert.match(RAY_TRACING_COMMON_HLSL, /ids\[j\] \* rec\.uvStride/);
   const path = buildPathTracingShader();
-  assert.match(path, /nearH[^]*?, 0\.0f, 1\.0f\)/);
-  assert.match(path, /farH[^]*?, 1\.0f, 1\.0f\)/);
+  assert.match(path, /nearH[^]*?RTNearClipZ\(\), 1\.0f\)/);
+  assert.match(path, /farH[^]*?RTFarClipZ\(\), 1\.0f\)/);
   assert.match(path, /dot\(s\.normal, -direction\) < 0\.0f/);
   const visibility = buildRTShader('shadow');
   assert.match(visibility, /RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH/);

@@ -16,6 +16,7 @@ const addonGroups = [
 		'passes/DualChannelDenoiserPass', 'passes/DualChannelDenoiserShader',
 		'passes/SkyAtmospherePass', 'passes/SkyAtmosphereShader',
 		'passes/DXRShadowPass', 'passes/DXRReflectionPass', 'passes/RTAOPass', 'passes/RTPassBase',
+		'passes/ShadowMapPass',
 		'passes/ReSTIRDIPass', 'passes/ReSTIRGIPass', 'passes/ATrousDenoisePass', 'passes/ATrousDenoiseShader',
 		'passes/ReSTIRDIShader', 'passes/ReSTIRGIShader', 'passes/RTShaderLibrary', 'passes/RTShaderModes', 'passes/RTShadowShader',
 	]],
@@ -73,7 +74,7 @@ const pages = [
 const vendorRoutes = new Map();
 
 const materialNames = /^(?:Material|ShaderMaterial|Mesh(?:Basic|Standard|Physical)?Material|LineBasicMaterial|PointsMaterial|RawShaderMaterial|HLSLMaterial|HLSLMaterialOptions|Texture|TextureOptions|TextureDataSource|Source|CubeTexture|DataTexture|DepthTexture|CompressedTexture|CompressedMipmap|RenderTarget|RenderTargetOptions|Cache|Loader|LoaderCache|LoaderCacheEntry|LoadingManager|DefaultLoadingManager|FileLoader|ImageBitmapLoader|TextureLoader|LoaderUtils|UniformMap|UniformValue|MaterialParameter.*|.*(?:Blending|Depth|Wrapping|Filter|Type|Format|ColorSpace|ToneMapping)|FrontSide|BackSide|DoubleSide|CullFace.*)$/;
-const rendererNames = /^(?:NativeRenderer|NativeRendererOptions|GpuResourceCache|BuiltinPipelines|BuiltinPipelineSet|BuiltinShaderState|BuiltinVariantState|CompiledBuiltinPipelines|CompiledComputePass|CompiledGBufferPipeline|CompiledRayTracing.*|NativeGBufferPipeline|GBufferPipeline|GBufferTargets|HardwareVideoEncoderLike|CommandEncoderLike|RendererRenderState|RendererViewport|SceneLightTable|GeometryCacheRecord|PassRecordContext|PreviousCameraState)$/;
+const rendererNames = /^(?:NativeRenderer|NativeRendererOptions|OffscreenViewPass|OffscreenViewPassOptions|OffscreenRenderTargetBundle|ensureRenderTargetResources|recordOffscreenView|GpuResourceCache|BuiltinPipelines|BuiltinPipelineSet|BuiltinShaderState|BuiltinVariantState|CompiledBuiltinPipelines|CompiledComputePass|CompiledGBufferPipeline|CompiledRayTracing.*|NativeGBufferPipeline|GBufferPipeline|GBufferTargets|HardwareVideoEncoderLike|CommandEncoderLike|RendererRenderState|RendererViewport|SceneLightTable|GeometryCacheRecord|PassRecordContext|PreviousCameraState)$/;
 
 function corePage( name ) {
 
@@ -101,7 +102,7 @@ function route( file, name ) {
 
 		if ( file.endsWith( '/binary-command-encoder.d.ts' ) || name.includes( 'BinaryCommandEncoder' ) ) return 'gpu/binary-command-encoder';
 		if ( file.endsWith( '/cbuffer-packer.d.ts' ) || name.startsWith( 'CBufferPacker' ) ) return 'gpu/cbuffer-packer';
-		if ( /^(?:NativeGpuDevice|DeviceErrorRecord|DeviceTiming|DeviceMemory|PipelineResource|ShaderResource|TextureResource|BufferResource|TlasResource|BlasResource|ShaderReflection|ShaderCBufferReflection|ShaderResourceReflection|.*Descriptor|.*Options|.*State|.*Callback|.*Info|.*Stats)$/.test( name ) && file.endsWith( '/index.d.ts' ) ) return 'gpu/device';
+		if ( /^(?:NativeGpuDevice|DeviceErrorRecord|DeviceTiming|DeviceMemory|PipelineResource|ShaderResource|TextureResource|BufferResource|TlasResource|BlasResource|ShaderReflection|ShaderCBufferReflection|ShaderResourceReflection|.*Descriptor|.*Options|.*State|.*Status|.*Callback|.*Info|.*Stats)$/.test( name ) && file.endsWith( '/index.d.ts' ) ) return 'gpu/device';
 		if ( file.endsWith( '/index.d.ts' ) ) return 'gpu/constants-and-types';
 
 	}

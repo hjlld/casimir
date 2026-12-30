@@ -131,17 +131,11 @@ Call `renderer.setPixelRatio( devicePixelRatio )` and `renderer.setSize( width, 
 
 ### HLSL clip space, bindless textures, and live uniforms
 
-For custom view-projection matrices, negate column 1's Y component and remap Z with `0.5 * ( z + w )` in every column so the projection matches `NativeRenderer`'s D3D12 rasterizer convention:
+`NativeRenderer` defaults to **Reversed-Z** D3D12 clip space (`near -> 1.0`, `far -> 0.0`, clear `0.0`, `DepthFunc.GREATER_EQUAL`; opt out with `new NativeRenderer({ reversedDepthBuffer: false })`). Use `renderer.getViewProjectionMatrix( camera )` to build custom view-projection matrices that always match the active depth convention:
 
 ```js
-const projection = camera.projectionMatrix.clone();
-const e = projection.elements;
-for ( let column = 0; column < 4; column ++ ) {
-  const y = column * 4 + 1, z = column * 4 + 2, w = column * 4 + 3;
-  e[ y ] = - e[ y ];
-  e[ z ] = 0.5 * ( e[ z ] + e[ w ] );
-}
-material.setUniform( 'mvp', projection.multiply( camera.matrixWorldInverse ).multiply( model.matrixWorld ).elements );
+const mvp = renderer.getViewProjectionMatrix( camera ).multiply( model.matrixWorld );
+material.setUniform( 'mvp', mvp.elements );
 ```
 
 Let DXC reflection and `HLSLMaterial` pack named registers. Sample a bindless texture with `ResourceDescriptorHeap[ NonUniformResourceIndex( texIndex ) ]`. Update per-frame values with `material.setUniform( name, value )`; compiled materials repack and upload their uniform buffer without recreating shader modules or pipelines.

@@ -159,16 +159,8 @@
 			ringMaterial.uniforms.positionsIndex = particles.uavIndex;
 			const computeMvp = ( object, activeCamera ) => {
 
-				activeCamera.updateMatrixWorld(); object.updateMatrixWorld();
-				const ringProjection = activeCamera.projectionMatrix.clone(), clip = ringProjection.elements;
-				for ( let column = 0; column < 4; column ++ ) {
-
-					const z = column * 4 + 2, w = column * 4 + 3;
-					clip[ z ] = 0.5 * ( clip[ z ] + clip[ w ] );
-
-				}
-
-				return ringProjection.multiply( activeCamera.matrixWorldInverse ).multiply( object.matrixWorld );
+				object.updateMatrixWorld();
+				return renderer.getViewProjectionMatrix( activeCamera ).multiply( object.matrixWorld );
 
 			};
 
