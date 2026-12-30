@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {
 	BoxGeometry, Color, EmissiveLightTable, InstancedMesh, Matrix4, Mesh,
 	MeshStandardMaterial, PlaneGeometry, Scene, Texture,
-	buildWalkerAliasTable, RT_LIGHT_SAMPLING_HLSL,
+	AccelerationStructureManager, buildWalkerAliasTable, RT_LIGHT_SAMPLING_HLSL,
 } from '../packages/three/index.mjs';
+import { BinaryCommandEncoder, requestNativeDevice } from '../packages/gpu/index.mjs';
 import { PathTracingPass } from '../packages/three/addons/passes/PathTracingPass.mjs';
 import { buildPathTracingShader } from '../packages/three/addons/passes/PathTracingShader.mjs';
 import { buildRestirDiShader } from '../packages/three/addons/passes/ReSTIRDIShader.mjs';
@@ -379,5 +380,75 @@ test( 'PathTracingPass.record packs primaryVisibility, accumulation, lightCandid
 
 	ptPass.dispose();
 	gridPass.dispose();
+
+} );
+
+test( 'Wave 2 Async BVH binary encoding preserves ABI sizes and normalizes DXR 1.2 / SER / OMM adapter capabilities', () => {
+
+	// 1. Neutral capability flags on fallback adapter (and normalization helper)
+	const fallback = requestNativeDevice().getAdapterInfo();
+	assert.equal( typeof fallback.features.dxr12, 'boolean' );
+	assert.equal( typeof fallback.features.shaderExecutionReordering, 'boolean' );
+	assert.equal( typeof fallback.features.opacityMicroMaps, 'boolean' );
+	assert.equal( typeof fallback.features.asyncBvhBuild, 'boolean' );
+
+	// 2. BinaryCommandEncoder.updateBLAS & updateTLAS pack bit 31 for queue='compute' with unchanged ABI sizes
+	const enc = new BinaryCommandEncoder( { submit() { return true; } } );
+	enc.updateBLAS( { handle: 5 }, {
+		vertexBuffer: { handle: 1 }, vertexCount: 3, vertexStride: 12,
+		indexBuffer: { handle: 2 }, indexCount: 3, geometryFlags: 1, queue: 'compute',
+	} );
+	enc.updateTLAS( { handle: 6 }, [
+		{ blas: { handle: 5 }, instanceId: 0, mask: 0xff, flags: 0, transform: [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 ] },
+	], { queue: 'compute' } );
+	const bytes = enc.finish();
+	const view = new DataView( bytes.buffer, bytes.byteOffset, bytes.byteLength );
+
+	// First command: header(8B) + CuGpuUpdateBlasPayload(36B) = 44B total
+	const blasTotal = view.getUint32( 4, true );
+	assert.equal( blasTotal, 44 );
+	const blasGeomFlags = view.getUint32( 8 + 8 * 4, true );
+	assert.equal( blasGeomFlags, ( 0x80000000 | 1 ) >>> 0 );
+
+	// Second command: header(8B) + CuGpuCreateOrUpdateTlasPayload(12B) + 1*CuGpuTlasInstance(64B) = 84B total
+	const tlasTotal = view.getUint32( blasTotal + 4, true );
+	assert.equal( tlasTotal, 84 );
+	const tlasBindlessToken = view.getUint32( blasTotal + 8 + 8, true );
+	assert.equal( tlasBindlessToken, 0x80000000 >>> 0 );
+
+	// 3. AccelerationStructureManager forwards queue='compute' on TLAS update when opted in
+	const device = makeMockDevice();
+	device.createBLAS = () => ( { handle: 501 } );
+	device.createTLAS = () => ( { handle: 601 } );
+	const mgr = new AccelerationStructureManager( device, {
+		getGeometry() {
+
+			return {
+				attributes: new Map( [ [ 'position', {
+					resource: { handle: 50 }, stride: 12, offset: 0, count: 3,
+					attribute: { version: 0, gpuBuffer: { version: 0 } },
+				} ] ] ),
+				index: { resource: { handle: 51 }, offset: 0, count: 3, format: 'uint32' },
+			};
+
+		},
+	} );
+	const scene = new Scene();
+	const mesh = new Mesh( new PlaneGeometry( 1, 1 ), new MeshStandardMaterial() );
+	scene.add( mesh );
+	scene.updateMatrixWorld( true );
+
+	let recordedTlasOpts = null;
+	const recEnc = {
+		updateBLAS() {},
+		updateTLAS( _tlas, _insts, opts ) { recordedTlasOpts = opts; },
+	};
+	mgr.setAsyncBuild( true );
+	mgr.ensure( scene, { encoder: recEnc } );
+	mesh.position.x = 2.5;
+	scene.updateMatrixWorld( true );
+	mgr.ensure( scene, { encoder: recEnc } );
+	assert.deepEqual( recordedTlasOpts, { queue: 'compute' } );
+	mgr.dispose();
 
 } );

@@ -806,6 +806,12 @@ export class StorageBuffer {
    */
   setUpdateMode(mode: 'auto' | 'manual'): this;
   /**
+   * Enables or disables routing dynamic BLAS/TLAS updates onto the Async Compute Queue when an encoder is provided.
+   * @param {boolean} enabled - Whether ensure() defaults to the Async Compute Queue.
+   * @returns {this}
+   */
+  setAsyncBuild(enabled: boolean): this;
+  /**
    * Marks one ray-traced object dirty so its BLAS and transform refresh on the next frame.
    * @param {Object3D} object - Scene object to refresh.
    * @returns {this}
@@ -2442,6 +2448,12 @@ export class AccelerationStructureManager {
    */
   setUpdateMode(mode: 'auto' | 'manual'): this;
   /**
+   * Enables or disables routing dynamic BLAS/TLAS updates onto the Async Compute Queue when an encoder is provided.
+   * @param {boolean} enabled - Whether ensure() defaults to the Async Compute Queue.
+   * @returns {this}
+   */
+  setAsyncBuild(enabled: boolean): this;
+  /**
    * Marks one ray-traced object dirty so its BLAS and transform refresh on the next frame.
    * @param {Object3D} object - Scene object to refresh.
    * @returns {this}
@@ -2456,10 +2468,10 @@ export class AccelerationStructureManager {
   /**
    * Creates the required resource when it is not already present.
    * @param {Scene} scene - Root scene graph to render.
-   * @param {BinaryCommandEncoder | { encoder?: BinaryCommandEncoder }} [options] - Native tuning and limit overrides applied to the call.
+   * @param {BinaryCommandEncoder | { encoder?: BinaryCommandEncoder; queue?: 'direct' | 'compute' }} [options] - Native tuning and limit overrides applied to the call.
    * @returns {AccelerationSceneRecord | null} Returns the AccelerationSceneRecord value, or null when unavailable.
    */
-  ensure(scene: Scene, options?: BinaryCommandEncoder | { encoder?: BinaryCommandEncoder }): AccelerationSceneRecord | null;
+  ensure(scene: Scene, options?: BinaryCommandEncoder | { encoder?: BinaryCommandEncoder; queue?: 'direct' | 'compute' }): AccelerationSceneRecord | null;
   /**
    * Returns the instance for AccelerationStructureManager.
    * @param {Scene} scene - Root scene graph to render.

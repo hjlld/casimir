@@ -711,6 +711,11 @@ export interface BlasDescriptor {
 
   allowUpdate?: boolean;
   /**
+   * Optional command queue for refit updates ('direct' default, or 'compute' for Async Compute Queue).
+   */
+
+  queue?: 'direct' | 'compute';
+  /**
    * Whether the geometry is treated as fully opaque for acceleration structures.
    */
 
@@ -2057,6 +2062,14 @@ export interface VendorAdapterInfo {
 export interface AdapterFeatures {
   /** DirectX Raytracing availability. */
   dxr: boolean;
+  /** DirectX Raytracing Tier 1.2 availability. */
+  dxr12: boolean;
+  /** Shader Execution Reordering (SER) availability. */
+  shaderExecutionReordering: boolean;
+  /** Opacity Micro-Maps (OMM) availability. */
+  opacityMicroMaps: boolean;
+  /** Hardware Async Compute BLAS/TLAS acceleration structure build availability. */
+  asyncBvhBuild: boolean;
   /** DLSS super-resolution availability. */
   dlss: boolean;
   /** DLSS ray-reconstruction availability. */
@@ -2821,9 +2834,10 @@ export class BinaryCommandEncoder {
    * Updates the tlas state of this BinaryCommandEncoder.
    * @param {ResourceRef<TlasResource>} tlas - Tlas used by this call.
    * @param {TlasInstance[]} [instances] - Ordered values supplied through `this parameter`.
+   * @param {{ queue?: 'direct' | 'compute' }} [options] - Optional command queue routing.
    * @returns {this} Returns this instance for method chaining.
    */
-  updateTLAS(tlas: ResourceRef<TlasResource>, instances?: TlasInstance[]): this;
+  updateTLAS(tlas: ResourceRef<TlasResource>, instances?: TlasInstance[], options?: { queue?: 'direct' | 'compute' }): this;
   /**
    * Returns the back buffer for BinaryCommandEncoder.
    * @param {ResourceRef<BufferResource>} buffer - Native buffer GPU resource used by this operation.
