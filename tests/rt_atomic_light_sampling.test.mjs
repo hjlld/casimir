@@ -10,6 +10,7 @@ import { buildPathTracingShader } from '../packages/three/addons/passes/PathTrac
 import { buildRestirDiShader } from '../packages/three/addons/passes/ReSTIRDIShader.mjs';
 import { WorldLightGridPass } from '../packages/three/addons/passes/WorldLightGridPass.mjs';
 import { WORLD_LIGHT_GRID_BUILD_HLSL } from '../packages/three/addons/passes/WorldLightGridShader.mjs';
+import { ATROUS_COMPOSE_SHADER } from '../packages/three/addons/passes/ATrousDenoiseShader.mjs';
 
 function makeMockDevice() {
 
@@ -297,6 +298,10 @@ test( 'PathTracingPass preserves default zero-regression contract and encodes at
 	assert.match( diShader, /RTProxyBrdfWeight\(/ );
 	assert.match( diShader, /RTQueryWorldLightGrid\(/ );
 	assert.match( diShader, /\(proxySum \/ chosenProxy\) \* exactPdf/ );
+
+	// Guard against undeclared cameraPosition regression in ATrousCompose
+	assert.match( ATROUS_COMPOSE_SHADER, /bool isRevZ = camera\.w > 0\.5f;/ );
+	assert.doesNotMatch( ATROUS_COMPOSE_SHADER, /\bcameraPosition\b/ );
 
 } );
 
