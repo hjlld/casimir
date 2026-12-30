@@ -1,8 +1,9 @@
 import {
-  BoxGeometry, Camera, Color, ComputePass, DataTexture, Group, HardwareVideoTexture, HLSLMaterial, InstancedMesh,
-  Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry,
+  BoxGeometry, Camera, Color, ComputePass, DataTexture, EmissiveLightTable, Group, HardwareVideoTexture, HLSLMaterial, InstancedMesh,
+  Matrix4, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PlaneGeometry, RT_LIGHT_SAMPLING_HLSL,
   AxesHelper, BoxHelper, CatmullRomCurve3, ExtrudeGeometry, GridHelper, LineSegments, MeshNormalMaterial,
   MeshPhysicalMaterial, Points, Quaternion, RenderGraph, Scene, Shape, Sprite, StorageBuffer, TubeGeometry, Vector3,
+  buildWalkerAliasTable,
   MeshStandardNodeMaterial as RootStandardNodeMaterial, MeshPhysicalNodeMaterial as RootPhysicalNodeMaterial,
 } from '@casimir-gpu/three';
 import {
@@ -23,6 +24,7 @@ import { ReSTIRDIPass } from '@casimir-gpu/three/addons/passes/ReSTIRDIPass';
 import { ReSTIRGIPass } from '@casimir-gpu/three/addons/passes/ReSTIRGIPass';
 import { ATrousDenoisePass } from '@casimir-gpu/three/addons/passes/ATrousDenoisePass';
 import { PathTracingPass } from '@casimir-gpu/three/addons/passes/PathTracingPass';
+import { WorldLightGridPass } from '@casimir-gpu/three/addons/passes/WorldLightGridPass';
 import PhysicsWorld from '@casimir-gpu/three/addons/physics/PhysicsWorld';
 import OrbitControls from '@casimir-gpu/three/addons/controls/OrbitControls';
 import DLSS from '@casimir-gpu/three/addons/vendor/DLSS';
@@ -194,6 +196,23 @@ void vgPass.whenDetailReady({ stableReadbacks: 2, waitForNextCycle: true });
 vgPass.resetDetailState();
 void [vgPass.lifecycleState.phase, new VirtualGeometryLifecycle().getState()];
 const vgRtBackend = probeClusterAccelerationBackend(renderer.device);
+const emissiveTable = new EmissiveLightTable(renderer.device, { maxTriangles: 4096 });
+const emissiveSnap = emissiveTable.sync(scene);
+const aliasBuild = buildWalkerAliasTable([1, 2, 3]);
+const lightGrid = new WorldLightGridPass({ dimX: 32, dimY: 16, dimZ: 32, extent: 64 });
+const ptAtomic = new PathTracingPass({
+  primaryVisibility: 'gbuffer',
+  accumulation: 'none',
+  lightCandidates: 16,
+  sampleEmissiveLights: true,
+  emissiveLightTable: emissiveTable,
+  worldLightGrid: lightGrid,
+  useWorldRadianceCache: true,
+});
+void [emissiveSnap.srvIndex, aliasBuild.totalWeight, RT_LIGHT_SAMPLING_HLSL, lightGrid, ptAtomic];
+emissiveTable.dispose();
+lightGrid.dispose();
+ptAtomic.dispose();
 const vgAssetPromise: Promise<VirtualGeometryAsset> = vgLoader.load('assets/scene.cvg');
 void vgAssetPromise.then((asset) => {
   const staticVg = new VirtualGeometryMesh(asset, material);

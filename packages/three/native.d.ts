@@ -2813,3 +2813,81 @@ export class GpuRaycaster {
    */
   dispose(): void;
 }
+
+/** Configuration options accepted by EmissiveLightTable. */
+export interface EmissiveLightTableOptions {
+  /** Maximum number of world-space emissive triangles stored in the alias table. */
+  maxTriangles?: number;
+  /** Minimum triangle surface area included in the table. */
+  minTriangleArea?: number;
+}
+
+/** Snapshot returned after synchronizing an EmissiveLightTable with a scene. */
+export interface EmissiveLightTableSnapshot {
+  /** Backing GPU structured buffer containing header + triangle records, or null when empty. */
+  buffer: BufferResource | null;
+  /** Bindless SRV descriptor index of the self-describing alias table (0 when empty). */
+  srvIndex: number;
+  /** Number of active emissive triangles in the table. */
+  triangleCount: number;
+  /** Sum of radiant flux across all emissive triangles. */
+  totalFlux: number;
+  /** FNV-1a scene signature of the uploaded table. */
+  signature: number;
+}
+
+/**
+ * Builds a Vose/Walker alias table over positive weights in O(N) time.
+ * @param {ArrayLike<number>} weights - Positive per-entry weights.
+ * @returns {{ prob: Float32Array; alias: Uint32Array; totalWeight: number }} Alias probability, redirect indices, and total weight.
+ */
+export declare function buildWalkerAliasTable(weights: ArrayLike<number>): {
+  prob: Float32Array;
+  alias: Uint32Array;
+  totalWeight: number;
+};
+
+/**
+ * Atomic GPU-resident Walker alias table of world-space emissive triangles for O(1) NEE light sampling.
+ */
+export declare class EmissiveLightTable {
+  /** Owning native GPU device. */
+  readonly device: NativeGpuDevice;
+  /** Maximum triangles tracked by this table. */
+  maxTriangles: number;
+  /** Minimum triangle area threshold. */
+  minTriangleArea: number;
+  /** Backing GPU structured buffer, or null when empty. */
+  buffer: BufferResource | null;
+  /** Bindless SRV descriptor index (0 when empty). */
+  srvIndex: number;
+  /** Number of active emissive triangles. */
+  triangleCount: number;
+  /** Sum of radiant flux across all emissive triangles. */
+  totalFlux: number;
+  /** Last uploaded scene signature. */
+  signature: number;
+  /**
+   * Creates an emissive triangle alias table.
+   * @param {NativeGpuDevice} device - Native GPU device.
+   * @param {EmissiveLightTableOptions} [options] - Triangle cap and area threshold options.
+   */
+  constructor(device: NativeGpuDevice, options?: EmissiveLightTableOptions);
+  /**
+   * Scans visible emissive meshes in a scene, builds a flux-weighted Walker alias table,
+   * and uploads it when geometry, transforms, or emissive parameters change.
+   * @param {Scene | Object3D} scene - Scene hierarchy to scan.
+   * @returns {EmissiveLightTableSnapshot}
+   */
+  sync(scene: Scene | Object3D): EmissiveLightTableSnapshot;
+  /**
+   * Destroys the GPU buffer backing the emissive alias table.
+   */
+  dispose(): void;
+}
+
+/**
+ * Shared HLSL SM 6.6 light-sampling library exposing scalar proxy BSDF weights,
+ * Streaming RIS, Walker alias sampling, Power-Heuristic MIS, and WorldLightGrid queries.
+ */
+export declare const RT_LIGHT_SAMPLING_HLSL: string;
