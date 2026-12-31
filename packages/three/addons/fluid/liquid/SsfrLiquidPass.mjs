@@ -320,40 +320,44 @@ export class SsfrLiquidPass {
 		} );
 		encoder.endRenderPass();
 
-		// 3. Separable 2-Pass Narrow-Range Bilateral Depth Filter (Horizontal: depthA -> depthB, Vertical: depthB -> depthA)
+		// 3. Separable 2-Iteration Narrow-Range Bilateral Depth Filter (H -> V -> H -> V for silky liquid surface)
 		const gx = Math.ceil( width / 8 );
 		const gy = Math.ceil( height / 8 );
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: t.depthA, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: t.depthB, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		encoder.dispatchCompute( {
-			pipeline: this._pipelines.filter,
-			workgroups: [ gx, gy, 1 ],
-			constants: [
-				width, height, count, posSrv,
-				frameSrv, safeDescriptorIndex( dev, t.depthA, 'srv' ), 0, 0,
-				0, 0, 0, baseFlags | 4,
-				safeDescriptorIndex( dev, t.depthB, 'uav' ), this.filterRadius, 0, 0,
-			],
-			explicitSync: true,
-		} );
+		for ( let iter = 0; iter < 2; iter ++ ) {
 
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: t.depthB, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: t.depthA, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		encoder.dispatchCompute( {
-			pipeline: this._pipelines.filter,
-			workgroups: [ gx, gy, 1 ],
-			constants: [
-				width, height, count, posSrv,
-				frameSrv, safeDescriptorIndex( dev, t.depthB, 'srv' ), 0, 0,
-				0, 0, 0, baseFlags,
-				safeDescriptorIndex( dev, t.depthA, 'uav' ), this.filterRadius, 0, 0,
-			],
-			explicitSync: true,
-		} );
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: t.depthA, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: t.depthB, state: ResourceState.UNORDERED_ACCESS },
+			] );
+			encoder.dispatchCompute( {
+				pipeline: this._pipelines.filter,
+				workgroups: [ gx, gy, 1 ],
+				constants: [
+					width, height, count, posSrv,
+					frameSrv, safeDescriptorIndex( dev, t.depthA, 'srv' ), 0, 0,
+					0, 0, 0, baseFlags | 4,
+					safeDescriptorIndex( dev, t.depthB, 'uav' ), this.filterRadius, 0, 0,
+				],
+				explicitSync: true,
+			} );
+
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: t.depthB, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: t.depthA, state: ResourceState.UNORDERED_ACCESS },
+			] );
+			encoder.dispatchCompute( {
+				pipeline: this._pipelines.filter,
+				workgroups: [ gx, gy, 1 ],
+				constants: [
+					width, height, count, posSrv,
+					frameSrv, safeDescriptorIndex( dev, t.depthB, 'srv' ), 0, 0,
+					0, 0, 0, baseFlags,
+					safeDescriptorIndex( dev, t.depthA, 'uav' ), this.filterRadius, 0, 0,
+				],
+				explicitSync: true,
+			} );
+
+		}
 
 		// 4. Composite refracted & Fresnel-shaded liquid onto output and advance state.colorTarget
 		encoder.barrier( [

@@ -122,12 +122,16 @@ export class BufferReadbackRing {
 		if ( this._disposed || ! this._device || this._buffers.length === 0 ) return false;
 		const slot = this._writeIndex;
 		this._writeIndex = ( this._writeIndex + 1 ) % this.slotCount;
-		if ( this._inFlight[ slot ] || typeof this._device.readBuffer !== 'function' ) return false;
+		const readFn = typeof this._device.readbackBufferAsync === 'function'
+			? this._device.readbackBufferAsync.bind( this._device )
+			: ( typeof this._device.readBuffer === 'function' ? this._device.readBuffer.bind( this._device ) : null );
+		if ( this._inFlight[ slot ] || ! readFn ) return false;
 		const buf = this._buffers[ slot ];
 		if ( ! buf?.handle ) return false;
-		const clampedBytes = Math.max( 4, Math.min( this.byteLength, Math.trunc( Number( bytesToRead ) || this.byteLength ) ) );
+		const rawBytes = Math.max( 4, Math.min( this.byteLength, Math.trunc( Number( bytesToRead ) || this.byteLength ) ) );
+		const clampedBytes = Math.max( 4, Math.ceil( rawBytes / 4 ) * 4 );
 		this._inFlight[ slot ] = true;
-		Promise.resolve( this._device.readBuffer( buf, 0, clampedBytes ) )
+		Promise.resolve( readFn( buf, 0, clampedBytes ) )
 			.then( ( data ) => {
 
 				if ( ! this._disposed && data && data.byteLength > 0 ) {

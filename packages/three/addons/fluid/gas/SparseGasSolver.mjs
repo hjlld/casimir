@@ -315,17 +315,21 @@ export class SparseGasSolver {
 				{ kind: BarrierKind.TRANSITION, buffer: b.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
 			] );
 			encoder.dispatchCompute( { pipeline: this._pipelines.clearTable, workgroups: [ Math.ceil( HASH_SLOTS / 64 ), 1, 1 ], constants: allocConst, explicitSync: true } );
-			encoder.barrier( [ { kind: BarrierKind.UAV, buffer: b.brickTable } ] );
+			encoder.barrier( [
+				{ kind: BarrierKind.UAV, buffer: b.brickTable },
+				{ kind: BarrierKind.UAV, buffer: b.brickCounter },
+			] );
 			encoder.dispatchCompute( { pipeline: this._pipelines.allocBricks, workgroups: [ Math.ceil( totalVirtual / 64 ), 1, 1 ], constants: allocConst, explicitSync: true } );
+			encoder.barrier( [
+				{ kind: BarrierKind.UAV, buffer: b.brickCounter },
+				{ kind: BarrierKind.UAV, buffer: b.brickTable },
+				{ kind: BarrierKind.UAV, buffer: b.activeBricks },
+			] );
+			encoder.dispatchCompute( { pipeline: this._pipelines.buildArgs, workgroups: [ 1, 1, 1 ], constants: allocConst, explicitSync: true } );
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, buffer: b.brickCounter, state: ResourceState.SHADER_READ_NON_PIXEL },
 				{ kind: BarrierKind.TRANSITION, buffer: b.brickTable, state: ResourceState.SHADER_READ_ALL },
 				{ kind: BarrierKind.TRANSITION, buffer: b.activeBricks, state: ResourceState.SHADER_READ_ALL },
-			] );
-			const argsConst = allocConst.slice();
-			argsConst[ 3 ] = safeDescriptorIndex( dev, b.brickCounter, 'srv' );
-			encoder.dispatchCompute( { pipeline: this._pipelines.buildArgs, workgroups: [ 1, 1, 1 ], constants: argsConst, explicitSync: true } );
-			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, buffer: b.indirectArgs, state: ResourceState.INDIRECT_ARGUMENT },
 			] );
 			this._bricksAllocated = true;
@@ -355,6 +359,7 @@ export class SparseGasSolver {
 
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, texture: tex, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.UAV, texture: tex },
 			] );
 			encoder.dispatchCompute( {
 				pipeline: this._pipelines.syncHalo,
@@ -362,6 +367,9 @@ export class SparseGasSolver {
 				constants: [ frameSrv, tableSrv, activeSrv, counterSrv, 0, safeDescriptorIndex( dev, tex, 'uav' ), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ],
 				explicitSync: true,
 			} );
+			encoder.barrier( [
+				{ kind: BarrierKind.UAV, texture: tex },
+			] );
 
 		};
 

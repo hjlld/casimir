@@ -135,7 +135,7 @@ void BuildIndirectArgsCS(uint3 dtid : SV_DispatchThreadID) {
 	if (dtid.x != 0u) return;
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u0.x];
 	uint maxBricks = uint(fb[1].w);
-	StructuredBuffer<uint> counter = ResourceDescriptorHeap[u0.w];
+	RWStructuredBuffer<uint> counter = ResourceDescriptorHeap[u0.w];
 	RWStructuredBuffer<uint> args = ResourceDescriptorHeap[u3.z];
 	uint activeCount = min(counter[0], maxBricks);
 	// DispatchCompute indirect args: (4096/128 = 32 groups X per brick, activeCount groups Y, 1)

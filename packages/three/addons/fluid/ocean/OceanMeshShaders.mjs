@@ -56,48 +56,47 @@ struct OceanPatchPayload {
 	uint patchIndices[32];
 };
 
+groupshared uint s_VisibleCount;
 groupshared OceanPatchPayload s_Payload;
 
+bool SphereOutsidePlane(float4 plane, float3 center, float radius) {
+	float lenSq = dot(plane.xyz, plane.xyz);
+	if (lenSq < 1e-7f) return false;
+	return (dot(plane.xyz, center) + plane.w) < -radius * sqrt(lenSq);
+}
+
 bool IsPatchVisible(float4x4 vp, float2 centerXZ, float halfSize, float seaLevel, float maxAmp) {
-	// Frustum test against 8 corners of wave-expanded patch AABB in D3D12 clip space (0 <= z <= w)
-	float3 bmin = float3(centerXZ.x - halfSize, seaLevel - maxAmp, centerXZ.y - halfSize);
-	float3 bmax = float3(centerXZ.x + halfSize, seaLevel + maxAmp, centerXZ.y + halfSize);
-	uint outMask = 0x3Fu;
-	[unroll]
-	for (uint c = 0u; c < 8u; ++c) {
-		float3 p = float3(
-			(c & 1u) ? bmax.x : bmin.x,
-			(c & 2u) ? bmax.y : bmin.y,
-			(c & 4u) ? bmax.z : bmin.z);
-		float4 clip = mul(vp, float4(p, 1.0f));
-		uint m = 0u;
-		if (clip.x < -clip.w) m |= 1u;
-		if (clip.x > clip.w)  m |= 2u;
-		if (clip.y < -clip.w) m |= 4u;
-		if (clip.y > clip.w)  m |= 8u;
-		if (clip.z < 0.0f)    m |= 16u;
-		if (clip.z > clip.w)  m |= 32u;
-		outMask &= m;
-	}
-	return outMask == 0u;
+	float3 center = float3(centerXZ.x, seaLevel, centerXZ.y);
+	float radius = sqrt(2.0f * halfSize * halfSize + maxAmp * maxAmp);
+	float4 r0 = vp[0];
+	float4 r1 = vp[1];
+	float4 r2 = vp[2];
+	float4 r3 = vp[3];
+	if (SphereOutsidePlane(r3 + r0, center, radius)) return false;
+	if (SphereOutsidePlane(r3 - r0, center, radius)) return false;
+	if (SphereOutsidePlane(r3 + r1, center, radius)) return false;
+	if (SphereOutsidePlane(r3 - r1, center, radius)) return false;
+	if (SphereOutsidePlane(r2, center, radius)) return false;
+	if (SphereOutsidePlane(r3 - r2, center, radius)) return false;
+	return true;
 }
 
 void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out float2 centerXZ, out float patchSize) {
-	// Concentric nested clipmap rings:
-	// Ring 0: 8x8 grid (64 patches) around camera
+	// Concentric nested clipmap rings sharing ONE common snapped origin so Ring r-1 outer edge
+	// matches Ring r inner hole edge with zero gap at every camera position:
+	// Ring 0: 8x8 grid (64 patches) covering [-4*s, +4*s]
 	// Ring r >= 1: 8x8 ring with inner 4x4 hole (48 patches per ring), doubled cell size each ring
+	float2 snapped = floor(originXZ / basePatchSize) * basePatchSize;
 	if (patchIdx < 64u) {
 		int gx = int(patchIdx & 7u) - 4;
 		int gz = int(patchIdx >> 3u) - 4;
 		patchSize = basePatchSize;
-		float2 snapped = floor(originXZ / patchSize) * patchSize;
 		centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
 		return;
 	}
 	uint rem = patchIdx - 64u;
 	uint ring = 1u + (rem / 48u);
 	uint slot = rem % 48u;
-	// Map slot 0..47 to outer 8x8 ring excluding inner 4x4 (indices 2..5 x 2..5)
 	uint cell = 0u;
 	if (slot < 16u) {
 		cell = slot; // rows 0..1 (16 cells)
@@ -113,12 +112,14 @@ void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out
 	int gx = int(cell & 7u) - 4;
 	int gz = int(cell >> 3u) - 4;
 	patchSize = basePatchSize * float(1u << min(ring, 11u));
-	float2 snapped = floor(originXZ / (patchSize * 2.0f)) * (patchSize * 2.0f);
 	centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
 }
 
 [numthreads(32, 1, 1)]
 void ASMain(uint gtid : SV_GroupThreadID, uint dtid : SV_DispatchThreadID) {
+	if (gtid == 0u) s_VisibleCount = 0u;
+	GroupMemoryBarrierWithGroupSync();
+
 	StructuredBuffer<float4> frameBuf = ResourceDescriptorHeap[u0.x];
 	float4x4 vp = transpose(float4x4(frameBuf[0], frameBuf[1], frameBuf[2], frameBuf[3]));
 	float seaLevel = frameBuf[12].w;
@@ -132,15 +133,16 @@ void ASMain(uint gtid : SV_GroupThreadID, uint dtid : SV_DispatchThreadID) {
 		float2 centerXZ;
 		float patchSize;
 		DecodeClipmapPatch(dtid, originXZ, basePatchSize, centerXZ, patchSize);
-		visible = IsPatchVisible(vp, centerXZ, patchSize * 0.55f, seaLevel, maxAmp);
+		visible = IsPatchVisible(vp, centerXZ, patchSize * 0.6f, seaLevel, maxAmp);
 	}
 
-	uint visibleLane = WavePrefixCountBits(visible);
 	if (visible) {
-		s_Payload.patchIndices[visibleLane] = dtid;
+		uint slot = 0u;
+		InterlockedAdd(s_VisibleCount, 1u, slot);
+		s_Payload.patchIndices[slot] = dtid;
 	}
-	uint visibleCount = WaveActiveCountBits(visible);
-	DispatchMesh(visibleCount, 1u, 1u, s_Payload);
+	GroupMemoryBarrierWithGroupSync();
+	DispatchMesh(s_VisibleCount, 1u, 1u, s_Payload);
 }
 `;
 
@@ -164,11 +166,11 @@ struct OceanVertexOut {
 };
 
 void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out float2 centerXZ, out float patchSize) {
+	float2 snapped = floor(originXZ / basePatchSize) * basePatchSize;
 	if (patchIdx < 64u) {
 		int gx = int(patchIdx & 7u) - 4;
 		int gz = int(patchIdx >> 3u) - 4;
 		patchSize = basePatchSize;
-		float2 snapped = floor(originXZ / patchSize) * patchSize;
 		centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
 		return;
 	}
@@ -187,7 +189,6 @@ void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out
 	int gx = int(cell & 7u) - 4;
 	int gz = int(cell >> 3u) - 4;
 	patchSize = basePatchSize * float(1u << min(ring, 11u));
-	float2 snapped = floor(originXZ / (patchSize * 2.0f)) * (patchSize * 2.0f);
 	centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
 }
 
@@ -221,13 +222,14 @@ void MSMain(
 	uint vx = gtid & 7u;
 	uint vz = gtid >> 3u;
 	float2 localUv = float2(vx, vz) * (1.0f / 7.0f) - 0.5f;
-	float2 xz = centerXZ + localUv * patchSize;
+	float2 xz = centerXZ + localUv * (patchSize * 1.04f);
 	float3 undisplaced = float3(xz.x, seaLevel, xz.y);
 
 	float dist = length(undisplaced - camPos);
 	// Smooth distance-based cascade morphing to prevent distant tiling & vertex aliasing
 	float4 cBlend = saturate((cascadeScales * 26.0f - dist) / max(cascadeScales * 14.0f, 1.0f));
 	cBlend.x = 1.0f;
+	float farHorizFade = saturate(1.0f - (dist - 120.0f) / 360.0f);
 
 	float3 disp = float3(0.0f, 0.0f, 0.0f);
 	if ((u2.w & 1u) != 0u && u0.y != 0u) {
@@ -236,6 +238,8 @@ void MSMain(
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.y, 1.0f), 0.0f).xyz * cBlend.y;
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.z, 2.0f), 0.0f).xyz * cBlend.z;
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.w, 3.0f), 0.0f).xyz * cBlend.w;
+		disp.xz *= farHorizFade;
+		disp.y *= lerp(0.25f, 1.0f, farHorizFade);
 	}
 	if ((u2.w & 2u) != 0u && u1.x != 0u) {
 		Texture2D<float4> localTex = ResourceDescriptorHeap[u1.x];
@@ -460,10 +464,11 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 		float2 luv = (xz - localCenter) * localInvSize + 0.5f;
 		if (all(luv >= 0.0f) && all(luv <= 1.0f)) {
 			float2 edge = smoothstep(0.0f, 0.08f, luv) * smoothstep(1.0f, 0.92f, luv);
-			float4 lg = localGradTex.SampleLevel(g_LinearClamp, luv, 0.0f) * (edge.x * edge.y);
-			m1 += lg.xy;
-			foamEnergy = saturate(foamEnergy + lg.w * 0.85f);
-			folding += max(0.0f, (1.0f - lg.z) * 0.5f);
+			float fade = edge.x * edge.y;
+			float4 lg = localGradTex.SampleLevel(g_LinearClamp, luv, 0.0f);
+			m1 += lg.xy * fade;
+			foamEnergy = saturate(foamEnergy + lg.w * 0.85f * fade);
+			folding += max(0.0f, (1.0f - lg.z) * 0.5f) * fade;
 		}
 	}
 
@@ -511,7 +516,8 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 
 	// Beer-Lambert depth absorption + deep-water body scatter
 	float3 transmittance = exp(-absorption * waterColumnDist);
-	float3 underwaterRadiance = lerp(bodyRefl * (0.35f + 0.65f * saturate(sunDir.y)) * envIntensity, refractedColor, transmittance);
+	float3 deepWaterCol = max(bodyRefl, float3(0.014f, 0.068f, 0.115f)) * (0.48f + 0.52f * saturate(sunDir.y + 0.15f)) * envIntensity;
+	float3 underwaterRadiance = lerp(deepWaterCol, refractedColor, transmittance);
 
 	// WaveWorks backlit wave-crest subsurface scattering
 	float waveCrest = saturate((inp.worldPos.y - frameBuf[12].w) * 0.35f + 0.25f);
@@ -521,7 +527,10 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 	// Environment / SkyAtmosphere IBL reflection + Layer 2 Opt-in Inline RayQuery DXR reflection
 	float3 R = reflect(-V, N);
 	R.y = max(R.y, 0.01f);
-	float3 reflectionColor = float3(0.18f, 0.34f, 0.56f) * envIntensity;
+	float skyT = pow(saturate(R.y), 0.5f);
+	float3 horizonSky = lerp(float3(0.62f, 0.78f, 0.92f), sunColor * 1.15f, pow(saturate(dot(R, sunDir)), 4.0f) * 0.45f);
+	float3 zenithSky = float3(0.14f, 0.36f, 0.68f);
+	float3 reflectionColor = lerp(horizonSky, zenithSky, skyT) * (0.55f + 0.45f * saturate(sunDir.y + 0.25f)) * envIntensity;
 	if (hasEnvCube) {
 		TextureCube<float4> envCube = ResourceDescriptorHeap[u2.x];
 		float slopeRough = saturate(sqrt(max(0.0f, m2.x + m2.y - dot(m1, m1))) * 2.5f);
@@ -569,8 +578,14 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 	shoreFoam = pow(shoreFoam, 2.0f) * (0.45f + 0.55f * fNoise);
 	float crestFoam = saturate((foamEnergy * 1.4f + folding * 1.25f) * (0.5f + 0.7f * fNoise));
 	float foamMask = saturate(max(crestFoam, shoreFoam));
-	float3 foamAlbedo = float3(0.88f, 0.92f, 0.95f) * (0.25f * envIntensity + 0.75f * sunColor * saturate(dot(N, sunDir) * 0.6f + 0.4f) * min(sunIntensity, 2.5f));
+	float3 foamAlbedo = float3(0.90f, 0.94f, 0.97f) * (0.28f * envIntensity + 0.72f * sunColor * saturate(dot(N, sunDir) * 0.6f + 0.4f) * min(sunIntensity, 2.2f));
 	float3 finalRgb = lerp(waterColor, foamAlbedo, foamMask);
+
+	// Subtle atmospheric aerial perspective toward the distant horizon + distance specular attenuation
+	float distCam = length(inp.worldPos - camPos);
+	float horizonFog = saturate((distCam - 120.0f) / 950.0f);
+	float3 fogCol = lerp(float3(0.58f, 0.74f, 0.88f), sunColor * 0.92f, pow(saturate(dot(-V, sunDir)), 3.0f) * 0.35f) * (0.55f + 0.45f * saturate(sunDir.y + 0.2f)) * envIntensity;
+	finalRgb = lerp(finalRgb, fogCol, horizonFog * 0.78f);
 
 	// Update gBuffer.motionVectors when active (DLSS/FSR3/TAA stability)
 	if (writeMotion) {

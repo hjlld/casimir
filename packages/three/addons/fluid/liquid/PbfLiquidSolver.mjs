@@ -43,11 +43,11 @@ export class PbfLiquidSolver {
 		this.particleMass = Number( options.particleMass ?? ( this.restDensity * Math.pow( this.particleRadius * 1.9, 3 ) ) );
 		this.solverIterations = Math.max( 1, Math.min( 10, Math.trunc( Number( options.solverIterations ?? 4 ) ) ) );
 		this.substeps = Math.max( 1, Math.min( 4, Math.trunc( Number( options.substeps ?? 2 ) ) ) );
-		this.relaxationEps = Number( options.relaxationEps ?? 120.0 );
+		this.relaxationEps = Number( options.relaxationEps ?? 320.0 );
 		this.surfaceTensionK = Number( options.surfaceTensionK ?? preset.surfaceTension );
 		this.viscosity = Number( options.viscosity ?? preset.viscosity );
 		this.vorticity = Number( options.vorticity ?? 0.01 );
-		this.damping = Number( options.damping ?? 0.998 );
+		this.damping = Number( options.damping ?? 0.996 );
 		this.gravity = Array.isArray( options.gravity ) ? options.gravity.slice( 0, 3 ) : [ 0, - 9.81, 0 ];
 		this.boundsMin = Array.isArray( options.boundsMin ) ? options.boundsMin.slice( 0, 3 ) : [ - 4, 0, - 4 ];
 		this.boundsMax = Array.isArray( options.boundsMax ) ? options.boundsMax.slice( 0, 3 ) : [ 4, 8, 4 ];

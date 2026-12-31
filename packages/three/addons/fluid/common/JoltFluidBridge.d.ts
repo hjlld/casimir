@@ -17,6 +17,8 @@ export interface BuoyancyForceOptions {
 	angularDrag?: number;
 	/** Reference mean ocean plane elevation along world Y in meters. */
 	seaLevel?: number;
+	/** Simulation step delta time in seconds used for finite-difference hydrodynamic drag. */
+	dt?: number;
 }
 
 /** Configuration and state schema for BuoyancyForceResult. */
@@ -73,7 +75,7 @@ export declare function applyBuoyancyForces(
 	physicsWorld: PhysicsWorld,
 	bodyEntry: Record<string, unknown>,
 	localPoints: readonly ( readonly [number, number, number] )[],
-	sampledDisplacements: Float32Array,
+	sampledDisplacements: Float32Array | null,
 	options?: BuoyancyForceOptions,
 ): BuoyancyForceResult;
 

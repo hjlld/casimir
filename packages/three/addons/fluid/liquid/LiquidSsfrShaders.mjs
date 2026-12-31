@@ -61,7 +61,7 @@ void MSMain(
 	float4x4 viewMat = transpose(float4x4(fb[8], fb[9], fb[10], fb[11]));
 	float3 camRight = fb[13].xyz;
 	float3 camUp = fb[14].xyz;
-	float radius = fb[12].w * 1.45f;
+	float radius = fb[12].w * 1.95f;
 
 	float3 wp = posBuf[baseP + gtid].xyz;
 	float3 vpCenter = mul(viewMat, float4(wp, 1.0f)).xyz;
@@ -161,9 +161,11 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 	bool horizontal = (u2.w & 4u) != 0u;
 	int radius = int(min(u3.y, 12u));
+	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u1.x];
+	float pRad = max(fb[12].w, 0.02f);
 	float d0 = center.x;
-	float rangeThreshold = max(0.06f, d0 * 0.035f);
-	float sigmaSpatial = max(float(radius) * 0.5f, 1.0f);
+	float rangeThreshold = max(pRad * 3.0f, d0 * 0.045f);
+	float sigmaSpatial = max(float(radius) * 0.55f, 1.2f);
 	float inv2Sig2 = 1.0f / (2.0f * sigmaSpatial * sigmaSpatial);
 
 	float lower = d0 - rangeThreshold;
@@ -224,6 +226,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u1.x];
 	float4x4 invVp = transpose(float4x4(fb[4], fb[5], fb[6], fb[7]));
+	float4x4 viewMat = transpose(float4x4(fb[8], fb[9], fb[10], fb[11]));
 	float3 camPos = fb[12].xyz;
 	float3 camRight = fb[13].xyz;
 	float ior = fb[13].w;
@@ -241,53 +244,72 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	bool reversedZ = (u2.w & 1u) != 0u;
 	bool hasEnvCube = (u2.w & 2u) != 0u && u2.z != 0u;
 
-	float2 uv = (float2(dtid.xy) + 0.5f) / float2(float(w), float(h));
-	// Compare linear distance against opaque scene depth (VG + standard meshes)
+	float2 invSize = 1.0f / float2(float(w), float(h));
+	float2 uv = (float2(dtid.xy) + 0.5f) * invSize;
+	float3 camFwd = normalize(cross(camUp, camRight));
+
+	// Reconstruct world-space ray and view-space Z accurately
+	float3 farW = ReconstructWorld(uv, reversedZ ? 0.001f : 0.999f, invVp);
+	float3 rayDir = normalize(farW - camPos);
+	float rayCosFwd = max(dot(rayDir, camFwd), 0.1f);
+
+	// Compare view-space Z against opaque scene depth (VG + standard meshes)
 	float sDepth = sceneDepthTex.Load(int3(dtid.xy, 0));
 	bool hasScene = reversedZ ? (sDepth > 1e-6f) : (sDepth < 0.999999f);
 	if (hasScene) {
 		float3 sceneW = ReconstructWorld(uv, sDepth, invVp);
-		float sceneLin = length(sceneW - camPos);
-		if (linD > sceneLin + 0.02f) {
+		float sceneViewZ = -mul(viewMat, float4(sceneW, 1.0f)).z;
+		if (linD > sceneViewZ + 0.015f) {
 			outColor[dtid.xy] = base;
 			return;
 		}
 	}
 
-	// One-sided finite differences for silhouette-preserving view-space normal reconstruction
+	// Exact 3D world-space position reconstruction for silhouette-preserving smooth normals
+	float3 posC = camPos + rayDir * (linD / rayCosFwd);
 	int2 p = int2(dtid.xy);
 	float dL = fluidDepthTex.Load(int3(max(0, p.x - 1), p.y, 0)).x;
 	float dR = fluidDepthTex.Load(int3(min(int(w) - 1, p.x + 1), p.y, 0)).x;
 	float dU = fluidDepthTex.Load(int3(p.x, max(0, p.y - 1), 0)).x;
 	float dD = fluidDepthTex.Load(int3(p.x, min(int(h) - 1, p.y + 1), 0)).x;
 
-	float ddxL = (dL > 1e-4f) ? (linD - dL) : 1e5f;
-	float ddxR = (dR > 1e-4f) ? (dR - linD) : 1e5f;
-	float ddyU = (dU > 1e-4f) ? (linD - dU) : 1e5f;
-	float ddyD = (dD > 1e-4f) ? (dD - linD) : 1e5f;
+	float3 rdL = normalize(ReconstructWorld(uv - float2(invSize.x, 0.0f), reversedZ ? 0.001f : 0.999f, invVp) - camPos);
+	float3 rdR = normalize(ReconstructWorld(uv + float2(invSize.x, 0.0f), reversedZ ? 0.001f : 0.999f, invVp) - camPos);
+	float3 rdU = normalize(ReconstructWorld(uv - float2(0.0f, invSize.y), reversedZ ? 0.001f : 0.999f, invVp) - camPos);
+	float3 rdD = normalize(ReconstructWorld(uv + float2(0.0f, invSize.y), reversedZ ? 0.001f : 0.999f, invVp) - camPos);
 
-	float gx = (abs(ddxL) < abs(ddxR)) ? ddxL : ddxR;
-	float gy = (abs(ddyU) < abs(ddyD)) ? ddyU : ddyD;
-	if (abs(gx) > 0.5f) gx = 0.0f;
-	if (abs(gy) > 0.5f) gy = 0.0f;
+	float3 posL = camPos + rdL * (dL / max(dot(rdL, camFwd), 0.1f));
+	float3 posR = camPos + rdR * (dR / max(dot(rdR, camFwd), 0.1f));
+	float3 posU = camPos + rdU * (dU / max(dot(rdU, camFwd), 0.1f));
+	float3 posD = camPos + rdD * (dD / max(dot(rdD, camFwd), 0.1f));
 
-	float3 camFwd = normalize(cross(camUp, camRight));
-	float scale = linD * 0.0045f;
-	float3 N = normalize(-camFwd + camRight * (gx / max(scale, 1e-4f)) - camUp * (gy / max(scale, 1e-4f)));
+	bool okL = dL > 1e-4f && abs(dL - linD) < 0.35f;
+	bool okR = dR > 1e-4f && abs(dR - linD) < 0.35f;
+	bool okU = dU > 1e-4f && abs(dU - linD) < 0.35f;
+	bool okD = dD > 1e-4f && abs(dD - linD) < 0.35f;
 
-	// View direction towards camera
-	float3 rayPoint = ReconstructWorld(uv, reversedZ ? 0.5f : 0.5f, invVp);
-	float3 V = normalize(camPos - rayPoint);
+	float3 ddx = (okL && okR) ? ((abs(dR - linD) < abs(linD - dL)) ? (posR - posC) : (posC - posL))
+		: (okR ? (posR - posC) : (okL ? (posC - posL) : camRight * 0.01f));
+	float3 ddy = (okU && okD) ? ((abs(dD - linD) < abs(linD - dU)) ? (posD - posC) : (posC - posU))
+		: (okD ? (posD - posC) : (okU ? (posC - posU) : -camUp * 0.01f));
 
-	float thickness = max(0.05f, thickTex.Load(int3(dtid.xy, 0)).x * thickScale);
-	float2 refrUv = clamp(uv + float2(dot(N, camRight), -dot(N, camUp)) * refrStrength * min(thickness, 1.5f), float2(0.001f, 0.001f), float2(0.999f, 0.999f));
+	float3 N = normalize(cross(ddy, ddx));
+	float3 V = -rayDir;
+	if (dot(N, V) < 0.0f) N = -N;
+
+	float thickness = max(0.08f, thickTex.Load(int3(dtid.xy, 0)).x * thickScale);
+	float2 refrUv = clamp(uv + float2(dot(N, camRight), -dot(N, camUp)) * refrStrength * min(thickness, 1.8f), float2(0.001f, 0.001f), float2(0.999f, 0.999f));
 	float3 bgColor = sceneColorTex.SampleLevel(g_LinearClamp, refrUv, 0.0f).rgb;
 
-	float3 transmittance = exp(-absorption * thickness);
-	float3 refracted = lerp(scatterCol * envIntensity, bgColor, transmittance);
+	float3 transmittance = exp(-absorption * thickness * 1.4f);
+	float3 bodyTint = scatterCol * (0.45f + 0.55f * saturate(dot(N, sunDir) * 0.5f + 0.5f)) * envIntensity;
+	float3 refracted = lerp(bodyTint, bgColor, transmittance);
 
 	float3 R = reflect(-V, N);
-	float3 reflCol = float3(0.22f, 0.38f, 0.58f) * envIntensity;
+	// Studio / sky gradient reflection when scene.environment is not set
+	float skyUp = saturate(R.y * 0.5f + 0.5f);
+	float3 reflCol = lerp(float3(0.08f, 0.13f, 0.18f), float3(0.55f, 0.76f, 0.95f), pow(skyUp, 1.2f)) * envIntensity;
+	reflCol += sunColor * pow(saturate(dot(R, sunDir)), 48.0f) * 1.2f;
 	if (hasEnvCube) {
 		TextureCube<float4> envCube = ResourceDescriptorHeap[u2.z];
 		reflCol = envCube.SampleLevel(g_LinearClamp, R, roughness * 5.0f).rgb * envIntensity;
@@ -297,8 +319,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float fresnel = f0 + (1.0f - f0) * pow(1.0f - saturate(dot(N, V)), 5.0f);
 
 	float3 H = normalize(sunDir + V);
-	float spec = pow(saturate(dot(N, H)), 2.0f / max(roughness * roughness, 0.002f)) * 0.4f;
-	float3 finalRgb = lerp(refracted, reflCol, saturate(fresnel)) + sunColor * sunIntensity * spec;
+	float specExp = clamp(2.0f / max(roughness * roughness, 0.003f), 16.0f, 380.0f);
+	float spec = pow(saturate(dot(N, H)), specExp) * 1.15f;
+	float rimGlint = pow(1.0f - saturate(dot(N, V)), 3.0f) * 0.12f;
+	float3 finalRgb = lerp(refracted, reflCol, saturate(fresnel * 1.15f)) + sunColor * sunIntensity * spec + bodyTint * rimGlint;
 	outColor[dtid.xy] = float4(max(finalRgb, 0.0f), 1.0f);
 }
 `;

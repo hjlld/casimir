@@ -96,8 +96,8 @@ export const LiquidMaterialPreset = Object.freeze( {
 		scatterColor: [ 0.02, 0.14, 0.18 ],
 		ior: 1.333,
 		roughness: 0.03,
-		viscosity: 0.015,
-		surfaceTension: 0.001,
+		viscosity: 0.025,
+		surfaceTension: 0.0001,
 		restDensity: 1000.0,
 	} ),
 	TROPICAL: Object.freeze( {
@@ -105,8 +105,8 @@ export const LiquidMaterialPreset = Object.freeze( {
 		scatterColor: [ 0.03, 0.28, 0.26 ],
 		ior: 1.333,
 		roughness: 0.025,
-		viscosity: 0.012,
-		surfaceTension: 0.001,
+		viscosity: 0.02,
+		surfaceTension: 0.0001,
 		restDensity: 1000.0,
 	} ),
 	HONEY: Object.freeze( {
@@ -115,7 +115,7 @@ export const LiquidMaterialPreset = Object.freeze( {
 		ior: 1.49,
 		roughness: 0.08,
 		viscosity: 0.18,
-		surfaceTension: 0.0025,
+		surfaceTension: 0.0002,
 		restDensity: 1420.0,
 	} ),
 	MILK: Object.freeze( {
@@ -123,8 +123,8 @@ export const LiquidMaterialPreset = Object.freeze( {
 		scatterColor: [ 0.92, 0.91, 0.87 ],
 		ior: 1.35,
 		roughness: 0.15,
-		viscosity: 0.035,
-		surfaceTension: 0.0012,
+		viscosity: 0.045,
+		surfaceTension: 0.00012,
 		restDensity: 1030.0,
 	} ),
 	OIL: Object.freeze( {
@@ -133,7 +133,7 @@ export const LiquidMaterialPreset = Object.freeze( {
 		ior: 1.47,
 		roughness: 0.04,
 		viscosity: 0.09,
-		surfaceTension: 0.0015,
+		surfaceTension: 0.00015,
 		restDensity: 880.0,
 	} ),
 } );

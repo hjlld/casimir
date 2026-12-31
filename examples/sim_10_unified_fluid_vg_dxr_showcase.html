@@ -7,15 +7,35 @@
 		<style>
 			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
 			* { box-sizing: border-box; }
-			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #071018; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #091826; }
 			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-			output { position: fixed; top: 18px; left: 20px; color: #e2eef6; font-size: 12px; line-height: 1.65; pointer-events: none; }
-			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			output {
+				position: fixed; top: 14px; left: 16px; color: #ebf5fc; font-size: 11px; line-height: 1.55;
+				pointer-events: none; background: rgba(8, 18, 28, 0.78); border: 1px solid rgba(130, 206, 240, 0.3);
+				padding: 9px 13px; border-radius: 10px; backdrop-filter: blur(10px);
+			}
+			output strong { display: block; color: #fff; font-size: 12px; letter-spacing: .04em; margin-bottom: 2px; }
+			.controls {
+				position: fixed; left: 50%; bottom: 16px; display: flex; flex-wrap: wrap; justify-content: center;
+				gap: 7px; max-width: calc(100% - 24px); transform: translateX(-50%);
+			}
+			button {
+				border: 1px solid rgba(130, 206, 240, 0.45); border-radius: 999px; padding: 8px 13px;
+				color: #e6f6ff; background: rgba(10, 22, 34, 0.86); font: 11px "JetBrains Mono", monospace;
+				cursor: pointer; backdrop-filter: blur(10px);
+			}
+			button:hover { color: #071420; background: #7ad7f6; }
 		</style>
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Unified 3-Pillar Fluid + DXR + Sky Showcase</strong>Composing atomic Ocean, PBF Liquid &amp; Sparse Gas passes</output>
+		<output id="status"><strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Composing all 3 atomic fluid pillars with SkyAtmosphere &amp; DXR</output>
+		<div class="controls">
+			<button id="toggleOcean">Ocean: ON</button>
+			<button id="toggleLiquid">Basin Liquid: ON</button>
+			<button id="toggleFire">Beacon Fire: ON</button>
+			<button id="resetLiquid">Splash Basin</button>
+		</div>
 		<script type="importmap">
 			{
 				"imports": {
@@ -32,82 +52,194 @@
 		<script type="module">
 
 			import {
-				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
-				NativeRenderer, PerspectiveCamera, Scene,
+				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group,
+				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
+				PerspectiveCamera, PlaneGeometry, PointLight, Scene, SphereGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
-			import { DXRReflectionPass } from '@casimir-gpu/three/addons/passes/DXRReflectionPass.mjs';
+			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import {
-				BeaufortPreset, GasPreset, GasRaymarchPass, LocalWaveSolver,
-				OceanCausticsPass, OceanFftSolver, OceanSurfacePass, OceanUnderwaterPass,
-				PbfLiquidSolver, SparseGasSolver, SsfrLiquidPass,
+				BeaufortPreset, GasPreset, GasRaymarchPass, LiquidMaterialPreset,
+				LocalWaveSolver, OceanCausticsPass, OceanFftSolver, OceanSurfacePass,
+				OceanUnderwaterPass, PbfLiquidSolver, SparseGasSolver, SsfrLiquidPass,
+				packJoltRigidBodyColliders,
 			} from '@casimir-gpu/three/addons/fluid/index.mjs';
 
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
-			const example = { ready: false, frames: 0, backend: 'initializing' };
+			const example = { ready: false, frames: 0, backend: 'initializing', errorSeq: 0 };
 			window.__casimirExample = example;
 
-			const renderer = new NativeRenderer( { canvas, clearColor: 0x091622 } );
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b1c2c } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 48, 1, 0.1, 3000 );
-			camera.position.set( 14, 6.5, 16 );
+			const camera = new PerspectiveCamera( 46, 1, 0.2, 4000 );
+			camera.position.set( 10.5, 6.2, 13.8 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
-			controls.target.set( 0, 1.5, 0 );
+			controls.target.set( 0.0, 2.2, 0.0 );
 
-			const sun = new DirectionalLight( 0xfff4e2, 4.6 );
-			sun.position.set( 30, 26, 36 );
+			// Sunlit coastal lighting + warm firelight from the beacon brazier
+			const sun = new DirectionalLight( 0xfff0d8, 4.8 );
+			sun.position.set( 32, 24, 34 );
 			scene.add( sun );
-			scene.add( new AmbientLight( 0x627c92, 0.45 ) );
+			scene.add( new AmbientLight( 0x82a4c2, 0.72 ) );
 
-			const deck = new Mesh( new BoxGeometry( 6.0, 1.2, 4.2 ), new MeshStandardMaterial( { color: 0x4b5561, metalness: 0.72, roughness: 0.28 } ) );
-			deck.position.set( 0, 0.5, 0 );
-			scene.add( deck );
+			const beaconLight = new PointLight( 0xff8c36, 38, 18, 1.5 );
+			beaconLight.position.set( 3.2, 4.5, 0.0 );
+			scene.add( beaconLight );
 
-			// Explicit atomic RenderGraph composition demonstrating full ecosystem coexistence:
-			// OpaqueForwardPass -> SkyAtmospherePass -> DXRReflectionPass -> OceanCausticsPass
-			// -> OceanSurfacePass -> SsfrLiquidPass -> TransparentForwardPass -> GasRaymarchPass -> OceanUnderwaterPass -> CompositePass
-			const skyPass = new SkyAtmospherePass( { sunElevation: 24, sunAzimuth: 36, sunLight: sun } );
+			// Shallow coastal sand reef directly beneath the pier
+			const reef = new Mesh(
+				new PlaneGeometry( 180, 180 ),
+				new MeshStandardMaterial( { color: 0xc2aa7e, roughness: 0.92, metalness: 0.0 } ),
+			);
+			reef.rotation.x = - Math.PI * 0.5;
+			reef.position.y = - 4.4;
+			scene.add( reef );
+
+			// Architectural Coastal Pier (warm limestone + weathered timber + red/white beacon tower)
+			const pier = new Group();
+			const limestoneMat = new MeshStandardMaterial( { color: 0xd0c4ae, roughness: 0.76, metalness: 0.0 } );
+			const darkStoneMat = new MeshStandardMaterial( { color: 0x6e737b, roughness: 0.82, metalness: 0.0 } );
+			const timberMat = new MeshStandardMaterial( { color: 0x8c6342, roughness: 0.74, metalness: 0.0 } );
+			const redStripeMat = new MeshStandardMaterial( { color: 0xc83e2f, roughness: 0.48, metalness: 0.05 } );
+			const whiteTowerMat = new MeshStandardMaterial( { color: 0xf0f3f6, roughness: 0.42, metalness: 0.04 } );
+			const ironMat = new MeshStandardMaterial( { color: 0x3b424c, roughness: 0.46, metalness: 0.45 } );
+
+			// Main limestone seawall & raised deck
+			const foundation = new Mesh( new BoxGeometry( 11.2, 2.8, 6.2 ), darkStoneMat );
+			foundation.position.set( 0, - 0.5, 0 );
+			const terraceDeck = new Mesh( new BoxGeometry( 11.5, 0.35, 6.5 ), limestoneMat );
+			terraceDeck.position.set( 0, 1.05, 0 );
+			const timberWalkway = new Mesh( new BoxGeometry( 10.6, 0.08, 1.3 ), timberMat );
+			timberWalkway.position.set( 0, 1.26, 2.2 );
+			pier.add( foundation, terraceDeck, timberWalkway );
+
+			// Pillar 2 Host: Carved coastal fountain basin on the left terrace (-4.8 .. -0.4)
+			const basinFloor = new Mesh( new BoxGeometry( 4.6, 0.14, 3.6 ), new MeshStandardMaterial( { color: 0x5c7c8e, roughness: 0.55 } ) );
+			basinFloor.position.set( - 2.6, 1.29, - 0.45 );
+			const basinBack = new Mesh( new BoxGeometry( 4.8, 1.35, 0.24 ), limestoneMat );
+			basinBack.position.set( - 2.6, 1.9, - 2.25 );
+			const basinLeft = new Mesh( new BoxGeometry( 0.24, 1.35, 3.6 ), limestoneMat );
+			basinLeft.position.set( - 4.88, 1.9, - 0.45 );
+			const basinRight = new Mesh( new BoxGeometry( 0.24, 1.35, 3.6 ), limestoneMat );
+			basinRight.position.set( - 0.32, 1.9, - 0.45 );
+			const basinFrontCurb = new Mesh( new BoxGeometry( 4.8, 0.45, 0.22 ), limestoneMat );
+			basinFrontCurb.position.set( - 2.6, 1.45, 1.35 );
+			pier.add( basinFloor, basinBack, basinLeft, basinRight, basinFrontCurb );
+
+			// Pillar 3 Host: Striped maritime signal beacon tower on the right terrace (+3.2)
+			const towerBase = new Mesh( new CylinderGeometry( 1.25, 1.48, 1.1, 18 ), whiteTowerMat );
+			towerBase.position.set( 3.2, 1.75, - 0.2 );
+			const towerBand = new Mesh( new CylinderGeometry( 1.08, 1.25, 0.85, 18 ), redStripeMat );
+			towerBand.position.set( 3.2, 2.72, - 0.2 );
+			const towerTop = new Mesh( new CylinderGeometry( 1.22, 1.12, 0.32, 18 ), ironMat );
+			towerTop.position.set( 3.2, 3.3, - 0.2 );
+			const emberCore = new Mesh( new SphereGeometry( 0.48, 16, 12 ), new MeshBasicMaterial( { color: 0xff6e1f } ) );
+			emberCore.scale.set( 1.2, 0.42, 1.2 );
+			emberCore.position.set( 3.2, 3.5, - 0.2 );
+			pier.add( towerBase, towerBand, towerTop, emberCore );
+			scene.add( pier );
+
+			// Brass sphere obstacle inside the coastal fountain basin
+			const physics = new PhysicsWorld( { maxBodies: 16, gravity: [ 0, - 9.81, 0 ] } );
+			const brassOrb = new Mesh(
+				new SphereGeometry( 0.48, 28, 22 ),
+				new MeshStandardMaterial( { color: 0xe6a84c, roughness: 0.26, metalness: 0.48 } ),
+			);
+			brassOrb.position.set( - 1.75, 1.84, - 0.4 );
+			scene.add( brassOrb );
+			physics.addBody( brassOrb, { motionType: 'static', shape: 'sphere', radius: 0.48 } );
+
+			// Explicit atomic RenderGraph composition of all 3 Fluid Pillars + Sky + DXR Water Reflections:
+			// OpaqueForwardPass -> SkyAtmospherePass -> OceanCausticsPass -> OceanSurfacePass (DXR ON)
+			// -> SsfrLiquidPass -> TransparentForwardPass -> GasRaymarchPass -> OceanUnderwaterPass -> CompositePass
+			const skyPass = new SkyAtmospherePass( { sunElevation: 22, sunAzimuth: 36, sunLight: sun } );
 			skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
-			const dxrPass = new DXRReflectionPass( { dependencies: [ skyPass.id ] } );
-			renderer.renderGraph.insertPassBefore( 'TransparentForwardPass', {
-				id: dxrPass.id, name: dxrPass.name, pass: dxrPass, dependencies: dxrPass.dependencies,
-			} );
-
+			// Pillar 1: Endless WaveWorks 4-Cascade FFT Ocean with opt-in Inline RayQuery DXR reflections
 			const fftSolver = new OceanFftSolver( { resolution: 128, preset: BeaufortPreset.BREEZE } );
 			const localSolver = new LocalWaveSolver( { resolution: 128, domainSize: 64 } );
-			const causticsPass = new OceanCausticsPass( { fftSolver, dependencies: [ dxrPass.id ] } );
+			const causticsPass = new OceanCausticsPass( { fftSolver, seaLevel: 0.0, dependencies: [ skyPass.id ] } );
 			causticsPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
 			const oceanPass = new OceanSurfacePass( {
-				fftSolver, localWaveSolver: localSolver, enableDxrReflections: true,
+				fftSolver, localWaveSolver: localSolver,
+				seaLevel: 0.0, basePatchSize: 4.0, ringCount: 8,
+				enableDxrReflections: true,
 				dependencies: [ causticsPass.id ],
 			} );
 			oceanPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
+			// Pillar 2: GPU PBF 3D Liquid Fountain Basin with Narrow-Range SSFR
 			const liquidSolver = new PbfLiquidSolver( {
-				maxParticles: 16384, particleRadius: 0.06,
-				boundsMin: [ - 2.6, 1.15, - 1.7 ], boundsMax: [ 2.6, 4.5, 1.7 ],
+				maxParticles: 14000, particleRadius: 0.068,
+				boundsMin: [ - 4.72, 1.38, - 2.08 ], boundsMax: [ - 0.48, 4.2, 1.2 ],
+				solverIterations: 4, substeps: 2,
+				preset: LiquidMaterialPreset.TROPICAL,
 			} );
-			liquidSolver.seedBox( [ - 2.2, 1.4, - 1.0 ], [ - 1.0, 2.6, 1.0 ] );
-			const liquidPass = new SsfrLiquidPass( { solver: liquidSolver, dependencies: [ oceanPass.id ] } );
+			liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ] );
+			const liquidPass = new SsfrLiquidPass( {
+				solver: liquidSolver, preset: LiquidMaterialPreset.TROPICAL,
+				thicknessScale: 1.35, refractionStrength: 0.038, filterRadius: 6,
+				dependencies: [ oceanPass.id ],
+			} );
 			liquidPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
+			// Pillar 3: NVIDIA Flow-style Sparse 3D Volumetric Beacon Fire & Smoke (Texture3D)
 			const gasSolver = new SparseGasSolver( {
-				atlasBricks: [ 3, 3, 3 ], voxelSize: 0.14, origin: [ - 1.2, 1.0, - 2.2 ],
+				atlasBricks: [ 3, 3, 3 ], voxelSize: 0.14, origin: [ 0.0, 3.2, - 3.3 ],
 				preset: GasPreset.CAMPFIRE,
+				buoyancyPerTemp: 3.4,
+				coolingRate: 0.8,
+				smokePerBurn: 1.2,
+				vorticityStrength: 3.6,
+				smokeFade: 0.16,
 			} );
-			gasSolver.setEmitters( [
-				{ position: [ 1.6, 1.5, 0.0 ], radius: 0.65, temperature: 1.0, fuel: 1.0, smoke: 0.85, coupleRate: 10.0, velocity: [ 0, 2.4, 0 ] },
-			] );
-			const gasPass = new GasRaymarchPass( { solver: gasSolver, dependencies: [ 'TransparentForwardPass' ] } );
+			const gasPass = new GasRaymarchPass( {
+				solver: gasSolver, preset: GasPreset.CAMPFIRE,
+				stepCount: 64, shadowSteps: 5,
+				emissionScale: 13.5, extinctionScale: 3.2,
+				smokeAlbedo: [ 0.32, 0.34, 0.38 ],
+				dependencies: [ 'TransparentForwardPass' ],
+			} );
 			gasPass.attach( renderer, { before: 'CompositePass' } );
 
-			const underwaterPass = new OceanUnderwaterPass( { fftSolver, dependencies: [ gasPass.id ] } );
+			const underwaterPass = new OceanUnderwaterPass( { fftSolver, seaLevel: 0.0, dependencies: [ gasPass.id ] } );
 			underwaterPass.attach( renderer, { before: 'CompositePass' } );
+
+			const btnOcean = document.getElementById( 'toggleOcean' );
+			const btnLiquid = document.getElementById( 'toggleLiquid' );
+			const btnFire = document.getElementById( 'toggleFire' );
+			btnOcean.onclick = () => {
+
+				oceanPass.enabled = ! oceanPass.enabled;
+				btnOcean.textContent = `Ocean: ${oceanPass.enabled ? 'ON' : 'OFF'}`;
+
+			};
+
+			btnLiquid.onclick = () => {
+
+				liquidPass.enabled = ! liquidPass.enabled;
+				btnLiquid.textContent = `Basin Liquid: ${liquidPass.enabled ? 'ON' : 'OFF'}`;
+
+			};
+
+			btnFire.onclick = () => {
+
+				gasPass.enabled = ! gasPass.enabled;
+				beaconLight.visible = gasPass.enabled;
+				emberCore.visible = gasPass.enabled;
+				btnFire.textContent = `Beacon Fire: ${gasPass.enabled ? 'ON' : 'OFF'}`;
+
+			};
+
+			document.getElementById( 'resetLiquid' ).onclick = () => {
+
+				liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ] );
+
+			};
 
 			function resize() {
 
@@ -123,6 +255,7 @@
 			}
 
 			window.addEventListener( 'resize', resize );
+			new ResizeObserver( resize ).observe( canvas );
 			resize();
 
 			await renderer.ready( scene );
@@ -132,18 +265,31 @@
 			let lastTime = performance.now();
 			function animate( now ) {
 
-				const dt = Math.min( 0.033, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				const dt = Math.min( 0.028, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
 				lastTime = now;
+				const t = now * 0.001;
+
+				const packed = packJoltRigidBodyColliders( physics );
+				liquidSolver.setColliders( packed.data, packed.count );
+
+				// Keep coastal beacon fire lively with natural sea-breeze drift
+				gasSolver.setEmitters( [
+					{ position: [ 3.2, 3.85, - 0.2 ], radius: 0.72, temperature: 1.0, fuel: 1.15, smoke: 0.9, coupleRate: 14.0, velocity: [ 0.5 + Math.sin( t * 3.1 ) * 0.25, 2.8, - 0.25 ] },
+				] );
+				beaconLight.intensity = 34 + Math.sin( t * 12.0 ) * 6.0;
+
 				const sunDir = skyPass.getSunDirection();
 				oceanPass.sunDirection = sunDir;
 				causticsPass.sunDirection = sunDir;
 				underwaterPass.sunDirection = sunDir;
+				liquidPass.sunDirection = sunDir;
 				gasPass.sunDirection = sunDir;
 
 				controls.update();
 				renderer.render( scene, camera, dt );
 				example.frames ++;
-				status.innerHTML = `<strong>Unified 3-Pillar Fluid + Sky + DXR</strong>Ocean FFT + ${liquidSolver.particleCount} PBF Liquid + Sparse 3D Fire · Frame ${example.frames}`;
+				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
+				status.innerHTML = `<strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Ocean FFT (DXR) + ${liquidSolver.particleCount.toLocaleString()} PBF + Sparse 3D Fire · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}

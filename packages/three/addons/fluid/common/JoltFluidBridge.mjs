@@ -37,20 +37,22 @@ export function buildBuoyancyQueryPoints( object3d, localPoints, outBuffer = nul
 
 }
 
+const _prevBodyState = new WeakMap();
+
 /**
  * Pure, non-invasive buoyancy force & torque applicator for Jolt `PhysicsWorld` bodies.
  * Does not hijack or monkey-patch `PhysicsWorld.step()`.
  * @param {import('../../physics/PhysicsWorld.d.ts').PhysicsWorld} physicsWorld - Target Jolt PhysicsWorld.
  * @param {Record<string, unknown>} bodyEntry - Body entry returned by `physicsWorld.addBody(...)`.
  * @param {Array<[number, number, number]>} localPoints - Hull buoyancy sample points in local space.
- * @param {Float32Array} sampledDisplacements - Packed `[dx, dy, dz, waterHeight]` per sample point from `BuoyancySampler`.
+ * @param {Float32Array | null} sampledDisplacements - Packed `[dx, dy, dz, waterHeight]` per sample point from `BuoyancySampler` (falls back to flat seaLevel when null).
  * @param {import('./JoltFluidBridge.d.ts').BuoyancyForceOptions} [options] - Buoyancy tuning parameters.
  * @returns {import('./JoltFluidBridge.d.ts').BuoyancyForceResult} Applied net buoyancy impulse summary.
  */
 export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampledDisplacements, options = {} ) {
 
 	const count = Array.isArray( localPoints ) ? localPoints.length : 0;
-	if ( ! physicsWorld || ! bodyEntry || count === 0 || ! sampledDisplacements ) {
+	if ( ! physicsWorld || ! bodyEntry || count === 0 ) {
 
 		return { submergedCount: 0, totalForce: [ 0, 0, 0 ], totalTorque: [ 0, 0, 0 ] };
 
@@ -63,6 +65,7 @@ export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampl
 	const linearDrag = Number( options.linearDrag ?? 1.8 );
 	const angularDrag = Number( options.angularDrag ?? 1.2 );
 	const seaLevel = Number( options.seaLevel ?? 0.0 );
+	const dt = Math.max( 0.004, Math.min( 0.05, Number( options.dt ?? ( 1 / 60 ) ) ) );
 
 	const obj = bodyEntry.object;
 	obj?.updateMatrixWorld?.();
@@ -71,9 +74,36 @@ export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampl
 
 	const world = physicsWorld.world;
 	const bodyHandle = bodyEntry.body ?? bodyEntry;
-	const linVel = world?.getLinearVelocity?.( bodyHandle ) || [ 0, 0, 0 ];
-	const angVel = world?.getAngularVelocity?.( bodyHandle ) || [ 0, 0, 0 ];
 
+	// Use native velocity when exposed, otherwise derive smooth finite-difference velocity from object pose
+	let linVel = world?.getLinearVelocity?.( bodyHandle );
+	const angVel = world?.getAngularVelocity?.( bodyHandle ) || [ 0, 0, 0 ];
+	if ( ! linVel && obj ) {
+
+		const prev = _prevBodyState.get( obj );
+		if ( prev ) {
+
+			linVel = [
+				( _bodyPos.x - prev.x ) / dt,
+				( _bodyPos.y - prev.y ) / dt,
+				( _bodyPos.z - prev.z ) / dt,
+			];
+
+		} else {
+
+			linVel = [ 0, 0, 0 ];
+
+		}
+
+		_prevBodyState.set( obj, { x: _bodyPos.x, y: _bodyPos.y, z: _bodyPos.z } );
+
+	} else if ( ! linVel ) {
+
+		linVel = [ 0, 0, 0 ];
+
+	}
+
+	const useApplyForce = typeof world?.applyForce === 'function';
 	let fx = 0, fy = 0, fz = 0;
 	let tx = 0, ty = 0, tz = 0;
 	let submergedCount = 0;
@@ -84,7 +114,9 @@ export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampl
 		_worldPt.set( Number( lp[ 0 ] ) || 0, Number( lp[ 1 ] ) || 0, Number( lp[ 2 ] ) || 0 );
 		if ( obj?.matrixWorld ) _worldPt.applyMatrix4( obj.matrixWorld );
 		const base = i * 4;
-		const waterY = seaLevel + ( Number( sampledDisplacements[ base + 1 ] ) || 0 );
+		const waveDy = sampledDisplacements && base + 1 < sampledDisplacements.length
+			? ( Number( sampledDisplacements[ base + 1 ] ) || 0 ) : 0;
+		const waterY = seaLevel + waveDy;
 		const depth = waterY - _worldPt.y;
 		if ( depth <= 0 ) continue;
 
@@ -98,10 +130,10 @@ export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampl
 		const vpy = ( Number( linVel[ 1 ] ) || 0 ) + ( Number( angVel[ 2 ] ) || 0 ) * _arm.x - ( Number( angVel[ 0 ] ) || 0 ) * _arm.z;
 		const vpz = ( Number( linVel[ 2 ] ) || 0 ) + ( Number( angVel[ 0 ] ) || 0 ) * _arm.y - ( Number( angVel[ 1 ] ) || 0 ) * _arm.x;
 
-		const dragFactor = linearDrag * volumePerPoint * submersion * fluidDensity * 0.05;
+		const dragFactor = linearDrag * volumePerPoint * submersion * fluidDensity * 0.22;
 		_force.set(
 			- vpx * dragFactor,
-			buoyantMag - vpy * dragFactor * 1.4,
+			buoyantMag - vpy * dragFactor * 2.2,
 			- vpz * dragFactor,
 		);
 		fx += _force.x; fy += _force.y; fz += _force.z;
@@ -109,9 +141,16 @@ export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampl
 		_torque.crossVectors( _arm, _force );
 		tx += _torque.x; ty += _torque.y; tz += _torque.z;
 
+		if ( useApplyForce ) {
+
+			// Native JoltWorld.applyForce(body, force, worldPoint) applies both linear force & physical restoring torque!
+			world.applyForce( bodyHandle, [ _force.x, _force.y, _force.z ], [ _worldPt.x, _worldPt.y, _worldPt.z ] );
+
+		}
+
 	}
 
-	if ( submergedCount > 0 ) {
+	if ( submergedCount > 0 && ! useApplyForce ) {
 
 		const subRatio = submergedCount / count;
 		tx -= ( Number( angVel[ 0 ] ) || 0 ) * angularDrag * subRatio * fluidDensity * volumePerPoint * 0.25;
@@ -130,6 +169,8 @@ export function applyBuoyancyForces( physicsWorld, bodyEntry, localPoints, sampl
 	};
 
 }
+
+const _prevWakePos = new WeakMap();
 
 /**
  * Pure helper extracting LocalWave wake disturbances from moving Jolt rigid bodies near the water surface.
@@ -151,8 +192,18 @@ export function extractJoltWakeDisturbances( physicsWorld, trackedBodies, seaLev
 		obj.updateMatrixWorld?.();
 		_bodyPos.setFromMatrixPosition( obj.matrixWorld );
 		const radius = Math.max( 0.25, Number( item?.radius ?? 1.5 ) );
+		let vel = world?.getLinearVelocity?.( entry.body ?? entry );
+		if ( ! vel ) {
+
+			const prev = _prevWakePos.get( obj );
+			vel = prev
+				? [ ( _bodyPos.x - prev.x ) * 60, ( _bodyPos.y - prev.y ) * 60, ( _bodyPos.z - prev.z ) * 60 ]
+				: [ 0, 0, 0 ];
+			_prevWakePos.set( obj, { x: _bodyPos.x, y: _bodyPos.y, z: _bodyPos.z } );
+
+		}
+
 		if ( Math.abs( _bodyPos.y - seaLevel ) > radius * 2.5 ) continue;
-		const vel = world?.getLinearVelocity?.( entry.body ?? entry ) || [ 0, 0, 0 ];
 		const vx = Number( vel[ 0 ] ) || 0;
 		const vy = Number( vel[ 1 ] ) || 0;
 		const vz = Number( vel[ 2 ] ) || 0;

@@ -236,7 +236,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 						float3 r = pi - predBuf[j].xyz;
 						float r2 = dot(r, r);
 						if (r2 > 1e-10f && r2 < h2) {
-							float ratio = Poly6Kernel(r2, h2, poly6Coeff) * invWDq;
+							float ratio = min(Poly6Kernel(r2, h2, poly6Coeff) * invWDq, 1.5f);
 							float scorr = -sCorrK * pow(ratio, sCorrN);
 							float3 g = SpikyGradKernel(r, sqrt(r2), h, spikyCoeff);
 							dp += (li + lambdaBuf[j] + scorr) * g;
@@ -249,7 +249,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		}
 	}
 
-	float3 nextP = pi + dp * (mass * invRestDensity);
+	float3 scaledDp = dp * (mass * invRestDensity);
+	float dpLen = length(scaledDp);
+	if (dpLen > h * 0.25f) scaledDp *= (h * 0.25f / dpLen);
+	float3 nextP = pi + scaledDp;
 
 	// Container AABB boundary enforcement
 	float margin = h * 0.25f;
@@ -326,8 +329,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float h = fb[1].w;
 	float invH = fb[2].w;
 	float h2 = h * h;
+	float invRestDensity = fb[3].y;
 	float xsph = fb[4].z;
 	float poly6Coeff = fb[5].x;
+	float mass = fb[5].z;
 	float damping = fb[5].w;
 	float wwKinetic = fb[6].x;
 	float wwLifetime = fb[6].z;
@@ -342,9 +347,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float3 newP = predBuf[idx].xyz;
 	float3 vi = (newP - oldP) / dt;
 
-	// XSPH artificial viscosity & neighbor-count crest detection for Whitewater
+	// Physically-normalized XSPH artificial viscosity (Macklin & Mueller eq. 17: weighted by m / rho_0)
 	int3 baseCell = WorldToCell(newP, invH);
 	float3 xsphAccum = float3(0.0f, 0.0f, 0.0f);
+	float wSum = 0.0f;
 	uint neighborCount = 0u;
 	[loop]
 	for (int dz = -1; dz <= 1; ++dz) {
@@ -358,8 +364,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 						float3 r = newP - predBuf[j].xyz;
 						float r2 = dot(r, r);
 						if (r2 < h2) {
+							float w = mass * invRestDensity * Poly6Kernel(r2, h2, poly6Coeff);
 							float3 vj = velBuf[j].xyz;
-							xsphAccum += (vj - vi) * Poly6Kernel(r2, h2, poly6Coeff);
+							xsphAccum += (vj - vi) * w;
+							wSum += w;
 							++neighborCount;
 						}
 					}
@@ -370,10 +378,11 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		}
 	}
 
-	vi = (vi + xsph * xsphAccum) * damping;
+	float xsphScale = min(xsph, 0.45f / max(wSum, 1.0f));
+	vi = (vi + xsphScale * xsphAccum) * damping;
 	float speed = length(vi);
 	// Clamp extreme speeds to guarantee unconditional visual stability
-	if (speed > 35.0f) vi *= (35.0f / speed);
+	if (speed > 20.0f) vi *= (20.0f / speed);
 
 	posBuf[idx] = float4(newP, saturate(speed * 0.12f));
 	velBuf[idx] = float4(vi, float(neighborCount));

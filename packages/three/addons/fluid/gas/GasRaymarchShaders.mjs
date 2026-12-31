@@ -203,9 +203,13 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 			float sigmaT = density * extinctionScale;
 			float stepTrans = exp(-sigmaT * stepLen);
-			float3 scatter = smokeAlbedo * smoke * (ambientInt + directLight);
-			float3 fireEmit = (temp > 0.18f && emissionScale > 0.0f)
-				? BlackbodyRgb(temp * tempScale) * emissionScale * saturate((temp - 0.18f) * 2.0f)
+			// Warm internal fire-to-smoke under-lighting when combustion is active
+			float3 fireBounce = (emissionScale > 0.0f)
+				? float3(1.15f, 0.42f, 0.08f) * saturate(temp * 1.4f + 0.12f * smoothstep(volMax.y, volMin.y, p.y)) * min(emissionScale * 0.12f, 1.2f)
+				: float3(0.0f, 0.0f, 0.0f);
+			float3 scatter = smokeAlbedo * smoke * (ambientInt + directLight + fireBounce);
+			float3 fireEmit = (temp > 0.14f && emissionScale > 0.0f)
+				? BlackbodyRgb(temp * tempScale) * emissionScale * saturate((temp - 0.14f) * 2.2f)
 				: float3(0.0f, 0.0f, 0.0f);
 
 			float3 stepRadiance = (scatter + fireEmit) * (1.0f - stepTrans) / max(sigmaT, 1e-4f);

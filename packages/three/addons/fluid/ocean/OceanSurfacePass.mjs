@@ -66,7 +66,7 @@ export class OceanSurfacePass {
 
 		this.seaLevel = Number( options.seaLevel ?? 0.0 );
 		this.basePatchSize = Math.max( 0.5, Number( options.basePatchSize ?? 4.0 ) );
-		this.ringCount = Math.max( 2, Math.min( 10, Math.trunc( Number( options.ringCount ?? 7 ) ) ) );
+		this.ringCount = Math.max( 2, Math.min( 10, Math.trunc( Number( options.ringCount ?? 8 ) ) ) );
 		this.maxWaveHeight = Math.max( 1.0, Number( options.maxWaveHeight ?? 8.0 ) );
 
 		this.sunDirection = Array.isArray( options.sunDirection ) ? options.sunDirection.slice( 0, 3 ) : [ 0.45, 0.55, 0.7 ];
@@ -210,7 +210,7 @@ export class OceanSurfacePass {
 
 		const reversedZ = this.renderer?.reversedDepthBuffer !== false;
 		this._pipeline = device.createMeshPipeline( {
-			amplificationShader: as,
+			asShader: as,
 			meshShader: ms,
 			pixelShader: ps,
 			colorFormats: [ GpuTextureFormat.RGBA16_FLOAT ],
