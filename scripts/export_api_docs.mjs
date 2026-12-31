@@ -43,6 +43,18 @@ const addonGroups = [
 		'virtual-geometry/VirtualGeometryResolveShaders', 'virtual-geometry/VirtualGeometryResolveStage',
 		'virtual-geometry/VisBufferHLSLNodeBuilder', 'virtual-geometry/VisBufferNodeTemplates',
 	]],
+	[ 'fluid', 'Fluid simulation', [
+		'fluid/index',
+		'fluid/common/FluidConstants', 'fluid/common/FluidResourceUtils', 'fluid/common/JoltFluidBridge',
+		'fluid/ocean/index', 'fluid/ocean/BuoyancySampler', 'fluid/ocean/LocalWaveShaders',
+		'fluid/ocean/LocalWaveSolver', 'fluid/ocean/OceanCausticsPass', 'fluid/ocean/OceanFftShaders',
+		'fluid/ocean/OceanFftSolver', 'fluid/ocean/OceanMeshShaders', 'fluid/ocean/OceanSurface',
+		'fluid/ocean/OceanSurfacePass', 'fluid/ocean/OceanUnderwaterPass', 'fluid/ocean/OceanUnderwaterShaders',
+		'fluid/liquid/index', 'fluid/liquid/LiquidPbfShaders', 'fluid/liquid/LiquidSsfrShaders',
+		'fluid/liquid/LiquidVolume', 'fluid/liquid/PbfLiquidSolver', 'fluid/liquid/SsfrLiquidPass',
+		'fluid/gas/index', 'fluid/gas/GasRaymarchPass', 'fluid/gas/GasRaymarchShaders',
+		'fluid/gas/GasSparseGridShaders', 'fluid/gas/GasVolume', 'fluid/gas/SparseGasSolver',
+	]],
 ];
 const addonByFile = new Map( addonGroups.flatMap( ( [ slug, , files ] ) => (
 	files.map( ( file ) => [ `packages/three/addons/${file}.d.ts`, `three-addons/${slug}` ] )
