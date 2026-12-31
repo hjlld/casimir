@@ -45,6 +45,22 @@
       "types": "./addons/virtual-geometry/index.d.ts",
       "import": "./addons/virtual-geometry/index.mjs"
     },
+    "./addons/fluid": {
+      "types": "./addons/fluid/index.d.ts",
+      "import": "./addons/fluid/index.mjs"
+    },
+    "./addons/fluid/ocean": {
+      "types": "./addons/fluid/ocean/index.d.ts",
+      "import": "./addons/fluid/ocean/index.mjs"
+    },
+    "./addons/fluid/liquid": {
+      "types": "./addons/fluid/liquid/index.d.ts",
+      "import": "./addons/fluid/liquid/index.mjs"
+    },
+    "./addons/fluid/gas": {
+      "types": "./addons/fluid/gas/index.d.ts",
+      "import": "./addons/fluid/gas/index.mjs"
+    },
     "./addons/*": {
       "types": "./addons/*.d.ts",
       "import": "./addons/*.mjs"

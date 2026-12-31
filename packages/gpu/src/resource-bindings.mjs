@@ -4,17 +4,21 @@ import { normalizeExportFileName, resolveAssetUrl } from './asset-contract.mjs';
 function textureResource( raw, handle, descriptor ) {
 
 	const resource = makeResource( raw, 'texture', handle );
+	const dimension = descriptor.dimension === '3d' ? '3d' : '2d';
+	const depthOrArrayLayers = Math.max( 1, Math.trunc(
+		Number( descriptor.depth ?? descriptor.depthOrArrayLayers ?? descriptor.arrayLayers ?? 1 ) || 1,
+	) );
 	const metadata = {
 		width: Math.max( 0, Math.trunc( Number( descriptor.width ) || 0 ) ),
 		height: Math.max( 0, Math.trunc( Number( descriptor.height ) || 0 ) ),
-		depthOrArrayLayers: Math.max( 1, Math.trunc(
-			Number( descriptor.depthOrArrayLayers ?? descriptor.arrayLayers ?? 1 ) || 1,
-		) ),
+		depth: dimension === '3d' ? depthOrArrayLayers : 1,
+		depthOrArrayLayers,
+		dimension,
 		mipLevelCount: Math.max( 1, Math.trunc(
 			Number( descriptor.mipLevelCount ?? descriptor.mipLevels ?? 1 ) || 1,
 		) ),
 		format: descriptor.format,
-		isCube: descriptor.isCube === true,
+		isCube: dimension === '2d' && descriptor.isCube === true,
 	};
 	for ( const [ key, value ] of Object.entries( metadata ) ) {
 
@@ -301,11 +305,15 @@ export function installResourceBindings( device, context ) {
 
 		createTexture( desc = {} ) {
 
+			const dimension = desc.dimension === '3d' ? '3d' : '2d';
+			const depth = desc.depth ?? ( dimension === '3d' ? desc.depthOrArrayLayers : undefined );
 			const normalized = {
 				...desc,
+				dimension,
 				format: desc.format === undefined ? desc.format : textureFormatName( desc.format ),
 				mipLevels: desc.mipLevels ?? desc.mipLevelCount,
-				arrayLayers: desc.arrayLayers ?? desc.depthOrArrayLayers,
+				arrayLayers: dimension === '3d' ? 1 : ( desc.arrayLayers ?? desc.depthOrArrayLayers ),
+				...( depth !== undefined ? { depth } : {} ),
 			};
 			const h = context.raw ? context.raw.createTexture( normalized ) : 0;
 			return textureResource( context.raw, h, normalized );

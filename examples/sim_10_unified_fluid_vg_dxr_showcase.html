@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>Unified Multi-Fluid + SkyAtmosphere + DXR Reflection Showcase</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #071018; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e2eef6; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Unified 3-Pillar Fluid + DXR + Sky Showcase</strong>Composing atomic Ocean, PBF Liquid &amp; Sparse Gas passes</output>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, Scene,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
+			import { DXRReflectionPass } from '@casimir-gpu/three/addons/passes/DXRReflectionPass.mjs';
+			import {
+				BeaufortPreset, GasPreset, GasRaymarchPass, LocalWaveSolver,
+				OceanCausticsPass, OceanFftSolver, OceanSurfacePass, OceanUnderwaterPass,
+				PbfLiquidSolver, SparseGasSolver, SsfrLiquidPass,
+			} from '@casimir-gpu/three/addons/fluid/index.mjs';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = { ready: false, frames: 0, backend: 'initializing' };
+			window.__casimirExample = example;
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x091622 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 48, 1, 0.1, 3000 );
+			camera.position.set( 14, 6.5, 16 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 1.5, 0 );
+
+			const sun = new DirectionalLight( 0xfff4e2, 4.6 );
+			sun.position.set( 30, 26, 36 );
+			scene.add( sun );
+			scene.add( new AmbientLight( 0x627c92, 0.45 ) );
+
+			const deck = new Mesh( new BoxGeometry( 6.0, 1.2, 4.2 ), new MeshStandardMaterial( { color: 0x4b5561, metalness: 0.72, roughness: 0.28 } ) );
+			deck.position.set( 0, 0.5, 0 );
+			scene.add( deck );
+
+			// Explicit atomic RenderGraph composition demonstrating full ecosystem coexistence:
+			// OpaqueForwardPass -> SkyAtmospherePass -> DXRReflectionPass -> OceanCausticsPass
+			// -> OceanSurfacePass -> SsfrLiquidPass -> TransparentForwardPass -> GasRaymarchPass -> OceanUnderwaterPass -> CompositePass
+			const skyPass = new SkyAtmospherePass( { sunElevation: 24, sunAzimuth: 36, sunLight: sun } );
+			skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const dxrPass = new DXRReflectionPass( { dependencies: [ skyPass.id ] } );
+			renderer.renderGraph.insertPassBefore( 'TransparentForwardPass', {
+				id: dxrPass.id, name: dxrPass.name, pass: dxrPass, dependencies: dxrPass.dependencies,
+			} );
+
+			const fftSolver = new OceanFftSolver( { resolution: 128, preset: BeaufortPreset.BREEZE } );
+			const localSolver = new LocalWaveSolver( { resolution: 128, domainSize: 64 } );
+			const causticsPass = new OceanCausticsPass( { fftSolver, dependencies: [ dxrPass.id ] } );
+			causticsPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const oceanPass = new OceanSurfacePass( {
+				fftSolver, localWaveSolver: localSolver, enableDxrReflections: true,
+				dependencies: [ causticsPass.id ],
+			} );
+			oceanPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const liquidSolver = new PbfLiquidSolver( {
+				maxParticles: 16384, particleRadius: 0.06,
+				boundsMin: [ - 2.6, 1.15, - 1.7 ], boundsMax: [ 2.6, 4.5, 1.7 ],
+			} );
+			liquidSolver.seedBox( [ - 2.2, 1.4, - 1.0 ], [ - 1.0, 2.6, 1.0 ] );
+			const liquidPass = new SsfrLiquidPass( { solver: liquidSolver, dependencies: [ oceanPass.id ] } );
+			liquidPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const gasSolver = new SparseGasSolver( {
+				atlasBricks: [ 3, 3, 3 ], voxelSize: 0.14, origin: [ - 1.2, 1.0, - 2.2 ],
+				preset: GasPreset.CAMPFIRE,
+			} );
+			gasSolver.setEmitters( [
+				{ position: [ 1.6, 1.5, 0.0 ], radius: 0.65, temperature: 1.0, fuel: 1.0, smoke: 0.85, coupleRate: 10.0, velocity: [ 0, 2.4, 0 ] },
+			] );
+			const gasPass = new GasRaymarchPass( { solver: gasSolver, dependencies: [ 'TransparentForwardPass' ] } );
+			gasPass.attach( renderer, { before: 'CompositePass' } );
+
+			const underwaterPass = new OceanUnderwaterPass( { fftSolver, dependencies: [ gasPass.id ] } );
+			underwaterPass.attach( renderer, { before: 'CompositePass' } );
+
+			function resize() {
+
+				const dpr = Math.min( window.devicePixelRatio || 1, 2 );
+				const w = Math.max( 1, Math.floor( window.innerWidth * dpr ) );
+				const h = Math.max( 1, Math.floor( window.innerHeight * dpr ) );
+				canvas.width = w;
+				canvas.height = h;
+				camera.aspect = w / h;
+				camera.updateProjectionMatrix();
+				renderer.setSize( w, h, false );
+
+			}
+
+			window.addEventListener( 'resize', resize );
+			resize();
+
+			await renderer.ready( scene );
+			example.ready = true;
+			example.backend = renderer.isNative ? 'casimir-dx12' : 'fallback';
+
+			let lastTime = performance.now();
+			function animate( now ) {
+
+				const dt = Math.min( 0.033, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				lastTime = now;
+				const sunDir = skyPass.getSunDirection();
+				oceanPass.sunDirection = sunDir;
+				causticsPass.sunDirection = sunDir;
+				underwaterPass.sunDirection = sunDir;
+				gasPass.sunDirection = sunDir;
+
+				controls.update();
+				renderer.render( scene, camera, dt );
+				example.frames ++;
+				status.innerHTML = `<strong>Unified 3-Pillar Fluid + Sky + DXR</strong>Ocean FFT + ${liquidSolver.particleCount} PBF Liquid + Sparse 3D Fire · Frame ${example.frames}`;
+				requestAnimationFrame( animate );
+
+			}
+
+			requestAnimationFrame( animate );
+
+		</script>
+	</body>
+</html>

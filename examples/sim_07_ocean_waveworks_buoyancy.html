@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>WaveWorks 4-Cascade FFT Ocean, Wakes &amp; Jolt Buoyancy</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #07121b; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e2eef6; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; gap: 8px; transform: translateX(-50%); }
+			button { border: 1px solid #6ec7e866; border-radius: 999px; padding: 9px 15px; color: #d8f1ff; background: #0b1c2ae8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover { color: #06141f; background: #7ad7f6; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>WaveWorks FFT Ocean + Jolt Buoyancy</strong>Initializing 4-cascade FFT &amp; AS+MS clipmap</output>
+		<div class="controls">
+			<button id="calm">Beaufort 3</button>
+			<button id="rough">Beaufort 7</button>
+			<button id="storm">Beaufort 10</button>
+			<button id="dxr">Toggle DXR Reflections</button>
+			<button id="dive">Toggle Underwater</button>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, PlaneGeometry, Scene,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
+			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
+			import {
+				BeaufortPreset, BuoyancySampler, LocalWaveSolver, OceanCausticsPass,
+				OceanFftSolver, OceanSurfacePass, OceanUnderwaterPass,
+				applyBuoyancyForces, buildBuoyancyQueryPoints, extractJoltWakeDisturbances,
+			} from '@casimir-gpu/three/addons/fluid/index.mjs';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = { ready: false, frames: 0, backend: 'initializing', metrics: { fftRes: 256, dxrReflections: false } };
+			window.__casimirExample = example;
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x091622 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 50, 1, 0.1, 4000 );
+			camera.position.set( 18, 7.5, 22 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 0.5, 0 );
+
+			const sun = new DirectionalLight( 0xfff5e4, 4.8 );
+			sun.position.set( 36, 28, 42 );
+			scene.add( sun );
+			scene.add( new AmbientLight( 0x6a8ea8, 0.45 ) );
+
+			// Submerged sandy seabed for caustics & shallow-water Beer-Lambert refraction
+			const seabed = new Mesh(
+				new PlaneGeometry( 180, 180 ),
+				new MeshStandardMaterial( { color: 0xb9a37d, roughness: 0.92, metalness: 0.0 } ),
+			);
+			seabed.rotation.x = - Math.PI * 0.5;
+			seabed.position.y = - 5.2;
+			scene.add( seabed );
+
+			// Floating Jolt rigid-body boat hull
+			const physics = new PhysicsWorld( { maxBodies: 64, gravity: [ 0, - 9.81, 0 ] } );
+			const hullMesh = new Mesh(
+				new BoxGeometry( 4.6, 1.2, 2.2 ),
+				new MeshStandardMaterial( { color: 0xd96b38, roughness: 0.42, metalness: 0.15 } ),
+			);
+			hullMesh.position.set( 0, 0.6, 0 );
+			scene.add( hullMesh );
+			const hullBody = physics.addBody( hullMesh, { motionType: 'dynamic', mass: 1200, linearDamping: 0.15, angularDamping: 0.35 } );
+			const hullSamplePoints = [
+				[ - 2.0, - 0.5, - 0.9 ], [ 2.0, - 0.5, - 0.9 ],
+				[ - 2.0, - 0.5, 0.9 ], [ 2.0, - 0.5, 0.9 ],
+				[ 0.0, - 0.6, 0.0 ],
+			];
+			const queryBuf = new Float32Array( hullSamplePoints.length * 4 );
+
+			// Compose atomic ocean solvers & RenderGraph passes explicitly
+			const skyPass = new SkyAtmospherePass( { sunElevation: 26, sunAzimuth: 38, sunLight: sun } );
+			skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const fftSolver = new OceanFftSolver( { resolution: 256, preset: BeaufortPreset.MODERATE } );
+			const localWaveSolver = new LocalWaveSolver( { resolution: 256, domainSize: 90 } );
+			const buoyancySampler = new BuoyancySampler( { maxPoints: 64 } );
+
+			const causticsPass = new OceanCausticsPass( { fftSolver, seaLevel: 0.0, dependencies: [ skyPass.id ] } );
+			causticsPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const oceanPass = new OceanSurfacePass( {
+				fftSolver, localWaveSolver, seaLevel: 0.0,
+				dependencies: [ causticsPass.id ],
+				enableDxrReflections: false,
+			} );
+			oceanPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const underwaterPass = new OceanUnderwaterPass( { fftSolver, seaLevel: 0.0, dependencies: [ 'TransparentForwardPass' ] } );
+			underwaterPass.attach( renderer, { before: 'CompositePass' } );
+
+			document.getElementById( 'calm' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.BREEZE } );
+			document.getElementById( 'rough' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.ROUGH } );
+			document.getElementById( 'storm' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.STORM } );
+			document.getElementById( 'dxr' ).onclick = () => {
+
+				oceanPass.enableDxrReflections = ! oceanPass.enableDxrReflections;
+				example.metrics.dxrReflections = oceanPass.enableDxrReflections;
+
+			};
+
+			let underwater = false;
+			document.getElementById( 'dive' ).onclick = () => {
+
+				underwater = ! underwater;
+				camera.position.set( 14, underwater ? - 1.4 : 7.5, 18 );
+				controls.target.set( 0, underwater ? - 1.8 : 0.5, 0 );
+
+			};
+
+			function resize() {
+
+				const dpr = Math.min( window.devicePixelRatio || 1, 2 );
+				const w = Math.max( 1, Math.floor( window.innerWidth * dpr ) );
+				const h = Math.max( 1, Math.floor( window.innerHeight * dpr ) );
+				canvas.width = w;
+				canvas.height = h;
+				camera.aspect = w / h;
+				camera.updateProjectionMatrix();
+				renderer.setSize( w, h, false );
+
+			}
+
+			window.addEventListener( 'resize', resize );
+			resize();
+
+			await renderer.ready( scene );
+			await buoyancySampler.compile( renderer.device );
+			example.ready = true;
+			example.backend = renderer.isNative ? 'casimir-dx12' : 'fallback';
+
+			let lastTime = performance.now();
+			function animate( now ) {
+
+				const dt = Math.min( 0.033, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				lastTime = now;
+
+				const latestDisp = buoyancySampler.getLatestDisplacements();
+				if ( latestDisp ) {
+
+					applyBuoyancyForces( physics, hullBody, hullSamplePoints, latestDisp, { displacedVolume: 3.4, seaLevel: 0.0 } );
+
+				}
+
+				physics.step( dt );
+				const wakes = extractJoltWakeDisturbances( physics, [ { entry: hullBody, radius: 2.2, strength: 0.55 } ], 0.0 );
+				for ( const w of wakes ) localWaveSolver.addDisturbance( w.x, w.z, w.radius, w.strength, w.vx, w.vz );
+				localWaveSolver.setCenter( hullMesh.position.x, hullMesh.position.z );
+
+				const sunDir = skyPass.getSunDirection();
+				oceanPass.sunDirection = sunDir;
+				causticsPass.sunDirection = sunDir;
+				underwaterPass.sunDirection = sunDir;
+
+				controls.update();
+				renderer.render( scene, camera, dt );
+
+				if ( renderer.isNative && fftSolver.displacementTexture ) {
+
+					const enc = renderer.device.createCommandEncoder();
+					buildBuoyancyQueryPoints( hullMesh, hullSamplePoints, queryBuf );
+					buoyancySampler.sample( enc, queryBuf, { fftSolver, localWaveSolver, seaLevel: 0.0 } );
+					enc.submit( false );
+
+				}
+
+				example.frames ++;
+				status.innerHTML = `<strong>WaveWorks 4-Cascade FFT Ocean</strong>Beaufort Wind ${fftSolver.windSpeed.toFixed( 1 )} m/s · DXR=${oceanPass.enableDxrReflections ? 'ON' : 'OFF'} · Frame ${example.frames}`;
+				requestAnimationFrame( animate );
+
+			}
+
+			requestAnimationFrame( animate );
+
+		</script>
+	</body>
+</html>

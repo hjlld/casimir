@@ -91,17 +91,27 @@ export function installDeviceBindings( device, context ) {
 			if ( ! context.raw ) return false;
 			const rawWrite = context.raw.writeTexture;
 			if ( typeof rawWrite !== 'function' ) return false;
+			const is3D = texture?.dimension === '3d' || ( Number( desc.depth ) || 0 ) > 1 || ( Number( desc.originZ ) || 0 ) > 0;
+			const payload = {
+				mipLevel: desc.mipLevel || 0,
+				arrayLayer: desc.arrayLayer || 0,
+				originX: desc.originX || 0,
+				originY: desc.originY || 0,
+				width: desc.width || 0,
+				height: desc.height || 0,
+				bytesPerRow: desc.bytesPerRow || 0,
+			};
+			if ( is3D ) {
+
+				payload.originZ = desc.originZ || 0;
+				payload.depth = desc.depth || 1;
+				payload.rowsPerImage = desc.rowsPerImage || 0;
+
+			}
+
 			return !! rawWrite(
 				unwrap( texture ),
-				{
-					mipLevel: desc.mipLevel || 0,
-					arrayLayer: desc.arrayLayer || 0,
-					originX: desc.originX || 0,
-					originY: desc.originY || 0,
-					width: desc.width || 0,
-					height: desc.height || 0,
-					bytesPerRow: desc.bytesPerRow || 0,
-				},
+				payload,
 				data,
 			);
 

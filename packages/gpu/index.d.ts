@@ -117,7 +117,9 @@ export type BufferResource = GpuResource<'buffer'> & {
 export type TextureResource = GpuResource<'texture'> & {
   readonly width: number;
   readonly height: number;
+  readonly depth: number;
   readonly depthOrArrayLayers: number;
+  readonly dimension: '2d' | '3d';
   readonly mipLevelCount: number;
   readonly format: TextureFormat | string;
 };
@@ -441,6 +443,16 @@ export interface TextureDescriptor {
 
   mipLevels?: number;
   /**
+   * Texture dimensionality (`'2d'` default, or `'3d'` for volume textures).
+   */
+
+  dimension?: '2d' | '3d';
+  /**
+   * Volume depth in texels when `dimension` is `'3d'`.
+   */
+
+  depth?: number;
+  /**
    * Numeric setting or measurement for `arrayLayers`.
    */
 
@@ -508,6 +520,11 @@ export interface TextureWriteDescriptor {
 
   originY?: number;
   /**
+   * Depth slice origin for 3D texture writes.
+   */
+
+  originZ?: number;
+  /**
    * Width in the coordinate space used by the owning declaration.
    */
 
@@ -517,6 +534,16 @@ export interface TextureWriteDescriptor {
    */
 
   height: number;
+  /**
+   * Depth slice count for 3D texture writes.
+   */
+
+  depth?: number;
+  /**
+   * Row stride in rows per 2D image slice for 3D texture writes.
+   */
+
+  rowsPerImage?: number;
   /**
    * The bytes Per Row value in bytes for TextureWriteDescriptor.
    */

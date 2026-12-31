@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>NVIDIA Flow-Style Sparse 3D Volumetric Fire &amp; Smoke</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0c10; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #f0e6d8; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; gap: 8px; transform: translateX(-50%); }
+			button { border: 1px solid #f09c5066; border-radius: 999px; padding: 9px 15px; color: #ffe7ce; background: #1e140ee8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover { color: #1b0e05; background: #f8a95d; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>Sparse 3D Volumetric Fire &amp; Smoke (Texture3D)</strong>Initializing brick atlas &amp; raymarcher</output>
+		<div class="controls">
+			<button id="campfire">Campfire</button>
+			<button id="steam">Steam</button>
+			<button id="explode">Trigger Explosion Pulse</button>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, Scene,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { GasPreset, GasRaymarchPass, SparseGasSolver } from '@casimir-gpu/three/addons/fluid/index.mjs';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = { ready: false, frames: 0, backend: 'initializing', metrics: { maxBricks: 64 } };
+			window.__casimirExample = example;
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b0d12 } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 45, 1, 0.1, 100 );
+			camera.position.set( 6.5, 4.2, 8.2 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 2.4, 0 );
+
+			const sun = new DirectionalLight( 0xffe9cf, 3.2 );
+			sun.position.set( 10, 14, 8 );
+			scene.add( sun );
+			scene.add( new AmbientLight( 0x566478, 0.45 ) );
+
+			const hearth = new Mesh( new BoxGeometry( 2.4, 0.3, 2.4 ), new MeshStandardMaterial( { color: 0x2e2b28, roughness: 0.85 } ) );
+			hearth.position.y = 0.15;
+			scene.add( hearth );
+
+			const gasSolver = new SparseGasSolver( {
+				atlasBricks: [ 4, 4, 4 ],
+				voxelSize: 0.12,
+				origin: [ - 3.84, 0.0, - 3.84 ],
+				preset: GasPreset.CAMPFIRE,
+			} );
+			gasSolver.setEmitters( [
+				{ position: [ 0.0, 0.65, 0.0 ], radius: 0.72, temperature: 1.0, fuel: 1.0, smoke: 0.75, coupleRate: 10.0, velocity: [ 0, 2.6, 0 ] },
+			] );
+
+			const gasPass = new GasRaymarchPass( { solver: gasSolver, preset: GasPreset.CAMPFIRE } );
+			gasPass.attach( renderer, { before: 'CompositePass' } );
+
+			let explosionFrames = 0;
+			document.getElementById( 'campfire' ).onclick = () => {
+
+				gasPass.emissionScale = GasPreset.CAMPFIRE.emissionScale;
+				gasPass.smokeAlbedo = Array.from( GasPreset.CAMPFIRE.smokeAlbedo );
+				gasSolver.setEmitters( [
+					{ position: [ 0.0, 0.65, 0.0 ], radius: 0.72, temperature: 1.0, fuel: 1.0, smoke: 0.75, coupleRate: 10.0, velocity: [ 0, 2.6, 0 ] },
+				] );
+
+			};
+
+			document.getElementById( 'steam' ).onclick = () => {
+
+				gasPass.emissionScale = 0.0;
+				gasPass.smokeAlbedo = Array.from( GasPreset.STEAM.smokeAlbedo );
+				gasSolver.setEmitters( [
+					{ position: [ 0.0, 0.65, 0.0 ], radius: 0.65, temperature: 0.35, fuel: 0.0, smoke: 0.9, coupleRate: 8.0, velocity: [ 0, 1.9, 0 ] },
+				] );
+
+			};
+
+			document.getElementById( 'explode' ).onclick = () => {
+
+				explosionFrames = 8;
+
+			};
+
+			function resize() {
+
+				const dpr = Math.min( window.devicePixelRatio || 1, 2 );
+				const w = Math.max( 1, Math.floor( window.innerWidth * dpr ) );
+				const h = Math.max( 1, Math.floor( window.innerHeight * dpr ) );
+				canvas.width = w;
+				canvas.height = h;
+				camera.aspect = w / h;
+				camera.updateProjectionMatrix();
+				renderer.setSize( w, h, false );
+
+			}
+
+			window.addEventListener( 'resize', resize );
+			resize();
+
+			await renderer.ready( scene );
+			example.ready = true;
+			example.backend = renderer.isNative ? 'casimir-dx12' : 'fallback';
+
+			let lastTime = performance.now();
+			function animate( now ) {
+
+				const dt = Math.min( 0.033, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				lastTime = now;
+				if ( explosionFrames > 0 ) {
+
+					gasSolver.setEmitters( [
+						{ position: [ 0.0, 1.4, 0.0 ], radius: 1.25, temperature: 1.0, fuel: 1.2, smoke: 1.4, coupleRate: 18.0, velocity: [ 0, 3.8, 0 ], radialSpeed: 6.5 },
+					] );
+					explosionFrames --;
+					if ( explosionFrames === 0 ) {
+
+						gasSolver.setEmitters( [
+							{ position: [ 0.0, 0.65, 0.0 ], radius: 0.72, temperature: 1.0, fuel: 1.0, smoke: 0.75, coupleRate: 10.0, velocity: [ 0, 2.6, 0 ] },
+						] );
+
+					}
+
+				}
+
+				controls.update();
+				renderer.render( scene, camera, dt );
+				example.frames ++;
+				status.innerHTML = `<strong>Sparse 3D Volumetric Fire &amp; Smoke</strong>Brick Atlas ${gasSolver.atlasTexelDims.join( 'x' )} (Texture3D) · Frame ${example.frames}`;
+				requestAnimationFrame( animate );
+
+			}
+
+			requestAnimationFrame( animate );
+
+		</script>
+	</body>
+</html>

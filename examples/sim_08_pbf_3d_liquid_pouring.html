@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<title>GPU PBF 3D Liquid Dam Break &amp; Narrow-Range SSFR</title>
+		<style>
+			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
+			* { box-sizing: border-box; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0c1016; }
+			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+			output { position: fixed; top: 18px; left: 20px; color: #e2eef6; font-size: 12px; line-height: 1.65; pointer-events: none; }
+			output strong { display: block; color: #fff; font-size: 13px; letter-spacing: .06em; }
+			.controls { position: fixed; left: 50%; bottom: 20px; display: flex; gap: 8px; transform: translateX(-50%); }
+			button { border: 1px solid #6ec7e866; border-radius: 999px; padding: 9px 15px; color: #d8f1ff; background: #101925e8; font: 11px "JetBrains Mono", monospace; cursor: pointer; backdrop-filter: blur(12px); }
+			button:hover { color: #09131d; background: #7ad7f6; }
+		</style>
+	</head>
+	<body>
+		<canvas id="canvas"></canvas>
+		<output id="status"><strong>GPU PBF 3D Particle Liquid + SSFR</strong>Initializing 32,768 particles</output>
+		<div class="controls">
+			<button id="reset">Reset Dam Break</button>
+			<button id="water">Water Optics</button>
+			<button id="honey">Honey Optics</button>
+		</div>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../packages/three/index.mjs",
+					"@casimir-gpu/three": "../packages/three/index.mjs",
+					"@casimir-gpu/three/addons/": "../packages/three/addons/",
+					"@casimir-gpu/gpu": "../packages/gpu/index.mjs",
+					"@casimir-gpu/gpu/binary-command-encoder": "../packages/gpu/binary-command-encoder.mjs",
+					"@casimir-gpu/gpu/cbuffer-packer": "../packages/gpu/cbuffer-packer.mjs",
+					"@casimir-gpu/jolt-physics": "../packages/jolt-physics/index.mjs"
+				}
+			}
+		</script>
+		<script type="module">
+
+			import {
+				AmbientLight, BoxGeometry, DirectionalLight, Mesh, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, Scene, SphereGeometry,
+			} from 'three';
+			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
+			import {
+				LiquidMaterialPreset, PbfLiquidSolver, SsfrLiquidPass, packJoltRigidBodyColliders,
+			} from '@casimir-gpu/three/addons/fluid/index.mjs';
+
+			const canvas = document.getElementById( 'canvas' );
+			const status = document.getElementById( 'status' );
+			const example = { ready: false, frames: 0, backend: 'initializing', metrics: { particles: 0 } };
+			window.__casimirExample = example;
+
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0f151e } );
+			const scene = new Scene();
+			const camera = new PerspectiveCamera( 45, 1, 0.1, 100 );
+			camera.position.set( 6.8, 4.4, 7.6 );
+			const controls = new OrbitControls( camera, canvas );
+			controls.enableDamping = true;
+			controls.target.set( 0, 1.4, 0 );
+
+			const sun = new DirectionalLight( 0xfff6ea, 3.8 );
+			sun.position.set( 8, 14, 9 );
+			scene.add( sun );
+			scene.add( new AmbientLight( 0x7a92a8, 0.5 ) );
+
+			const floor = new Mesh( new BoxGeometry( 8.4, 0.2, 6.4 ), new MeshStandardMaterial( { color: 0x2a333e, roughness: 0.72 } ) );
+			floor.position.y = - 0.1;
+			scene.add( floor );
+
+			const physics = new PhysicsWorld( { maxBodies: 32, gravity: [ 0, - 9.81, 0 ] } );
+			const obstacle = new Mesh( new SphereGeometry( 0.65, 32, 24 ), new MeshStandardMaterial( { color: 0xe08d42, roughness: 0.35, metalness: 0.2 } ) );
+			obstacle.position.set( 0.9, 0.65, 0.0 );
+			scene.add( obstacle );
+			physics.addBody( obstacle, { motionType: 'static', shape: 'sphere', radius: 0.65 } );
+
+			const solver = new PbfLiquidSolver( {
+				maxParticles: 65536,
+				particleRadius: 0.065,
+				boundsMin: [ - 3.6, 0.0, - 2.4 ],
+				boundsMax: [ 3.6, 6.0, 2.4 ],
+				solverIterations: 4,
+				substeps: 2,
+			} );
+			example.metrics.particles = solver.seedBox( [ - 3.4, 0.2, - 2.0 ], [ - 0.9, 3.2, 2.0 ] );
+
+			const ssfrPass = new SsfrLiquidPass( { solver, preset: LiquidMaterialPreset.WATER } );
+			ssfrPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			document.getElementById( 'reset' ).onclick = () => {
+
+				example.metrics.particles = solver.seedBox( [ - 3.4, 0.2, - 2.0 ], [ - 0.9, 3.2, 2.0 ] );
+
+			};
+
+			document.getElementById( 'water' ).onclick = () => {
+
+				ssfrPass.absorption = Array.from( LiquidMaterialPreset.WATER.absorption );
+				ssfrPass.scatterColor = Array.from( LiquidMaterialPreset.WATER.scatterColor );
+				solver.viscosity = LiquidMaterialPreset.WATER.viscosity;
+
+			};
+
+			document.getElementById( 'honey' ).onclick = () => {
+
+				ssfrPass.absorption = Array.from( LiquidMaterialPreset.HONEY.absorption );
+				ssfrPass.scatterColor = Array.from( LiquidMaterialPreset.HONEY.scatterColor );
+				solver.viscosity = LiquidMaterialPreset.HONEY.viscosity;
+
+			};
+
+			function resize() {
+
+				const dpr = Math.min( window.devicePixelRatio || 1, 2 );
+				const w = Math.max( 1, Math.floor( window.innerWidth * dpr ) );
+				const h = Math.max( 1, Math.floor( window.innerHeight * dpr ) );
+				canvas.width = w;
+				canvas.height = h;
+				camera.aspect = w / h;
+				camera.updateProjectionMatrix();
+				renderer.setSize( w, h, false );
+
+			}
+
+			window.addEventListener( 'resize', resize );
+			resize();
+
+			await renderer.ready( scene );
+			example.ready = true;
+			example.backend = renderer.isNative ? 'casimir-dx12' : 'fallback';
+
+			let lastTime = performance.now();
+			function animate( now ) {
+
+				const dt = Math.min( 0.033, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				lastTime = now;
+				const packed = packJoltRigidBodyColliders( physics );
+				solver.setColliders( packed.data, packed.count );
+				controls.update();
+				renderer.render( scene, camera, dt );
+				example.frames ++;
+				status.innerHTML = `<strong>GPU PBF 3D Liquid + Narrow-Range SSFR</strong>Particles: ${solver.particleCount.toLocaleString()} · Frame ${example.frames}`;
+				requestAnimationFrame( animate );
+
+			}
+
+			requestAnimationFrame( animate );
+
+		</script>
+	</body>
+</html>
