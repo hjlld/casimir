@@ -73,6 +73,18 @@ float3 QuatRotate(float4 q, float3 v) {
 	float3 t = 2.0f * cross(q.xyz, v);
 	return v + q.w * t + cross(q.xyz, t);
 }
+
+uint HashWwU32(uint n) {
+	n = (n ^ 61u) ^ (n >> 16u);
+	n *= 9u;
+	n = n ^ (n >> 4u);
+	n *= 0x27d4eb2du;
+	return n ^ (n >> 15u);
+}
+
+float HashWw01(uint n) {
+	return float(HashWwU32(n) & 0xFFFFu) * (1.0f / 65535.0f);
+}
 `;
 
 /**
@@ -426,17 +438,38 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	velBuf[idx] = float4(vi, float(neighborCount));
 
 	// Ihmsen et al. (2012) Whitewater spray/bubble emission at energetic wave crests (water only)
+	// Stochastic rate gating + 3D spatial/cone dispersion prevents vertical "bead-curtain" strings.
 	uint maxWw = u3.y;
 	if (wwEnabled && maxWw > 0u && u2.w != 0u && u3.z != 0u && speed > wwKinetic && neighborCount < 14u) {
-		RWStructuredBuffer<uint> wwCounter = ResourceDescriptorHeap[u3.z];
-		uint slot;
-		InterlockedAdd(wwCounter[0], 1u, slot);
-		slot = slot % maxWw;
-		RWStructuredBuffer<float4> wwBuf = ResourceDescriptorHeap[u2.w];
-		// Two float4 per whitewater particle: [pos.xyz, remainingLife], [vel.xyz, initialLife]
-		float life = wwLifetime * (0.55f + 0.45f * frac(float(idx) * 0.618034f));
-		wwBuf[slot * 2u + 0u] = float4(newP + float3(0.0f, h * 0.15f, 0.0f), life);
-		wwBuf[slot * 2u + 1u] = float4(vi * 1.08f + float3(0.0f, 0.45f, 0.0f), life);
+		uint hSeed = HashWwU32(idx * 1664525u ^ asuint(newP.x * 37.0f) ^ asuint(newP.y * 91.0f) ^ asuint(newP.z * 53.0f));
+		float emitProb = saturate((speed - wwKinetic) * 0.24f) * 0.48f;
+		if (HashWw01(hSeed) < emitProb) {
+			RWStructuredBuffer<uint> wwCounter = ResourceDescriptorHeap[u3.z];
+			uint slot;
+			InterlockedAdd(wwCounter[0], 1u, slot);
+			slot = slot % maxWw;
+			RWStructuredBuffer<float4> wwBuf = ResourceDescriptorHeap[u2.w];
+			float r0 = HashWw01(hSeed + 17u);
+			float r1 = HashWw01(hSeed + 53u);
+			float r2 = HashWw01(hSeed + 97u);
+			float r3 = HashWw01(hSeed + 139u);
+			float r4 = HashWw01(hSeed + 191u);
+			float r5 = HashWw01(hSeed + 241u);
+			float3 posJitter = (float3(r0, r1, r2) * 2.0f - 1.0f) * (h * 0.55f);
+			float3 vDir = vi / max(speed, 1e-4f);
+			float3 upRef = abs(vDir.y) < 0.92f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+			float3 tangA = normalize(cross(vDir, upRef));
+			float3 tangB = cross(vDir, tangA);
+			// Tight aerodynamic spray fan (breaks bead strings without scattering like a snowstorm)
+			float coneMag = (0.13f * speed + 0.20f) * sqrt(r3);
+			float coneAng = r4 * (2.0f * PI);
+			float3 coneSpread = (tangA * cos(coneAng) + tangB * sin(coneAng)) * coneMag;
+			float axialMul = 0.72f + 0.34f * r5;
+			float life = wwLifetime * (0.34f + 0.48f * HashWw01(hSeed + 307u));
+			// Two float4 per whitewater particle: [pos.xyz, remainingLife], [vel.xyz, initialLife]
+			wwBuf[slot * 2u + 0u] = float4(newP + float3(0.0f, h * 0.08f, 0.0f) + posJitter, life);
+			wwBuf[slot * 2u + 1u] = float4(vi * axialMul + coneSpread + float3(0.0f, 0.14f * r1, 0.0f), life);
+		}
 	}
 }
 `;
@@ -529,9 +562,26 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	if (pLife.w <= 0.0f) return;
 
 	pLife.w = max(0.0f, pLife.w - dt);
-	vInit.y += wwGrav * dt;
-	vInit.xyz *= exp(-0.85f * dt);
-	pLife.xyz = clamp(pLife.xyz + vInit.xyz * dt, boundsMin, boundsMax);
+	float dragVar = 0.85f + 0.65f * HashWw01(idx * 2654435761u);
+	float3 swirl = float3(
+		sin(pLife.y * 4.2f + pLife.z * 3.1f + float(idx & 63u) * 0.19f),
+		cos(pLife.x * 3.5f + pLife.z * 3.9f) * 0.25f,
+		cos(pLife.x * 4.1f - pLife.y * 3.3f + float(idx & 31u) * 0.27f)
+	) * 0.32f;
+	// Crisp ballistic gravity keeps heavy droplets arcing cleanly back into the water instead of floating like snow
+	vInit.y += min(wwGrav, -7.8f) * dt;
+	vInit.xyz = (vInit.xyz + swirl * dt) * exp(-dragVar * dt);
+	float3 nextP = pLife.xyz + vInit.xyz * dt;
+	if (nextP.y < boundsMin.y) {
+		if (nextP.x >= boundsMin.x && nextP.x <= boundsMax.x && nextP.z >= boundsMin.z && nextP.z <= boundsMax.z) {
+			nextP.y = boundsMin.y;
+			vInit.y = abs(vInit.y) * 0.16f;
+			vInit.xz *= 0.62f;
+		} else if (nextP.y < boundsMin.y - 1.2f) {
+			pLife.w = 0.0f;
+		}
+	}
+	pLife.xyz = nextP;
 
 	wwBuf[idx * 2u + 0u] = pLife;
 	wwBuf[idx * 2u + 1u] = vInit;

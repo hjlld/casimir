@@ -146,6 +146,13 @@
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
 			controls.target.set( 0.0, 2.35, 0.0 );
+			example.setCamera = ( pos, tgt ) => {
+
+				camera.position.set( pos[ 0 ], pos[ 1 ], pos[ 2 ] );
+				controls.target.set( tgt[ 0 ], tgt[ 1 ], tgt[ 2 ] );
+				controls.update();
+
+			};
 
 			// Golden-hour backlit sun + maritime hemisphere + flickering beacon firelight
 			const sun = new DirectionalLight( 0xffdfb4, 5.0 );
@@ -250,8 +257,8 @@
 			oceanPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
 			const liquidSolver = new PbfLiquidSolver( {
-				maxParticles: 24000, particleRadius: 0.048,
-				boundsMin: [ - 4.72, 1.38, - 2.08 ], boundsMax: [ - 0.48, 4.2, 1.2 ],
+				maxParticles: 32000, particleRadius: 0.044,
+				boundsMin: [ - 4.72, 1.38, - 2.08 ], boundsMax: [ - 0.48, 5.4, 1.2 ],
 				solverIterations: 5, substeps: 2, relaxationEps: 400.0,
 				preset: LiquidMaterialPreset.TROPICAL,
 			} );
@@ -345,19 +352,19 @@
 
 			const basinMistSolver = new GpuParticleSolver( {
 				preset: ParticlePreset.LIQUID_MIST,
-				maxParticles: 12288,
-				emitRate: 480,
-				lifeMin: 0.32,
-				lifeMax: 0.82,
-				sizeMin: 0.06,
-				sizeMax: 0.16,
-				gravity: [ 0, - 3.6, 0 ],
-				drag: 1.65,
-				curlStrength: 1.05,
-				curlFrequency: 1.6,
+				maxParticles: 16384,
+				emitRate: 1350,
+				lifeMin: 0.22,
+				lifeMax: 0.52,
+				sizeMin: 0.055,
+				sizeMax: 0.165,
+				gravity: [ 0, - 8.6, 0 ],
+				drag: 1.8,
+				curlStrength: 0.95,
+				curlFrequency: 2.2,
 				depthCollisionEnabled: true,
-				restitution: 0.18,
-				opacityBase: 0.14,
+				restitution: 0.12,
+				opacityBase: 0.26,
 			} );
 
 			const basinSplashBus = new GpuParticleEventBus( { maxEvents: 1024 } );
@@ -412,12 +419,12 @@
 				{ t: 1.0, color: [ 0.72, 0.86, 0.95 ], opacity: 0.0, size: 1.72, emissive: 0.0, additiveWeight: 0.0 },
 			] );
 
-			// Half-res bilateral pass ONLY for sheer eroding water spray wisps (4x4 Splash Flipbook + Alpha Erosion + WATER_MIE + RT Sun Shadow)
+			// Full-res crisp lacy splash-sheet & eroding seawall mist pass (zero half-res blocky softness at close-up zoom)
 			const mistParticlePass = new GpuParticlePass( {
 				id: 'FluidMistParticlePass',
 				maxTotalParticles: 49152,
 				enableSort: true,
-				halfResolution: true,
+				halfResolution: false,
 				enableRayQueryShadows: true,
 				dependencies: [ gasPass.id ],
 			} );
@@ -439,19 +446,21 @@
 			} );
 			mistParticlePass.addSource( basinMistSolver, {
 				preset: ParticlePreset.LIQUID_MIST,
+				orientation: ParticleOrientation.VELOCITY_STRETCH,
+				velocityStretchScale: 0.16,
 				useDefaultSplashFlipbook: true,
 				lightingMode: ParticleLightingMode.WATER_MIE,
 				curveLutTexture: sprayLut,
-				opacity: 0.08,
+				opacity: 0.28,
 				softFadeDistance: 0.22,
-				phaseG: 0.68,
-				lightingIntensity: 0.58,
-				alphaErosionStrength: 0.92,
-				erosionSoftness: 0.22,
-				uvFlowStrength: 0.15,
+				phaseG: 0.72,
+				lightingIntensity: 0.72,
+				alphaErosionStrength: 0.86,
+				erosionSoftness: 0.18,
+				uvFlowStrength: 0.18,
 				useRayQuerySunShadow: true,
-				shadowStrength: 0.68,
-				maxScreenRadiusPx: 54,
+				shadowStrength: 0.62,
+				maxScreenRadiusPx: 88,
 			} );
 			mistParticlePass.attach( renderer, { before: 'CompositePass' } );
 
@@ -464,14 +473,14 @@
 			} );
 			microDropletPass.addSource( createPbfWhitewaterParticleSource( liquidSolver ), {
 				mode: 'water',
-				colorStart: [ 0.94, 0.99, 1.0 ],
-				colorEnd: [ 0.76, 0.92, 0.99 ],
-				opacity: 0.86,
-				sizeScale: 0.85,
-				minRadiusPx: 1.15,
-				maxRadiusPx: 3.4,
-				stretchScale: 0.14,
-				specGlintScale: 1.85,
+				colorStart: [ 0.92, 0.98, 1.0 ],
+				colorEnd: [ 0.74, 0.92, 0.99 ],
+				opacity: 0.82,
+				sizeScale: 1.05,
+				minRadiusPx: 0.75,
+				maxRadiusPx: 3.2,
+				stretchScale: 0.26,
+				specGlintScale: 2.6,
 				useRayQuerySunShadow: true,
 			} );
 			microDropletPass.addSource( oceanDropletSolver, {
@@ -645,7 +654,7 @@
 					foamThreshold: 0.36,
 					sprayBoost: 1.15,
 				} );
-				bindPbfSplashEmitter( basinMistSolver, liquidSolver, { speedThreshold: 1.45, maxNeighbors: 20 } );
+				bindPbfSplashEmitter( basinMistSolver, liquidSolver, { speedThreshold: 1.15, maxNeighbors: 22 } );
 				bindSparseGasEmbers( emberSolver, gasSolver, { temperatureThreshold: 0.16, coupleRate: 2.35 } );
 
 				gasSolver.setEmitters( [

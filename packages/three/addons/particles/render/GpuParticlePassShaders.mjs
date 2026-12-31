@@ -704,14 +704,16 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 					float backScatter = HgPhase(dot(-V, L), gPhase) * sixNeg.b * 0.85f;
 					accumLight += lRad * (sixFactor + backScatter);
 				} else if (lightMode == 3u) {
-					// WATER_MIE: Dual-Lobe Mie scattering (clamped backlit highlight prevents opaque white snowballs against sun path)
+					// WATER_MIE: Achromatic Dual-Lobe Mie scattering (neutralizes heavy warm sun tint so sea/basin mist stays crisp aqua-white)
+					float lumaR = dot(lRad, float3(0.2126f, 0.7152f, 0.0722f));
+					float3 cleanWaterRad = lerp(lRad, float3(lumaR, lumaR, lumaR), 0.58f);
 					float cosTheta = dot(-V, L);
 					float fwdMie = HgPhase(cosTheta, clamp(gPhase, 0.45f, 0.80f));
 					float backMie = HgPhase(cosTheta, -0.22f);
 					float dualMie = min(fwdMie * 0.72f + backMie * 0.28f, 0.85f);
 					float wrapNdl = saturate(dot(sphereN, L) * 0.5f + 0.5f);
 					float rim = pow(1.0f - saturate(dot(sphereN, V)), 2.5f);
-					accumLight += lRad * (wrapNdl * 0.42f + dualMie * 1.45f + rim * 0.22f);
+					accumLight += cleanWaterRad * (wrapNdl * 0.42f + dualMie * 1.45f + rim * 0.22f);
 				} else {
 					// Procedural spherical wrap + Henyey-Greenstein scattering
 					float wrapNdl = saturate(dot(sphereN, L) * 0.55f + 0.45f);

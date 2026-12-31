@@ -157,7 +157,9 @@ void MSMain(
 			wp = pLife.xyz;
 			vel = vMax.xyz;
 			lifeFrac = saturate(1.0f - (pLife.w / max(vMax.w, 1e-4f)));
-			baseSize = (0.008f + 0.014f * seed01) * (0.7f + 0.45f * sin(lifeFrac * PI));
+			// Power-law atomization distribution: mostly ultra-fine shimmering spray + sparse larger liquid beads
+			float sizeLaw = pow(seed01, 2.5f);
+			baseSize = (0.005f + 0.019f * sizeLaw) * (0.5f + 0.55f * (1.0f - lifeFrac * 0.7f));
 			alive = true;
 		}
 	} else {
@@ -219,14 +221,14 @@ void MSMain(
 	float2 vScr = float2(dot(vel, camRight), dot(vel, camUp));
 	float vLen = length(vScr);
 	float stretchMul = max(fb[fo + 17u].w, 0.0f);
-	if (vLen > 0.35f && stretchMul > 0.01f) {
+	if (vLen > 0.25f && stretchMul > 0.01f) {
 		float2 d = vScr / vLen;
 		axisU = camRight * d.x + camUp * d.y;
 		axisV = -camRight * d.y + camUp * d.x;
 		bool sparkMode = (flags & 4u) != 0u;
-		float maxStretch = sparkMode ? 4.2f : 2.15f;
+		float maxStretch = sparkMode ? 4.2f : 3.35f;
 		stretchU = 1.0f + min(vLen * stretchMul, maxStretch - 1.0f);
-		stretchV = max(0.62f, 1.0f / sqrt(stretchU));
+		stretchV = max(0.40f, 1.0f / sqrt(stretchU));
 	}
 
 	// Opt-in 1-ray-per-droplet hardware Inline RayQuery sun shadow
@@ -332,7 +334,8 @@ float4 PSMain(MicroDropletVertOut inp) : SV_Target0 {
 		float3 hotColor = lerp(inp.colorAlpha.rgb, float3(1.0f, 0.97f, 0.85f), core * 0.65f);
 		premultRgb = hotColor * (core * emissive * finalAlpha);
 	} else {
-		// Sparkling spherical water droplet (Fresnel rim + Dual-Lobe Mie + crisp sun specular glint)
+		// Photorealistic translucent water spray & glistening mist (soft Gaussian body + crisp refractive specular sparkle)
+		// Eliminates hard opaque "styrofoam bead" outlines while building luminous aerated surf foam where dense.
 		float3 camPos = fb[fo + 12u].xyz;
 		float3 V = normalize(camPos - inp.worldPos);
 		float3 qRight = normalize(inp.qRightViewZ.xyz);
@@ -340,14 +343,17 @@ float4 PSMain(MicroDropletVertOut inp) : SV_Target0 {
 		float3 qFront = normalize(cross(qRight, qUp));
 		if (dot(qFront, V) < 0.0f) qFront = -qFront;
 
-		float nz = sqrt(max(0.02f, 1.0f - r2));
+		float nz = sqrt(max(0.04f, 1.0f - r2));
 		float3 N = normalize(qRight * inp.localP.x - qUp * inp.localP.y + qFront * nz);
-		float ndv = saturate(dot(N, V));
-		float fresnel = 0.05f + 0.95f * pow(1.0f - ndv, 3.2f);
 		float sunTrans = inp.qUpSunTrans.w;
 
-		float3 skyRefl = SampleHemisphereLightMD(u2.y, reflect(-V, N)) + fb[fo + 15u].rgb * 0.75f + float3(0.10f, 0.16f, 0.22f);
-		float3 lit = skyRefl * (0.45f + 0.85f * fresnel);
+		// Soft feathery glassy droplet body (clear liquid transmission + bright specular glints; never chalky white snow!)
+		float softBody = exp(-r2 * 3.5f) * (1.0f - r2);
+		float ndv = saturate(dot(N, V));
+		float rimGlass = pow(1.0f - ndv, 2.2f);
+		float3 skyBounce = SampleHemisphereLightMD(u2.y, N) + fb[fo + 15u].rgb * 0.45f + float3(0.12f, 0.22f, 0.29f);
+		float3 diffuseWater = skyBounce * (0.48f + 0.38f * rimGlass);
+		float3 specSparkle = float3(0.0f, 0.0f, 0.0f);
 
 		uint lightCount = min(u2.z, 8u);
 		float glintScale = max(fb[fo + 18u].z, 0.2f);
@@ -360,19 +366,26 @@ float4 PSMain(MicroDropletVertOut inp) : SV_Target0 {
 				float atten = EvaluateLightAttenMD(ld, inp.worldPos, L);
 				if (atten <= 1e-4f) continue;
 				float sMul = (li == 0u && ld.colorType.w < 0.5f) ? sunTrans : 1.0f;
-				float3 lRad = ld.colorType.rgb * (atten * sMul);
+				float3 rawRad = ld.colorType.rgb * (atten * sMul);
+				// Achromatic Mie water scatter: neutralize heavy yellow sun tint so foam stays crisp aqua-white, not beige
+				float luma = dot(rawRad, float3(0.2126f, 0.7152f, 0.0722f));
+				float3 cleanRad = lerp(rawRad, float3(luma, luma, luma), 0.70f);
 				float cosTheta = dot(-V, L);
-				float mie = HgPhaseMD(cosTheta, 0.76f) * 0.75f + HgPhaseMD(cosTheta, -0.22f) * 0.25f;
+				float mie = min(HgPhaseMD(cosTheta, 0.74f) * 0.72f + HgPhaseMD(cosTheta, -0.20f) * 0.28f, 0.75f);
+				float wrap = saturate(dot(N, L) * 0.4f + 0.6f);
+				diffuseWater += cleanRad * (wrap * 0.16f + mie * 0.68f);
+
+				// Razor-sharp diamond caustic glint concentrated on the sunward droplet highlight
 				float3 H = normalize(L + V);
-				float spec = pow(saturate(dot(N, H)), 64.0f) * (2.6f * glintScale);
-				float wrap = saturate(dot(N, L) * 0.5f + 0.5f);
-				lit += lRad * (wrap * 0.35f + mie * 2.1f + spec);
+				float glint = pow(saturate(dot(N, H)), 128.0f) * (3.6f * glintScale);
+				specSparkle += lerp(cleanRad, rawRad, 0.25f) * glint;
 			}
 		}
 
-		// Sheer water transmission in center, bright Fresnel + glint at grazing/highlight angles
-		finalAlpha = saturate(edgeAa * inp.colorAlpha.a * (0.34f + 0.66f * fresnel));
-		premultRgb = (inp.colorAlpha.rgb * lit) * finalAlpha;
+		// Sheer glassy opacity (0.10..0.28) keeps isolated drops translucent while overlapping crash zones build luminous foam
+		finalAlpha = saturate(softBody * inp.colorAlpha.a * (0.24f + 0.18f * rimGlass));
+		if (finalAlpha <= 0.002f) discard;
+		premultRgb = (inp.colorAlpha.rgb * diffuseWater) * finalAlpha + specSparkle * (softBody * inp.colorAlpha.a * 0.28f);
 	}
 
 	float effAlpha = finalAlpha * (1.0f - additiveW);
