@@ -289,7 +289,7 @@
 			} );
 			gasPass.attach( renderer, { before: 'CompositePass' } );
 
-			// Pillar 4 (V2 Niagara-Grade): Importance-Sampled Seawall Spray + Full-Res Sparkling Micro-Droplets + Curling Embers
+			// Pillar 4 (GPU Particles & Ribbons): Importance-Sampled Seawall Spray + Full-Res Sparkling Micro-Droplets + Curling Embers
 			const oceanImpMap = createOceanImportanceEmitter( fftSolver, {
 				localWaveSolver: localSolver,
 				gridResolution: 64,

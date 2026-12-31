@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
-		<title>GPU Particles V2: RayQuery Bounce, Sub-Emitters, 3D PBR Debris &amp; Catmull-Rom Ribbons</title>
+		<title>GPU Particles: RayQuery Bounce, Sub-Emitters, 3D PBR Debris &amp; Catmull-Rom Ribbons</title>
 		<style>
 			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
 			* { box-sizing: border-box; }
@@ -29,7 +29,7 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Foundry VFX V2: RayQuery 3D Bounce + EventBus Sub-Emitters + 3D PBR Debris</strong>4x4 Six-Way Smoke, Hardware RT Shadows, Moving Jolt Momentum Transfer &amp; Catmull-Rom Ribbons</output>
+		<output id="status"><strong>Foundry VFX: RayQuery 3D Bounce + EventBus Sub-Emitters + 3D PBR Debris</strong>4x4 Six-Way Smoke, Hardware RT Shadows, Moving Jolt Momentum Transfer &amp; Catmull-Rom Ribbons</output>
 		<div class="controls">
 			<button id="toggleSort">RadixSort: ON</button>
 			<button id="toggleHalfRes">Half-Res: OFF</button>
@@ -659,7 +659,7 @@
 				renderer.render( scene, camera, dt );
 				example.frames ++;
 				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
-				status.innerHTML = `<strong>Foundry VFX V2: RayQuery 3D Bounce + Sub-Emitters + 3D PBR Debris</strong>${( example.metrics.maxCapacity / 1000 ).toFixed( 0 )}K Pool · RayBounce:${sparkSolver.rayQueryCollisionEnabled ? 'ON' : 'OFF'} · RTShadow:${particlePass.enableRayQueryShadows ? 'ON' : 'OFF'} · Debris:${meshDebrisPass.enabled ? 'ON' : 'OFF'} · Frame ${example.frames}`;
+				status.innerHTML = `<strong>Foundry VFX: RayQuery 3D Bounce + Sub-Emitters + 3D PBR Debris</strong>${( example.metrics.maxCapacity / 1000 ).toFixed( 0 )}K Pool · RayBounce:${sparkSolver.rayQueryCollisionEnabled ? 'ON' : 'OFF'} · RTShadow:${particlePass.enableRayQueryShadows ? 'ON' : 'OFF'} · Debris:${meshDebrisPass.enabled ? 'ON' : 'OFF'} · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}
