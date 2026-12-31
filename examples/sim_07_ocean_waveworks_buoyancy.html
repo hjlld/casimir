@@ -11,7 +11,7 @@
 			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 			output {
 				position: fixed; top: 14px; left: 16px; color: #e8f4fc; font-size: 11px; line-height: 1.55;
-				pointer-events: none; background: rgba(7, 18, 28, 0.76); border: 1px solid rgba(130, 210, 245, 0.28);
+				pointer-events: none; background: rgba(7, 16, 26, 0.78); border: 1px solid rgba(145, 210, 245, 0.3);
 				padding: 9px 13px; border-radius: 10px; backdrop-filter: blur(10px);
 			}
 			output strong { display: block; color: #fff; font-size: 12px; letter-spacing: .04em; margin-bottom: 2px; }
@@ -20,8 +20,8 @@
 				gap: 7px; max-width: calc(100% - 24px); transform: translateX(-50%);
 			}
 			button {
-				border: 1px solid rgba(120, 206, 242, 0.45); border-radius: 999px; padding: 8px 13px;
-				color: #e4f6ff; background: rgba(8, 22, 34, 0.86); font: 11px "JetBrains Mono", monospace;
+				border: 1px solid rgba(130, 206, 242, 0.45); border-radius: 999px; padding: 8px 13px;
+				color: #e4f6ff; background: rgba(8, 20, 32, 0.86); font: 11px "JetBrains Mono", monospace;
 				cursor: pointer; backdrop-filter: blur(10px);
 			}
 			button:hover { color: #06141f; background: #7ad7f6; }
@@ -29,12 +29,12 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>WaveWorks 4-Cascade FFT Ocean &amp; Jolt Buoyancy</strong>Initializing AS+MS ocean clipmap &amp; research vessel</output>
+		<output id="status"><strong>WaveWorks 4-Cascade FFT Ocean &amp; Jolt Buoyancy</strong>Initializing AS+MS ocean clipmap &amp; golden-hour HDR pipeline</output>
 		<div class="controls">
 			<button id="calm">Beaufort 3</button>
-			<button id="moderate">Beaufort 5</button>
+			<button id="moderate">Beaufort 6</button>
 			<button id="storm">Beaufort 10</button>
-			<button id="push">Push Boat</button>
+			<button id="push">Push Vessel</button>
 			<button id="dxr">DXR: OFF</button>
 			<button id="dive">Dive Underwater</button>
 		</div>
@@ -54,12 +54,15 @@
 		<script type="module">
 
 			import {
-				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group,
-				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
-				PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry,
+				AmbientLight, BoxGeometry, CylinderGeometry, DataTexture, DirectionalLight,
+				Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
+				PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry,
+				TorusGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
+			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
+			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
 			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import {
 				BeaufortPreset, BuoyancySampler, LocalWaveSolver, OceanCausticsPass,
@@ -67,46 +70,102 @@
 				applyBuoyancyForces, buildBuoyancyQueryPoints, extractJoltWakeDisturbances,
 			} from '@casimir-gpu/three/addons/fluid/index.mjs';
 
+			// Procedural PBR surface textures (zero external fetches)
+			function makeProceduralTex( size, fn, repeatX = 1, repeatY = 1 ) {
+
+				const data = new Uint8Array( size * size * 4 );
+				for ( let y = 0; y < size; y ++ ) {
+
+					for ( let x = 0; x < size; x ++ ) {
+
+						const [ r, g, b ] = fn( x / size, y / size, x, y );
+						const i = ( y * size + x ) * 4;
+						data[ i + 0 ] = Math.max( 0, Math.min( 255, Math.round( r ) ) );
+						data[ i + 1 ] = Math.max( 0, Math.min( 255, Math.round( g ) ) );
+						data[ i + 2 ] = Math.max( 0, Math.min( 255, Math.round( b ) ) );
+						data[ i + 3 ] = 255;
+
+					}
+
+				}
+
+				const tex = new DataTexture( data, size, size );
+				tex.wrapS = RepeatWrapping;
+				tex.wrapT = RepeatWrapping;
+				tex.repeat.set( repeatX, repeatY );
+				tex.needsUpdate = true;
+				return tex;
+
+			}
+
+			const teakTex = makeProceduralTex( 128, ( u, v ) => {
+
+				const plank = Math.floor( v * 8 );
+				const seam = ( v * 8 ) % 1 < 0.07 ? 0.42 : 1.0;
+				const grain = 0.88 + 0.12 * Math.sin( u * 38 + plank * 3.1 + Math.sin( v * 28 ) * 1.4 );
+				const tone = ( 0.92 + ( ( plank * 37 ) % 11 ) * 0.014 ) * seam * grain;
+				return [ 162 * tone, 118 * tone, 76 * tone ];
+
+			}, 2, 2 );
+
+			const hullPlateTex = makeProceduralTex( 128, ( u, v ) => {
+
+				const seamX = ( u * 6 ) % 1 < 0.03 ? 0.78 : 1.0;
+				const seamY = ( v * 3 ) % 1 < 0.04 ? 0.8 : 1.0;
+				const weather = 0.9 + 0.1 * Math.sin( u * 24 + v * 19 );
+				const m = seamX * seamY * weather;
+				return [ 196 * m, 56 * m, 44 * m ];
+
+			}, 2, 1 );
+
+			const sandTex = makeProceduralTex( 128, ( u, v ) => {
+
+				const ripple = 0.9 + 0.1 * Math.sin( u * 31.4 + Math.sin( v * 12.5 ) * 1.8 );
+				const grain = 0.95 + 0.05 * Math.sin( u * 113 + v * 97 );
+				return [ 204 * ripple * grain, 182 * ripple * grain, 138 * ripple * grain ];
+
+			}, 12, 12 );
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = { ready: false, frames: 0, backend: 'initializing', errorSeq: 0, metrics: { fftRes: 256, dxrReflections: false } };
 			window.__casimirExample = example;
 
-			const renderer = new NativeRenderer( { canvas, clearColor: 0x0c1e2e } );
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0a1926 } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 46, 1, 0.2, 4500 );
-			camera.position.set( 13.5, 5.2, 16.5 );
+			const camera = new PerspectiveCamera( 44, 1, 0.2, 4500 );
+			camera.position.set( 12.8, 4.3, 15.8 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
-			controls.target.set( 0.5, 0.7, 0 );
+			controls.target.set( 0.2, 0.8, - 0.5 );
 			controls.maxDistance = 120;
 
-			const sun = new DirectionalLight( 0xfff1dc, 4.6 );
-			sun.position.set( 42, 24, 38 );
+			// Dramatic golden-hour backlit sun illuminating ocean glitter path & emerald wave crests
+			const sun = new DirectionalLight( 0xffdfb8, 5.2 );
+			sun.position.set( - 22, 13, - 45 );
 			scene.add( sun );
-			scene.add( new AmbientLight( 0x7da4c4, 0.65 ) );
+			scene.add( new AmbientLight( 0x6f92b5, 0.72 ) );
 
-			// Shallow coastal sandbar seabed visible through clear refracted water + caustics
 			const seabed = new Mesh(
-				new PlaneGeometry( 120, 120 ),
-				new MeshStandardMaterial( { color: 0xc8b28a, roughness: 0.92, metalness: 0.0 } ),
+				new PlaneGeometry( 180, 180 ),
+				new MeshStandardMaterial( { map: sandTex, roughness: 0.92, metalness: 0.0 } ),
 			);
 			seabed.rotation.x = - Math.PI * 0.5;
-			seabed.position.set( - 4, - 4.2, - 4 );
+			seabed.position.set( - 4, - 4.4, - 4 );
 			scene.add( seabed );
 
-			// Coastal timber pier with submerged pilings showing shoreline foam & underwater caustics
+			// Weathered coastal timber pier with pilings, crossbeams, and mooring bollards
 			const pierGroup = new Group();
-			const woodMat = new MeshStandardMaterial( { color: 0x8a6445, roughness: 0.82, metalness: 0.0 } );
-			const pilingMat = new MeshStandardMaterial( { color: 0x5c4636, roughness: 0.88, metalness: 0.0 } );
-			const deck = new Mesh( new BoxGeometry( 4.6, 0.35, 11.5 ), woodMat );
-			deck.position.set( - 9.2, 1.35, - 2.0 );
-			pierGroup.add( deck );
-			for ( const px of [ - 11.1, - 7.3 ] ) {
+			const deckWoodMat = new MeshStandardMaterial( { map: teakTex, roughness: 0.78, metalness: 0.0 } );
+			const pilingMat = new MeshStandardMaterial( { color: 0x523f30, roughness: 0.88, metalness: 0.0 } );
+			const pierDeck = new Mesh( new BoxGeometry( 4.6, 0.34, 11.8 ), deckWoodMat );
+			pierDeck.position.set( - 9.4, 1.38, - 2.2 );
+			pierGroup.add( pierDeck );
+			for ( const px of [ - 11.3, - 7.5 ] ) {
 
-				for ( const pz of [ - 7.0, - 3.6, - 0.2, 3.2 ] ) {
+				for ( const pz of [ - 7.2, - 3.8, - 0.4, 3.0 ] ) {
 
-					const post = new Mesh( new CylinderGeometry( 0.24, 0.28, 6.4, 14 ), pilingMat );
+					const post = new Mesh( new CylinderGeometry( 0.23, 0.27, 6.8, 14 ), pilingMat );
 					post.position.set( px, - 1.3, pz );
 					pierGroup.add( post );
 
@@ -114,48 +173,64 @@
 
 			}
 
-			const bollard = new Mesh( new CylinderGeometry( 0.22, 0.26, 0.65, 12 ), new MeshStandardMaterial( { color: 0xc94132, roughness: 0.5 } ) );
-			bollard.position.set( - 7.4, 1.82, 2.8 );
+			const bollard = new Mesh( new CylinderGeometry( 0.2, 0.25, 0.62, 14 ), new MeshStandardMaterial( { color: 0xb8382a, roughness: 0.48 } ) );
+			bollard.position.set( - 7.6, 1.82, 2.7 );
 			pierGroup.add( bollard );
 			scene.add( pierGroup );
 
-			// Recognizable multi-part Maritime Research Boat driven by Jolt rigid-body buoyancy
+			// Detailed Maritime Research Vessel driven by Jolt multi-point rigid-body buoyancy
 			const boat = new Group();
-			const redHullMat = new MeshStandardMaterial( { color: 0xc43d2d, roughness: 0.45, metalness: 0.08 } );
-			const whiteHullMat = new MeshStandardMaterial( { color: 0xeef3f7, roughness: 0.38, metalness: 0.05 } );
-			const teakMat = new MeshStandardMaterial( { color: 0xa97d50, roughness: 0.72, metalness: 0.0 } );
-			const glassMat = new MeshStandardMaterial( { color: 0x1b3346, roughness: 0.14, metalness: 0.35 } );
-			const hullLower = new Mesh( new BoxGeometry( 5.6, 0.85, 2.4 ), redHullMat );
-			hullLower.position.y = - 0.28;
-			const hullUpper = new Mesh( new BoxGeometry( 5.9, 0.58, 2.55 ), whiteHullMat );
+			const redHullMat = new MeshStandardMaterial( { map: hullPlateTex, roughness: 0.42, metalness: 0.14 } );
+			const whiteHullMat = new MeshStandardMaterial( { color: 0xeaf0f5, roughness: 0.34, metalness: 0.08 } );
+			const boatTeakMat = new MeshStandardMaterial( { map: teakTex, roughness: 0.68, metalness: 0.0 } );
+			const glassMat = new MeshStandardMaterial( { color: 0x102436, roughness: 0.08, metalness: 0.65 } );
+			const steelMat = new MeshStandardMaterial( { color: 0xb8c4d0, roughness: 0.32, metalness: 0.6 } );
+
+			const hullLower = new Mesh( new BoxGeometry( 5.8, 0.9, 2.45 ), redHullMat );
+			hullLower.position.y = - 0.32;
+			const hullUpper = new Mesh( new BoxGeometry( 6.1, 0.62, 2.62 ), whiteHullMat );
 			hullUpper.position.y = 0.42;
-			const boatDeck = new Mesh( new BoxGeometry( 5.4, 0.12, 2.25 ), teakMat );
-			boatDeck.position.y = 0.72;
-			const cabin = new Mesh( new BoxGeometry( 2.35, 1.25, 1.9 ), whiteHullMat );
-			cabin.position.set( - 0.45, 1.38, 0 );
-			const bridgeWindow = new Mesh( new BoxGeometry( 2.42, 0.48, 1.96 ), glassMat );
-			bridgeWindow.position.set( - 0.42, 1.56, 0 );
-			const cabinRoof = new Mesh( new BoxGeometry( 2.55, 0.14, 2.08 ), new MeshStandardMaterial( { color: 0xd9682c, roughness: 0.42 } ) );
-			cabinRoof.position.set( - 0.45, 2.06, 0 );
-			const mast = new Mesh( new CylinderGeometry( 0.05, 0.07, 1.85, 10 ), whiteHullMat );
-			mast.position.set( - 0.65, 2.98, 0 );
-			const beacon = new Mesh( new SphereGeometry( 0.16, 16, 12 ), new MeshBasicMaterial( { color: 0xffc857 } ) );
-			beacon.position.set( - 0.65, 3.92, 0 );
-			boat.add( hullLower, hullUpper, boatDeck, cabin, bridgeWindow, cabinRoof, mast, beacon );
-			boat.position.set( 1.2, 0.35, 0.5 );
+			const bowDeck = new Mesh( new BoxGeometry( 1.4, 0.56, 2.15 ), whiteHullMat );
+			bowDeck.position.set( 3.2, 0.45, 0 );
+			bowDeck.rotation.y = Math.PI * 0.25;
+			const boatDeck = new Mesh( new BoxGeometry( 5.6, 0.12, 2.32 ), boatTeakMat );
+			boatDeck.position.y = 0.74;
+			const cabin = new Mesh( new BoxGeometry( 2.45, 1.32, 1.96 ), whiteHullMat );
+			cabin.position.set( - 0.45, 1.42, 0 );
+			const bridgeWindow = new Mesh( new BoxGeometry( 2.52, 0.5, 2.02 ), glassMat );
+			bridgeWindow.position.set( - 0.42, 1.62, 0 );
+			const cabinRoof = new Mesh( new BoxGeometry( 2.68, 0.15, 2.16 ), new MeshStandardMaterial( { color: 0xd96024, roughness: 0.38 } ) );
+			cabinRoof.position.set( - 0.45, 2.12, 0 );
+			const radarDome = new Mesh( new CylinderGeometry( 0.26, 0.3, 0.24, 16 ), whiteHullMat );
+			radarDome.position.set( - 0.1, 2.32, 0 );
+			const mast = new Mesh( new CylinderGeometry( 0.045, 0.07, 2.05, 10 ), steelMat );
+			mast.position.set( - 0.78, 3.12, 0 );
+			const crossSpar = new Mesh( new CylinderGeometry( 0.03, 0.03, 1.1, 8 ), steelMat );
+			crossSpar.rotation.x = Math.PI * 0.5;
+			crossSpar.position.set( - 0.78, 3.55, 0 );
+			const lifeRing = new Mesh( new TorusGeometry( 0.26, 0.07, 10, 20 ), new MeshStandardMaterial( { color: 0xf05226, roughness: 0.42 } ) );
+			lifeRing.position.set( - 0.45, 1.22, 1.02 );
+			const mastBeacon = new Mesh( new SphereGeometry( 0.14, 14, 12 ), new MeshBasicMaterial( { color: 0xffd268 } ) );
+			mastBeacon.position.set( - 0.78, 4.18, 0 );
+			const portLight = new Mesh( new SphereGeometry( 0.08, 10, 8 ), new MeshBasicMaterial( { color: 0xff3c28 } ) );
+			portLight.position.set( - 0.78, 3.55, 0.56 );
+			const stbdLight = new Mesh( new SphereGeometry( 0.08, 10, 8 ), new MeshBasicMaterial( { color: 0x36ff8f } ) );
+			stbdLight.position.set( - 0.78, 3.55, - 0.56 );
+
+			boat.add( hullLower, hullUpper, bowDeck, boatDeck, cabin, bridgeWindow, cabinRoof, radarDome, mast, crossSpar, lifeRing, mastBeacon, portLight, stbdLight );
+			boat.position.set( 1.0, 0.32, 0.4 );
 			scene.add( boat );
 
-			// Two floating maritime channel buoys bobbing independently on the WaveWorks swells
 			function createBuoy( x, z ) {
 
 				const g = new Group();
-				const base = new Mesh( new CylinderGeometry( 0.62, 0.55, 0.9, 18 ), new MeshStandardMaterial( { color: 0xe66424, roughness: 0.4 } ) );
-				const band = new Mesh( new CylinderGeometry( 0.44, 0.52, 0.65, 18 ), whiteHullMat );
+				const base = new Mesh( new CylinderGeometry( 0.64, 0.56, 0.92, 18 ), new MeshStandardMaterial( { color: 0xe65c20, roughness: 0.4 } ) );
+				const band = new Mesh( new CylinderGeometry( 0.45, 0.54, 0.66, 18 ), whiteHullMat );
 				band.position.y = 0.72;
-				const top = new Mesh( new CylinderGeometry( 0.12, 0.35, 0.55, 16 ), new MeshStandardMaterial( { color: 0xe66424, roughness: 0.4 } ) );
-				top.position.y = 1.25;
+				const top = new Mesh( new CylinderGeometry( 0.12, 0.36, 0.56, 16 ), new MeshStandardMaterial( { color: 0xe65c20, roughness: 0.4 } ) );
+				top.position.y = 1.26;
 				const lamp = new Mesh( new SphereGeometry( 0.13, 14, 10 ), new MeshBasicMaterial( { color: 0x6ef7b2 } ) );
-				lamp.position.y = 1.6;
+				lamp.position.y = 1.62;
 				g.add( base, band, top, lamp );
 				g.position.set( x, 0.25, z );
 				scene.add( g );
@@ -163,32 +238,28 @@
 
 			}
 
-			const buoyA = createBuoy( 7.2, - 3.4 );
-			const buoyB = createBuoy( - 1.8, 6.2 );
+			const buoyA = createBuoy( 7.2, - 3.6 );
+			const buoyB = createBuoy( - 1.9, 6.0 );
 
-			// Register Jolt rigid bodies (passing explicit primitive collision geometries for Group roots)
 			const physics = new PhysicsWorld( { maxBodies: 64, gravity: [ 0, - 9.81, 0 ] } );
 			const boatBody = physics.addBody( boat, {
-				motionType: 'dynamic', shape: 'box', geometry: new BoxGeometry( 5.8, 1.7, 2.5 ),
-				halfExtents: [ 2.9, 0.85, 1.25 ],
-				mass: 1100, linearDamping: 0.42, angularDamping: 0.72,
+				motionType: 'dynamic', shape: 'box', geometry: new BoxGeometry( 6.0, 1.7, 2.6 ),
+				halfExtents: [ 3.0, 0.85, 1.3 ], mass: 1100, linearDamping: 0.42, angularDamping: 0.72,
 			} );
 			const buoyBodyA = physics.addBody( buoyA, {
 				motionType: 'dynamic', shape: 'sphere', geometry: new SphereGeometry( 0.65 ),
-				radius: 0.65,
-				mass: 180, linearDamping: 0.55, angularDamping: 0.85,
+				radius: 0.65, mass: 180, linearDamping: 0.55, angularDamping: 0.85,
 			} );
 			const buoyBodyB = physics.addBody( buoyB, {
 				motionType: 'dynamic', shape: 'sphere', geometry: new SphereGeometry( 0.65 ),
-				radius: 0.65,
-				mass: 180, linearDamping: 0.55, angularDamping: 0.85,
+				radius: 0.65, mass: 180, linearDamping: 0.55, angularDamping: 0.85,
 			} );
 
 			const boatPoints = [
-				[ - 2.5, - 0.55, - 1.0 ], [ 2.5, - 0.55, - 1.0 ],
-				[ - 2.5, - 0.55, 1.0 ], [ 2.5, - 0.55, 1.0 ],
-				[ - 2.5, - 0.1, 0.0 ], [ 2.5, - 0.1, 0.0 ],
-				[ 0.0, - 0.65, - 1.0 ], [ 0.0, - 0.65, 1.0 ],
+				[ - 2.6, - 0.55, - 1.05 ], [ 2.6, - 0.55, - 1.05 ],
+				[ - 2.6, - 0.55, 1.05 ], [ 2.6, - 0.55, 1.05 ],
+				[ - 2.6, - 0.1, 0.0 ], [ 2.6, - 0.1, 0.0 ],
+				[ 0.0, - 0.65, - 1.05 ], [ 0.0, - 0.65, 1.05 ],
 			];
 			const buoyPoints = [
 				[ - 0.35, - 0.35, 0 ], [ 0.35, - 0.35, 0 ],
@@ -197,11 +268,11 @@
 			const allPointsCount = boatPoints.length + buoyPoints.length * 2;
 			const queryBuf = new Float32Array( allPointsCount * 4 );
 
-			// Compose atomic Ocean solvers & RenderGraph passes explicitly
-			const skyPass = new SkyAtmospherePass( { sunElevation: 20, sunAzimuth: 36, sunLight: sun } );
+			// Compose atomic Ocean RenderGraph + Cinematic HDR Bloom & AgX ToneMapping
+			const skyPass = new SkyAtmospherePass( { sunElevation: 11, sunAzimuth: 205, sunLight: sun } );
 			skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
-			const fftSolver = new OceanFftSolver( { resolution: 256, preset: BeaufortPreset.MODERATE } );
+			const fftSolver = new OceanFftSolver( { resolution: 256, preset: BeaufortPreset.ROUGH } );
 			const localWaveSolver = new LocalWaveSolver( { resolution: 256, domainSize: 96 } );
 			const buoyancySampler = new BuoyancySampler( { maxPoints: 64 } );
 
@@ -211,6 +282,8 @@
 			const oceanPass = new OceanSurfacePass( {
 				fftSolver, localWaveSolver, seaLevel: 0.0,
 				basePatchSize: 4.0, ringCount: 8,
+				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.5,
+				subsurfaceStrength: 0.95,
 				dependencies: [ causticsPass.id ],
 				enableDxrReflections: false,
 			} );
@@ -219,12 +292,18 @@
 			const underwaterPass = new OceanUnderwaterPass( { fftSolver, seaLevel: 0.0, dependencies: [ 'TransparentForwardPass' ] } );
 			underwaterPass.attach( renderer, { before: 'CompositePass' } );
 
+			const bloomPass = new BloomPass( { threshold: 1.9, strength: 0.16, radius: 0.75 } );
+			bloomPass.attach( renderer, { before: 'CompositePass' } );
+
+			const toneMapPass = new ToneMappingPass( { mode: 'aces', exposure: 1.0 } );
+			toneMapPass.attach( renderer, { before: 'CompositePass' } );
+
 			document.getElementById( 'calm' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.BREEZE } );
-			document.getElementById( 'moderate' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.MODERATE } );
+			document.getElementById( 'moderate' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.ROUGH } );
 			document.getElementById( 'storm' ).onclick = () => fftSolver.setParameters( { preset: BeaufortPreset.STORM } );
 			document.getElementById( 'push' ).onclick = () => {
 
-				physics.world.applyImpulse?.( boatBody.body, [ 3200, 0, - 1400 ], null );
+				physics.world.applyImpulse?.( boatBody.body, [ 3400, 0, - 1400 ], null );
 				localWaveSolver.addDisturbance( boat.position.x, boat.position.z, 2.8, 1.4, 2.5, - 1.0 );
 
 			};
@@ -242,8 +321,8 @@
 			document.getElementById( 'dive' ).onclick = () => {
 
 				underwater = ! underwater;
-				camera.position.set( underwater ? 5.5 : 13.5, underwater ? - 1.6 : 5.2, underwater ? 7.5 : 16.5 );
-				controls.target.set( underwater ? - 3.0 : 0.5, underwater ? - 2.1 : 0.7, underwater ? - 1.5 : 0 );
+				camera.position.set( underwater ? 5.5 : 12.8, underwater ? - 1.6 : 4.3, underwater ? 7.5 : 15.8 );
+				controls.target.set( underwater ? - 3.0 : 0.2, underwater ? - 2.1 : 0.8, underwater ? - 1.5 : - 0.5 );
 
 			};
 
@@ -275,20 +354,18 @@
 				const dt = Math.min( 0.033, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
 				lastTime = now;
 
-				// Apply multi-point Archimedes buoyancy + hydrodynamic drag from latest GPU wave heights
 				const disp = buoyancySampler.getLatestDisplacements();
 				const oBoat = disp ? disp.subarray( 0, boatPoints.length * 4 ) : null;
 				const oBuoyA = disp ? disp.subarray( boatPoints.length * 4, ( boatPoints.length + buoyPoints.length ) * 4 ) : null;
 				const oBuoyB = disp ? disp.subarray( ( boatPoints.length + buoyPoints.length ) * 4 ) : null;
 
-				applyBuoyancyForces( physics, boatBody, boatPoints, oBoat, { displacedVolume: 3.4, maxSubmersionDepth: 1.2, linearDrag: 2.2, seaLevel: 0.0, dt } );
+				applyBuoyancyForces( physics, boatBody, boatPoints, oBoat, { displacedVolume: 4.3, maxSubmersionDepth: 1.1, linearDrag: 2.3, seaLevel: 0.0, dt } );
 				applyBuoyancyForces( physics, buoyBodyA, buoyPoints, oBuoyA, { displacedVolume: 0.62, maxSubmersionDepth: 0.85, linearDrag: 2.4, seaLevel: 0.0, dt } );
 				applyBuoyancyForces( physics, buoyBodyB, buoyPoints, oBuoyB, { displacedVolume: 0.62, maxSubmersionDepth: 0.85, linearDrag: 2.4, seaLevel: 0.0, dt } );
 
-				// Keep vessel gently station-kept near the harbor buoy field
-				if ( Math.hypot( boat.position.x - 1.2, boat.position.z - 0.5 ) > 8.0 ) {
+				if ( Math.hypot( boat.position.x - 1.0, boat.position.z - 0.4 ) > 8.0 ) {
 
-					physics.world.applyForce?.( boatBody.body, [ ( 1.2 - boat.position.x ) * 160, 0, ( 0.5 - boat.position.z ) * 160 ], null );
+					physics.world.applyForce?.( boatBody.body, [ ( 1.0 - boat.position.x ) * 160, 0, ( 0.4 - boat.position.z ) * 160 ], null );
 
 				}
 

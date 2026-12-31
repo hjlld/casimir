@@ -29,7 +29,7 @@ cbuffer GasRaymarchConstants : register(b0) {
 // [5]    volumeMin.xyz, extinctionScale
 // [6]    volumeMax.xyz, emissionScale
 // [7]    gridOrigin.xyz, temperatureScale
-// [8]    atlasBricksX, atlasBricksY, atlasBricksZ, _
+// [8]    atlasBricksX, atlasBricksY, atlasBricksZ, elapsedTime
 // [9]    invAtlasW, invAtlasH, invAtlasD, phaseG
 // [10]   sunDir.xyz, sunIntensity
 // [11]   smokeAlbedo.rgb, ambientIntensity
@@ -82,14 +82,52 @@ float4 SampleVolume(
 	return tex.SampleLevel(g_LinearClamp, atlasPos * invAtlas, 0.0f);
 }
 
-// Physically-based Planck blackbody approximation (Kelvin -> linear RGB)
+// Rich cinema blackbody ramp (Kelvin -> HDR linear RGB: deep crimson -> fiery orange -> gold -> white-hot core)
 float3 BlackbodyRgb(float tempK) {
-	float t = clamp(tempK, 800.0f, 6500.0f) / 1000.0f;
-	float r = saturate(1.25f * smoothstep(0.75f, 1.8f, t));
-	float g = saturate(pow(saturate((t - 1.05f) / 2.6f), 1.6f));
-	float b = saturate(pow(saturate((t - 2.15f) / 3.4f), 2.2f));
-	float lum = pow(t * 0.45f, 3.2f);
+	float t = clamp(tempK, 700.0f, 6500.0f) / 1000.0f;
+	float r = saturate(1.4f * smoothstep(0.62f, 1.35f, t));
+	float g = saturate(pow(saturate((t - 1.18f) / 2.2f), 2.15f));
+	float b = saturate(pow(saturate((t - 2.65f) / 2.8f), 2.8f));
+	float lum = pow(max(t - 0.55f, 0.0f) * 0.46f, 2.65f);
 	return float3(r, g, b) * lum;
+}
+
+float Hash31(float3 p) {
+	p = frac(p * float3(0.1031f, 0.1030f, 0.0973f));
+	p += dot(p, p.yxz + 33.33f);
+	return frac((p.x + p.y) * p.z);
+}
+
+float Noise3D(float3 p) {
+	float3 i = floor(p);
+	float3 f = frac(p);
+	f = f * f * (3.0f - 2.0f * f);
+	float n000 = Hash31(i + float3(0, 0, 0));
+	float n100 = Hash31(i + float3(1, 0, 0));
+	float n010 = Hash31(i + float3(0, 1, 0));
+	float n110 = Hash31(i + float3(1, 1, 0));
+	float n001 = Hash31(i + float3(0, 0, 1));
+	float n101 = Hash31(i + float3(1, 0, 1));
+	float n011 = Hash31(i + float3(0, 1, 1));
+	float n111 = Hash31(i + float3(1, 1, 1));
+	float nx00 = lerp(n000, n100, f.x);
+	float nx10 = lerp(n010, n110, f.x);
+	float nx01 = lerp(n001, n101, f.x);
+	float nx11 = lerp(n011, n111, f.x);
+	return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
+}
+
+// 3-octave animated 3D fBm for wispy flame tongues & crisp billowing smoke curls beyond voxel resolution
+float Fbm3D(float3 p) {
+	float v = 0.0f;
+	float a = 0.55f;
+	[unroll]
+	for (int i = 0; i < 3; ++i) {
+		v += a * Noise3D(p);
+		p = p * 2.07f + float3(13.1f, -7.4f, 5.9f);
+		a *= 0.48f;
+	}
+	return v;
 }
 
 float HenyeyGreenstein(float cosTheta, float g) {
@@ -131,6 +169,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float tempScale = fb[7].w;
 	uint atlasX = uint(fb[8].x);
 	uint atlasY = uint(fb[8].y);
+	float elapsedTime = fb[8].w;
 	float3 invAtlas = fb[9].xyz;
 	float phaseG = fb[9].w;
 	float3 sunDir = normalize(fb[10].xyz);
@@ -173,7 +212,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 	float stepLen = (tEnd - hit.x) / float(steps);
 	float t = hit.x + stepLen * IgnJitter(dtid.xy, u2.w);
-	float phase = HenyeyGreenstein(dot(rd, sunDir), phaseG);
+	float cosV = dot(rd, sunDir);
+	// Dual-lobe Henyey-Greenstein phase: silver-lining forward scatter + soft back-scatter
+	float phase = lerp(HenyeyGreenstein(cosV, max(phaseG, 0.55f)), HenyeyGreenstein(cosV, -0.22f), 0.32f);
+	float3 fireCoreApprox = float3((volMin.x + volMax.x) * 0.5f, volMin.y + 0.85f, (volMin.z + volMax.z) * 0.5f);
 
 	float3 accumLight = float3(0.0f, 0.0f, 0.0f);
 	float transmittance = 1.0f;
@@ -183,38 +225,54 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		if (transmittance < 0.01f) break;
 		float3 p = camPos + rd * t;
 		float4 val = SampleVolume(densTex, table, sparseMode, p, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
-		float temp = max(0.0f, val.x);
-		float smoke = max(0.0f, val.w);
-		float density = smoke + temp * 0.25f;
+		float rawTemp = max(0.0f, val.x);
+		float rawSmoke = max(0.0f, val.w);
+		float rawDens = rawSmoke + rawTemp * 0.35f;
 
-		if (density > 0.004f) {
-			// Directional self-shadowing + Beer-Powder multi-scattering approximation
-			float shadowOpt = 0.0f;
-			float shStep = voxelSize * 2.5f;
-			[loop]
-			for (uint k = 1u; k <= shadowSteps; ++k) {
-				float3 sp = p + sunDir * (float(k) * shStep);
-				float4 sv = SampleVolume(densTex, table, sparseMode, sp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
-				shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
+		if (rawDens > 0.004f) {
+			// Upward-advected 3D fBm erosion turns smooth voxel fields into crisp wispy fire tongues & cauliflower smoke
+			float3 noiseP = p * 2.1f - float3(0.0f, elapsedTime * 2.6f, 0.0f);
+			float nDetail = Fbm3D(noiseP);
+			float erode = smoothstep(0.18f, 0.84f, nDetail);
+			float temp = max(0.0f, rawTemp * (0.55f + 0.95f * erode) - (1.0f - nDetail) * 0.22f);
+			float smoke = max(0.0f, rawSmoke * (0.45f + 1.05f * erode) - (1.0f - nDetail) * 0.14f);
+			float density = smoke + temp * 0.32f;
+
+			if (density > 0.003f) {
+				// Directional self-shadowing + Beer-Powder multi-scattering
+				float shadowOpt = 0.0f;
+				float shStep = voxelSize * 2.8f;
+				[loop]
+				for (uint k = 1u; k <= shadowSteps; ++k) {
+					float3 sp = p + sunDir * (float(k) * shStep);
+					float4 sv = SampleVolume(densTex, table, sparseMode, sp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
+					shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
+				}
+				float beer = exp(-shadowOpt);
+				float powder = 1.0f - exp(-shadowOpt * 2.2f);
+				float directLight = lerp(beer, beer * (0.45f + 1.25f * powder), 0.45f) * phase * sunIntensity * 2.4f;
+
+				// Internal fire-to-smoke radiance bounce: dark billowing smoke glows warm orange on its underside!
+				float distCore = length(p - fireCoreApprox);
+				float coreGlow = (emissionScale > 0.0f)
+					? (1.0f / (1.0f + distCore * distCore * 0.65f)) * min(emissionScale * 0.22f, 2.4f)
+					: 0.0f;
+				float3 fireBounce = float3(1.45f, 0.42f, 0.07f) * (coreGlow + saturate(temp) * 0.85f * min(emissionScale * 0.15f, 1.5f));
+
+				float sigmaT = density * extinctionScale;
+				float stepTrans = exp(-sigmaT * stepLen);
+				float3 scatter = smokeAlbedo * smoke * (ambientInt + directLight + fireBounce);
+
+				// Sharp turbulent flame filaments: crimson edges -> fiery orange -> incandescent white-hot core
+				float flameMask = smoothstep(0.16f, 0.42f, temp);
+				float3 fireEmit = (flameMask > 0.001f && emissionScale > 0.0f)
+					? BlackbodyRgb(temp * tempScale * (0.75f + 0.55f * nDetail)) * emissionScale * flameMask * (0.7f + 0.85f * erode)
+					: float3(0.0f, 0.0f, 0.0f);
+
+				float3 stepRadiance = (scatter + fireEmit) * (1.0f - stepTrans) / max(sigmaT, 1e-4f);
+				accumLight += transmittance * stepRadiance;
+				transmittance *= stepTrans;
 			}
-			float beer = exp(-shadowOpt);
-			float powder = 1.0f - exp(-shadowOpt * 2.0f);
-			float directLight = lerp(beer, beer * (0.5f + 0.5f * powder), 0.35f) * phase * sunIntensity;
-
-			float sigmaT = density * extinctionScale;
-			float stepTrans = exp(-sigmaT * stepLen);
-			// Warm internal fire-to-smoke under-lighting when combustion is active
-			float3 fireBounce = (emissionScale > 0.0f)
-				? float3(1.15f, 0.42f, 0.08f) * saturate(temp * 1.4f + 0.12f * smoothstep(volMax.y, volMin.y, p.y)) * min(emissionScale * 0.12f, 1.2f)
-				: float3(0.0f, 0.0f, 0.0f);
-			float3 scatter = smokeAlbedo * smoke * (ambientInt + directLight + fireBounce);
-			float3 fireEmit = (temp > 0.14f && emissionScale > 0.0f)
-				? BlackbodyRgb(temp * tempScale) * emissionScale * saturate((temp - 0.14f) * 2.2f)
-				: float3(0.0f, 0.0f, 0.0f);
-
-			float3 stepRadiance = (scatter + fireEmit) * (1.0f - stepTrans) / max(sigmaT, 1e-4f);
-			accumLight += transmittance * stepRadiance;
-			transmittance *= stepTrans;
 		}
 		t += stepLen;
 	}

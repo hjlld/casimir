@@ -233,7 +233,7 @@ export class GasRaymarchPass {
 		f[ 20 ] = vMin[ 0 ]; f[ 21 ] = vMin[ 1 ]; f[ 22 ] = vMin[ 2 ]; f[ 23 ] = this.extinctionScale;
 		f[ 24 ] = vMax[ 0 ]; f[ 25 ] = vMax[ 1 ]; f[ 26 ] = vMax[ 2 ]; f[ 27 ] = this.emissionScale;
 		f[ 28 ] = origin[ 0 ]; f[ 29 ] = origin[ 1 ]; f[ 30 ] = origin[ 2 ]; f[ 31 ] = this.temperatureScale;
-		f[ 32 ] = atlasBricks[ 0 ]; f[ 33 ] = atlasBricks[ 1 ]; f[ 34 ] = atlasBricks[ 2 ]; f[ 35 ] = 0;
+		f[ 32 ] = atlasBricks[ 0 ]; f[ 33 ] = atlasBricks[ 1 ]; f[ 34 ] = atlasBricks[ 2 ]; f[ 35 ] = Number( solver?.elapsedTime ?? ( this._frameIndex / 60 ) );
 		f[ 36 ] = 1.0 / atlasDims[ 0 ]; f[ 37 ] = 1.0 / atlasDims[ 1 ]; f[ 38 ] = 1.0 / atlasDims[ 2 ]; f[ 39 ] = this.phaseG;
 		f[ 40 ] = this.sunDirection[ 0 ]; f[ 41 ] = this.sunDirection[ 1 ]; f[ 42 ] = this.sunDirection[ 2 ]; f[ 43 ] = this.sunIntensity;
 		f[ 44 ] = this.smokeAlbedo[ 0 ]; f[ 45 ] = this.smokeAlbedo[ 1 ]; f[ 46 ] = this.smokeAlbedo[ 2 ]; f[ 47 ] = this.ambientIntensity;

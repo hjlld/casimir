@@ -7,11 +7,11 @@
 		<style>
 			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
 			* { box-sizing: border-box; }
-			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0c1018; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0d14; }
 			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 			output {
 				position: fixed; top: 14px; left: 16px; color: #f6ebe0; font-size: 11px; line-height: 1.55;
-				pointer-events: none; background: rgba(18, 13, 10, 0.78); border: 1px solid rgba(245, 160, 84, 0.34);
+				pointer-events: none; background: rgba(16, 11, 9, 0.8); border: 1px solid rgba(245, 160, 84, 0.36);
 				padding: 9px 13px; border-radius: 10px; backdrop-filter: blur(10px);
 			}
 			output strong { display: block; color: #fff; font-size: 12px; letter-spacing: .04em; margin-bottom: 2px; }
@@ -21,7 +21,7 @@
 			}
 			button {
 				border: 1px solid rgba(245, 160, 84, 0.5); border-radius: 999px; padding: 8px 13px;
-				color: #ffebd6; background: rgba(28, 18, 12, 0.88); font: 11px "JetBrains Mono", monospace;
+				color: #ffebd6; background: rgba(26, 16, 10, 0.88); font: 11px "JetBrains Mono", monospace;
 				cursor: pointer; backdrop-filter: blur(10px);
 			}
 			button:hover { color: #1b0e05; background: #f8a95d; }
@@ -29,11 +29,11 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Sparse 3D Volumetric Fire &amp; Smoke (Texture3D)</strong>Initializing brick atlas &amp; volumetric raymarcher</output>
+		<output id="status"><strong>Sparse 3D Volumetric Fire, Steam &amp; Explosion</strong>Initializing 72x72x72 Texture3D brick atlas &amp; HDR bloom</output>
 		<div class="controls">
-			<button id="campfire">Campfire Brazier</button>
-			<button id="steam">Steam Vent</button>
-			<button id="explode">Explosion Burst</button>
+			<button id="campfire">Roaring Campfire</button>
+			<button id="steam">Steam Geyser</button>
+			<button id="explode">Fuel-Air Explosion</button>
 		</div>
 		<script type="importmap">
 			{
@@ -51,89 +51,124 @@
 		<script type="module">
 
 			import {
-				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group,
-				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
-				PerspectiveCamera, PlaneGeometry, PointLight, Scene, SphereGeometry,
+				AmbientLight, BoxGeometry, CylinderGeometry, DataTexture, DirectionalLight,
+				Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
+				PerspectiveCamera, PlaneGeometry, PointLight, RepeatWrapping, Scene,
+				SphereGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
+			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
 			import { GasPreset, GasRaymarchPass, SparseGasSolver } from '@casimir-gpu/three/addons/fluid/index.mjs';
+
+			function makeStoneTex() {
+
+				const size = 256;
+				const data = new Uint8Array( size * size * 4 );
+				for ( let y = 0; y < size; y ++ ) {
+
+					for ( let x = 0; x < size; x ++ ) {
+
+						const row = Math.floor( y / 32 );
+						const sx = ( x + ( row % 2 ) * 32 ) % 64;
+						const sy = y % 32;
+						const mortar = sx < 3 || sy < 3;
+						const cell = Math.floor( ( x + ( row % 2 ) * 32 ) / 64 ) * 29 + row * 53;
+						const grain = 0.88 + 0.12 * Math.sin( x * 0.45 + y * 0.38 + cell );
+						const shade = ( 0.82 + ( cell % 9 ) * 0.035 ) * grain;
+						const r = mortar ? 26 : 82 * shade;
+						const g = mortar ? 28 : 86 * shade;
+						const b = mortar ? 34 : 96 * shade;
+						const i = ( y * size + x ) * 4;
+						data[ i + 0 ] = r; data[ i + 1 ] = g; data[ i + 2 ] = b; data[ i + 3 ] = 255;
+
+					}
+
+				}
+
+				const tex = new DataTexture( data, size, size );
+				tex.wrapS = RepeatWrapping;
+				tex.wrapT = RepeatWrapping;
+				tex.repeat.set( 12, 12 );
+				tex.needsUpdate = true;
+				return tex;
+
+			}
 
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = { ready: false, frames: 0, backend: 'initializing', errorSeq: 0, metrics: { maxBricks: 64 } };
 			window.__casimirExample = example;
 
-			const renderer = new NativeRenderer( { canvas, clearColor: 0x0e131d } );
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x05080f } );
 			const scene = new Scene();
 			const camera = new PerspectiveCamera( 45, 1, 0.1, 100 );
-			camera.position.set( 4.9, 3.0, 6.2 );
+			camera.position.set( 5.4, 3.2, 7.0 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
-			controls.target.set( 0, 1.9, 0 );
+			controls.target.set( 0, 2.35, 0 );
 
-			// Cool twilight moonlight + dynamic warm flickering firelight
-			const moon = new DirectionalLight( 0x9ec0e8, 1.8 );
-			moon.position.set( - 8, 12, 6 );
+			// Cool twilight moonlight + flickering HDR firelight illuminating stone pit & smoke
+			const moon = new DirectionalLight( 0x9ec4f0, 2.2 );
+			moon.position.set( - 8, 14, 7 );
 			scene.add( moon );
 			scene.add( new AmbientLight( 0x455870, 0.55 ) );
 
-			const fireLight = new PointLight( 0xff8b38, 36, 16, 1.6 );
-			fireLight.position.set( 0, 1.55, 0 );
+			const fireLight = new PointLight( 0xff7b28, 42, 18, 1.5 );
+			fireLight.position.set( 0, 1.65, 0 );
 			scene.add( fireLight );
 
-			// Stone courtyard floor + circular masonry campfire brazier + stacked charred logs + glowing embers
 			const courtyard = new Mesh(
-				new PlaneGeometry( 26, 26 ),
-				new MeshStandardMaterial( { color: 0x3b424d, roughness: 0.9, metalness: 0.0 } ),
+				new PlaneGeometry( 32, 32 ),
+				new MeshStandardMaterial( { map: makeStoneTex(), roughness: 0.88, metalness: 0.04 } ),
 			);
 			courtyard.rotation.x = - Math.PI * 0.5;
 			scene.add( courtyard );
 
 			const pitGroup = new Group();
-			const stoneMat = new MeshStandardMaterial( { color: 0x6c6862, roughness: 0.86, metalness: 0.0 } );
-			const ashMat = new MeshStandardMaterial( { color: 0x2a2420, roughness: 0.96, metalness: 0.0 } );
-			const ironMat = new MeshStandardMaterial( { color: 0x383d45, roughness: 0.48, metalness: 0.55 } );
-			const logMat = new MeshStandardMaterial( { color: 0x4a3222, roughness: 0.88, metalness: 0.0 } );
-			const emberMat = new MeshBasicMaterial( { color: 0xff621a } );
+			const stoneMat = new MeshStandardMaterial( { color: 0x767068, roughness: 0.86, metalness: 0.0 } );
+			const ashMat = new MeshStandardMaterial( { color: 0x221d19, roughness: 0.96, metalness: 0.0 } );
+			const ironMat = new MeshStandardMaterial( { color: 0x353b44, roughness: 0.42, metalness: 0.6 } );
+			const logMat = new MeshStandardMaterial( { color: 0x3e271a, roughness: 0.88, metalness: 0.0 } );
+			const emberMat = new MeshBasicMaterial( { color: 0xff5a12 } );
 
-			const ashBed = new Mesh( new CylinderGeometry( 1.25, 1.35, 0.2, 20 ), ashMat );
+			const ashBed = new Mesh( new CylinderGeometry( 1.28, 1.38, 0.2, 22 ), ashMat );
 			ashBed.position.y = 0.1;
 			pitGroup.add( ashBed );
 
-			// 12 masonry stones forming the circular fire pit rim
-			for ( let i = 0; i < 12; i ++ ) {
+			for ( let i = 0; i < 14; i ++ ) {
 
-				const a = ( i / 12 ) * Math.PI * 2;
-				const stone = new Mesh( new BoxGeometry( 0.62, 0.44, 0.38 ), stoneMat );
-				stone.position.set( Math.cos( a ) * 1.38, 0.22, Math.sin( a ) * 1.38 );
+				const a = ( i / 14 ) * Math.PI * 2;
+				const h = 0.42 + ( i % 3 ) * 0.05;
+				const stone = new Mesh( new BoxGeometry( 0.58, h, 0.4 ), stoneMat );
+				stone.position.set( Math.cos( a ) * 1.4, h * 0.5, Math.sin( a ) * 1.4 );
 				stone.rotation.y = - a + Math.PI * 0.5;
 				pitGroup.add( stone );
 
 			}
 
-			// 4 wrought-iron brazier uprights + glowing ember clusters + stacked campfire logs
-			for ( let i = 0; i < 4; i ++ ) {
+			for ( let i = 0; i < 5; i ++ ) {
 
-				const a = ( i / 4 ) * Math.PI * 2 + Math.PI * 0.25;
-				const post = new Mesh( new CylinderGeometry( 0.05, 0.06, 0.85, 10 ), ironMat );
-				post.position.set( Math.cos( a ) * 1.12, 0.42, Math.sin( a ) * 1.12 );
+				const a = ( i / 5 ) * Math.PI * 2 + 0.2;
+				const post = new Mesh( new CylinderGeometry( 0.045, 0.055, 0.92, 10 ), ironMat );
+				post.position.set( Math.cos( a ) * 1.15, 0.46, Math.sin( a ) * 1.15 );
 				pitGroup.add( post );
 
-				const log = new Mesh( new CylinderGeometry( 0.13, 0.15, 1.7, 12 ), logMat );
-				log.position.set( Math.cos( a ) * 0.36, 0.45, Math.sin( a ) * 0.36 );
-				log.rotation.set( Math.sin( a ) * 0.72, a, - Math.cos( a ) * 0.72 );
+				const log = new Mesh( new CylinderGeometry( 0.12, 0.15, 1.8, 12 ), logMat );
+				log.position.set( Math.cos( a ) * 0.34, 0.48, Math.sin( a ) * 0.34 );
+				log.rotation.set( Math.sin( a ) * 0.68, a, - Math.cos( a ) * 0.68 );
 				pitGroup.add( log );
 
 			}
 
 			const emberCluster = new Group();
-			for ( let i = 0; i < 7; i ++ ) {
+			for ( let i = 0; i < 9; i ++ ) {
 
-				const a = ( i / 7 ) * Math.PI * 2;
-				const r = i === 0 ? 0 : 0.38;
-				const coal = new Mesh( new SphereGeometry( i === 0 ? 0.26 : 0.15, 12, 10 ), emberMat );
-				coal.scale.set( 1.2, 0.55, 1.1 );
-				coal.position.set( Math.cos( a ) * r, 0.26, Math.sin( a ) * r );
+				const a = ( i / 9 ) * Math.PI * 2;
+				const r = i === 0 ? 0 : 0.42;
+				const coal = new Mesh( new SphereGeometry( i === 0 ? 0.3 : 0.16, 12, 10 ), emberMat );
+				coal.scale.set( 1.25, 0.5, 1.1 );
+				coal.position.set( Math.cos( a ) * r, 0.25, Math.sin( a ) * r );
 				emberCluster.add( coal );
 
 			}
@@ -141,66 +176,83 @@
 			pitGroup.add( emberCluster );
 			scene.add( pitGroup );
 
-			// Atomic NVIDIA Flow-style Sparse 3D Brick Atlas Gas Solver (72x72x72 Texture3D)
+			// Atomic NVIDIA Flow-style Sparse 3D Brick Atlas Gas Solver (72x72x72 Texture3D, 64 active bricks)
 			const gasSolver = new SparseGasSolver( {
 				atlasBricks: [ 4, 4, 4 ],
 				voxelSize: 0.12,
 				origin: [ - 3.84, 0.0, - 3.84 ],
 				preset: GasPreset.CAMPFIRE,
-				buoyancyPerTemp: 3.4,
-				coolingRate: 0.85,
-				smokePerBurn: 1.15,
-				smokeFade: 0.18,
-				vorticityStrength: 3.6,
+				buoyancyPerTemp: 3.9,
+				coolingRate: 1.35,
+				smokePerBurn: 1.65,
+				smokeFade: 0.12,
+				vorticityStrength: 4.4,
 			} );
 
 			let mode = 'campfire';
 			let explosionFrames = 0;
+
+			const gasPass = new GasRaymarchPass( {
+				solver: gasSolver,
+				preset: GasPreset.CAMPFIRE,
+				stepCount: 72,
+				shadowSteps: 6,
+				emissionScale: 6.8,
+				extinctionScale: 3.4,
+				temperatureScale: 2450.0,
+				smokeAlbedo: [ 0.34, 0.36, 0.4 ],
+				sunDirection: [ - 0.5, 0.72, 0.45 ],
+				sunIntensity: 3.6,
+				ambientIntensity: 0.62,
+			} );
+			gasPass.attach( renderer, { before: 'CompositePass' } );
+
+			// Cinematic HDR Bloom + ACES Filmic Tone Mapping for rich fiery crimson-orange-gold flames
+			const bloomPass = new BloomPass( { threshold: 1.35, strength: 0.34, radius: 0.9 } );
+			bloomPass.attach( renderer, { before: 'CompositePass' } );
+
+			const toneMapPass = new ToneMappingPass( { mode: 'aces', exposure: 1.0 } );
+			toneMapPass.attach( renderer, { before: 'CompositePass' } );
 
 			function applyMode( nextMode ) {
 
 				mode = nextMode;
 				if ( mode === 'campfire' ) {
 
-					gasPass.emissionScale = 12.0;
-					gasPass.extinctionScale = 3.2;
-					gasPass.smokeAlbedo = [ 0.42, 0.44, 0.48 ];
-					fireLight.color.setHex( 0xff8b38 );
+					gasSolver.buoyancyPerTemp = 3.9;
+					gasSolver.coolingRate = 1.35;
+					gasSolver.smokePerBurn = 1.65;
+					gasPass.emissionScale = 6.8;
+					gasPass.extinctionScale = 3.4;
+					gasPass.temperatureScale = 2450.0;
+					gasPass.smokeAlbedo = [ 0.34, 0.36, 0.4 ];
+					fireLight.color.setHex( 0xff7b28 );
 					emberCluster.visible = true;
 
 				} else if ( mode === 'steam' ) {
 
+					gasSolver.buoyancyPerTemp = 2.6;
+					gasSolver.coolingRate = 0.65;
+					gasSolver.smokePerBurn = 0.0;
 					gasPass.emissionScale = 0.0;
-					gasPass.extinctionScale = 2.4;
-					gasPass.smokeAlbedo = Array.from( GasPreset.STEAM.smokeAlbedo );
-					fireLight.color.setHex( 0x7cb8e8 );
+					gasPass.extinctionScale = 2.8;
+					gasPass.smokeAlbedo = [ 0.88, 0.92, 0.96 ];
+					fireLight.color.setHex( 0x8ec4f5 );
 					emberCluster.visible = false;
 
 				}
 
 			}
 
-			const gasPass = new GasRaymarchPass( {
-				solver: gasSolver,
-				preset: GasPreset.CAMPFIRE,
-				stepCount: 64,
-				shadowSteps: 6,
-				emissionScale: 12.0,
-				extinctionScale: 3.2,
-				smokeAlbedo: [ 0.42, 0.44, 0.48 ],
-				sunDirection: [ - 0.5, 0.72, 0.45 ],
-				sunIntensity: 3.6,
-				ambientIntensity: 0.72,
-			} );
-			gasPass.attach( renderer, { before: 'CompositePass' } );
-
 			document.getElementById( 'campfire' ).onclick = () => applyMode( 'campfire' );
 			document.getElementById( 'steam' ).onclick = () => applyMode( 'steam' );
 			document.getElementById( 'explode' ).onclick = () => {
 
 				applyMode( 'campfire' );
-				gasPass.emissionScale = 18.0;
-				explosionFrames = 14;
+				gasPass.emissionScale = 12.5;
+				gasPass.temperatureScale = 3100.0;
+				gasPass.smokeAlbedo = [ 0.24, 0.23, 0.25 ];
+				explosionFrames = 18;
 
 			};
 
@@ -235,30 +287,34 @@
 				if ( explosionFrames > 0 ) {
 
 					gasSolver.setEmitters( [
-						{ position: [ 0.0, 1.3, 0.0 ], radius: 1.3, temperature: 1.0, fuel: 1.4, smoke: 1.6, coupleRate: 20.0, velocity: [ 0, 4.2, 0 ], radialSpeed: 6.5 },
+						{ position: [ 0.0, 1.35, 0.0 ], radius: 1.4, temperature: 1.25, fuel: 1.6, smoke: 1.8, coupleRate: 24.0, velocity: [ 0, 5.2, 0 ], radialSpeed: 7.5 },
 					] );
-					fireLight.intensity = 72;
+					fireLight.intensity = 95;
 					explosionFrames --;
-					if ( explosionFrames === 0 ) gasPass.emissionScale = 11.5;
+					if ( explosionFrames === 0 ) {
+
+						gasPass.emissionScale = 6.8;
+						gasPass.temperatureScale = 2450.0;
+
+					}
 
 				} else if ( mode === 'steam' ) {
 
-					const swayX = Math.sin( t * 2.1 ) * 0.25;
+					const swayX = Math.sin( t * 2.2 ) * 0.35;
 					gasSolver.setEmitters( [
-						{ position: [ 0.0, 0.6, 0.0 ], radius: 0.72, temperature: 0.45, fuel: 0.0, smoke: 1.15, coupleRate: 12.0, velocity: [ swayX, 2.5, Math.cos( t * 1.7 ) * 0.2 ] },
+						{ position: [ 0.0, 0.55, 0.0 ], radius: 0.78, temperature: 0.6, fuel: 0.0, smoke: 1.4, coupleRate: 14.0, velocity: [ swayX, 3.8, Math.cos( t * 1.9 ) * 0.3 ] },
 					] );
-					fireLight.intensity = 10;
+					fireLight.intensity = 12;
 
 				} else {
 
-					// Subtle natural campfire sway + flickering point light synced to combustion
-					const swayX = Math.sin( t * 3.4 ) * 0.35;
-					const swayZ = Math.cos( t * 2.7 ) * 0.35;
+					const swayX = Math.sin( t * 3.6 ) * 0.42;
+					const swayZ = Math.cos( t * 2.9 ) * 0.42;
 					gasSolver.setEmitters( [
-						{ position: [ 0.0, 0.58, 0.0 ], radius: 0.78, temperature: 1.0, fuel: 1.15, smoke: 0.85, coupleRate: 14.0, velocity: [ swayX, 2.9, swayZ ] },
-						{ position: [ swayX * 0.4, 0.95, swayZ * 0.4 ], radius: 0.48, temperature: 1.0, fuel: 0.9, smoke: 0.55, coupleRate: 12.0, velocity: [ - swayX * 0.8, 3.4, swayZ ] },
+						{ position: [ 0.0, 0.55, 0.0 ], radius: 0.85, temperature: 1.05, fuel: 1.25, smoke: 1.15, coupleRate: 16.0, velocity: [ swayX, 3.8, swayZ ] },
+						{ position: [ swayX * 0.5, 1.05, swayZ * 0.5 ], radius: 0.52, temperature: 1.0, fuel: 0.95, smoke: 0.9, coupleRate: 14.0, velocity: [ - swayX * 0.9, 4.4, swayZ * 0.8 ] },
 					] );
-					fireLight.intensity = 32 + Math.sin( t * 13.0 ) * 5.0 + Math.cos( t * 19.0 ) * 3.5;
+					fireLight.intensity = 38 + Math.sin( t * 13.0 ) * 6.0 + Math.cos( t * 19.0 ) * 4.0;
 
 				}
 
@@ -266,7 +322,7 @@
 				renderer.render( scene, camera, dt );
 				example.frames ++;
 				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
-				status.innerHTML = `<strong>Sparse 3D Volumetric Fire &amp; Smoke</strong>Mode: ${mode.toUpperCase()} · Atlas ${gasSolver.atlasTexelDims.join( 'x' )} (Texture3D) · Frame ${example.frames}`;
+				status.innerHTML = `<strong>Sparse 3D Volumetric Fire, Steam &amp; Explosion</strong>Mode: ${mode.toUpperCase()} · Atlas ${gasSolver.atlasTexelDims.join( 'x' )} · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}

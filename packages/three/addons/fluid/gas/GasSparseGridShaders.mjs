@@ -72,6 +72,39 @@ void MinMax4(inout float4 mn, inout float4 mx, float4 v) {
 	mn = min(mn, v);
 	mx = max(mx, v);
 }
+
+float GasHash31(float3 p) {
+	p = frac(p * float3(0.1031f, 0.1030f, 0.0973f));
+	p += dot(p, p.yxz + 33.33f);
+	return frac((p.x + p.y) * p.z);
+}
+
+float GasNoise3D(float3 p) {
+	float3 i = floor(p);
+	float3 f = frac(p);
+	f = f * f * (3.0f - 2.0f * f);
+	float n000 = GasHash31(i + float3(0, 0, 0));
+	float n100 = GasHash31(i + float3(1, 0, 0));
+	float n010 = GasHash31(i + float3(0, 1, 0));
+	float n110 = GasHash31(i + float3(1, 1, 0));
+	float n001 = GasHash31(i + float3(0, 0, 1));
+	float n101 = GasHash31(i + float3(1, 0, 1));
+	float n011 = GasHash31(i + float3(0, 1, 1));
+	float n111 = GasHash31(i + float3(1, 1, 1));
+	float nx00 = lerp(n000, n100, f.x);
+	float nx10 = lerp(n010, n110, f.x);
+	float nx01 = lerp(n001, n101, f.x);
+	float nx11 = lerp(n011, n111, f.x);
+	return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
+}
+
+float3 GasTurbulence3D(float3 wp, float t) {
+	float3 q = wp * 1.45f - float3(0.0f, t * 2.1f, 0.0f);
+	float nx = GasNoise3D(q + float3(11.3f, 0.0f, 4.7f)) * 2.0f - 1.0f;
+	float ny = GasNoise3D(q + float3(2.1f, 17.5f, 9.2f)) * 2.0f - 1.0f;
+	float nz = GasNoise3D(q + float3(7.4f, 5.1f, 23.8f)) * 2.0f - 1.0f;
+	return float3(nx, ny * 0.55f, nz);
+}
 `;
 
 /**
@@ -239,13 +272,16 @@ void CSMain(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) {
 			float dist = length(delta);
 			float r = max(e0.w, voxelSize);
 			if (dist < r) {
-				float falloff = smoothstep(r, r * 0.2f, dist);
+				float tSec = fb[7].w;
+				float turbScalar = 0.65f + 0.7f * GasNoise3D(worldPos * 2.4f - float3(0.0f, tSec * 3.2f, 0.0f));
+				float falloff = smoothstep(r, r * 0.18f, dist) * turbScalar;
 				float blend = saturate(e1.w * dt * falloff);
-				dens.x = max(dens.x, lerp(dens.x, e1.x, blend));
-				dens.y = max(dens.y, lerp(dens.y, e1.y, blend));
+				dens.x = max(dens.x, lerp(dens.x, e1.x * turbScalar, blend));
+				dens.y = max(dens.y, lerp(dens.y, e1.y * turbScalar, blend));
 				dens.w = max(dens.w, lerp(dens.w, e1.z, blend));
 				float3 dir = dist > 1e-4f ? (delta / dist) : float3(0.0f, 1.0f, 0.0f);
-				float3 targetVel = e2.xyz + dir * e2.w;
+				float3 swirl = GasTurbulence3D(worldPos, tSec) * 1.8f;
+				float3 targetVel = e2.xyz + dir * e2.w + swirl;
 				vel.xyz = lerp(vel.xyz, targetVel, blend);
 			}
 		}
@@ -431,7 +467,12 @@ void DivergenceAndVorticityForceCS(uint3 dtid : SV_DispatchThreadID, uint3 gid :
 
 	float dt = fb[2].w;
 	float vortStrength = fb[6].z;
-	int3 pos = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY) + LocalIdxFromThread(dtid.x) + int3(1, 1, 1);
+	float tSec = fb[7].w;
+	StructuredBuffer<int4> activeList = ResourceDescriptorHeap[u0.z];
+	int3 bc = activeList[brickIdx].xyz;
+	int3 local = LocalIdxFromThread(dtid.x);
+	int3 pos = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY) + local + int3(1, 1, 1);
+	float3 worldPos = fb[0].xyz + (float3(bc * BRICK_CORE + local) + 0.5f) * fb[0].w;
 
 	Texture3D<float4> velIn = ResourceDescriptorHeap[u1.w];
 	Texture3D<float4> curlIn = ResourceDescriptorHeap[u2.w];
@@ -447,6 +488,9 @@ void DivergenceAndVorticityForceCS(uint3 dtid : SV_DispatchThreadID, uint3 gid :
 	float3 force = len > 1e-5f ? cross(gradMag / len, c.xyz) * vortStrength : float3(0.0f, 0.0f, 0.0f);
 
 	float4 v = velIn[pos];
+	float speed = length(v.xyz);
+	// Inject animated 3D turbulence proportional to active plume speed so rolling smoke & fire break into eddies
+	force += GasTurbulence3D(worldPos, tSec) * (min(speed, 4.0f) * vortStrength * 0.42f);
 	v.xyz += force * dt;
 	velOut[pos] = v;
 

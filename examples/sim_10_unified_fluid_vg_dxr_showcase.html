@@ -11,7 +11,7 @@
 			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 			output {
 				position: fixed; top: 14px; left: 16px; color: #ebf5fc; font-size: 11px; line-height: 1.55;
-				pointer-events: none; background: rgba(8, 18, 28, 0.78); border: 1px solid rgba(130, 206, 240, 0.3);
+				pointer-events: none; background: rgba(8, 16, 26, 0.8); border: 1px solid rgba(130, 206, 240, 0.32);
 				padding: 9px 13px; border-radius: 10px; backdrop-filter: blur(10px);
 			}
 			output strong { display: block; color: #fff; font-size: 12px; letter-spacing: .04em; margin-bottom: 2px; }
@@ -29,7 +29,7 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Composing all 3 atomic fluid pillars with SkyAtmosphere &amp; DXR</output>
+		<output id="status"><strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Composing all 3 atomic fluid pillars with Sky, DXR &amp; HDR Bloom</output>
 		<div class="controls">
 			<button id="toggleOcean">Ocean: ON</button>
 			<button id="toggleLiquid">Basin Liquid: ON</button>
@@ -52,12 +52,15 @@
 		<script type="module">
 
 			import {
-				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group,
-				Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
-				PerspectiveCamera, PlaneGeometry, PointLight, Scene, SphereGeometry,
+				AmbientLight, BoxGeometry, CylinderGeometry, DataTexture, DirectionalLight,
+				Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
+				PerspectiveCamera, PlaneGeometry, PointLight, RepeatWrapping, Scene,
+				SphereGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
+			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
+			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
 			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import {
 				BeaufortPreset, GasPreset, GasRaymarchPass, LiquidMaterialPreset,
@@ -66,6 +69,62 @@
 				packJoltRigidBodyColliders,
 			} from '@casimir-gpu/three/addons/fluid/index.mjs';
 
+			function makeTex( size, fn, rx = 1, ry = 1 ) {
+
+				const data = new Uint8Array( size * size * 4 );
+				for ( let y = 0; y < size; y ++ ) {
+
+					for ( let x = 0; x < size; x ++ ) {
+
+						const [ r, g, b ] = fn( x / size, y / size, x, y );
+						const i = ( y * size + x ) * 4;
+						data[ i + 0 ] = Math.max( 0, Math.min( 255, Math.round( r ) ) );
+						data[ i + 1 ] = Math.max( 0, Math.min( 255, Math.round( g ) ) );
+						data[ i + 2 ] = Math.max( 0, Math.min( 255, Math.round( b ) ) );
+						data[ i + 3 ] = 255;
+
+					}
+
+				}
+
+				const tex = new DataTexture( data, size, size );
+				tex.wrapS = RepeatWrapping;
+				tex.wrapT = RepeatWrapping;
+				tex.repeat.set( rx, ry );
+				tex.needsUpdate = true;
+				return tex;
+
+			}
+
+			const limestoneTex = makeTex( 128, ( u, v, x, y ) => {
+
+				const row = Math.floor( y / 16 );
+				const sx = ( x + ( row % 2 ) * 16 ) % 32;
+				const sy = y % 16;
+				const mortar = sx < 2 || sy < 2 ? 0.65 : 1.0;
+				const grain = 0.92 + 0.08 * Math.sin( u * 45 + v * 37 );
+				return [ 212 * mortar * grain, 198 * mortar * grain, 174 * mortar * grain ];
+
+			}, 4, 2 );
+
+			const teakTex = makeTex( 128, ( u, v ) => {
+
+				const seam = ( v * 8 ) % 1 < 0.08 ? 0.45 : 1.0;
+				const grain = 0.9 + 0.1 * Math.sin( u * 36 + v * 12 );
+				return [ 152 * seam * grain, 108 * seam * grain, 68 * seam * grain ];
+
+			}, 4, 1 );
+
+			const basinTileTex = makeTex( 128, ( u, v, x, y ) => {
+
+				const tx = Math.floor( x / 16 );
+				const ty = Math.floor( y / 16 );
+				const grout = ( x % 16 ) < 1 || ( y % 16 ) < 1;
+				if ( grout ) return [ 36, 52, 66 ];
+				return ( tx + ty ) % 2 === 0 ? [ 205, 224, 232 ] : [ 68, 114, 134 ];
+
+			}, 2, 2 );
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = { ready: false, frames: 0, backend: 'initializing', errorSeq: 0 };
@@ -73,23 +132,22 @@
 
 			const renderer = new NativeRenderer( { canvas, clearColor: 0x0b1c2c } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 46, 1, 0.2, 4000 );
-			camera.position.set( 10.5, 6.2, 13.8 );
+			const camera = new PerspectiveCamera( 45, 1, 0.2, 4000 );
+			camera.position.set( 10.6, 5.8, 13.6 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
-			controls.target.set( 0.0, 2.2, 0.0 );
+			controls.target.set( 0.0, 2.35, 0.0 );
 
-			// Sunlit coastal lighting + warm firelight from the beacon brazier
-			const sun = new DirectionalLight( 0xfff0d8, 4.8 );
-			sun.position.set( 32, 24, 34 );
+			// Golden-hour backlit sun + flickering beacon firelight
+			const sun = new DirectionalLight( 0xffdfb4, 5.0 );
+			sun.position.set( - 24, 14, - 42 );
 			scene.add( sun );
-			scene.add( new AmbientLight( 0x82a4c2, 0.72 ) );
+			scene.add( new AmbientLight( 0x7da0c2, 0.72 ) );
 
-			const beaconLight = new PointLight( 0xff8c36, 38, 18, 1.5 );
-			beaconLight.position.set( 3.2, 4.5, 0.0 );
+			const beaconLight = new PointLight( 0xff7e2c, 46, 20, 1.4 );
+			beaconLight.position.set( 3.2, 4.7, - 0.2 );
 			scene.add( beaconLight );
 
-			// Shallow coastal sand reef directly beneath the pier
 			const reef = new Mesh(
 				new PlaneGeometry( 180, 180 ),
 				new MeshStandardMaterial( { color: 0xc2aa7e, roughness: 0.92, metalness: 0.0 } ),
@@ -98,17 +156,16 @@
 			reef.position.y = - 4.4;
 			scene.add( reef );
 
-			// Architectural Coastal Pier (warm limestone + weathered timber + red/white beacon tower)
+			// Architectural Coastal Fortress Pier (textured limestone + teak boardwalk + striped lighthouse beacon)
 			const pier = new Group();
-			const limestoneMat = new MeshStandardMaterial( { color: 0xd0c4ae, roughness: 0.76, metalness: 0.0 } );
-			const darkStoneMat = new MeshStandardMaterial( { color: 0x6e737b, roughness: 0.82, metalness: 0.0 } );
-			const timberMat = new MeshStandardMaterial( { color: 0x8c6342, roughness: 0.74, metalness: 0.0 } );
-			const redStripeMat = new MeshStandardMaterial( { color: 0xc83e2f, roughness: 0.48, metalness: 0.05 } );
-			const whiteTowerMat = new MeshStandardMaterial( { color: 0xf0f3f6, roughness: 0.42, metalness: 0.04 } );
-			const ironMat = new MeshStandardMaterial( { color: 0x3b424c, roughness: 0.46, metalness: 0.45 } );
+			const limestoneMat = new MeshStandardMaterial( { map: limestoneTex, roughness: 0.76, metalness: 0.0 } );
+			const seawallMat = new MeshStandardMaterial( { map: limestoneTex, color: 0x9aa0a8, roughness: 0.85, metalness: 0.0 } );
+			const timberMat = new MeshStandardMaterial( { map: teakTex, roughness: 0.72, metalness: 0.0 } );
+			const redStripeMat = new MeshStandardMaterial( { color: 0xc83a2b, roughness: 0.44, metalness: 0.06 } );
+			const whiteTowerMat = new MeshStandardMaterial( { color: 0xf0f3f6, roughness: 0.38, metalness: 0.04 } );
+			const ironMat = new MeshStandardMaterial( { color: 0x353d47, roughness: 0.42, metalness: 0.52 } );
 
-			// Main limestone seawall & raised deck
-			const foundation = new Mesh( new BoxGeometry( 11.2, 2.8, 6.2 ), darkStoneMat );
+			const foundation = new Mesh( new BoxGeometry( 11.2, 2.8, 6.2 ), seawallMat );
 			foundation.position.set( 0, - 0.5, 0 );
 			const terraceDeck = new Mesh( new BoxGeometry( 11.5, 0.35, 6.5 ), limestoneMat );
 			terraceDeck.position.set( 0, 1.05, 0 );
@@ -116,50 +173,54 @@
 			timberWalkway.position.set( 0, 1.26, 2.2 );
 			pier.add( foundation, terraceDeck, timberWalkway );
 
-			// Pillar 2 Host: Carved coastal fountain basin on the left terrace (-4.8 .. -0.4)
-			const basinFloor = new Mesh( new BoxGeometry( 4.6, 0.14, 3.6 ), new MeshStandardMaterial( { color: 0x5c7c8e, roughness: 0.55 } ) );
+			for ( const bx of [ - 4.9, 0.2, 5.0 ] ) {
+
+				const bollard = new Mesh( new CylinderGeometry( 0.16, 0.2, 0.48, 12 ), ironMat );
+				bollard.position.set( bx, 1.48, 2.75 );
+				pier.add( bollard );
+
+			}
+
+			// Pillar 2 Host: Mosaic-tiled limestone fountain basin on the left terrace
+			const basinFloor = new Mesh( new BoxGeometry( 4.6, 0.14, 3.6 ), new MeshStandardMaterial( { map: basinTileTex, roughness: 0.45 } ) );
 			basinFloor.position.set( - 2.6, 1.29, - 0.45 );
-			const basinBack = new Mesh( new BoxGeometry( 4.8, 1.35, 0.24 ), limestoneMat );
-			basinBack.position.set( - 2.6, 1.9, - 2.25 );
-			const basinLeft = new Mesh( new BoxGeometry( 0.24, 1.35, 3.6 ), limestoneMat );
-			basinLeft.position.set( - 4.88, 1.9, - 0.45 );
-			const basinRight = new Mesh( new BoxGeometry( 0.24, 1.35, 3.6 ), limestoneMat );
-			basinRight.position.set( - 0.32, 1.9, - 0.45 );
+			const basinBack = new Mesh( new BoxGeometry( 4.8, 1.38, 0.24 ), limestoneMat );
+			basinBack.position.set( - 2.6, 1.92, - 2.25 );
+			const basinLeft = new Mesh( new BoxGeometry( 0.24, 1.38, 3.6 ), limestoneMat );
+			basinLeft.position.set( - 4.88, 1.92, - 0.45 );
+			const basinRight = new Mesh( new BoxGeometry( 0.24, 1.38, 3.6 ), limestoneMat );
+			basinRight.position.set( - 0.32, 1.92, - 0.45 );
 			const basinFrontCurb = new Mesh( new BoxGeometry( 4.8, 0.45, 0.22 ), limestoneMat );
 			basinFrontCurb.position.set( - 2.6, 1.45, 1.35 );
 			pier.add( basinFloor, basinBack, basinLeft, basinRight, basinFrontCurb );
 
-			// Pillar 3 Host: Striped maritime signal beacon tower on the right terrace (+3.2)
-			const towerBase = new Mesh( new CylinderGeometry( 1.25, 1.48, 1.1, 18 ), whiteTowerMat );
-			towerBase.position.set( 3.2, 1.75, - 0.2 );
-			const towerBand = new Mesh( new CylinderGeometry( 1.08, 1.25, 0.85, 18 ), redStripeMat );
-			towerBand.position.set( 3.2, 2.72, - 0.2 );
-			const towerTop = new Mesh( new CylinderGeometry( 1.22, 1.12, 0.32, 18 ), ironMat );
-			towerTop.position.set( 3.2, 3.3, - 0.2 );
-			const emberCore = new Mesh( new SphereGeometry( 0.48, 16, 12 ), new MeshBasicMaterial( { color: 0xff6e1f } ) );
+			// Pillar 3 Host: Striped maritime signal beacon tower on the right terrace
+			const towerBase = new Mesh( new CylinderGeometry( 1.25, 1.5, 1.15, 20 ), whiteTowerMat );
+			towerBase.position.set( 3.2, 1.78, - 0.2 );
+			const towerBand = new Mesh( new CylinderGeometry( 1.08, 1.25, 0.88, 20 ), redStripeMat );
+			towerBand.position.set( 3.2, 2.76, - 0.2 );
+			const towerTop = new Mesh( new CylinderGeometry( 1.26, 1.12, 0.34, 20 ), ironMat );
+			towerTop.position.set( 3.2, 3.36, - 0.2 );
+			const emberCore = new Mesh( new SphereGeometry( 0.52, 16, 12 ), new MeshBasicMaterial( { color: 0xff681a } ) );
 			emberCore.scale.set( 1.2, 0.42, 1.2 );
-			emberCore.position.set( 3.2, 3.5, - 0.2 );
+			emberCore.position.set( 3.2, 3.55, - 0.2 );
 			pier.add( towerBase, towerBand, towerTop, emberCore );
 			scene.add( pier );
 
-			// Brass sphere obstacle inside the coastal fountain basin
 			const physics = new PhysicsWorld( { maxBodies: 16, gravity: [ 0, - 9.81, 0 ] } );
 			const brassOrb = new Mesh(
-				new SphereGeometry( 0.48, 28, 22 ),
-				new MeshStandardMaterial( { color: 0xe6a84c, roughness: 0.26, metalness: 0.48 } ),
+				new SphereGeometry( 0.48, 36, 28 ),
+				new MeshStandardMaterial( { color: 0xe6a84c, roughness: 0.22, metalness: 0.58 } ),
 			);
 			brassOrb.position.set( - 1.75, 1.84, - 0.4 );
 			scene.add( brassOrb );
 			physics.addBody( brassOrb, { motionType: 'static', shape: 'sphere', radius: 0.48 } );
 
-			// Explicit atomic RenderGraph composition of all 3 Fluid Pillars + Sky + DXR Water Reflections:
-			// OpaqueForwardPass -> SkyAtmospherePass -> OceanCausticsPass -> OceanSurfacePass (DXR ON)
-			// -> SsfrLiquidPass -> TransparentForwardPass -> GasRaymarchPass -> OceanUnderwaterPass -> CompositePass
-			const skyPass = new SkyAtmospherePass( { sunElevation: 22, sunAzimuth: 36, sunLight: sun } );
+			// Unified atomic RenderGraph composition of all 3 Fluid Pillars + Sky + DXR + HDR Bloom & AgX
+			const skyPass = new SkyAtmospherePass( { sunElevation: 12, sunAzimuth: 208, sunLight: sun } );
 			skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
-			// Pillar 1: Endless WaveWorks 4-Cascade FFT Ocean with opt-in Inline RayQuery DXR reflections
-			const fftSolver = new OceanFftSolver( { resolution: 128, preset: BeaufortPreset.BREEZE } );
+			const fftSolver = new OceanFftSolver( { resolution: 128, preset: BeaufortPreset.MODERATE } );
 			const localSolver = new LocalWaveSolver( { resolution: 128, domainSize: 64 } );
 			const causticsPass = new OceanCausticsPass( { fftSolver, seaLevel: 0.0, dependencies: [ skyPass.id ] } );
 			causticsPass.attach( renderer, { before: 'TransparentForwardPass' } );
@@ -167,47 +228,53 @@
 			const oceanPass = new OceanSurfacePass( {
 				fftSolver, localWaveSolver: localSolver,
 				seaLevel: 0.0, basePatchSize: 4.0, ringCount: 8,
+				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.2,
+				subsurfaceStrength: 0.9,
 				enableDxrReflections: true,
 				dependencies: [ causticsPass.id ],
 			} );
 			oceanPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
-			// Pillar 2: GPU PBF 3D Liquid Fountain Basin with Narrow-Range SSFR
 			const liquidSolver = new PbfLiquidSolver( {
-				maxParticles: 14000, particleRadius: 0.068,
+				maxParticles: 24000, particleRadius: 0.052,
 				boundsMin: [ - 4.72, 1.38, - 2.08 ], boundsMax: [ - 0.48, 4.2, 1.2 ],
-				solverIterations: 4, substeps: 2,
+				solverIterations: 4, substeps: 2, relaxationEps: 135.0, damping: 0.999, viscosity: 0.009,
 				preset: LiquidMaterialPreset.TROPICAL,
 			} );
-			liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ] );
+			liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ], [ 1.1, 0, 0 ] );
 			const liquidPass = new SsfrLiquidPass( {
 				solver: liquidSolver, preset: LiquidMaterialPreset.TROPICAL,
-				thicknessScale: 1.35, refractionStrength: 0.038, filterRadius: 6,
+				thicknessScale: 1.45, refractionStrength: 0.032, filterRadius: 8,
 				dependencies: [ oceanPass.id ],
 			} );
 			liquidPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
-			// Pillar 3: NVIDIA Flow-style Sparse 3D Volumetric Beacon Fire & Smoke (Texture3D)
 			const gasSolver = new SparseGasSolver( {
 				atlasBricks: [ 3, 3, 3 ], voxelSize: 0.14, origin: [ 0.0, 3.2, - 3.3 ],
 				preset: GasPreset.CAMPFIRE,
-				buoyancyPerTemp: 3.4,
-				coolingRate: 0.8,
-				smokePerBurn: 1.2,
-				vorticityStrength: 3.6,
-				smokeFade: 0.16,
+				buoyancyPerTemp: 3.6,
+				coolingRate: 0.95,
+				smokePerBurn: 1.4,
+				vorticityStrength: 4.0,
+				smokeFade: 0.14,
 			} );
 			const gasPass = new GasRaymarchPass( {
 				solver: gasSolver, preset: GasPreset.CAMPFIRE,
-				stepCount: 64, shadowSteps: 5,
-				emissionScale: 13.5, extinctionScale: 3.2,
-				smokeAlbedo: [ 0.32, 0.34, 0.38 ],
+				stepCount: 68, shadowSteps: 6,
+				emissionScale: 7.2, extinctionScale: 3.4, temperatureScale: 2500.0,
+				smokeAlbedo: [ 0.3, 0.32, 0.36 ],
 				dependencies: [ 'TransparentForwardPass' ],
 			} );
 			gasPass.attach( renderer, { before: 'CompositePass' } );
 
 			const underwaterPass = new OceanUnderwaterPass( { fftSolver, seaLevel: 0.0, dependencies: [ gasPass.id ] } );
 			underwaterPass.attach( renderer, { before: 'CompositePass' } );
+
+			const bloomPass = new BloomPass( { threshold: 1.9, strength: 0.18, radius: 0.78 } );
+			bloomPass.attach( renderer, { before: 'CompositePass' } );
+
+			const toneMapPass = new ToneMappingPass( { mode: 'aces', exposure: 1.0 } );
+			toneMapPass.attach( renderer, { before: 'CompositePass' } );
 
 			const btnOcean = document.getElementById( 'toggleOcean' );
 			const btnLiquid = document.getElementById( 'toggleLiquid' );
@@ -237,7 +304,7 @@
 
 			document.getElementById( 'resetLiquid' ).onclick = () => {
 
-				liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ] );
+				liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ], [ 1.1, 0, 0 ] );
 
 			};
 
@@ -265,18 +332,17 @@
 			let lastTime = performance.now();
 			function animate( now ) {
 
-				const dt = Math.min( 0.028, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				const dt = Math.min( 0.026, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
 				lastTime = now;
 				const t = now * 0.001;
 
 				const packed = packJoltRigidBodyColliders( physics );
 				liquidSolver.setColliders( packed.data, packed.count );
 
-				// Keep coastal beacon fire lively with natural sea-breeze drift
 				gasSolver.setEmitters( [
-					{ position: [ 3.2, 3.85, - 0.2 ], radius: 0.72, temperature: 1.0, fuel: 1.15, smoke: 0.9, coupleRate: 14.0, velocity: [ 0.5 + Math.sin( t * 3.1 ) * 0.25, 2.8, - 0.25 ] },
+					{ position: [ 3.2, 3.85, - 0.2 ], radius: 0.78, temperature: 1.05, fuel: 1.25, smoke: 1.25, coupleRate: 16.0, velocity: [ 0.75 + Math.sin( t * 3.1 ) * 0.35, 3.6, - 0.25 ] },
 				] );
-				beaconLight.intensity = 34 + Math.sin( t * 12.0 ) * 6.0;
+				beaconLight.intensity = 42 + Math.sin( t * 12.0 ) * 6.5;
 
 				const sunDir = skyPass.getSunDirection();
 				oceanPass.sunDirection = sunDir;

@@ -45,12 +45,42 @@ cbuffer OceanRootConstants : register(b0) {
 // [23]     dxrMaxDist, dxrRoughnessBoost, roughnessBase, underwaterIorRatio
 `;
 
+const OCEAN_CLIPMAP_DECODE = `
+void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out float2 centerXZ, out float patchSize) {
+	float2 snapped = floor(originXZ / basePatchSize) * basePatchSize;
+	if (patchIdx < 64u) {
+		int gx = int(patchIdx & 7u) - 4;
+		int gz = int(patchIdx >> 3u) - 4;
+		patchSize = basePatchSize;
+		centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
+		return;
+	}
+	uint rem = patchIdx - 64u;
+	uint ring = 1u + (rem / 48u);
+	uint slot = rem % 48u;
+	uint cell = 0u;
+	if (slot < 16u) cell = slot;
+	else if (slot < 32u) {
+		uint mid = slot - 16u;
+		uint row = 2u + (mid >> 2u);
+		uint col = (mid & 3u);
+		col = (col < 2u) ? col : (col + 4u);
+		cell = row * 8u + col;
+	} else cell = 48u + (slot - 32u);
+	int gx = int(cell & 7u) - 4;
+	int gz = int(cell >> 3u) - 4;
+	patchSize = basePatchSize * float(1u << min(ring, 11u));
+	centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
+}
+`;
+
 /**
  * Amplification Shader (as_6_6): performs per-patch frustum + wave-envelope culling on-chip
  * and dispatches visible 8x8 ocean clipmap patches to MSMain via groupshared payload.
  * @type {string}
  */
 export const OCEAN_CLIPMAP_AS_HLSL = `${OCEAN_COMMON_UNIFORMS}
+${OCEAN_CLIPMAP_DECODE}
 
 struct OceanPatchPayload {
 	uint patchIndices[32];
@@ -79,40 +109,6 @@ bool IsPatchVisible(float4x4 vp, float2 centerXZ, float halfSize, float seaLevel
 	if (SphereOutsidePlane(r2, center, radius)) return false;
 	if (SphereOutsidePlane(r3 - r2, center, radius)) return false;
 	return true;
-}
-
-void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out float2 centerXZ, out float patchSize) {
-	// Concentric nested clipmap rings sharing ONE common snapped origin so Ring r-1 outer edge
-	// matches Ring r inner hole edge with zero gap at every camera position:
-	// Ring 0: 8x8 grid (64 patches) covering [-4*s, +4*s]
-	// Ring r >= 1: 8x8 ring with inner 4x4 hole (48 patches per ring), doubled cell size each ring
-	float2 snapped = floor(originXZ / basePatchSize) * basePatchSize;
-	if (patchIdx < 64u) {
-		int gx = int(patchIdx & 7u) - 4;
-		int gz = int(patchIdx >> 3u) - 4;
-		patchSize = basePatchSize;
-		centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
-		return;
-	}
-	uint rem = patchIdx - 64u;
-	uint ring = 1u + (rem / 48u);
-	uint slot = rem % 48u;
-	uint cell = 0u;
-	if (slot < 16u) {
-		cell = slot; // rows 0..1 (16 cells)
-	} else if (slot < 32u) {
-		uint mid = slot - 16u;
-		uint row = 2u + (mid >> 2u);
-		uint col = (mid & 3u);
-		col = (col < 2u) ? col : (col + 4u);
-		cell = row * 8u + col;
-	} else {
-		cell = 48u + (slot - 32u); // rows 6..7 (16 cells)
-	}
-	int gx = int(cell & 7u) - 4;
-	int gz = int(cell >> 3u) - 4;
-	patchSize = basePatchSize * float(1u << min(ring, 11u));
-	centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
 }
 
 [numthreads(32, 1, 1)]
@@ -151,6 +147,7 @@ void ASMain(uint gtid : SV_GroupThreadID, uint dtid : SV_DispatchThreadID) {
  * @type {string}
  */
 export const OCEAN_CLIPMAP_MS_HLSL = `${OCEAN_COMMON_UNIFORMS}
+${OCEAN_CLIPMAP_DECODE}
 
 struct OceanPatchPayload {
 	uint patchIndices[32];
@@ -164,33 +161,6 @@ struct OceanVertexOut {
 	float4 currUnjitteredClip : TEXCOORD3;
 	float4 prevUnjitteredClip : TEXCOORD4;
 };
-
-void DecodeClipmapPatch(uint patchIdx, float2 originXZ, float basePatchSize, out float2 centerXZ, out float patchSize) {
-	float2 snapped = floor(originXZ / basePatchSize) * basePatchSize;
-	if (patchIdx < 64u) {
-		int gx = int(patchIdx & 7u) - 4;
-		int gz = int(patchIdx >> 3u) - 4;
-		patchSize = basePatchSize;
-		centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
-		return;
-	}
-	uint rem = patchIdx - 64u;
-	uint ring = 1u + (rem / 48u);
-	uint slot = rem % 48u;
-	uint cell = 0u;
-	if (slot < 16u) cell = slot;
-	else if (slot < 32u) {
-		uint mid = slot - 16u;
-		uint row = 2u + (mid >> 2u);
-		uint col = (mid & 3u);
-		col = (col < 2u) ? col : (col + 4u);
-		cell = row * 8u + col;
-	} else cell = 48u + (slot - 32u);
-	int gx = int(cell & 7u) - 4;
-	int gz = int(cell >> 3u) - 4;
-	patchSize = basePatchSize * float(1u << min(ring, 11u));
-	centerXZ = snapped + (float2(gx, gz) + 0.5f) * patchSize;
-}
 
 [numthreads(64, 1, 1)]
 [outputtopology("triangle")]
@@ -222,14 +192,15 @@ void MSMain(
 	uint vx = gtid & 7u;
 	uint vz = gtid >> 3u;
 	float2 localUv = float2(vx, vz) * (1.0f / 7.0f) - 0.5f;
-	float2 xz = centerXZ + localUv * (patchSize * 1.04f);
+	float2 xz = centerXZ + localUv * (patchSize * 1.06f);
 	float3 undisplaced = float3(xz.x, seaLevel, xz.y);
 
 	float dist = length(undisplaced - camPos);
-	// Smooth distance-based cascade morphing to prevent distant tiling & vertex aliasing
+	// Smooth distance-based cascade morphing & horizon seam suppression (zero distant sky pinholes)
 	float4 cBlend = saturate((cascadeScales * 26.0f - dist) / max(cascadeScales * 14.0f, 1.0f));
 	cBlend.x = 1.0f;
-	float farHorizFade = saturate(1.0f - (dist - 120.0f) / 360.0f);
+	float farHorizFade = saturate(1.0f - (dist - 50.0f) / 140.0f);
+	float farVertFade = saturate(1.0f - (dist - 75.0f) / 160.0f);
 
 	float3 disp = float3(0.0f, 0.0f, 0.0f);
 	if ((u2.w & 1u) != 0u && u0.y != 0u) {
@@ -239,7 +210,7 @@ void MSMain(
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.z, 2.0f), 0.0f).xyz * cBlend.z;
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.w, 3.0f), 0.0f).xyz * cBlend.w;
 		disp.xz *= farHorizFade;
-		disp.y *= lerp(0.25f, 1.0f, farHorizFade);
+		disp.y *= farVertFade;
 	}
 	if ((u2.w & 2u) != 0u && u1.x != 0u) {
 		Texture2D<float4> localTex = ResourceDescriptorHeap[u1.x];
@@ -365,13 +336,14 @@ float MicrofacetSunSpecular(float3 L, float3 V, float3 N, float2 m1, float3 m2, 
 	float2 slope = H.xz / cosH;
 	float2 diff = slope - m1;
 	float3 E = m2 - float3(m1 * m1, m1.x * m1.y);
-	E.xy = max(E.xy, float2(0.0004f, 0.0004f));
-	float det = max(E.x * E.y - E.z * E.z, 1e-7f);
+	E.xy = max(E.xy, float2(0.0045f, 0.0045f));
+	float det = max(E.x * E.y - E.z * E.z, 1e-6f);
 	float e = -0.5f * (diff.x * diff.x * E.y + diff.y * diff.y * E.x - 2.0f * diff.x * diff.y * E.z);
 	float D = exp(clamp(e / det, -40.0f, 0.0f)) / (2.0f * PI * sqrt(det) * pow(cosH, 4.0f));
 	float F = kWaterFresnelR0 + (1.0f - kWaterFresnelR0) * pow(1.0f - saturate(dot(V, H)), 5.0f);
 	float cosV = max(1e-4f, abs(V.y));
-	return (0.25f / cosV) * F * D / (1.0f + SmithLambdaYUp(L, m1, m2) + SmithLambdaYUp(V, m1, m2));
+	float spec = (0.25f / cosV) * F * D / (1.0f + SmithLambdaYUp(L, m1, m2) + SmithLambdaYUp(V, m1, m2));
+	return min(spec, 2.2f);
 }
 
 float3 ReconstructWorldPos(float2 uv, float depth, float4x4 invVp) {
@@ -397,6 +369,28 @@ float ProceduralFoamNoise(float2 xz) {
 	return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
+// High-frequency animated capillary micro-wave slope perturbation for sparkling sun glitter
+float2 CapillaryRippleSlope(float2 xz, float t) {
+	float2 p1 = xz * 2.1f + float2(t * 0.55f, -t * 0.38f);
+	float2 p2 = xz * 5.3f + float2(-t * 0.72f, t * 0.64f);
+	float e = 0.08f;
+	float h1 = ProceduralFoamNoise(p1);
+	float2 g1 = float2(ProceduralFoamNoise(p1 + float2(e, 0.0f)) - h1, ProceduralFoamNoise(p1 + float2(0.0f, e)) - h1) / e;
+	float h2 = ProceduralFoamNoise(p2);
+	float2 g2 = float2(ProceduralFoamNoise(p2 + float2(e, 0.0f)) - h2, ProceduralFoamNoise(p2 + float2(0.0f, e)) - h2) / e;
+	return g1 * 0.045f + g2 * 0.028f;
+}
+
+// Multi-scale lacy ocean foam web (cellular tendrils + fine sea-spray grain)
+float LacyOceanFoam(float2 xz, float t) {
+	float n1 = ProceduralFoamNoise(xz * 0.75f + float2(t * 0.06f, t * 0.04f));
+	float n2 = ProceduralFoamNoise(xz * 2.4f - float2(t * 0.11f, -t * 0.08f));
+	float n3 = ProceduralFoamNoise(xz * 7.8f + float2(t * 0.15f, t * 0.12f));
+	float web = 1.0f - abs(n1 * 2.0f - 1.0f);
+	float lace = pow(saturate(web), 1.8f) * (0.45f + 0.55f * n2) + n3 * 0.25f;
+	return saturate(lace);
+}
+
 float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
 	StructuredBuffer<float4> frameBuf = ResourceDescriptorHeap[u0.x];
 	float4x4 invVp = transpose(float4x4(frameBuf[4], frameBuf[5], frameBuf[6], frameBuf[7]));
@@ -415,6 +409,7 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 	float3 crestTrans = frameBuf[19].rgb;
 	float shoreFoamDist = frameBuf[19].w;
 	float foamThreshold = frameBuf[20].x;
+	float timeSec = frameBuf[21].w;
 	float sunAngularRadius = frameBuf[22].z;
 	float refractionScale = frameBuf[22].w;
 	float dxrMaxDist = frameBuf[23].x;
@@ -472,6 +467,11 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 		}
 	}
 
+	float distCam = length(inp.worldPos - camPos);
+	float rippleFade = saturate(1.0f - distCam / 180.0f);
+	m1 += CapillaryRippleSlope(xz, timeSec) * rippleFade;
+	m2.xy += float2(0.0018f, 0.0018f) * (1.0f - rippleFade * 0.5f);
+
 	float3 N = normalize(float3(m1.x, 1.0f, m1.y));
 	float3 V = normalize(camPos - inp.worldPos);
 	float2 screenUv = inp.clipPos.xy / float2(max(1u, u3.x), max(1u, u3.y));
@@ -516,21 +516,24 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 
 	// Beer-Lambert depth absorption + deep-water body scatter
 	float3 transmittance = exp(-absorption * waterColumnDist);
-	float3 deepWaterCol = max(bodyRefl, float3(0.014f, 0.068f, 0.115f)) * (0.48f + 0.52f * saturate(sunDir.y + 0.15f)) * envIntensity;
+	float3 deepWaterCol = max(bodyRefl, float3(0.008f, 0.048f, 0.088f)) * (0.45f + 0.55f * saturate(sunDir.y + 0.15f)) * envIntensity;
 	float3 underwaterRadiance = lerp(deepWaterCol, refractedColor, transmittance);
 
-	// WaveWorks backlit wave-crest subsurface scattering
-	float waveCrest = saturate((inp.worldPos.y - frameBuf[12].w) * 0.35f + 0.25f);
-	float backLight = pow(saturate(dot(V, -sunDir + N * 0.45f)), 4.0f) * waveCrest;
-	float3 sss = crestTrans * sunColor * sunIntensity * backLight * sssStrength;
+	// WaveWorks backlit emerald-jade wave-crest subsurface scattering
+	float waveCrest = saturate((inp.worldPos.y - frameBuf[12].w) * 0.65f + 0.3f);
+	float backLight = pow(saturate(dot(V, -sunDir + N * 0.52f)), 3.2f) * waveCrest;
+	float grazingScatter = pow(1.0f - saturate(dot(N, V)), 2.5f) * saturate(dot(N, sunDir) * 0.5f + 0.5f) * 0.28f;
+	float3 sss = crestTrans * sunColor * sunIntensity * (backLight * 1.45f + grazingScatter) * sssStrength;
 
 	// Environment / SkyAtmosphere IBL reflection + Layer 2 Opt-in Inline RayQuery DXR reflection
 	float3 R = reflect(-V, N);
-	R.y = max(R.y, 0.01f);
-	float skyT = pow(saturate(R.y), 0.5f);
-	float3 horizonSky = lerp(float3(0.62f, 0.78f, 0.92f), sunColor * 1.15f, pow(saturate(dot(R, sunDir)), 4.0f) * 0.45f);
-	float3 zenithSky = float3(0.14f, 0.36f, 0.68f);
-	float3 reflectionColor = lerp(horizonSky, zenithSky, skyT) * (0.55f + 0.45f * saturate(sunDir.y + 0.25f)) * envIntensity;
+	R.y = max(R.y, 0.008f);
+	float skyT = pow(saturate(R.y), 0.45f);
+	float sunAlign = saturate(dot(normalize(R), sunDir));
+	float3 warmHorizon = lerp(float3(0.62f, 0.76f, 0.90f), sunColor * 1.35f, pow(sunAlign, 3.0f) * 0.62f);
+	float3 zenithSky = float3(0.08f, 0.24f, 0.58f);
+	float3 reflectionColor = lerp(warmHorizon, zenithSky, skyT) * (0.45f + 0.55f * saturate(sunDir.y + 0.25f)) * envIntensity;
+	reflectionColor += sunColor * sunIntensity * pow(sunAlign, 64.0f) * 0.35f;
 	if (hasEnvCube) {
 		TextureCube<float4> envCube = ResourceDescriptorHeap[u2.x];
 		float slopeRough = saturate(sqrt(max(0.0f, m2.x + m2.y - dot(m1, m1))) * 2.5f);
@@ -564,28 +567,29 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 		}
 	}
 
-	// Effective microfacet Fresnel + sun specular
+	// Effective microfacet Fresnel + controlled cinema HDR sun glitter path (zero bloom fireflies)
 	float3 slopeVar = max(m2 - float3(m1 * m1, m1.x * m1.y), float3(1e-5f, 1e-5f, 0.0f));
 	float fresnel = saturate(EffectiveFresnel(V, N, slopeVar));
-	float sunSpec = MicrofacetSunSpecular(sunDir, V, N, m1, m2, sunAngularRadius);
-	float3 specular = sunColor * sunIntensity * sunSpec;
+	float sunSpec = MicrofacetSunSpecular(sunDir, V, N, m1, m2, sunAngularRadius * 1.25f);
+	float3 specular = min(sunColor * sunIntensity * sunSpec * 0.52f, float3(3.2f, 2.8f, 2.3f));
 
 	float3 waterColor = lerp(underwaterRadiance + sss, reflectionColor, fresnel) + specular;
 
-	// WaveWorks whitecaps + shoreline contact foam
-	float fNoise = ProceduralFoamNoise(xz * 1.35f) * 0.6f + ProceduralFoamNoise(xz * 4.2f) * 0.4f;
+	// WaveWorks lacy cellular whitecaps + shoreline contact foam
+	float fLace = LacyOceanFoam(xz, timeSec);
 	float shoreFoam = hasSceneGeom ? saturate(1.0f - waterColumnDist / max(shoreFoamDist, 0.05f)) : 0.0f;
-	shoreFoam = pow(shoreFoam, 2.0f) * (0.45f + 0.55f * fNoise);
-	float crestFoam = saturate((foamEnergy * 1.4f + folding * 1.25f) * (0.5f + 0.7f * fNoise));
+	shoreFoam = smoothstep(0.12f, 0.88f, pow(shoreFoam, 1.5f) * (0.45f + 0.95f * fLace));
+	float slopeCrest = saturate((length(m1) - 0.32f) * 1.4f) * waveCrest;
+	float crestFoam = smoothstep(0.18f, 0.82f, (foamEnergy * 1.65f + folding * 1.35f + slopeCrest * 0.55f) * (0.35f + 0.95f * fLace));
 	float foamMask = saturate(max(crestFoam, shoreFoam));
-	float3 foamAlbedo = float3(0.90f, 0.94f, 0.97f) * (0.28f * envIntensity + 0.72f * sunColor * saturate(dot(N, sunDir) * 0.6f + 0.4f) * min(sunIntensity, 2.2f));
+	float3 foamAlbedo = float3(0.92f, 0.95f, 0.98f) * (0.28f * envIntensity + 0.78f * sunColor * saturate(dot(N, sunDir) * 0.55f + 0.45f) * min(sunIntensity * 0.55f, 1.8f));
 	float3 finalRgb = lerp(waterColor, foamAlbedo, foamMask);
 
-	// Subtle atmospheric aerial perspective toward the distant horizon + distance specular attenuation
-	float distCam = length(inp.worldPos - camPos);
-	float horizonFog = saturate((distCam - 120.0f) / 950.0f);
-	float3 fogCol = lerp(float3(0.58f, 0.74f, 0.88f), sunColor * 0.92f, pow(saturate(dot(-V, sunDir)), 3.0f) * 0.35f) * (0.55f + 0.45f * saturate(sunDir.y + 0.2f)) * envIntensity;
-	finalRgb = lerp(finalRgb, fogCol, horizonFog * 0.78f);
+	// Smooth golden-hour atmospheric aerial perspective toward the distant horizon
+	float horizonFog = saturate((distCam - 110.0f) / 780.0f);
+	float sunMist = pow(saturate(dot(-V, sunDir)), 3.0f);
+	float3 fogCol = lerp(float3(0.58f, 0.73f, 0.88f), sunColor * 1.05f, sunMist * 0.52f) * (0.48f + 0.52f * saturate(sunDir.y + 0.22f)) * envIntensity;
+	finalRgb = lerp(finalRgb, fogCol, horizonFog * 0.84f);
 
 	// Update gBuffer.motionVectors when active (DLSS/FSR3/TAA stability)
 	if (writeMotion) {
@@ -597,6 +601,6 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 		mvTex[uint2(inp.clipPos.xy)] = prevUv - currUv;
 	}
 
-	return float4(max(finalRgb, 0.0f), 1.0f);
+	return float4(clamp(finalRgb, 0.0f, 4.5f), 1.0f);
 }
 `;

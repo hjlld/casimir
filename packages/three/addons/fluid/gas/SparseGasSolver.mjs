@@ -262,7 +262,7 @@ export class SparseGasSolver {
 		f[ 16 ] = this.coolingRate; f[ 17 ] = this.ignitionTemp; f[ 18 ] = this.burnPerTemp; f[ 19 ] = this.burnPerFuel;
 		f[ 20 ] = this.fuelPerBurn; f[ 21 ] = this.tempPerBurn; f[ 22 ] = this.smokePerBurn; f[ 23 ] = this.divergencePerBurn;
 		f[ 24 ] = this.smokeFade; f[ 25 ] = this.fuelFade; f[ 26 ] = this.vorticityStrength; f[ 27 ] = this.macCormackBlend;
-		f[ 28 ] = this.buoyancyPerSmoke; f[ 29 ] = 1.5; f[ 30 ] = this.voxelSize * this.voxelSize; f[ 31 ] = this.elapsedTime;
+		f[ 28 ] = this.buoyancyPerSmoke; f[ 29 ] = 0.95; f[ 30 ] = 1.0; f[ 31 ] = this.elapsedTime;
 		f[ 32 ] = this.virtualMin[ 0 ]; f[ 33 ] = this.virtualMin[ 1 ]; f[ 34 ] = this.virtualMin[ 2 ]; f[ 35 ] = 0;
 		f[ 36 ] = this.virtualMax[ 0 ]; f[ 37 ] = this.virtualMax[ 1 ]; f[ 38 ] = this.virtualMax[ 2 ]; f[ 39 ] = 0;
 		dev.writeBuffer( this._buffers.frameBuf, 0, f );

@@ -7,11 +7,11 @@
 		<style>
 			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
 			* { box-sizing: border-box; }
-			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101620; }
+			html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0d131c; }
 			canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 			output {
 				position: fixed; top: 14px; left: 16px; color: #e8f4fc; font-size: 11px; line-height: 1.55;
-				pointer-events: none; background: rgba(11, 18, 28, 0.78); border: 1px solid rgba(116, 200, 240, 0.28);
+				pointer-events: none; background: rgba(10, 16, 25, 0.8); border: 1px solid rgba(116, 200, 240, 0.3);
 				padding: 9px 13px; border-radius: 10px; backdrop-filter: blur(10px);
 			}
 			output strong { display: block; color: #fff; font-size: 12px; letter-spacing: .04em; margin-bottom: 2px; }
@@ -29,13 +29,14 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>GPU PBF 3D Liquid Flume + Narrow-Range SSFR</strong>Initializing particle solver &amp; glass flume</output>
+		<output id="status"><strong>GPU PBF 3D Liquid Flume + Optical SSFR</strong>Initializing 26,000+ particle solver &amp; studio optics</output>
 		<div class="controls">
-			<button id="reset">Reset Dam Break</button>
-			<button id="drop">Drop Splash</button>
+			<button id="reset">Dam Break</button>
+			<button id="drop">Waterfall Drop</button>
 			<button id="water">Crystal Water</button>
-			<button id="tropical">Tropical Teal</button>
-			<button id="honey">Golden Honey</button>
+			<button id="tropical">Emerald Lagoon</button>
+			<button id="honey">Amber Honey</button>
+			<button id="mercury">Liquid Mercury</button>
 		</div>
 		<script type="importmap">
 			{
@@ -53,92 +54,127 @@
 		<script type="module">
 
 			import {
-				AmbientLight, BoxGeometry, CylinderGeometry, DirectionalLight, Group,
-				Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera, PointLight,
-				Scene, SphereGeometry,
+				AmbientLight, BoxGeometry, CylinderGeometry, DataTexture, DirectionalLight,
+				Group, Mesh, MeshStandardMaterial, NativeRenderer, PerspectiveCamera,
+				PointLight, RepeatWrapping, Scene, SphereGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
+			import { BloomPass } from '@casimir-gpu/three/addons/passes/BloomPass.mjs';
+			import { ToneMappingPass } from '@casimir-gpu/three/addons/passes/ToneMappingPass.mjs';
 			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import {
 				LiquidMaterialPreset, PbfLiquidSolver, SsfrLiquidPass, packJoltRigidBodyColliders,
 			} from '@casimir-gpu/three/addons/fluid/index.mjs';
+
+			function makePoolTileTex() {
+
+				const size = 256;
+				const data = new Uint8Array( size * size * 4 );
+				for ( let y = 0; y < size; y ++ ) {
+
+					for ( let x = 0; x < size; x ++ ) {
+
+						const tx = Math.floor( x / 32 );
+						const ty = Math.floor( y / 32 );
+						const gx = x % 32;
+						const gy = y % 32;
+						const grout = gx < 2 || gy < 2;
+						const light = ( tx + ty ) % 2 === 0;
+						const tone = 0.94 + ( ( tx * 17 + ty * 31 ) % 7 ) * 0.014;
+						let r = light ? 226 * tone : 74 * tone;
+						let g = light ? 234 * tone : 110 * tone;
+						let b = light ? 240 * tone : 138 * tone;
+						if ( grout ) {
+
+							r = 36; g = 46; b = 56;
+
+						}
+
+						const i = ( y * size + x ) * 4;
+						data[ i + 0 ] = r; data[ i + 1 ] = g; data[ i + 2 ] = b; data[ i + 3 ] = 255;
+
+					}
+
+				}
+
+				const tex = new DataTexture( data, size, size );
+				tex.wrapS = RepeatWrapping;
+				tex.wrapT = RepeatWrapping;
+				tex.repeat.set( 2, 1.3 );
+				tex.needsUpdate = true;
+				return tex;
+
+			}
 
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = { ready: false, frames: 0, backend: 'initializing', errorSeq: 0, metrics: { particles: 0 } };
 			window.__casimirExample = example;
 
-			const renderer = new NativeRenderer( { canvas, clearColor: 0x16202e } );
+			const renderer = new NativeRenderer( { canvas, clearColor: 0x0e1520 } );
 			const scene = new Scene();
-			const camera = new PerspectiveCamera( 44, 1, 0.1, 100 );
-			camera.position.set( 6.6, 4.3, 7.6 );
+			const camera = new PerspectiveCamera( 42, 1, 0.1, 100 );
+			camera.position.set( 6.4, 4.1, 7.2 );
 			const controls = new OrbitControls( camera, canvas );
 			controls.enableDamping = true;
-			controls.target.set( 0, 1.25, 0 );
+			controls.target.set( 0, 1.2, 0 );
 
-			const sun = new DirectionalLight( 0xfff7ec, 4.2 );
-			sun.position.set( 9, 14, 8 );
+			const sun = new DirectionalLight( 0xfff8ef, 4.8 );
+			sun.position.set( 9, 15, 7 );
 			scene.add( sun );
-			const fill = new PointLight( 0x76b8f2, 18, 22, 1.5 );
-			fill.position.set( - 6, 5, 6 );
-			scene.add( fill );
-			scene.add( new AmbientLight( 0x8ca6be, 0.72 ) );
+			const keyFill = new PointLight( 0x70b8f8, 22, 24, 1.4 );
+			keyFill.position.set( - 6.5, 5.5, 6.0 );
+			scene.add( keyFill );
+			const warmRim = new PointLight( 0xffca94, 14, 20, 1.5 );
+			warmRim.position.set( 6.0, 4.2, - 4.0 );
+			scene.add( warmRim );
+			scene.add( new AmbientLight( 0x8ea8c2, 0.65 ) );
 
-			// Hydraulic laboratory tank with high-contrast checkered ceramic floor so SSFR refraction is unmistakable
+			// Sleek optical hydraulic lab flume with procedural mosaic ceramic pool floor
 			const tankGroup = new Group();
-			const basePlinth = new Mesh(
-				new BoxGeometry( 7.6, 0.36, 4.8 ),
-				new MeshStandardMaterial( { color: 0x26313e, roughness: 0.65, metalness: 0.15 } ),
-			);
-			basePlinth.position.y = - 0.18;
+			const plinthMat = new MeshStandardMaterial( { color: 0x1e2732, roughness: 0.55, metalness: 0.25 } );
+			const basePlinth = new Mesh( new BoxGeometry( 7.65, 0.4, 4.85 ), plinthMat );
+			basePlinth.position.y = - 0.2;
 			tankGroup.add( basePlinth );
 
-			const tileLight = new MeshStandardMaterial( { color: 0xdce4ec, roughness: 0.55, metalness: 0.0 } );
-			const tileDark = new MeshStandardMaterial( { color: 0x526a82, roughness: 0.6, metalness: 0.0 } );
-			const tileGeo = new BoxGeometry( 0.86, 0.04, 0.86 );
-			for ( let ix = 0; ix < 8; ix ++ ) {
-
-				for ( let iz = 0; iz < 5; iz ++ ) {
-
-					const tile = new Mesh( tileGeo, ( ix + iz ) % 2 === 0 ? tileLight : tileDark );
-					tile.position.set( - 3.15 + ix * 0.9, 0.02, - 1.8 + iz * 0.9 );
-					tankGroup.add( tile );
-
-				}
-
-			}
-
-			// Brushed aluminum aquarium frame rails & corner posts (open sightlines for liquid refraction)
-			const frameMat = new MeshStandardMaterial( { color: 0x9aa8b8, roughness: 0.32, metalness: 0.55 } );
-			const backWall = new Mesh(
-				new BoxGeometry( 7.35, 3.8, 0.14 ),
-				new MeshStandardMaterial( { color: 0x2c3b4c, roughness: 0.72, metalness: 0.08 } ),
+			const poolFloor = new Mesh(
+				new BoxGeometry( 7.25, 0.06, 4.45 ),
+				new MeshStandardMaterial( { map: makePoolTileTex(), roughness: 0.42, metalness: 0.05 } ),
 			);
-			backWall.position.set( 0, 1.9, - 2.34 );
+			poolFloor.position.y = 0.03;
+			tankGroup.add( poolFloor );
+
+			const backWall = new Mesh(
+				new BoxGeometry( 7.35, 3.85, 0.14 ),
+				new MeshStandardMaterial( { color: 0x202d3c, roughness: 0.62, metalness: 0.18 } ),
+			);
+			backWall.position.set( 0, 1.92, - 2.32 );
 			tankGroup.add( backWall );
+
+			const frameMat = new MeshStandardMaterial( { color: 0xa6b5c4, roughness: 0.26, metalness: 0.68 } );
 			for ( const cx of [ - 3.66, 3.66 ] ) {
 
 				for ( const cz of [ - 2.26, 2.26 ] ) {
 
-					const post = new Mesh( new CylinderGeometry( 0.06, 0.06, 3.85, 12 ), frameMat );
-					post.position.set( cx, 1.92, cz );
+					const post = new Mesh( new CylinderGeometry( 0.055, 0.055, 3.88, 14 ), frameMat );
+					post.position.set( cx, 1.94, cz );
 					tankGroup.add( post );
 
 				}
 
 			}
 
-			for ( const ry of [ 0.04, 3.82 ] ) {
+			for ( const ry of [ 0.05, 3.84 ] ) {
 
-				const frontRail = new Mesh( new BoxGeometry( 7.4, 0.07, 0.07 ), frameMat );
-				frontRail.position.set( 0, ry, 2.26 );
-				const backRail = new Mesh( new BoxGeometry( 7.4, 0.07, 0.07 ), frameMat );
-				backRail.position.set( 0, ry, - 2.26 );
-				const leftRail = new Mesh( new BoxGeometry( 0.07, 0.07, 4.58 ), frameMat );
-				leftRail.position.set( - 3.66, ry, 0 );
-				const rightRail = new Mesh( new BoxGeometry( 0.07, 0.07, 4.58 ), frameMat );
-				rightRail.position.set( 3.66, ry, 0 );
-				tankGroup.add( frontRail, backRail, leftRail, rightRail );
+				const fRail = new Mesh( new BoxGeometry( 7.4, 0.065, 0.065 ), frameMat );
+				fRail.position.set( 0, ry, 2.26 );
+				const bRail = new Mesh( new BoxGeometry( 7.4, 0.065, 0.065 ), frameMat );
+				bRail.position.set( 0, ry, - 2.26 );
+				const lRail = new Mesh( new BoxGeometry( 0.065, 0.065, 4.58 ), frameMat );
+				lRail.position.set( - 3.66, ry, 0 );
+				const rRail = new Mesh( new BoxGeometry( 0.065, 0.065, 4.58 ), frameMat );
+				rRail.position.set( 3.66, ry, 0 );
+				tankGroup.add( fRail, bRail, lRail, rRail );
 
 			}
 
@@ -146,47 +182,53 @@
 
 			// Jolt static rigid-body obstacles packed directly into PbfLiquidSolver SDF colliders
 			const physics = new PhysicsWorld( { maxBodies: 32, gravity: [ 0, - 9.81, 0 ] } );
-			const copperSphere = new Mesh(
-				new SphereGeometry( 0.72, 36, 28 ),
-				new MeshStandardMaterial( { color: 0xe29246, roughness: 0.28, metalness: 0.45 } ),
+			const bronzeSphere = new Mesh(
+				new SphereGeometry( 0.72, 48, 36 ),
+				new MeshStandardMaterial( { color: 0xe69c48, roughness: 0.2, metalness: 0.62 } ),
 			);
-			copperSphere.position.set( 1.05, 0.72, 0.15 );
-			scene.add( copperSphere );
-			physics.addBody( copperSphere, { motionType: 'static', shape: 'sphere', radius: 0.72 } );
+			bronzeSphere.position.set( 1.05, 0.75, 0.15 );
+			scene.add( bronzeSphere );
+			physics.addBody( bronzeSphere, { motionType: 'static', shape: 'sphere', radius: 0.72 } );
 
-			const baffleBlock = new Mesh(
-				new BoxGeometry( 0.56, 1.05, 1.6 ),
-				new MeshStandardMaterial( { color: 0xc96444, roughness: 0.52, metalness: 0.08 } ),
+			const weirBlock = new Mesh(
+				new BoxGeometry( 0.56, 1.05, 1.65 ),
+				new MeshStandardMaterial( { color: 0xd06b48, roughness: 0.48, metalness: 0.1 } ),
 			);
-			baffleBlock.position.set( - 0.55, 0.525, - 0.65 );
-			scene.add( baffleBlock );
-			physics.addBody( baffleBlock, { motionType: 'static', shape: 'box', halfExtents: [ 0.28, 0.525, 0.8 ] } );
+			weirBlock.position.set( - 0.55, 0.55, - 0.62 );
+			scene.add( weirBlock );
+			physics.addBody( weirBlock, { motionType: 'static', shape: 'box', halfExtents: [ 0.28, 0.525, 0.825 ] } );
 
-			// Atomic GPU PBF 3D liquid solver & Narrow-Range Bilateral SSFR pass
+			// High-resolution 26,000+ particle GPU PBF solver + 3-pass Optical Narrow-Range SSFR + Caustics
 			const solver = new PbfLiquidSolver( {
-				maxParticles: 40000,
-				particleRadius: 0.07,
-				boundsMin: [ - 3.55, 0.05, - 2.18 ],
+				maxParticles: 48000,
+				particleRadius: 0.052,
+				boundsMin: [ - 3.55, 0.06, - 2.18 ],
 				boundsMax: [ 3.55, 4.6, 2.18 ],
 				solverIterations: 4,
 				substeps: 2,
-				relaxationEps: 140.0,
-				damping: 0.999,
+				relaxationEps: 130.0,
+				damping: 0.9992,
 				viscosity: 0.008,
 				preset: LiquidMaterialPreset.WATER,
 			} );
-			example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.02 ], [ - 1.15, 2.95, 2.02 ], [ 1.2, 0.0, 0.0 ] );
+			example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.02 ], [ - 1.15, 2.95, 2.02 ], [ 1.35, 0.0, 0.0 ] );
 
 			const ssfrPass = new SsfrLiquidPass( {
 				solver,
 				preset: LiquidMaterialPreset.WATER,
-				thicknessScale: 1.35,
-				refractionStrength: 0.028,
-				filterRadius: 8,
-				sunDirection: [ 0.48, 0.74, 0.46 ],
-				sunIntensity: 4.4,
+				thicknessScale: 1.45,
+				refractionStrength: 0.032,
+				filterRadius: 9,
+				sunDirection: [ 0.5, 0.75, 0.42 ],
+				sunIntensity: 4.8,
 			} );
 			ssfrPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const bloomPass = new BloomPass( { threshold: 1.85, strength: 0.18, radius: 0.75 } );
+			bloomPass.attach( renderer, { before: 'CompositePass' } );
+
+			const toneMapPass = new ToneMappingPass( { mode: 'aces', exposure: 1.02 } );
+			toneMapPass.attach( renderer, { before: 'CompositePass' } );
 
 			function applyPreset( preset ) {
 
@@ -200,19 +242,22 @@
 
 			document.getElementById( 'reset' ).onclick = () => {
 
-				example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.02 ], [ - 1.15, 2.95, 2.02 ] );
+				example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.02 ], [ - 1.15, 2.95, 2.02 ], [ 1.35, 0.0, 0.0 ] );
 
 			};
 
 			document.getElementById( 'drop' ).onclick = () => {
 
-				example.metrics.particles = solver.seedBox( [ - 1.0, 1.85, - 1.05 ], [ 1.6, 3.85, 1.05 ], [ 0, - 2.0, 0 ] );
+				example.metrics.particles = solver.seedBox( [ - 0.95, 1.9, - 1.1 ], [ 1.75, 3.9, 1.1 ], [ 0, - 2.2, 0 ] );
 
 			};
 
 			document.getElementById( 'water' ).onclick = () => applyPreset( LiquidMaterialPreset.WATER );
 			document.getElementById( 'tropical' ).onclick = () => applyPreset( LiquidMaterialPreset.TROPICAL );
 			document.getElementById( 'honey' ).onclick = () => applyPreset( LiquidMaterialPreset.HONEY );
+			document.getElementById( 'mercury' ).onclick = () => applyPreset( {
+				absorption: [ 6.5, 6.2, 5.8 ], scatterColor: [ 0.72, 0.76, 0.82 ], ior: 2.8, roughness: 0.02, viscosity: 0.015,
+			} );
 
 			function resize() {
 
@@ -238,7 +283,7 @@
 			let lastTime = performance.now();
 			function animate( now ) {
 
-				const dt = Math.min( 0.025, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
+				const dt = Math.min( 0.024, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
 				lastTime = now;
 				const packed = packJoltRigidBodyColliders( physics );
 				solver.setColliders( packed.data, packed.count );
@@ -246,7 +291,7 @@
 				renderer.render( scene, camera, dt );
 				example.frames ++;
 				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
-				status.innerHTML = `<strong>GPU PBF 3D Liquid Flume + Narrow-Range SSFR</strong>Particles: ${solver.particleCount.toLocaleString()} · Colliders: ${packed.count} · Frame ${example.frames}`;
+				status.innerHTML = `<strong>GPU PBF 3D Liquid Flume + Optical SSFR</strong>Particles: ${solver.particleCount.toLocaleString()} · Caustics + Dispersion · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}

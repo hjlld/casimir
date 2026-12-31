@@ -87,10 +87,11 @@ export class SsfrLiquidPass {
 		this._pipelines = {};
 		this._shaders = [];
 		this._frameBuf = null;
-		this._frameF32 = new Float32Array( 19 * 4 );
+		this._frameF32 = new Float32Array( 24 * 4 );
 		this._targets = null;
 		this._width = 0;
 		this._height = 0;
+		this._elapsedTime = 0;
 		this._disposed = false;
 
 	}
@@ -169,7 +170,7 @@ export class SsfrLiquidPass {
 		this._pipelines.depthMesh = device.createMeshPipeline( {
 			meshShader: ms,
 			pixelShader: depthPs,
-			colorFormats: [ GpuTextureFormat.RGBA16_FLOAT ],
+			colorFormats: [ GpuTextureFormat.R32_FLOAT ],
 			depthFormat: GpuTextureFormat.D32_FLOAT,
 			depthTest: true,
 			depthWrite: true,
@@ -218,8 +219,8 @@ export class SsfrLiquidPass {
 		this._height = height;
 		const rtUsage = TextureUsage.RENDER_ATTACHMENT | TextureUsage.SAMPLED | TextureUsage.STORAGE;
 		this._targets = {
-			depthA: this.device.createTexture( { width, height, format: GpuTextureFormat.RGBA16_FLOAT, usage: rtUsage, bindless: true, label: 'SsfrDepthA' } ),
-			depthB: this.device.createTexture( { width, height, format: GpuTextureFormat.RGBA16_FLOAT, usage: rtUsage, bindless: true, label: 'SsfrDepthB' } ),
+			depthA: this.device.createTexture( { width, height, format: GpuTextureFormat.R32_FLOAT, usage: rtUsage, bindless: true, label: 'SsfrDepthA' } ),
+			depthB: this.device.createTexture( { width, height, format: GpuTextureFormat.R32_FLOAT, usage: rtUsage, bindless: true, label: 'SsfrDepthB' } ),
 			hwDepth: this.device.createTexture( { width, height, format: GpuTextureFormat.D32_FLOAT, usage: TextureUsage.DEPTH_STENCIL | TextureUsage.SAMPLED, bindless: true, label: 'SsfrHwDepth' } ),
 			thickness: this.device.createTexture( { width, height, format: GpuTextureFormat.RGBA16_FLOAT, usage: rtUsage, bindless: true, label: 'SsfrThickness' } ),
 			output: this.device.createTexture( { width, height, format: GpuTextureFormat.RGBA16_FLOAT, usage: rtUsage | TextureUsage.COPY_DST, bindless: true, label: 'SsfrOutput' } ),
@@ -238,6 +239,7 @@ export class SsfrLiquidPass {
 
 		if ( ! this.enabled || this._disposed || ! this.compiled || ! this.device?.isNative || ! this._pipelines.depthMesh?.handle ) return this;
 		const dt = Number( context.renderer?._currentFrame?.deltaSeconds ?? ( 1 / 60 ) );
+		this._elapsedTime += Math.max( 0.001, Math.min( 0.05, dt ) );
 		if ( this.stepSolver && this.solver ) this.solver.step( encoder, dt );
 
 		const posBuf = this.positionsBuffer || this.solver?.positionsBuffer;
@@ -279,6 +281,8 @@ export class SsfrLiquidPass {
 		f[ 64 ] = this.scatterColor[ 0 ]; f[ 65 ] = this.scatterColor[ 1 ]; f[ 66 ] = this.scatterColor[ 2 ]; f[ 67 ] = env.intensity;
 		f[ 68 ] = this.sunDirection[ 0 ]; f[ 69 ] = this.sunDirection[ 1 ]; f[ 70 ] = this.sunDirection[ 2 ]; f[ 71 ] = this.sunIntensity;
 		f[ 72 ] = this.sunColor[ 0 ]; f[ 73 ] = this.sunColor[ 1 ]; f[ 74 ] = this.sunColor[ 2 ]; f[ 75 ] = this.refractionStrength;
+		f.set( _clipProj.elements, 76 );
+		f[ 92 ] = this._elapsedTime; f[ 93 ] = 0; f[ 94 ] = 0; f[ 95 ] = 0;
 		this.device.writeBuffer( this._frameBuf, 0, f );
 
 		const dev = this.device;
@@ -320,10 +324,10 @@ export class SsfrLiquidPass {
 		} );
 		encoder.endRenderPass();
 
-		// 3. Separable 2-Iteration Narrow-Range Bilateral Depth Filter (H -> V -> H -> V for silky liquid surface)
+		// 3. Separable 3-Iteration Narrow-Range Bilateral + Curvature-Preserving Depth Filter
 		const gx = Math.ceil( width / 8 );
 		const gy = Math.ceil( height / 8 );
-		for ( let iter = 0; iter < 2; iter ++ ) {
+		for ( let iter = 0; iter < 3; iter ++ ) {
 
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, texture: t.depthA, state: ResourceState.SHADER_READ_NON_PIXEL },
