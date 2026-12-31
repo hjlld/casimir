@@ -11,6 +11,7 @@ import {
 	LIQUID_DELTA_POS_COLLIDE_HLSL,
 	LIQUID_DENSITY_LAMBDA_HLSL,
 	LIQUID_FINALIZE_XSPH_WHITEWATER_HLSL,
+	LIQUID_IMPLICIT_VISCOSITY_HLSL,
 	LIQUID_PREDICT_AND_HASH_CLEAR_HLSL,
 	LIQUID_PREDICT_HLSL,
 	LIQUID_STEP_WHITEWATER_HLSL,
@@ -46,8 +47,15 @@ export class PbfLiquidSolver {
 		this.relaxationEps = Number( options.relaxationEps ?? 320.0 );
 		this.surfaceTensionK = Number( options.surfaceTensionK ?? preset.surfaceTension );
 		this.viscosity = Number( options.viscosity ?? preset.viscosity );
+		this.viscosityIterations = Math.max( 0, Math.min( 8, Math.trunc( Number( options.viscosityIterations ?? preset.viscosityIterations ?? 0 ) ) ) );
+		this.cohesion = Math.max( 0, Number( options.cohesion ?? preset.cohesion ?? 0.35 ) );
 		this.vorticity = Number( options.vorticity ?? 0.01 );
-		this.damping = Number( options.damping ?? 0.996 );
+		this.damping = Number( options.damping ?? preset.airDamping ?? 0.9996 );
+		this.wallFriction = Math.max( 0.5, Math.min( 1.0, Number( options.wallFriction ?? preset.wallFriction ?? 0.985 ) ) );
+		this.whitewaterEnabled = options.whitewaterEnabled !== undefined
+			? Boolean( options.whitewaterEnabled )
+			: ( preset.whitewaterEnabled !== false );
+		this._customMass = options.particleMass !== undefined;
 		this.gravity = Array.isArray( options.gravity ) ? options.gravity.slice( 0, 3 ) : [ 0, - 9.81, 0 ];
 		this.boundsMin = Array.isArray( options.boundsMin ) ? options.boundsMin.slice( 0, 3 ) : [ - 4, 0, - 4 ];
 		this.boundsMax = Array.isArray( options.boundsMax ) ? options.boundsMax.slice( 0, 3 ) : [ 4, 8, 4 ];
@@ -64,6 +72,7 @@ export class PbfLiquidSolver {
 		this._pendingInitPositions = null;
 		this._pendingInitVelocities = null;
 		this._pendingColliderData = null;
+		this._pendingClearWhitewater = false;
 		this._disposed = false;
 
 	}
@@ -144,6 +153,7 @@ export class PbfLiquidSolver {
 		this.particleCount = count;
 		this._pendingInitPositions = pos;
 		this._pendingInitVelocities = vel;
+		this._pendingClearWhitewater = true;
 		if ( this.compiled && this.device?.isNative && this._buffers.positions ) {
 
 			this._flushPendingUploads();
@@ -151,6 +161,32 @@ export class PbfLiquidSolver {
 		}
 
 		return count;
+
+	}
+
+	/**
+	 * Applies physical dynamics parameters from a `LiquidMaterialConfig` preset (all properties remain individually mutable).
+	 * @param {import('../common/FluidConstants.d.ts').LiquidMaterialConfig} preset - Target liquid dynamics config.
+	 * @returns {this}
+	 */
+	applyPreset( preset ) {
+
+		if ( ! preset ) return this;
+		if ( preset.restDensity !== undefined ) this.restDensity = Number( preset.restDensity );
+		if ( preset.viscosity !== undefined ) this.viscosity = Number( preset.viscosity );
+		if ( preset.viscosityIterations !== undefined ) this.viscosityIterations = Math.max( 0, Math.min( 8, Math.trunc( Number( preset.viscosityIterations ) ) ) );
+		if ( preset.surfaceTension !== undefined ) this.surfaceTensionK = Number( preset.surfaceTension );
+		if ( preset.cohesion !== undefined ) this.cohesion = Math.max( 0, Number( preset.cohesion ) );
+		if ( preset.airDamping !== undefined ) this.damping = Number( preset.airDamping );
+		if ( preset.wallFriction !== undefined ) this.wallFriction = Math.max( 0.5, Math.min( 1.0, Number( preset.wallFriction ) ) );
+		if ( preset.whitewaterEnabled !== undefined ) {
+
+			this.whitewaterEnabled = Boolean( preset.whitewaterEnabled );
+			if ( ! this.whitewaterEnabled ) this._pendingClearWhitewater = true;
+
+		}
+
+		return this;
 
 	}
 
@@ -207,6 +243,7 @@ export class PbfLiquidSolver {
 		this._pipelines.deltaCollide = await compileCs( LIQUID_DELTA_POS_COLLIDE_HLSL, 'CSMain', 'LiquidDeltaCollideCS' );
 		this._pipelines.applyPred = await compileCs( LIQUID_APPLY_PRED_HLSL, 'CSMain', 'LiquidApplyPredCS' );
 		this._pipelines.finalize = await compileCs( LIQUID_FINALIZE_XSPH_WHITEWATER_HLSL, 'CSMain', 'LiquidFinalizeCS' );
+		this._pipelines.implicitViscosity = await compileCs( LIQUID_IMPLICIT_VISCOSITY_HLSL, 'CSMain', 'LiquidImplicitViscCS' );
 		this._pipelines.stepWhitewater = await compileCs( LIQUID_STEP_WHITEWATER_HLSL, 'CSMain', 'LiquidWhitewaterCS' );
 		await waitNextFrame( device );
 
@@ -259,6 +296,14 @@ export class PbfLiquidSolver {
 
 		}
 
+		if ( this._pendingClearWhitewater && this._buffers.whitewater ) {
+
+			this.device.writeBuffer( this._buffers.whitewater, 0, new Float32Array( this.maxWhitewater * 8 ) );
+			if ( this._buffers.whitewaterCounter ) this.device.writeBuffer( this._buffers.whitewaterCounter, 0, new Uint32Array( 4 ) );
+			this._pendingClearWhitewater = false;
+
+		}
+
 	}
 
 	/**
@@ -286,6 +331,7 @@ export class PbfLiquidSolver {
 		const h = this.smoothingRadius;
 		const poly6Coeff = 315.0 / ( 64.0 * Math.PI * Math.pow( h, 9 ) );
 		const spikyGradCoeff = - 45.0 / ( Math.PI * Math.pow( h, 6 ) );
+		const effectiveMass = this._customMass ? this.particleMass : ( this.restDensity * Math.pow( this.particleRadius * 1.9, 3 ) );
 
 		const f = this._frameF32;
 		f[ 0 ] = this.gravity[ 0 ]; f[ 1 ] = this.gravity[ 1 ]; f[ 2 ] = this.gravity[ 2 ]; f[ 3 ] = subDt;
@@ -293,9 +339,9 @@ export class PbfLiquidSolver {
 		f[ 8 ] = this.boundsMax[ 0 ]; f[ 9 ] = this.boundsMax[ 1 ]; f[ 10 ] = this.boundsMax[ 2 ]; f[ 11 ] = 1.0 / h;
 		f[ 12 ] = this.restDensity; f[ 13 ] = 1.0 / this.restDensity; f[ 14 ] = this.relaxationEps; f[ 15 ] = this.surfaceTensionK;
 		f[ 16 ] = h * 0.2; f[ 17 ] = 4.0; f[ 18 ] = this.viscosity; f[ 19 ] = this.vorticity;
-		f[ 20 ] = poly6Coeff; f[ 21 ] = spikyGradCoeff; f[ 22 ] = this.particleMass; f[ 23 ] = this.damping;
-		f[ 24 ] = 2.8; f[ 25 ] = 0.6; f[ 26 ] = 1.6; f[ 27 ] = this.gravity[ 1 ] * 0.75;
-		f[ 28 ] = 0.2; f[ 29 ] = 0.1; f[ 30 ] = 0; f[ 31 ] = 0;
+		f[ 20 ] = poly6Coeff; f[ 21 ] = spikyGradCoeff; f[ 22 ] = effectiveMass; f[ 23 ] = this.damping;
+		f[ 24 ] = 2.4; f[ 25 ] = 0.6; f[ 26 ] = 1.35; f[ 27 ] = this.gravity[ 1 ] * 0.85;
+		f[ 28 ] = 0.2; f[ 29 ] = this.wallFriction; f[ 30 ] = this.cohesion; f[ 31 ] = this.whitewaterEnabled ? 1.0 : 0.0;
 		dev.writeBuffer( this._buffers.frameBuf, 0, f );
 
 		const groupsP = Math.ceil( this.particleCount / 256 );
@@ -388,7 +434,34 @@ export class PbfLiquidSolver {
 			] );
 			encoder.dispatchCompute( { pipeline: this._pipelines.finalize, workgroups: [ groupsP, 1, 1 ], constants: finalConst, explicitSync: true } );
 
-			if ( this.maxWhitewater > 0 && b.whitewater ) {
+			// 4b. Unconditionally-stable Implicit Jacobi Viscosity relaxation (dispatched only for high-viscosity fluids like Honey)
+			if ( this.viscosityIterations > 0 && this._pipelines.implicitViscosity ) {
+
+				for ( let vi = 0; vi < this.viscosityIterations; vi ++ ) {
+
+					const viscA = finalConst.slice();
+					viscA[ 3 ] = safeDescriptorIndex( dev, b.velocities, 'srv' );
+					viscA[ 5 ] = safeDescriptorIndex( dev, b.delta, 'uav' );
+					encoder.barrier( [
+						{ kind: BarrierKind.TRANSITION, buffer: b.velocities, state: ResourceState.SHADER_READ_NON_PIXEL },
+						{ kind: BarrierKind.TRANSITION, buffer: b.delta, state: ResourceState.UNORDERED_ACCESS },
+					] );
+					encoder.dispatchCompute( { pipeline: this._pipelines.implicitViscosity, workgroups: [ groupsP, 1, 1 ], constants: viscA, explicitSync: true } );
+
+					const viscB = finalConst.slice();
+					viscB[ 3 ] = safeDescriptorIndex( dev, b.delta, 'srv' );
+					viscB[ 5 ] = safeDescriptorIndex( dev, b.velocities, 'uav' );
+					encoder.barrier( [
+						{ kind: BarrierKind.TRANSITION, buffer: b.delta, state: ResourceState.SHADER_READ_NON_PIXEL },
+						{ kind: BarrierKind.TRANSITION, buffer: b.velocities, state: ResourceState.UNORDERED_ACCESS },
+					] );
+					encoder.dispatchCompute( { pipeline: this._pipelines.implicitViscosity, workgroups: [ groupsP, 1, 1 ], constants: viscB, explicitSync: true } );
+
+				}
+
+			}
+
+			if ( this.whitewaterEnabled && this.maxWhitewater > 0 && b.whitewater ) {
 
 				encoder.barrier( [ { kind: BarrierKind.UAV, buffer: b.whitewater } ] );
 				encoder.dispatchCompute( {

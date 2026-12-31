@@ -1,5 +1,5 @@
-import type { BinaryCommandEncoder, NativeGpuDevice } from '@casimir-gpu/gpu';
-import type { NativeRenderer } from '../../../index.d.ts';
+import type { BinaryCommandEncoder, NativeGpuDevice, TextureResource } from '@casimir-gpu/gpu';
+import type { NativeRenderer, Texture } from '../../../index.d.ts';
 import type { OceanFftSolver } from './OceanFftSolver.d.ts';
 import type { LocalWaveSolver } from './LocalWaveSolver.d.ts';
 import type { OceanSurface } from './OceanSurface.d.ts';
@@ -56,6 +56,8 @@ export interface OceanSurfacePassOptions {
 	enableDxrReflections?: boolean;
 	/** Maximum DXR reflection ray distance in meters. */
 	dxrMaxDistance?: number;
+	/** Optional developer-supplied RGBA8 foam detail texture (R=lace, G=bubbles, B=subsurface cloud, A=bump). */
+	foamTexture?: Texture | TextureResource | null;
 }
 
 /** Atomic GPU fluid component implementing OceanSurfacePass. */
@@ -120,12 +122,16 @@ export declare class OceanSurfacePass {
 	enableDxrReflections: boolean;
 	/** Maximum DXR reflection ray distance in meters. */
 	dxrMaxDistance: number;
+	/** Optional developer-supplied RGBA8 foam detail texture (never disposed by this pass). */
+	foamTexture: Texture | TextureResource | null;
 	/** Whether GPU shaders and pipeline state objects have finished compiling. */
 	compiled: boolean;
 	/** Total number of adaptive clipmap patches dispatched to ASMain. */
 	readonly patchCount: number;
 	/** Initializes the instance with the given simulation or rendering configuration. */
 	constructor( options?: OceanSurfacePassOptions );
+	/** Replaces the ocean foam detail texture at runtime (pass null to use the default procedural fallback). */
+	setFoamTexture( texture: Texture | TextureResource | null ): this;
 	/** Registers this pass inside a NativeRenderer RenderGraph without mutating other passes. */
 	attach( renderer: NativeRenderer, options?: { before?: string; dependencies?: string[] } ): this;
 	/** Compiles SM 6.6 GPU shaders, pipelines, and allocates device resources. */

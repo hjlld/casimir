@@ -3,8 +3,10 @@ import test from 'node:test';
 import { Object3D } from '../packages/three/index.mjs';
 import {
 	LIQUID_DELTA_POS_COLLIDE_HLSL,
+	LIQUID_IMPLICIT_VISCOSITY_HLSL,
 	LIQUID_NARROW_RANGE_FILTER_CS_HLSL,
 	LIQUID_PARTICLE_SPHERE_MS_HLSL,
+	LIQUID_WHITEWATER_MS_HLSL,
 	LiquidMaterialPreset,
 	LiquidVolume,
 	PbfLiquidSolver,
@@ -23,10 +25,23 @@ test( 'fluid2: PbfLiquidSolver seeds dam-break particles within bounds and respe
 	assert.ok( count > 0 && count <= 4096 );
 	assert.equal( solver.particleCount, count );
 
-	// Verify HLSL kernels include Macklin s_corr, Narrow-Range clamp, and Mesh Shader billboards
+	// Verify HLSL kernels include Macklin s_corr, Implicit Viscosity, Akinci Cohesion, Whitewater MS, and Narrow-Range filter
 	assert.ok( LIQUID_DELTA_POS_COLLIDE_HLSL.includes( 'scorr' ) );
+	assert.ok( LIQUID_IMPLICIT_VISCOSITY_HLSL.includes( 'sumWV' ) );
 	assert.ok( LIQUID_NARROW_RANGE_FILTER_CS_HLSL.includes( 'rangeThreshold' ) );
 	assert.ok( LIQUID_PARTICLE_SPHERE_MS_HLSL.includes( 'SetMeshOutputCounts' ) );
+	assert.ok( LIQUID_WHITEWATER_MS_HLSL.includes( 'SetMeshOutputCounts' ) );
+
+	// Verify physically distinct dynamics across Water, Honey, and Mercury presets
+	solver.applyPreset( LiquidMaterialPreset.HONEY );
+	assert.ok( solver.viscosityIterations >= 4 );
+	assert.equal( solver.whitewaterEnabled, false );
+	solver.applyPreset( LiquidMaterialPreset.MERCURY );
+	assert.ok( solver.cohesion > LiquidMaterialPreset.WATER.cohesion * 4 );
+	assert.equal( solver.restDensity, 13546 );
+	solver.applyPreset( LiquidMaterialPreset.WATER );
+	assert.equal( solver.viscosityIterations, 0 );
+	assert.equal( solver.whitewaterEnabled, true );
 
 } );
 

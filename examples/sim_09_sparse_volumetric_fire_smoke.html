@@ -430,7 +430,9 @@
 				if ( explosionFrames > 0 ) {
 
 					gasSolver.setEmitters( [
-						{ position: [ 0.0, 0.72, 0.0 ], radius: 0.78, temperature: 0.95, fuel: 1.4, smoke: 0.0, coupleRate: 18.0, velocity: [ 0, 3.2, 0 ], radialSpeed: 3.6 },
+						{ position: [ 0.0, 0.68, 0.0 ], radius: 0.62, temperature: 0.92, fuel: 1.35, smoke: 0.0, coupleRate: 18.0, velocity: [ 0.4, 3.0, - 0.3 ], radialSpeed: 3.4 },
+						{ position: [ 0.44, 0.52, 0.28 ], radius: 0.46, temperature: 0.88, fuel: 1.25, smoke: 0.0, coupleRate: 16.0, velocity: [ 1.6, 2.5, 1.1 ], radialSpeed: 2.8 },
+						{ position: [ - 0.38, 0.6, - 0.32 ], radius: 0.48, temperature: 0.86, fuel: 1.2, smoke: 0.0, coupleRate: 16.0, velocity: [ - 1.5, 2.7, - 1.2 ], radialSpeed: 2.8 },
 					] );
 					fireLight.intensity = 78;
 					explosionFrames --;

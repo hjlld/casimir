@@ -28,7 +28,19 @@ cbuffer PbfRootConstants : register(b0) {
 // [4] sCorrDeltaQ, sCorrN, viscosityXsph, vorticityEps
 // [5] poly6Coeff, spikyGradCoeff, particleMass, damping
 // [6] wwKineticThresh, wwTrappedAirThresh, wwLifetime, wwGravity
-// [7] boundsRestitution, colliderFriction, _, _
+// [7] boundsRestitution, wallFriction, cohesionStrength, whitewaterEnabled
+
+// Akinci et al. (2013) surface-tension spline cohesion kernel (gentle repulsion r < 0.45h, attraction 0.45h..h)
+float AkinciCohesionWeight(float r, float h) {
+	if (r <= 1e-5f || r >= h) return 0.0f;
+	float q = r / h;
+	if (q <= 0.45f) {
+		float t = 1.0f - q / 0.45f;
+		return -0.35f * t * t;
+	}
+	float s = (1.0f - q) * q;
+	return 6.5f * s * s;
+}
 
 uint SpatialHashCell(int3 c) {
 	uint h = uint(c.x * 73856093) ^ uint(c.y * 19349663) ^ uint(c.z * 83492791);
@@ -338,6 +350,9 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float damping = fb[5].w;
 	float wwKinetic = fb[6].x;
 	float wwLifetime = fb[6].z;
+	float wallFriction = fb[7].y;
+	float cohesionStrength = fb[7].z;
+	bool wwEnabled = fb[7].w > 0.5f;
 
 	RWStructuredBuffer<float4> posBuf = ResourceDescriptorHeap[u0.y];
 	StructuredBuffer<float4> predBuf = ResourceDescriptorHeap[u0.z];
@@ -349,7 +364,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float3 newP = predBuf[idx].xyz;
 	float3 vi = (newP - oldP) / dt;
 
-	// Physically-normalized XSPH artificial viscosity + gentle surface-tension cohesion
+	// Physically-normalized XSPH viscosity + Akinci et al. (2013) surface-tension cohesion
 	int3 baseCell = WorldToCell(newP, invH);
 	float3 xsphAccum = float3(0.0f, 0.0f, 0.0f);
 	float3 cohesionAccum = float3(0.0f, 0.0f, 0.0f);
@@ -366,11 +381,12 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 					if (j != idx) {
 						float3 r = newP - predBuf[j].xyz;
 						float r2 = dot(r, r);
-						if (r2 < h2) {
+						if (r2 > 1e-10f && r2 < h2) {
+							float dist = sqrt(r2);
 							float w = mass * invRestDensity * Poly6Kernel(r2, h2, poly6Coeff);
 							float3 vj = velBuf[j].xyz;
 							xsphAccum += (vj - vi) * w;
-							cohesionAccum -= r * w;
+							cohesionAccum -= (r / dist) * AkinciCohesionWeight(dist, h);
 							wSum += w;
 							++neighborCount;
 						}
@@ -382,42 +398,110 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		}
 	}
 
-	float xsphScale = min(xsph, 0.48f / max(wSum, 1.0f));
+	float xsphScale = min(xsph, 0.45f / max(wSum, 1.0f));
 	vi += xsphScale * xsphAccum;
-	// Surface cohesion gently pulls stray droplets back toward nearby fluid sheets (suppresses popcorn scatter)
-	if (neighborCount >= 2u && neighborCount <= 16u && wSum > 1e-4f) {
-		vi += (cohesionAccum / wSum) * (2.6f * dt);
+	// Akinci surface tension pulls free-surface particles inward (mild for water, strong beading for mercury)
+	if (cohesionStrength > 0.001f && neighborCount >= 1u) {
+		float surfFactor = saturate(1.0f - float(neighborCount) / 22.0f) * 0.75f + 0.25f;
+		float3 cohDelta = cohesionAccum * (cohesionStrength * surfFactor * dt);
+		float cLen = length(cohDelta);
+		if (cLen > 2.2f) cohDelta *= (2.2f / cLen);
+		vi += cohDelta;
 	}
 	vi *= damping;
 
-	// Container wall/floor friction & anti-chatter damping so settled liquid stays glassy calm
-	float wallBand = h * 0.38f;
+	// Container wall/floor tangential friction (slippery for mercury, sticky for honey, natural for water)
+	float wallBand = h * 0.36f;
 	if (newP.y <= boundsMin.y + wallBand) {
-		vi.xz *= 0.965f;
-		if (vi.y > 0.0f && vi.y < 0.45f) vi.y *= 0.45f;
+		vi.xz *= wallFriction;
+		if (vi.y > 0.0f && vi.y < 0.35f) vi.y *= 0.5f;
 	}
-	if (newP.x <= boundsMin.x + wallBand || newP.x >= boundsMax.x - wallBand) vi.yz *= 0.97f;
-	if (newP.z <= boundsMin.z + wallBand || newP.z >= boundsMax.z - wallBand) vi.xy *= 0.97f;
+	if (newP.x <= boundsMin.x + wallBand || newP.x >= boundsMax.x - wallBand) vi.yz *= lerp(wallFriction, 1.0f, 0.25f);
+	if (newP.z <= boundsMin.z + wallBand || newP.z >= boundsMax.z - wallBand) vi.xy *= lerp(wallFriction, 1.0f, 0.25f);
 
 	float speed = length(vi);
-	// Clamp extreme speeds to guarantee unconditional visual stability
-	if (speed > 16.0f) vi *= (16.0f / speed);
+	if (speed > 18.0f) vi *= (18.0f / speed);
 
 	posBuf[idx] = float4(newP, saturate(speed * 0.12f));
 	velBuf[idx] = float4(vi, float(neighborCount));
 
-	// Ihmsen et al. (2012) Whitewater spawn at high-speed, low-neighbor surface crests
+	// Ihmsen et al. (2012) Whitewater spray/bubble emission at energetic wave crests (water only)
 	uint maxWw = u3.y;
-	if (maxWw > 0u && u2.w != 0u && u3.z != 0u && speed > wwKinetic && neighborCount < 10u) {
+	if (wwEnabled && maxWw > 0u && u2.w != 0u && u3.z != 0u && speed > wwKinetic && neighborCount < 14u) {
 		RWStructuredBuffer<uint> wwCounter = ResourceDescriptorHeap[u3.z];
 		uint slot;
 		InterlockedAdd(wwCounter[0], 1u, slot);
 		slot = slot % maxWw;
 		RWStructuredBuffer<float4> wwBuf = ResourceDescriptorHeap[u2.w];
 		// Two float4 per whitewater particle: [pos.xyz, remainingLife], [vel.xyz, initialLife]
-		wwBuf[slot * 2u + 0u] = float4(newP, wwLifetime);
-		wwBuf[slot * 2u + 1u] = float4(vi * 1.05f + float3(0.0f, 0.35f, 0.0f), wwLifetime);
+		float life = wwLifetime * (0.55f + 0.45f * frac(float(idx) * 0.618034f));
+		wwBuf[slot * 2u + 0u] = float4(newP + float3(0.0f, h * 0.15f, 0.0f), life);
+		wwBuf[slot * 2u + 1u] = float4(vi * 1.08f + float3(0.0f, 0.45f, 0.0f), life);
 	}
+}
+`;
+
+/**
+ * Unconditionally stable Implicit Jacobi Viscosity diffusion shader (for thick fluids like Honey/Oil).
+ * Solves v_new = (v_orig + nu * sum(w_ij * v_j)) / (1 + nu * sum(w_ij)) cleanly without time-step explosion.
+ * @type {string}
+ */
+export const LIQUID_IMPLICIT_VISCOSITY_HLSL = `${PBF_COMMON_HEADER}
+
+[numthreads(256, 1, 1)]
+void CSMain(uint3 dtid : SV_DispatchThreadID) {
+	uint count = u0.x;
+	uint idx = dtid.x;
+	if (idx >= count) return;
+
+	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u3.x];
+	float h = fb[1].w;
+	float invH = fb[2].w;
+	float h2 = h * h;
+	float invRestDensity = fb[3].y;
+	float nu = max(fb[4].z, 0.0f) * 3.5f;
+	float poly6Coeff = fb[5].x;
+	float mass = fb[5].z;
+
+	StructuredBuffer<float4> predBuf = ResourceDescriptorHeap[u0.z];
+	StructuredBuffer<float4> velIn = ResourceDescriptorHeap[u0.w];
+	RWStructuredBuffer<float4> velOut = ResourceDescriptorHeap[u1.y];
+	StructuredBuffer<uint> cellHead = ResourceDescriptorHeap[u1.w];
+	StructuredBuffer<uint> nextParticle = ResourceDescriptorHeap[u2.x];
+
+	float3 pi = predBuf[idx].xyz;
+	float4 v4 = velIn[idx];
+	float3 vi = v4.xyz;
+	int3 baseCell = WorldToCell(pi, invH);
+
+	float3 sumWV = float3(0.0f, 0.0f, 0.0f);
+	float sumW = 0.0f;
+	[loop]
+	for (int dz = -1; dz <= 1; ++dz) {
+		for (int dy = -1; dy <= 1; ++dy) {
+			for (int dx = -1; dx <= 1; ++dx) {
+				uint bucket = SpatialHashCell(baseCell + int3(dx, dy, dz));
+				uint j = cellHead[bucket];
+				uint steps = 0u;
+				while (j != 0xFFFFFFFFu && steps < 32u) {
+					if (j != idx) {
+						float3 r = pi - predBuf[j].xyz;
+						float r2 = dot(r, r);
+						if (r2 < h2) {
+							float w = mass * invRestDensity * Poly6Kernel(r2, h2, poly6Coeff);
+							sumWV += velIn[j].xyz * w;
+							sumW += w;
+						}
+					}
+					j = nextParticle[j];
+					++steps;
+				}
+			}
+		}
+	}
+
+	float3 vSolved = (vi + nu * sumWV) / (1.0f + nu * sumW);
+	velOut[idx] = float4(vSolved, v4.w);
 }
 `;
 

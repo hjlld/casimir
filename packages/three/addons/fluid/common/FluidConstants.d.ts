@@ -50,10 +50,20 @@ export interface LiquidMaterialConfig {
 	readonly ior: number;
 	/** Microfacet specular roughness of the reconstructed liquid surface. */
 	readonly roughness: number;
-	/** XSPH artificial viscosity smoothing factor. */
+	/** XSPH / implicit viscosity smoothing strength. */
 	readonly viscosity: number;
-	/** Surface tension coefficient for cohesive liquid behavior. */
+	/** Number of implicit Jacobi viscosity relaxation iterations (0 for inviscid water/mercury, 2-6 for honey/oil). */
+	readonly viscosityIterations?: number;
+	/** Surface tension tensile coefficient s_corr. */
 	readonly surfaceTension: number;
+	/** Akinci et al. (2013) pairwise surface cohesion strength (low for water, extreme for mercury). */
+	readonly cohesion?: number;
+	/** Per-substep aerodynamic damping multiplier near 1.0 so gravity remains physically accurate. */
+	readonly airDamping?: number;
+	/** Tangential wall/floor contact friction multiplier (high slip for mercury, sticky for honey). */
+	readonly wallFriction?: number;
+	/** Whether Ihmsen et al. (2012) whitewater spray and bubbles spawn for this fluid. */
+	readonly whitewaterEnabled?: boolean;
 	/** Target incompressible fluid rest density in kg/m^3. */
 	readonly restDensity: number;
 }
@@ -63,6 +73,7 @@ export declare const LiquidMaterialPreset: Readonly<{
 	WATER: LiquidMaterialConfig;
 	TROPICAL: LiquidMaterialConfig;
 	HONEY: LiquidMaterialConfig;
+	MERCURY: LiquidMaterialConfig;
 	MILK: LiquidMaterialConfig;
 	OIL: LiquidMaterialConfig;
 }>;

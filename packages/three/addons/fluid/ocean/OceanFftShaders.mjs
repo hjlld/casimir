@@ -418,17 +418,20 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float2 dDz = (dF.xz - dB.xz) * 0.5f;
 	float J = (1.0f + dDx.x) * (1.0f + dDz.y) - dDx.y * dDz.x;
 
-	// 2D 5-tap separable-style spatial foam blur + WaveWorks injection & temporal decay
+	// Velocity-advected 5-tap spatial foam diffusion + WaveWorks Jacobian breaking-crest injection
 	float2 uv = (float2(ijC) + 0.5f) / float(res);
-	float sOff = foamSpatialDissipation;
+	float2 advUv = uv - (dC.xz / float(res)) * 0.16f;
+	float sOff = foamSpatialDissipation * 1.4f;
 	float prevFoam = (
-		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(uv, float(cascade)), 0).w * 0.4f +
-		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(uv + float2(sOff, 0.0f), float(cascade)), 0).w * 0.15f +
-		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(uv - float2(sOff, 0.0f), float(cascade)), 0).w * 0.15f +
-		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(uv + float2(0.0f, sOff), float(cascade)), 0).w * 0.15f +
-		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(uv - float2(0.0f, sOff), float(cascade)), 0).w * 0.15f
+		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(advUv, float(cascade)), 0).w * 0.44f +
+		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(advUv + float2(sOff, 0.0f), float(cascade)), 0).w * 0.14f +
+		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(advUv - float2(sOff, 0.0f), float(cascade)), 0).w * 0.14f +
+		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(advUv + float2(0.0f, sOff), float(cascade)), 0).w * 0.14f +
+		prevGradTex.SampleLevel(g_LinearWrapSampler, float3(advUv - float2(0.0f, sOff), float(cascade)), 0).w * 0.14f
 	);
-	float foam = min(1.0f, prevFoam * foamTemporalDissipation + max(0.0f, 1.0f - max(0.0f, J) - foamGenThreshold) * foamGenAmount);
+	float steepBoost = saturate(length(gradients) - 0.55f) * 0.25f;
+	float inject = max(0.0f, (1.0f - max(0.0f, J)) + steepBoost - foamGenThreshold) * foamGenAmount;
+	float foam = min(1.0f, prevFoam * foamTemporalDissipation + inject);
 
 	gradOut[uint3(ijC, cascade)] = float4(gradients.x, gradients.y, J, foam);
 	// Second-order slope moments for WaveWorks/LEADR anti-aliased distant specular

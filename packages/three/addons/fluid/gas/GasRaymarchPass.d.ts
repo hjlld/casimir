@@ -45,6 +45,16 @@ export interface GasRaymarchPassOptions {
 	sunIntensity?: number;
 	/** Ambient sky illumination reaching shaded smoke interior. */
 	ambientIntensity?: number;
+	/** Enables 8-tap hardware-accelerated Tricubic B-Spline 3D filtering to eliminate close-up voxel mosaic (default true). */
+	tricubicFiltering?: boolean;
+	/** Multiplier for 3D volumetric fire-to-smoke internal self-illumination (default 1.0). */
+	selfIlluminationStrength?: number;
+	/** Enables 3x3 variance-clamped temporal EMA stabilization on the volumetric buffer (default true). */
+	temporalStabilization?: boolean;
+	/** Temporal EMA blend weight toward the current frame (default 0.28). */
+	temporalBlendAlpha?: number;
+	/** Optional explicit world-space fire core origin for 3D smoke self-illumination (null auto-derives from emitters). */
+	fireCorePosition?: readonly [number, number, number] | null;
 }
 
 /** Atomic GPU fluid component implementing GasRaymarchPass. */
@@ -95,6 +105,16 @@ export declare class GasRaymarchPass {
 	sunIntensity: number;
 	/** Ambient sky illumination reaching shaded smoke interior. */
 	ambientIntensity: number;
+	/** Enables 8-tap hardware-accelerated Tricubic B-Spline 3D filtering to eliminate close-up voxel mosaic (default true). */
+	tricubicFiltering: boolean;
+	/** Multiplier for 3D volumetric fire-to-smoke internal self-illumination (default 1.0). */
+	selfIlluminationStrength: number;
+	/** Enables 3x3 variance-clamped temporal EMA stabilization on the volumetric buffer (default true). */
+	temporalStabilization: boolean;
+	/** Temporal EMA blend weight toward the current frame (default 0.28). */
+	temporalBlendAlpha: number;
+	/** Optional explicit world-space fire core origin for 3D smoke self-illumination (null auto-derives from emitters). */
+	fireCorePosition: [number, number, number] | null;
 	/** Whether GPU shaders and pipeline state objects have finished compiling. */
 	compiled: boolean;
 	/** Initializes the instance with the given simulation or rendering configuration. */

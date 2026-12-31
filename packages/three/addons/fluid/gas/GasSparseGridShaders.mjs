@@ -425,8 +425,12 @@ void DivergenceAndVorticityForceCS(uint3 dtid : SV_DispatchThreadID, uint3 gid :
 
 	float dt = fb[2].w;
 	float vortStrength = fb[6].z;
-	int3 pos = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY) + LocalIdxFromThread(dtid.x) + int3(1, 1, 1);
+	float voxelSize = fb[0].w;
+	float timeSec = fb[7].w;
+	int3 local = LocalIdxFromThread(dtid.x);
+	int3 pos = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY) + local + int3(1, 1, 1);
 
+	StructuredBuffer<int4> activeList = ResourceDescriptorHeap[u0.z];
 	Texture3D<float4> velIn = ResourceDescriptorHeap[u1.w];
 	Texture3D<float4> curlIn = ResourceDescriptorHeap[u2.w];
 	RWTexture3D<float4> velOut = ResourceDescriptorHeap[u2.x];
@@ -445,6 +449,23 @@ void DivergenceAndVorticityForceCS(uint3 dtid : SV_DispatchThreadID, uint3 gid :
 	float3 gradMag = float3(cXp.w - cXm.w, cYp.w - cYm.w, cZp.w - cZm.w);
 	float len = length(gradMag);
 	float3 force = len > 1e-5f ? cross(gradMag / len, curlSmooth) * vortStrength : float3(0.0f, 0.0f, 0.0f);
+
+	// Divergence-free analytic curl-potential wavelet turbulence (Kim et al. SIGGRAPH 2008)
+	// Exact zero divergence (div(curl(Psi)) == 0), gated strictly by existing vorticity shear layers
+	float shearMask = smoothstep(0.18f, 1.85f, cC.w);
+	if (shearMask > 0.001f && vortStrength > 0.0f) {
+		int3 bc = activeList[brickIdx].xyz;
+		float3 wp = fb[0].xyz + (float3(bc * BRICK_CORE + local) + 0.5f) * voxelSize;
+		float3 q = wp * 5.2f + float3(0.0f, -timeSec * 3.1f, 0.0f);
+		float3 q2 = wp * 10.9f + float3(timeSec * 1.4f, -timeSec * 5.3f, -timeSec * 1.1f);
+		// Vector potential Psi = (sin(q.y)*cos(q.z), sin(q.z)*cos(q.x), sin(q.x)*cos(q.y)) + high-freq harmonic
+		float3 curlPsi = float3(
+			-sin(q.x) * sin(q.y) - cos(q.z) * cos(q.x) + 0.45f * (-sin(q2.x) * sin(q2.y) - cos(q2.z) * cos(q2.x)),
+			-sin(q.y) * sin(q.z) - cos(q.x) * cos(q.y) + 0.45f * (-sin(q2.y) * sin(q2.z) - cos(q2.x) * cos(q2.y)),
+			-sin(q.z) * sin(q.x) - cos(q.y) * cos(q.z) + 0.45f * (-sin(q2.z) * sin(q2.x) - cos(q2.y) * cos(q2.z))
+		);
+		force += curlPsi * (shearMask * vortStrength * 0.38f);
+	}
 
 	float4 v = velIn[pos];
 	v.xyz += force * dt;

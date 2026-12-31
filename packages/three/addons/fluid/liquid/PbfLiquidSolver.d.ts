@@ -26,12 +26,20 @@ export interface PbfLiquidSolverOptions {
 	relaxationEps?: number;
 	/** Macklin tensile instability coefficient s_corr encouraging droplet cohesion. */
 	surfaceTensionK?: number;
-	/** XSPH artificial viscosity smoothing factor. */
+	/** XSPH / implicit viscosity smoothing factor. */
 	viscosity?: number;
+	/** Number of implicit Jacobi viscosity iterations (0 for water/mercury, 2-6 for honey/oil). */
+	viscosityIterations?: number;
+	/** Akinci et al. (2013) pairwise surface cohesion strength. */
+	cohesion?: number;
 	/** Vorticity confinement strength preserving small-scale swirls. */
 	vorticity?: number;
-	/** Exponential wave energy damping rate per second. */
+	/** Per-substep aerodynamic damping factor near 1.0. */
 	damping?: number;
+	/** Tangential wall/floor contact friction multiplier. */
+	wallFriction?: number;
+	/** Whether Ihmsen et al. (2012) whitewater spray and bubbles spawn. */
+	whitewaterEnabled?: boolean;
 	/** World-space gravitational acceleration vector in m/s^2. */
 	gravity?: readonly [number, number, number];
 	/** Minimum XYZ corner of the liquid containment domain. */
@@ -64,12 +72,20 @@ export declare class PbfLiquidSolver {
 	relaxationEps: number;
 	/** Macklin tensile instability coefficient s_corr encouraging droplet cohesion. */
 	surfaceTensionK: number;
-	/** XSPH artificial viscosity smoothing factor. */
+	/** XSPH / implicit viscosity smoothing factor. */
 	viscosity: number;
+	/** Number of implicit Jacobi viscosity iterations (0 for water/mercury, 2-6 for honey/oil). */
+	viscosityIterations: number;
+	/** Akinci et al. (2013) pairwise surface cohesion strength. */
+	cohesion: number;
 	/** Vorticity confinement strength preserving small-scale swirls. */
 	vorticity: number;
-	/** Exponential wave energy damping rate per second. */
+	/** Per-substep aerodynamic damping factor near 1.0. */
 	damping: number;
+	/** Tangential wall/floor contact friction multiplier. */
+	wallFriction: number;
+	/** Whether Ihmsen et al. (2012) whitewater spray and bubbles spawn. */
+	whitewaterEnabled: boolean;
 	/** World-space gravitational acceleration vector in m/s^2. */
 	gravity: [number, number, number];
 	/** Minimum XYZ corner of the liquid containment domain. */
@@ -99,6 +115,8 @@ export declare class PbfLiquidSolver {
 		initialVelocity?: readonly [number, number, number],
 		spacing?: number,
 	): number;
+	/** Applies physical dynamics parameters from a LiquidMaterialConfig preset. */
+	applyPreset( preset: LiquidMaterialConfig ): this;
 	/** Uploads packed sphere/box rigid-body SDF colliders for particle collision. */
 	setColliders( packedData: Float32Array, count: number ): this;
 	/** Compiles SM 6.6 GPU shaders, pipelines, and allocates device resources. */

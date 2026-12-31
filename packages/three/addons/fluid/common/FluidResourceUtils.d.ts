@@ -38,3 +38,5 @@ export declare class BufferReadbackRing {
 
 /** Utility function implementing generateDeterministicGaussianField for Casimir fluid simulation. */
 export declare function generateDeterministicGaussianField( resolution: number, seed?: number ): Float32Array;
+/** Generates a seamless tileable RGBA8 cellular ocean foam lace & bubble-pop detail buffer (`size x size`). */
+export declare function generateProceduralOceanFoamBytes( size?: number ): Uint8Array;

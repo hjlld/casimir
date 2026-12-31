@@ -215,3 +215,92 @@ export function generateDeterministicGaussianField( resolution, seed = 1337 ) {
 	return out;
 
 }
+
+/**
+ * Deterministically generates a seamless tileable RGBA8 ocean foam detail map (`size x size`):
+ * - `R`: Worley cellular foam lace web (crisp bright filaments around dark open cells)
+ * - `G`: High-frequency stochastic micro-bubble grain (for halftone bubble-popping decay)
+ * - `B`: Soft subsurface aerated bubble cloud
+ * - `A`: Micro-bump height for foam normal perturbation
+ * Developers can pass their own `foamTexture` into `OceanSurfacePass` to override this default.
+ * @param {number} [size=256] - Square texture dimension in texels.
+ * @returns {Uint8Array} Seamless RGBA8 pixel buffer (`size * size * 4` bytes).
+ */
+export function generateProceduralOceanFoamBytes( size = 256 ) {
+
+	const n = Math.max( 32, Math.min( 1024, Math.trunc( Number( size ) || 256 ) ) );
+	const out = new Uint8Array( n * n * 4 );
+	const hash2 = ( ix, iy, seed ) => {
+
+		let h = Math.imul( ix, 374761393 ) ^ Math.imul( iy, 668265263 ) ^ Math.imul( seed, 1442695041 );
+		h = Math.imul( h ^ ( h >>> 13 ), 1274126177 );
+		return ( ( h ^ ( h >>> 16 ) ) >>> 0 ) / 4294967296.0;
+
+	};
+
+	// Periodic Worley cellular distance on a torus [0, period) -> 100% seamless tiling
+	const periodicWorley = ( u, v, period, seed ) => {
+
+		const gx = u * period;
+		const gy = v * period;
+		const ix = Math.floor( gx );
+		const iy = Math.floor( gy );
+		let d1 = 9.0;
+		let d2 = 9.0;
+		for ( let oy = - 1; oy <= 1; oy ++ ) {
+
+			for ( let ox = - 1; ox <= 1; ox ++ ) {
+
+				const cx = ( ( ix + ox ) % period + period ) % period;
+				const cy = ( ( iy + oy ) % period + period ) % period;
+				const px = ix + ox + 0.12 + 0.76 * hash2( cx, cy, seed );
+				const py = iy + oy + 0.12 + 0.76 * hash2( cx, cy, seed + 79 );
+				const dx = gx - px;
+				const dy = gy - py;
+				const d = Math.hypot( dx, dy );
+				if ( d < d1 ) {
+
+					d2 = d1; d1 = d;
+
+				} else if ( d < d2 ) {
+
+					d2 = d;
+
+				}
+
+			}
+
+		}
+
+		return { d1, edge: d2 - d1 };
+
+	};
+
+	for ( let y = 0; y < n; y ++ ) {
+
+		const v = y / n;
+		for ( let x = 0; x < n; x ++ ) {
+
+			const u = x / n;
+			const c1 = periodicWorley( u, v, 8, 17 );
+			const c2 = periodicWorley( u, v, 18, 53 );
+			const c3 = periodicWorley( u, v, 40, 101 );
+			const web1 = Math.pow( Math.max( 0, 1.0 - c1.edge * 2.5 ), 2.2 );
+			const web2 = Math.pow( Math.max( 0, 1.0 - c2.edge * 2.2 ), 1.8 );
+			const lace = Math.min( 1.0, web1 * 0.72 + web2 * 0.55 );
+			const bubble = Math.min( 1.0, Math.pow( Math.max( 0, 1.0 - c3.d1 * 1.45 ), 1.6 ) * 0.85 + hash2( x, y, 211 ) * 0.3 );
+			const cloud = Math.min( 1.0, Math.max( 0, 1.0 - c1.d1 * 0.85 ) * 0.65 + ( 1.0 - c2.d1 * 0.75 ) * 0.45 );
+			const bump = Math.min( 1.0, lace * 0.6 + bubble * 0.4 );
+			const idx = ( y * n + x ) * 4;
+			out[ idx + 0 ] = Math.round( lace * 255 );
+			out[ idx + 1 ] = Math.round( bubble * 255 );
+			out[ idx + 2 ] = Math.round( cloud * 255 );
+			out[ idx + 3 ] = Math.round( bump * 255 );
+
+		}
+
+	}
+
+	return out;
+
+}

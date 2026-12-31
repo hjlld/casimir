@@ -17,6 +17,16 @@ import {
 	LIQUID_SSFR_COMPOSITE_CS_HLSL,
 	LIQUID_THICKNESS_PS_HLSL,
 } from './LiquidSsfrShaders.mjs';
+import { LIQUID_WHITEWATER_MS_HLSL, LIQUID_WHITEWATER_PS_HLSL } from './LiquidWhitewaterShaders.mjs';
+
+const _f32Bits = new Float32Array( 1 );
+const _u32Bits = new Uint32Array( _f32Bits.buffer );
+function f32ToU32( v ) {
+
+	_f32Bits[ 0 ] = v;
+	return _u32Bits[ 0 ];
+
+}
 
 const _clipProj = new Matrix4();
 const _viewProj = new Matrix4();
@@ -64,6 +74,12 @@ export class SsfrLiquidPass {
 
 		this.solver = options.solver || null;
 		this.positionsBuffer = options.positionsBuffer || null;
+		this.velocitiesBuffer = options.velocitiesBuffer || null;
+		this.whitewaterBuffer = options.whitewaterBuffer || null;
+		this.whitewaterCount = Math.trunc( Number( options.whitewaterCount ?? 0 ) );
+		this.whitewaterOpacity = Number( options.whitewaterOpacity ?? 0.8 );
+		this.whitewaterScale = Number( options.whitewaterScale ?? 1.0 );
+		this.renderWhitewater = options.renderWhitewater !== false;
 		this.particleCount = Math.trunc( Number( options.particleCount ?? 0 ) );
 		this.particleRadius = Number( options.particleRadius ?? this.solver?.particleRadius ?? 0.055 );
 		this.stepSolver = options.stepSolver !== false;
@@ -163,6 +179,8 @@ export class SsfrLiquidPass {
 		const ms = await makeShader( 'LiquidSphereMS', LIQUID_PARTICLE_SPHERE_MS_HLSL, 'mesh', 'MSMain', 'ms_6_6' );
 		const depthPs = await makeShader( 'LiquidDepthPS', LIQUID_DEPTH_PS_HLSL, 'fragment', 'PSMain', 'ps_6_6' );
 		const thickPs = await makeShader( 'LiquidThicknessPS', LIQUID_THICKNESS_PS_HLSL, 'fragment', 'PSMain', 'ps_6_6' );
+		const wwMs = await makeShader( 'LiquidWhitewaterMS', LIQUID_WHITEWATER_MS_HLSL, 'mesh', 'MSMain', 'ms_6_6' );
+		const wwPs = await makeShader( 'LiquidWhitewaterPS', LIQUID_WHITEWATER_PS_HLSL, 'fragment', 'PSMain', 'ps_6_6' );
 		const filterCs = await makeShader( 'LiquidNarrowFilterCS', LIQUID_NARROW_RANGE_FILTER_CS_HLSL, 'compute', 'CSMain', 'cs_6_6' );
 		const compCs = await makeShader( 'LiquidSsfrCompositeCS', LIQUID_SSFR_COMPOSITE_CS_HLSL, 'compute', 'CSMain', 'cs_6_6' );
 
@@ -189,6 +207,17 @@ export class SsfrLiquidPass {
 			blendMode: 'additive',
 			cullMode: 'none',
 			label: 'LiquidThickMeshPSO',
+		} );
+		this._pipelines.whitewaterMesh = device.createMeshPipeline( {
+			meshShader: wwMs,
+			pixelShader: wwPs,
+			colorFormats: [ GpuTextureFormat.RGBA16_FLOAT ],
+			depthFormat: GpuTextureFormat.INVALID,
+			depthTest: false,
+			depthWrite: false,
+			blendMode: 'alpha',
+			cullMode: 'none',
+			label: 'LiquidWhitewaterMeshPSO',
 		} );
 		this._pipelines.filter = device.createComputePipeline( { shader: filterCs, bindless: true, label: 'LiquidNarrowFilterPSO' } );
 		this._pipelines.composite = device.createComputePipeline( { shader: compCs, bindless: true, label: 'LiquidSsfrCompositePSO' } );
@@ -386,6 +415,36 @@ export class SsfrLiquidPass {
 			],
 			explicitSync: true,
 		} );
+
+		// 5. Optional Ihmsen et al. (2012) secondary whitewater spray/foam billboards
+		const wwBuf = this.whitewaterBuffer || ( this.solver?.whitewaterEnabled !== false ? this.solver?.whitewaterBuffer : null );
+		const wwCount = this.whitewaterBuffer ? this.whitewaterCount : ( this.solver?.maxWhitewater || 0 );
+		if ( this.renderWhitewater && wwBuf?.handle && wwCount > 0 && this._pipelines.whitewaterMesh?.handle ) {
+
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: t.output, state: ResourceState.RENDER_TARGET },
+				{ kind: BarrierKind.TRANSITION, texture: sceneDepth, state: ResourceState.SHADER_READ_ALL },
+			] );
+			encoder.beginRenderPass( {
+				colors: [ { texture: t.output, loadOp: 'load' } ],
+				depth: null,
+			} );
+			encoder.setViewportScissor( { x: 0, y: 0, width, height } );
+			encoder.dispatchMesh( {
+				pipeline: this._pipelines.whitewaterMesh,
+				workgroups: [ Math.ceil( wwCount / 16 ), 1, 1 ],
+				constants: [
+					width, height, wwCount, safeDescriptorIndex( dev, wwBuf, 'srv' ),
+					frameSrv, safeDescriptorIndex( dev, sceneDepth, 'srv' ),
+					safeDescriptorIndex( dev, t.depthA, 'srv' ), reversedZ ? 1 : 0,
+					f32ToU32( this.whitewaterOpacity ), f32ToU32( this.whitewaterScale ), 0, 0,
+				],
+				explicitSync: true,
+			} );
+			encoder.endRenderPass();
+
+		}
+
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, texture: t.output, state: ResourceState.SHADER_READ_ALL },
 		] );

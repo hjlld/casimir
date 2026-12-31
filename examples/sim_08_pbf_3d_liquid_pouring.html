@@ -198,7 +198,7 @@
 			scene.add( weirBlock );
 			physics.addBody( weirBlock, { motionType: 'static', shape: 'box', halfExtents: [ 0.28, 0.525, 0.825 ] } );
 
-			// High-resolution 32,000+ particle GPU PBF solver + 4-pass Optical Narrow-Range SSFR + Caustics
+			// High-resolution 32,000+ particle GPU PBF solver + multi-material physics (Implicit Viscosity + Akinci Cohesion + Whitewater)
 			const solver = new PbfLiquidSolver( {
 				maxParticles: 48000,
 				particleRadius: 0.047,
@@ -207,8 +207,6 @@
 				solverIterations: 5,
 				substeps: 2,
 				relaxationEps: 420.0,
-				damping: 0.9925,
-				viscosity: 0.042,
 				preset: LiquidMaterialPreset.WATER,
 			} );
 			example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.04 ], [ - 1.12, 2.88, 2.04 ], [ 1.45, 0.0, 0.0 ] );
@@ -216,11 +214,11 @@
 			const ssfrPass = new SsfrLiquidPass( {
 				solver,
 				preset: LiquidMaterialPreset.WATER,
-				absorption: [ 0.36, 0.095, 0.032 ],
-				scatterColor: [ 0.012, 0.065, 0.105 ],
 				thicknessScale: 1.25,
 				refractionStrength: 0.036,
 				filterRadius: 10,
+				whitewaterOpacity: 0.82,
+				whitewaterScale: 1.0,
 				sunDirection: [ 0.5, 0.75, 0.42 ],
 				sunIntensity: 4.8,
 			} );
@@ -232,13 +230,26 @@
 			const toneMapPass = new ToneMappingPass( { mode: 'aces', exposure: 1.02 } );
 			toneMapPass.attach( renderer, { before: 'CompositePass' } );
 
-			function applyPreset( preset ) {
+			let materialLabel = 'Crystal Water';
 
+			function applyPreset( preset, label, dropSeed = false ) {
+
+				materialLabel = label;
+				solver.applyPreset( preset );
 				ssfrPass.absorption = Array.from( preset.absorption );
 				ssfrPass.scatterColor = Array.from( preset.scatterColor );
 				ssfrPass.ior = preset.ior;
 				ssfrPass.roughness = preset.roughness;
-				solver.viscosity = Math.max( 0.038, preset.viscosity );
+				ssfrPass.renderWhitewater = preset.whitewaterEnabled !== false;
+				if ( dropSeed ) {
+
+					example.metrics.particles = solver.seedBox( [ - 0.15, 1.55, - 0.85 ], [ 2.05, 4.15, 0.95 ], [ 0, - 0.8, 0 ] );
+
+				} else {
+
+					example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.04 ], [ - 1.12, 2.88, 2.04 ], [ 1.45, 0.0, 0.0 ] );
+
+				}
 
 			}
 
@@ -250,22 +261,14 @@
 
 			document.getElementById( 'drop' ).onclick = () => {
 
-				example.metrics.particles = solver.seedBox( [ - 1.2, 1.55, - 1.35 ], [ 1.95, 3.85, 1.35 ], [ 0, - 1.4, 0 ] );
+				example.metrics.particles = solver.seedBox( [ - 0.15, 1.55, - 0.85 ], [ 2.05, 4.15, 0.95 ], [ 0, - 0.8, 0 ] );
 
 			};
 
-			document.getElementById( 'water' ).onclick = () => applyPreset( {
-				absorption: [ 0.36, 0.095, 0.032 ], scatterColor: [ 0.012, 0.065, 0.105 ], ior: 1.333, roughness: 0.022, viscosity: 0.042,
-			} );
-			document.getElementById( 'tropical' ).onclick = () => applyPreset( {
-				absorption: [ 0.42, 0.065, 0.075 ], scatterColor: [ 0.015, 0.19, 0.18 ], ior: 1.333, roughness: 0.022, viscosity: 0.042,
-			} );
-			document.getElementById( 'honey' ).onclick = () => applyPreset( {
-				absorption: [ 0.22, 0.85, 2.8 ], scatterColor: [ 0.48, 0.22, 0.02 ], ior: 1.49, roughness: 0.055, viscosity: 0.18,
-			} );
-			document.getElementById( 'mercury' ).onclick = () => applyPreset( {
-				absorption: [ 6.5, 6.2, 5.8 ], scatterColor: [ 0.84, 0.88, 0.94 ], ior: 2.85, roughness: 0.015, viscosity: 0.055,
-			} );
+			document.getElementById( 'water' ).onclick = () => applyPreset( LiquidMaterialPreset.WATER, 'Crystal Water', false );
+			document.getElementById( 'tropical' ).onclick = () => applyPreset( LiquidMaterialPreset.TROPICAL, 'Emerald Lagoon', false );
+			document.getElementById( 'honey' ).onclick = () => applyPreset( LiquidMaterialPreset.HONEY, 'Amber Honey', true );
+			document.getElementById( 'mercury' ).onclick = () => applyPreset( LiquidMaterialPreset.MERCURY, 'Liquid Mercury', false );
 
 			function resize() {
 
@@ -299,7 +302,7 @@
 				renderer.render( scene, camera, dt );
 				example.frames ++;
 				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
-				status.innerHTML = `<strong>GPU PBF 3D Liquid Flume + Optical SSFR</strong>Particles: ${solver.particleCount.toLocaleString()} · Caustics + Dispersion · Frame ${example.frames}`;
+				status.innerHTML = `<strong>GPU PBF 3D Liquid Flume + Optical SSFR</strong>${materialLabel} · ${solver.particleCount.toLocaleString()} pts · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}

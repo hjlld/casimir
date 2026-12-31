@@ -299,6 +299,7 @@
 				absorption: [ 0.28, 0.068, 0.022 ],
 				waterBodyReflectance: [ 0.008, 0.036, 0.062 ],
 				waterCrestTransmittance: [ 0.025, 0.26, 0.24 ],
+				shorelineFoamDistance: 1.85,
 				subsurfaceStrength: 0.95,
 				dependencies: [ causticsPass.id ],
 				enableDxrReflections: false,
@@ -388,9 +389,9 @@
 				physics.step( dt );
 
 				const wakes = extractJoltWakeDisturbances( physics, [
-					{ entry: boatBody, radius: 2.4, strength: 0.65 },
-					{ entry: buoyBodyA, radius: 0.9, strength: 0.45 },
-					{ entry: buoyBodyB, radius: 0.9, strength: 0.45 },
+					{ entry: boatBody, radius: 2.5, strength: 0.9 },
+					{ entry: buoyBodyA, radius: 1.0, strength: 0.6 },
+					{ entry: buoyBodyB, radius: 1.0, strength: 0.6 },
 				], 0.0 );
 				for ( const w of wakes ) localWaveSolver.addDisturbance( w.x, w.z, w.radius, w.strength, w.vx, w.vz );
 				localWaveSolver.setCenter( boat.position.x, boat.position.z );

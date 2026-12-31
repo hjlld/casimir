@@ -233,6 +233,7 @@
 				waterBodyReflectance: [ 0.008, 0.036, 0.062 ],
 				waterCrestTransmittance: [ 0.025, 0.26, 0.24 ],
 				subsurfaceStrength: 0.95,
+				shorelineFoamDistance: 1.85,
 				enableDxrReflections: true,
 				dependencies: [ causticsPass.id ],
 			} );
@@ -241,15 +242,14 @@
 			const liquidSolver = new PbfLiquidSolver( {
 				maxParticles: 24000, particleRadius: 0.048,
 				boundsMin: [ - 4.72, 1.38, - 2.08 ], boundsMax: [ - 0.48, 4.2, 1.2 ],
-				solverIterations: 5, substeps: 2, relaxationEps: 400.0, damping: 0.9925, viscosity: 0.042,
+				solverIterations: 5, substeps: 2, relaxationEps: 400.0,
 				preset: LiquidMaterialPreset.TROPICAL,
 			} );
 			liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ], [ 1.1, 0, 0 ] );
 			const liquidPass = new SsfrLiquidPass( {
 				solver: liquidSolver, preset: LiquidMaterialPreset.TROPICAL,
-				absorption: [ 0.38, 0.08, 0.065 ],
-				scatterColor: [ 0.015, 0.16, 0.16 ],
 				thicknessScale: 1.25, refractionStrength: 0.036, filterRadius: 9,
+				whitewaterOpacity: 0.78,
 				dependencies: [ oceanPass.id ],
 			} );
 			liquidPass.attach( renderer, { before: 'TransparentForwardPass' } );
@@ -263,11 +263,11 @@
 				tempPerBurn: 2.9,
 				smokePerBurn: 1.8,
 				divergencePerBurn: 0.45,
-				buoyancyPerTemp: 2.2,
-				coolingRate: 2.2,
-				smokeFade: 0.68,
-				fuelFade: 0.45,
-				vorticityStrength: 2.6,
+				buoyancyPerTemp: 2.3,
+				coolingRate: 1.85,
+				smokeFade: 0.62,
+				fuelFade: 0.42,
+				vorticityStrength: 3.4,
 			} );
 			const gasPass = new GasRaymarchPass( {
 				solver: gasSolver, preset: GasPreset.CAMPFIRE,
@@ -351,8 +351,9 @@
 				liquidSolver.setColliders( packed.data, packed.count );
 
 				gasSolver.setEmitters( [
-					{ position: [ 3.2, 3.68, - 0.2 ], radius: 0.46, temperature: 0.52, fuel: 0.62, smoke: 0.0, coupleRate: 8.0, velocity: [ 0.65 + 0.25 * Math.sin( t * 1.8 ), 1.65, - 0.15 ] },
-					{ position: [ 3.42, 3.74, 0.02 ], radius: 0.3, temperature: 0.48, fuel: 0.52, smoke: 0.0, coupleRate: 7.0, velocity: [ 0.45, 1.45, 0.18 * Math.cos( t * 2.2 ) ] },
+					{ position: [ 3.2, 3.64, - 0.2 ], radius: 0.62, temperature: 0.56, fuel: 0.68, smoke: 0.0, coupleRate: 8.5, velocity: [ 0.55 + 0.3 * Math.sin( t * 1.9 ), 1.6, - 0.12 ] },
+					{ position: [ 3.5, 3.7, 0.08 ], radius: 0.42, temperature: 0.52, fuel: 0.58, smoke: 0.0, coupleRate: 7.5, velocity: [ 0.4, 1.4, 0.24 * Math.cos( t * 2.3 ) ] },
+					{ position: [ 2.92, 3.68, - 0.42 ], radius: 0.42, temperature: 0.5, fuel: 0.56, smoke: 0.0, coupleRate: 7.5, velocity: [ 0.35, 1.35, - 0.22 * Math.sin( t * 2.1 ) ] },
 				] );
 				beaconLight.intensity = 42 + Math.sin( t * 12.0 ) * 6.5;
 

@@ -17,6 +17,18 @@ export interface SsfrLiquidPassOptions {
 	solver?: PbfLiquidSolver | null;
 	/** Bindless StructuredBuffer storing particle XYZ positions and speed factor. */
 	positionsBuffer?: BufferResource | null;
+	/** Optional bindless StructuredBuffer storing particle XYZ velocities for anisotropy. */
+	velocitiesBuffer?: BufferResource | null;
+	/** Optional user-supplied Ihmsen whitewater StructuredBuffer overriding solver.whitewaterBuffer. */
+	whitewaterBuffer?: BufferResource | null;
+	/** Active whitewater capacity when supplying a custom whitewaterBuffer. */
+	whitewaterCount?: number;
+	/** Opacity multiplier for whitewater spray/foam billboards (default 0.8). */
+	whitewaterOpacity?: number;
+	/** Size scale multiplier for whitewater spray/foam billboards (default 1.0). */
+	whitewaterScale?: number;
+	/** Whether secondary whitewater spray/foam rendering is active (default true). */
+	renderWhitewater?: boolean;
 	/** Current active simulated liquid particle count. */
 	particleCount?: number;
 	/** Physical collision and rendering radius per liquid particle in meters. */
@@ -69,6 +81,18 @@ export declare class SsfrLiquidPass {
 	solver: PbfLiquidSolver | null;
 	/** Bindless StructuredBuffer storing particle XYZ positions and speed factor. */
 	positionsBuffer: BufferResource | null;
+	/** Optional bindless StructuredBuffer storing particle XYZ velocities for anisotropy. */
+	velocitiesBuffer: BufferResource | null;
+	/** Optional user-supplied Ihmsen whitewater StructuredBuffer overriding solver.whitewaterBuffer. */
+	whitewaterBuffer: BufferResource | null;
+	/** Active whitewater capacity when supplying a custom whitewaterBuffer. */
+	whitewaterCount: number;
+	/** Opacity multiplier for whitewater spray/foam billboards (default 0.8). */
+	whitewaterOpacity: number;
+	/** Size scale multiplier for whitewater spray/foam billboards (default 1.0). */
+	whitewaterScale: number;
+	/** Whether secondary whitewater spray/foam rendering is active (default true). */
+	renderWhitewater: boolean;
 	/** Current active simulated liquid particle count. */
 	particleCount: number;
 	/** Physical collision and rendering radius per liquid particle in meters. */

@@ -425,25 +425,27 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float3 bodyTint = scatterCol * (0.35f + 0.65f * saturate(dot(N, sunDir) * 0.5f + 0.5f)) * envIntensity;
 	float3 refracted = lerp(bodyTint, bgColor, transmittance);
 
-	// High-contrast 360-degree HDR studio environment reflection (dark floor + crisp architectural softboxes)
+	// True Conductor Fresnel for metallic liquids (ior > 2.0, e.g. Liquid Mercury) vs Dielectric Fresnel for water/honey
+	bool isMetal = (ior > 2.0f);
+	// High-contrast 360-degree HDR studio environment reflection (crisp studio softboxes + bright chrome sky band for metals)
 	float3 R = reflect(-V, N);
 	float3 reflCol;
 	if (hasEnvCube) {
 		TextureCube<float4> envCube = ResourceDescriptorHeap[u2.z];
 		reflCol = envCube.SampleLevel(g_LinearClamp, R, roughness * 4.0f).rgb * envIntensity;
 	} else {
-		float3 studioDark = lerp(float3(0.025f, 0.038f, 0.055f), float3(0.09f, 0.14f, 0.22f), saturate(R.y + 0.35f));
-		float horizonBand = exp(-pow(abs(R.y - 0.04f) * 9.0f, 2.0f)) * 0.38f;
-		float softboxA = smoothstep(0.60f, 0.80f, R.y) * smoothstep(0.50f, 0.18f, abs(R.x - 0.28f));
-		float softboxB = smoothstep(0.28f, 0.55f, R.y) * smoothstep(0.32f, 0.08f, abs(R.x + 0.62f)) * smoothstep(-0.2f, 0.4f, R.z);
-		float warmRim = smoothstep(0.18f, 0.48f, R.y) * smoothstep(0.35f, 0.08f, abs(R.z + 0.72f));
-		reflCol = (studioDark + float3(0.32f, 0.46f, 0.62f) * horizonBand) * envIntensity;
-		reflCol += float3(1.55f, 1.52f, 1.48f) * softboxA + float3(0.62f, 0.86f, 1.25f) * softboxB + float3(1.35f, 0.85f, 0.45f) * warmRim * 0.85f;
+		float3 studioDark = isMetal
+			? lerp(float3(0.14f, 0.17f, 0.22f), float3(0.55f, 0.64f, 0.76f), saturate(R.y * 0.75f + 0.42f))
+			: lerp(float3(0.025f, 0.038f, 0.055f), float3(0.09f, 0.14f, 0.22f), saturate(R.y + 0.35f));
+		float horizonBand = exp(-pow(abs(R.y - 0.04f) * (isMetal ? 5.5f : 9.0f), 2.0f)) * (isMetal ? 0.85f : 0.38f);
+		float softboxA = smoothstep(0.52f, 0.78f, R.y) * smoothstep(0.58f, 0.16f, abs(R.x - 0.24f));
+		float softboxB = smoothstep(0.22f, 0.55f, R.y) * smoothstep(0.38f, 0.08f, abs(R.x + 0.58f)) * smoothstep(-0.25f, 0.45f, R.z);
+		float warmRim = smoothstep(0.14f, 0.48f, R.y) * smoothstep(0.38f, 0.08f, abs(R.z + 0.70f));
+		reflCol = (studioDark + float3(0.45f, 0.58f, 0.72f) * horizonBand) * envIntensity;
+		reflCol += float3(1.55f, 1.52f, 1.48f) * softboxA + float3(0.70f, 0.90f, 1.25f) * softboxB + float3(1.35f, 0.88f, 0.50f) * warmRim * 0.85f;
 		reflCol += sunColor * pow(saturate(dot(R, sunDir)), 96.0f) * 2.8f;
 	}
 
-	// True Conductor Fresnel for metallic liquids (ior > 2.0, e.g. Liquid Mercury) vs Dielectric Fresnel for water/honey
-	bool isMetal = (ior > 2.0f);
 	float f0Diel = pow((1.0f - ior) / (1.0f + ior), 2.0f);
 	float3 F0 = isMetal ? saturate(scatterCol * 1.15f) : float3(f0Diel, f0Diel, f0Diel);
 	float3 fresnel = F0 + (1.0f - F0) * pow(1.0f - ndv, isMetal ? 4.0f : 4.8f);

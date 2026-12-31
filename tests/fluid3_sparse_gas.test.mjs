@@ -4,6 +4,7 @@ import {
 	GAS_ADVECTION_COMBUSTION_HLSL,
 	GAS_RAYMARCH_CS_HLSL,
 	GAS_SYNC_HALO_HLSL,
+	GAS_TEMPORAL_RESOLVE_CS_HLSL,
 	GAS_VORTICITY_PRESSURE_HLSL,
 	GasPreset,
 	GasRaymarchPass,
@@ -28,7 +29,10 @@ test( 'fluid3: SparseGasSolver computes 18^3 halo Texture3D atlas dimensions and
 	assert.ok( GAS_SYNC_HALO_HLSL.includes( 'RWTexture3D<float4>' ) );
 	assert.ok( GAS_ADVECTION_COMBUSTION_HLSL.includes( 'FlowCombustSimulate' ) );
 	assert.ok( GAS_VORTICITY_PRESSURE_HLSL.includes( 'PressureJacobiCS' ) );
+	assert.ok( GAS_VORTICITY_PRESSURE_HLSL.includes( 'curlPsi' ) );
 	assert.ok( GAS_RAYMARCH_CS_HLSL.includes( 'EvalNvFlowFireColormap' ) );
+	assert.ok( GAS_RAYMARCH_CS_HLSL.includes( 'SampleTricubicClamped' ) );
+	assert.ok( GAS_TEMPORAL_RESOLVE_CS_HLSL.includes( 'prevVp' ) );
 
 } );
 
@@ -43,6 +47,9 @@ test( 'fluid3: GasRaymarchPass supports both SparseGasSolver and external dense 
 	} );
 	assert.equal( pass.denseTexture3D, denseTex3d );
 	assert.equal( pass.emissionScale, 0.0 );
+	assert.equal( pass.tricubicFiltering, true );
+	assert.equal( pass.temporalStabilization, true );
+	assert.equal( pass.selfIlluminationStrength, 1.0 );
 	assert.equal( pass.needsGBuffer, true );
 	assert.equal( pass.needsDepthOnly, true );
 

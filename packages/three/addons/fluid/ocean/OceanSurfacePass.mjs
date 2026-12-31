@@ -8,7 +8,11 @@ import {
 import { Matrix4, Vector3 } from '../../../src/math.mjs';
 import { remapProjectionToD3D12 } from '../../../src/internal/renderer/DepthConvention.mjs';
 import { waitNextFrame, waitShaderDiagnostic } from '../../../src/renderer/UniformPacker.mjs';
-import { retireGpuResource, safeDescriptorIndex } from '../common/FluidResourceUtils.mjs';
+import {
+	generateProceduralOceanFoamBytes,
+	retireGpuResource,
+	safeDescriptorIndex,
+} from '../common/FluidResourceUtils.mjs';
 import {
 	OCEAN_CLIPMAP_AS_HLSL,
 	OCEAN_CLIPMAP_MS_HLSL,
@@ -85,6 +89,8 @@ export class OceanSurfacePass {
 		// Layer 2 Opt-in DXR reflections (defaults to false for Layer 1 purity & zero TLAS overhead)
 		this.enableDxrReflections = options.enableDxrReflections === true;
 		this.dxrMaxDistance = Number( options.dxrMaxDistance ?? 180.0 );
+		// Optional developer-supplied ocean foam texture (Three.js Texture / DataTexture or native TextureResource)
+		this.foamTexture = options.foamTexture || null;
 
 		this.device = null;
 		this.renderer = null;
@@ -97,6 +103,7 @@ export class OceanSurfacePass {
 		this._frameF32 = new Float32Array( 24 * 4 );
 		this._outputTex = null;
 		this._depthSnapshotTex = null;
+		this._defaultFoamTex = null;
 		this._width = 0;
 		this._height = 0;
 		this._prevViewProj = new Matrix4();
@@ -234,6 +241,56 @@ export class OceanSurfacePass {
 
 		this.compiled = true;
 		return this;
+
+	}
+
+	/**
+	 * Replaces the ocean foam detail texture at runtime (pass `null` to restore the default procedural fallback).
+	 * Ownership stays with the caller; user-supplied textures are never disposed by this pass.
+	 * @param {import('../../../index.d.ts').Texture | import('@casimir-gpu/gpu').TextureResource | null} texture - Foam texture or null.
+	 * @returns {this}
+	 */
+	setFoamTexture( texture ) {
+
+		this.foamTexture = texture || null;
+		return this;
+
+	}
+
+	_resolveFoamTextureSrv( renderer ) {
+
+		const userTex = this.foamTexture;
+		if ( userTex ) {
+
+			if ( userTex.handle ) return safeDescriptorIndex( this.device, userTex, 'srv' );
+			const idx = renderer?._textureIndex?.( userTex ) ?? userTex.bindlessSrvIndex ?? 0;
+			if ( Number( idx ) > 0 ) return Number( idx );
+			const ensured = renderer?._resourceCache?.ensureTexture?.( userTex );
+			if ( ensured?.handle ) return safeDescriptorIndex( this.device, ensured, 'srv' );
+
+		}
+
+		if ( ! this._defaultFoamTex?.handle && this.device?.isNative ) {
+
+			const size = 256;
+			const tex = this.device.createTexture( {
+				width: size,
+				height: size,
+				format: GpuTextureFormat.RGBA8_UNORM,
+				usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+				bindless: true,
+				label: 'OceanDefaultFoamDetail256',
+			} );
+			if ( tex?.handle ) {
+
+				this.device.writeTexture( tex, { mipLevel: 0, width: size, height: size, bytesPerRow: size * 4 }, generateProceduralOceanFoamBytes( size ) );
+				this._defaultFoamTex = tex;
+
+			}
+
+		}
+
+		return this._defaultFoamTex?.handle ? safeDescriptorIndex( this.device, this._defaultFoamTex, 'srv' ) : 0;
 
 	}
 
@@ -387,13 +444,15 @@ export class OceanSurfacePass {
 
 		const hasFft = Boolean( this.fftSolver?.displacementTexture?.handle && this.fftSolver?.gradientFoamTexture?.handle );
 		const hasLocal = Boolean( this.localWaveSolver?.stateTexture?.handle && this.localWaveSolver?.gradientTexture?.handle );
+		const foamDetailSrv = this._resolveFoamTextureSrv( context.renderer || this.renderer );
 		const flags =
 			( hasFft ? 1 : 0 ) |
 			( hasLocal ? 2 : 0 ) |
 			( env.isCube && env.srv > 0 ? 4 : 0 ) |
 			( this.enableDxrReflections && tlasSrv > 0 ? 8 : 0 ) |
 			( reversedZ ? 16 : 0 ) |
-			( mvUav > 0 ? 32 : 0 );
+			( mvUav > 0 ? 32 : 0 ) |
+			( foamDetailSrv > 0 ? 64 : 0 );
 
 		// 1. Snapshot upstream scene color & depth (zero D3D12 RTV/DSV vs SRV read/write hazard)
 		encoder.barrier( [
@@ -450,6 +509,10 @@ export class OceanSurfacePass {
 			height,
 			this.patchCount,
 			this.ringCount,
+			foamDetailSrv,
+			0,
+			0,
+			0,
 		];
 
 		encoder.dispatchMesh( {
@@ -483,12 +546,14 @@ export class OceanSurfacePass {
 		this.compiled = false;
 		retireGpuResource( this.device, this.renderer, this._outputTex );
 		retireGpuResource( this.device, this.renderer, this._depthSnapshotTex );
+		retireGpuResource( this.device, this.renderer, this._defaultFoamTex );
 		retireGpuResource( this.device, this.renderer, this._frameBuf );
 		retireGpuResource( this.device, this.renderer, this._pipeline );
 		retireGpuResource( this.device, this.renderer, this._copyPipeline );
 		for ( const sh of this._shaders ) retireGpuResource( this.device, this.renderer, sh );
 		this._outputTex = null;
 		this._depthSnapshotTex = null;
+		this._defaultFoamTex = null;
 		this._frameBuf = null;
 		this._pipeline = null;
 		this._copyPipeline = null;

@@ -4,3 +4,4 @@ export * from './SsfrLiquidPass.d.ts';
 export * from './LiquidVolume.d.ts';
 export * from './LiquidPbfShaders.d.ts';
 export * from './LiquidSsfrShaders.d.ts';
+export * from './LiquidWhitewaterShaders.d.ts';

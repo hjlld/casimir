@@ -17,6 +17,7 @@ import {
 	buildBuoyancyQueryPoints,
 	extractJoltWakeDisturbances,
 	generateDeterministicGaussianField,
+	generateProceduralOceanFoamBytes,
 } from '../packages/three/addons/fluid/index.mjs';
 
 test( 'fluid1: OceanFftSolver cascade spectral windows are strictly ordered and non-overlapping', () => {
@@ -55,6 +56,13 @@ test( 'fluid1: WaveWorks HLSL shaders avoid float64 and preserve CCW + Reversed-
 
 	const pass = new OceanSurfacePass( { ringCount: 7 } );
 	assert.equal( pass.patchCount, 64 + 6 * 48 );
+	assert.equal( pass.foamTexture, null );
+	const customFoam = { handle: 77, kind: 'texture' };
+	pass.setFoamTexture( customFoam );
+	assert.equal( pass.foamTexture, customFoam );
+	const foamBytes = generateProceduralOceanFoamBytes( 32 );
+	assert.equal( foamBytes.length, 32 * 32 * 4 );
+	assert.ok( OCEAN_SURFACE_PS_HLSL.includes( 'bubbleGlow' ) );
 
 } );
 
