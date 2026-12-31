@@ -221,4 +221,34 @@ void vgAssetPromise.then((asset) => {
   const nodeBuilder = new VisBufferHLSLNodeBuilder(standardNode, renderer);
   void [staticVg, instVg, skinVg, nodeBuilder, vgPass, vgRtBackend, ProxyBlasBackend];
 });
+import {
+  GpuParticlePass, GpuParticleSolver, GpuRadixSort, GpuRibbonPass, GpuRibbonTrail,
+  ParticleEmitterShape, ParticleLightingMode, ParticlePreset,
+  bindJoltParticleColliders, bindOceanSprayEmitter, bindPbfSplashEmitter,
+  bindSparseGasEmbers, createParticleCurveLut, createPbfWhitewaterParticleSource,
+} from './addons/particles/index.js';
+import type { OceanFftSolver } from './addons/fluid/ocean/OceanFftSolver.js';
+import type { PbfLiquidSolver } from './addons/fluid/liquid/PbfLiquidSolver.js';
+import type { SparseGasSolver } from './addons/fluid/gas/SparseGasSolver.js';
+const testParticleSolver = new GpuParticleSolver({
+  preset: ParticlePreset.SPARK_SHOWER,
+  shape: ParticleEmitterShape.CONE,
+  maxParticles: 4096,
+});
+const testParticlePass = new GpuParticlePass({ enableSort: true, halfResolution: true });
+testParticlePass.addSource(testParticleSolver, {
+  lightingMode: ParticleLightingMode.SIX_WAY_LIGHTMAP,
+  curveLutTexture: createParticleCurveLut(),
+});
+const testRibbon = new GpuRibbonTrail({ maxRibbons: 16, segmentsPerRibbon: 16, particleSolver: testParticleSolver });
+const testRibbonPass = new GpuRibbonPass({ trails: [testRibbon] });
+const testRadix = new GpuRadixSort({ maxElements: 4096 });
+bindOceanSprayEmitter(testParticleSolver, {} as OceanFftSolver);
+bindPbfSplashEmitter(testParticleSolver, {} as PbfLiquidSolver);
+bindSparseGasEmbers(testParticleSolver, {} as SparseGasSolver);
+bindJoltParticleColliders(testParticleSolver, null);
+testParticlePass.addSource(createPbfWhitewaterParticleSource({} as PbfLiquidSolver));
+testParticlePass.attach(renderer);
+testRibbonPass.attach(renderer);
+void [testRadix, testRibbon, testParticlePass, testRibbonPass];
 function forceBool(_value: boolean): void {}

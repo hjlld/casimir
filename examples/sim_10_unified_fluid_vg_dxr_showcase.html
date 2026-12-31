@@ -34,6 +34,7 @@
 			<button id="toggleOcean">Ocean: ON</button>
 			<button id="toggleLiquid">Basin Liquid: ON</button>
 			<button id="toggleFire">Beacon Fire: ON</button>
+			<button id="toggleParticles">Particles &amp; Ribbons: ON</button>
 			<button id="resetLiquid">Splash Basin</button>
 		</div>
 		<script type="importmap">
@@ -68,6 +69,12 @@
 				OceanUnderwaterPass, PbfLiquidSolver, SparseGasSolver, SsfrLiquidPass,
 				packJoltRigidBodyColliders,
 			} from '@casimir-gpu/three/addons/fluid/index.mjs';
+			import {
+				GpuParticlePass, GpuParticleSolver, GpuRibbonPass, GpuRibbonTrail,
+				ParticleLightingMode, ParticleOrientation, ParticlePreset,
+				bindJoltParticleColliders, bindOceanSprayEmitter, bindPbfSplashEmitter,
+				bindSparseGasEmbers, createParticleCurveLut, createPbfWhitewaterParticleSource,
+			} from '@casimir-gpu/three/addons/particles/index.mjs';
 
 			function makeTex( size, fn, rx = 1, ry = 1 ) {
 
@@ -250,6 +257,7 @@
 				solver: liquidSolver, preset: LiquidMaterialPreset.TROPICAL,
 				thicknessScale: 1.25, refractionStrength: 0.036, filterRadius: 9,
 				whitewaterOpacity: 0.78,
+				renderWhitewater: false,
 				dependencies: [ oceanPass.id ],
 			} );
 			liquidPass.attach( renderer, { before: 'TransparentForwardPass' } );
@@ -278,7 +286,129 @@
 			} );
 			gasPass.attach( renderer, { before: 'CompositePass' } );
 
-			const underwaterPass = new OceanUnderwaterPass( { fftSolver, seaLevel: 0.0, dependencies: [ gasPass.id ] } );
+			// Pillar 4: Zero-invasive GPU Particle & Ribbon VFX coupled to Ocean, PBF Basin, and Sparse Fire
+			const oceanSpraySolver = new GpuParticleSolver( {
+				preset: ParticlePreset.OCEAN_SPRAY,
+				maxParticles: 32768,
+				emitRate: 3000,
+				emitterPosition: [ 0, 0.0, 2.0 ],
+				emitterExtents: [ 24, 1.0, 22 ],
+				sizeMin: 0.32,
+				sizeMax: 0.88,
+				curlStrength: 1.85,
+				curlFrequency: 0.42,
+				opacityBase: 0.48,
+			} );
+			const basinMistSolver = new GpuParticleSolver( {
+				preset: ParticlePreset.LIQUID_MIST,
+				maxParticles: 16384,
+				emitRate: 1800,
+				sizeMin: 0.07,
+				sizeMax: 0.19,
+				opacityBase: 0.6,
+			} );
+			const emberSolver = new GpuParticleSolver( {
+				preset: ParticlePreset.CAMPFIRE_EMBERS,
+				maxParticles: 8192,
+				emitRate: 420,
+				emitterPosition: [ 3.2, 4.05, - 0.2 ],
+				emitterRadius: 0.55,
+				speedMin: 1.1,
+				speedMax: 2.8,
+				sizeMin: 0.032,
+				sizeMax: 0.068,
+				gravity: [ 0, 0.35, 0 ],
+				depthCollisionEnabled: true,
+				restitution: 0.45,
+				collisionFriction: 0.3,
+				collisionThickness: 0.65,
+			} );
+
+			const sprayLut = createParticleCurveLut( [
+				{ t: 0.0, color: [ 0.96, 0.98, 1.0 ], opacity: 0.0, size: 0.55, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.22, color: [ 0.92, 0.97, 1.0 ], opacity: 0.85, size: 1.0, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.75, color: [ 0.84, 0.92, 0.97 ], opacity: 0.45, size: 1.45, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 1.0, color: [ 0.78, 0.88, 0.95 ], opacity: 0.0, size: 1.85, emissive: 0.0, additiveWeight: 0.0 },
+			] );
+
+			// Half-res bilateral pass for soft ocean spray & basin mist (4x lower fillrate overdraw)
+			const mistParticlePass = new GpuParticlePass( {
+				id: 'FluidMistParticlePass',
+				maxTotalParticles: 65536,
+				enableSort: true,
+				halfResolution: true,
+				dependencies: [ gasPass.id ],
+			} );
+			mistParticlePass.addSource( oceanSpraySolver, {
+				preset: ParticlePreset.OCEAN_SPRAY,
+				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
+				curveLutTexture: sprayLut,
+				opacity: 0.22,
+				softFadeDistance: 0.85,
+				phaseG: 0.55,
+				lightingIntensity: 0.55,
+				maxScreenRadiusPx: 180,
+			} );
+			mistParticlePass.addSource( basinMistSolver, {
+				preset: ParticlePreset.LIQUID_MIST,
+				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
+				curveLutTexture: sprayLut,
+				opacity: 0.46,
+				softFadeDistance: 0.28,
+			} );
+			mistParticlePass.addSource( createPbfWhitewaterParticleSource( liquidSolver ), {
+				orientation: ParticleOrientation.VELOCITY_STRETCH,
+				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
+				colorStart: [ 0.94, 0.99, 1.0 ],
+				colorEnd: [ 0.78, 0.92, 0.98 ],
+				opacity: 0.65,
+				sizeScale: 1.35,
+				softFadeDistance: 0.16,
+				phaseG: 0.45,
+			} );
+			mistParticlePass.attach( renderer, { before: 'CompositePass' } );
+
+			// Full-res crisp pass for spiraling beacon embers + GPU spark ribbon trails
+			const emberParticlePass = new GpuParticlePass( {
+				id: 'BeaconEmberParticlePass',
+				maxTotalParticles: 16384,
+				enableSort: true,
+				halfResolution: false,
+				dependencies: [ mistParticlePass.id ],
+			} );
+			emberParticlePass.addSource( emberSolver, {
+				preset: ParticlePreset.CAMPFIRE_EMBERS,
+				orientation: ParticleOrientation.VELOCITY_STRETCH,
+				lightingMode: ParticleLightingMode.UNLIT,
+				velocityStretchScale: 0.28,
+				emissiveScale: 6.2,
+				additiveWeight: 0.96,
+				softFadeDistance: 0.1,
+			} );
+			emberParticlePass.attach( renderer, { before: 'CompositePass' } );
+
+			const emberRibbons = new GpuRibbonTrail( {
+				maxRibbons: 96,
+				segmentsPerRibbon: 16,
+				particleSolver: emberSolver,
+				particleStride: 2,
+				baseWidth: 0.52,
+				minSegmentLength: 0.04,
+				maxNodeAge: 0.42,
+				colorStart: [ 1.0, 0.72, 0.24 ],
+				colorEnd: [ 0.95, 0.16, 0.02 ],
+				emissiveScale: 2.6,
+				additiveWeight: 0.92,
+				opacity: 0.72,
+			} );
+			const emberRibbonPass = new GpuRibbonPass( {
+				id: 'BeaconEmberRibbonPass',
+				trails: [ emberRibbons ],
+				dependencies: [ emberParticlePass.id ],
+			} );
+			emberRibbonPass.attach( renderer, { before: 'CompositePass' } );
+
+			const underwaterPass = new OceanUnderwaterPass( { fftSolver, seaLevel: 0.0, dependencies: [ emberRibbonPass.id ] } );
 			underwaterPass.attach( renderer, { before: 'CompositePass' } );
 
 			const bloomPass = new BloomPass( { threshold: 1.9, strength: 0.18, radius: 0.78 } );
@@ -290,9 +420,11 @@
 			const btnOcean = document.getElementById( 'toggleOcean' );
 			const btnLiquid = document.getElementById( 'toggleLiquid' );
 			const btnFire = document.getElementById( 'toggleFire' );
+			const btnParticles = document.getElementById( 'toggleParticles' );
 			btnOcean.onclick = () => {
 
 				oceanPass.enabled = ! oceanPass.enabled;
+				oceanSpraySolver.enabled = oceanPass.enabled && mistParticlePass.enabled;
 				btnOcean.textContent = `Ocean: ${oceanPass.enabled ? 'ON' : 'OFF'}`;
 
 			};
@@ -300,6 +432,7 @@
 			btnLiquid.onclick = () => {
 
 				liquidPass.enabled = ! liquidPass.enabled;
+				basinMistSolver.enabled = liquidPass.enabled && mistParticlePass.enabled;
 				btnLiquid.textContent = `Basin Liquid: ${liquidPass.enabled ? 'ON' : 'OFF'}`;
 
 			};
@@ -307,9 +440,22 @@
 			btnFire.onclick = () => {
 
 				gasPass.enabled = ! gasPass.enabled;
+				emberSolver.enabled = gasPass.enabled && emberParticlePass.enabled;
+				emberRibbons.enabled = gasPass.enabled && emberRibbonPass.enabled;
 				beaconLight.visible = gasPass.enabled;
 				emberCore.visible = gasPass.enabled;
 				btnFire.textContent = `Beacon Fire: ${gasPass.enabled ? 'ON' : 'OFF'}`;
+
+			};
+
+			btnParticles.onclick = () => {
+
+				const nextOn = ! mistParticlePass.enabled;
+				mistParticlePass.enabled = nextOn;
+				emberParticlePass.enabled = nextOn;
+				emberRibbonPass.enabled = nextOn;
+				liquidPass.renderWhitewater = ! nextOn;
+				btnParticles.textContent = `Particles & Ribbons: ${nextOn ? 'ON' : 'OFF'}`;
 
 			};
 
@@ -349,6 +495,10 @@
 
 				const packed = packJoltRigidBodyColliders( physics );
 				liquidSolver.setColliders( packed.data, packed.count );
+				bindJoltParticleColliders( emberSolver, packed );
+				bindOceanSprayEmitter( oceanSpraySolver, fftSolver, { localWaveSolver: localSolver, seaLevel: 0.0, foamThreshold: 0.08 } );
+				bindPbfSplashEmitter( basinMistSolver, liquidSolver, { speedThreshold: 1.35, maxNeighbors: 22 } );
+				bindSparseGasEmbers( emberSolver, gasSolver, { temperatureThreshold: 0.12, coupleRate: 4.2 } );
 
 				gasSolver.setEmitters( [
 					{ position: [ 3.2, 3.64, - 0.2 ], radius: 0.62, temperature: 0.56, fuel: 0.68, smoke: 0.0, coupleRate: 8.5, velocity: [ 0.55 + 0.3 * Math.sin( t * 1.9 ), 1.6, - 0.12 ] },

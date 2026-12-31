@@ -61,6 +61,18 @@
       "types": "./addons/fluid/gas/index.d.ts",
       "import": "./addons/fluid/gas/index.mjs"
     },
+    "./addons/particles": {
+      "types": "./addons/particles/index.d.ts",
+      "import": "./addons/particles/index.mjs"
+    },
+    "./addons/particles/sort": {
+      "types": "./addons/particles/sort/index.d.ts",
+      "import": "./addons/particles/sort/index.mjs"
+    },
+    "./addons/particles/ribbon": {
+      "types": "./addons/particles/ribbon/index.d.ts",
+      "import": "./addons/particles/ribbon/index.mjs"
+    },
     "./addons/*": {
       "types": "./addons/*.d.ts",
       "import": "./addons/*.mjs"
