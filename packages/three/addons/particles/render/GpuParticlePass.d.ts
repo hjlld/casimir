@@ -26,6 +26,13 @@ export interface ParticleSourceMaterialOptions {
 	motionVectorTexture?: Texture | TextureResource | null;
 	curveLutTexture?: Texture | TextureResource | null;
 	useDefaultSixWay?: boolean;
+	useDefaultSplashFlipbook?: boolean;
+	usePackedSplashMask?: boolean;
+	useRayQuerySunShadow?: boolean;
+	shadowStrength?: number;
+	alphaErosionStrength?: number;
+	erosionSoftness?: number;
+	uvFlowStrength?: number;
 	flipbookCols?: number;
 	flipbookRows?: number;
 	flipbookSpeed?: number;
@@ -66,6 +73,7 @@ export interface GpuParticlePassOptions {
 	bilateralSigma?: number;
 	blendMode?: 'premultiplied' | 'alpha' | 'additive';
 	stepSolvers?: boolean;
+	enableRayQueryShadows?: boolean;
 	radixSort?: GpuRadixSort | null;
 	sources?: Array<ParticleSourceMaterialOptions & { solver?: GpuParticleSolver; buffer?: BufferResource }>;
 }
@@ -78,6 +86,7 @@ export declare class GpuParticlePass {
 	isRenderPass: boolean;
 	needsGBuffer: boolean;
 	needsDepthOnly: boolean;
+	readonly isRayTracingPass: boolean;
 	dependencies: string[];
 	maxTotalParticles: number;
 	enableSort: boolean;
@@ -85,6 +94,7 @@ export declare class GpuParticlePass {
 	bilateralSigma: number;
 	blendMode: string;
 	stepSolvers: boolean;
+	enableRayQueryShadows: boolean;
 	sources: ParticleSourceEntry[];
 	radixSort: GpuRadixSort;
 	device: NativeGpuDevice | null;

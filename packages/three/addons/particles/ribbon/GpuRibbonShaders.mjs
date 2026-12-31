@@ -225,7 +225,8 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 /**
  * Mesh Shader (`ms_6_6`): renders one camera-facing mitered ribbon strip per workgroup
- * (up to 32 nodes = 64 vertices / 62 triangles).
+ * with on-chip 2x Catmull-Rom cubic spline subdivision (up to 32 output nodes = 64 verts / 62 tris),
+ * producing silky-smooth curved trails even from fast-moving anchors or curling sparks.
  * @type {string}
  */
 export const RIBBON_STRIP_MS_HLSL = `${RIBBON_COMMON}
@@ -237,6 +238,26 @@ struct RibbonVertOut {
 	float4 colorAlpha : TEXCOORD2;
 	float viewZ : TEXCOORD3;
 };
+
+float3 CatmullRomPos(float3 p0, float3 p1, float3 p2, float3 p3, float t) {
+	float t2 = t * t;
+	float t3 = t2 * t;
+	return 0.5f * (
+		(2.0f * p1) +
+		(-p0 + p2) * t +
+		(2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+		(-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3
+	);
+}
+
+float3 CatmullRomDeriv(float3 p0, float3 p1, float3 p2, float3 p3, float t) {
+	float t2 = t * t;
+	return 0.5f * (
+		(-p0 + p2) +
+		2.0f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t +
+		3.0f * (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t2
+	);
+}
 
 [numthreads(32, 1, 1)]
 [outputtopology("triangle")]
@@ -254,27 +275,41 @@ void MSMain(
 	uint inRange = select(rid < u1.x, 1u, 0u);
 	uint nodeCount = min(h.count, segs) * inRange;
 	uint hasStrip = select(nodeCount >= 2u, 1u, 0u);
-	uint vertCount = hasStrip * (nodeCount * 2u);
-	uint triCount = hasStrip * ((max(nodeCount, 1u) - 1u) * 2u);
+	uint subNodes = min(32u, (max(nodeCount, 2u) - 1u) * 2u + 1u);
+	uint outNodes = hasStrip * subNodes;
+	uint vertCount = outNodes * 2u;
+	uint triCount = hasStrip * ((max(outNodes, 1u) - 1u) * 2u);
 	SetMeshOutputCounts(vertCount, triCount);
-	if (hasStrip == 0u || gtid >= nodeCount) return;
+	if (hasStrip == 0u || gtid >= outNodes) return;
 
 	StructuredBuffer<RibbonNode> nodes = ResourceDescriptorHeap[u0.z];
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u0.x];
 	uint baseNode = rid * segs;
 
-	uint curSlot = (h.headIdx + segs - gtid) % segs;
-	uint prevSlot = (gtid > 0u) ? ((h.headIdx + segs - (gtid - 1u)) % segs) : curSlot;
-	uint nextSlot = (gtid + 1u < nodeCount) ? ((h.headIdx + segs - (gtid + 1u)) % segs) : curSlot;
+	float u = float(gtid) / float(max(1u, outNodes - 1u));
+	float fSeg = u * float(nodeCount - 1u);
+	uint i1 = min(uint(floor(fSeg)), nodeCount - 1u);
+	uint i2 = min(i1 + 1u, nodeCount - 1u);
+	uint i0 = (i1 > 0u) ? (i1 - 1u) : 0u;
+	uint i3 = min(i2 + 1u, nodeCount - 1u);
+	float t = saturate(fSeg - float(i1));
 
-	RibbonNode nCur = nodes[baseNode + curSlot];
-	float3 pCur = nCur.posWidth.xyz;
-	float3 pPrev = nodes[baseNode + prevSlot].posWidth.xyz;
-	float3 pNext = nodes[baseNode + nextSlot].posWidth.xyz;
+	uint s0 = (h.headIdx + segs - i0) % segs;
+	uint s1 = (h.headIdx + segs - i1) % segs;
+	uint s2 = (h.headIdx + segs - i2) % segs;
+	uint s3 = (h.headIdx + segs - i3) % segs;
 
-	float3 tangent = pPrev - pNext;
-	float tLen = length(tangent);
-	tangent = (tLen > 1e-5f) ? (tangent / tLen) : float3(0.0f, 1.0f, 0.0f);
+	RibbonNode n0 = nodes[baseNode + s0];
+	RibbonNode n1 = nodes[baseNode + s1];
+	RibbonNode n2 = nodes[baseNode + s2];
+	RibbonNode n3 = nodes[baseNode + s3];
+
+	float3 pCur = CatmullRomPos(n0.posWidth.xyz, n1.posWidth.xyz, n2.posWidth.xyz, n3.posWidth.xyz, t);
+	float3 deriv = -CatmullRomDeriv(n0.posWidth.xyz, n1.posWidth.xyz, n2.posWidth.xyz, n3.posWidth.xyz, t);
+	float dLen = length(deriv);
+	float3 fallbackT = n1.posWidth.xyz - n2.posWidth.xyz;
+	float fLen = length(fallbackT);
+	float3 tangent = (dLen > 1e-5f) ? (deriv / dLen) : ((fLen > 1e-5f) ? (fallbackT / fLen) : float3(0.0f, 1.0f, 0.0f));
 
 	float3 camPos = fb[12].xyz;
 	float3 toCam = normalize(camPos - pCur);
@@ -282,14 +317,17 @@ void MSMain(
 	float sLen = length(side);
 	side = (sLen > 1e-5f) ? (side / sLen) : float3(1.0f, 0.0f, 0.0f);
 
-	float u = float(gtid) / float(max(1u, nodeCount - 1u));
-	float maxAge = max(fb[15].w, 0.05f);
-	float ageFade = saturate(1.0f - nCur.velAge.w / maxAge);
-	float taper = sin(saturate(1.0f - u * 0.92f) * (PI * 0.5f)) * (0.25f + 0.75f * ageFade);
-	float halfW = max(nCur.posWidth.w * taper, 0.001f);
+	float interpWidth = lerp(n1.posWidth.w, n2.posWidth.w, t);
+	float interpAge = lerp(n1.velAge.w, n2.velAge.w, t);
+	float4 interpColorA = lerp(n1.colorAlpha, n2.colorAlpha, t);
 
-	float3 col = lerp(nCur.colorAlpha.rgb, fb[15].rgb, u);
-	float alpha = saturate(nCur.colorAlpha.a * (1.0f - u) * ageFade);
+	float maxAge = max(fb[15].w, 0.05f);
+	float ageFade = saturate(1.0f - interpAge / maxAge);
+	float taper = sin(saturate(1.0f - u * 0.92f) * (PI * 0.5f)) * (0.25f + 0.75f * ageFade);
+	float halfW = max(interpWidth * taper, 0.001f);
+
+	float3 col = lerp(interpColorA.rgb, fb[15].rgb, u);
+	float alpha = saturate(interpColorA.a * (1.0f - u) * ageFade);
 
 	float4x4 vp = transpose(float4x4(fb[0], fb[1], fb[2], fb[3]));
 	float4x4 viewMat = transpose(float4x4(fb[8], fb[9], fb[10], fb[11]));
@@ -315,7 +353,7 @@ void MSMain(
 	verts[gtid * 2u + 0u] = vL;
 	verts[gtid * 2u + 1u] = vR;
 
-	if (gtid + 1u < nodeCount) {
+	if (gtid + 1u < outNodes) {
 		uint v0 = gtid * 2u;
 		tris[gtid * 2u + 0u] = uint3(v0 + 0u, v0 + 1u, v0 + 2u);
 		tris[gtid * 2u + 1u] = uint3(v0 + 1u, v0 + 3u, v0 + 2u);

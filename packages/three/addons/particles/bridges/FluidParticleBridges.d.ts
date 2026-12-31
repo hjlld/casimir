@@ -2,6 +2,8 @@ import type { OceanFftSolver } from '../../fluid/ocean/OceanFftSolver.js';
 import type { LocalWaveSolver } from '../../fluid/ocean/LocalWaveSolver.js';
 import type { PbfLiquidSolver } from '../../fluid/liquid/PbfLiquidSolver.js';
 import type { SparseGasSolver } from '../../fluid/gas/SparseGasSolver.js';
+import type { GpuParticleEventBus } from '../events/GpuParticleEventBus.js';
+import type { GpuImportanceEmitterMap, GpuImportanceEmitterMapOptions } from '../emitters/GpuImportanceEmitterMap.js';
 import type { GpuParticleSolver } from '../solver/GpuParticleSolver.js';
 import type { ExternalParticleSource } from '../render/GpuParticlePass.js';
 
@@ -14,6 +16,23 @@ export interface OceanSprayBridgeOptions {
 	updraft?: number;
 	syncWind?: boolean;
 	setShape?: boolean;
+}
+
+export interface OceanImportanceEmitterOptions extends GpuImportanceEmitterMapOptions {
+	localWaveSolver?: LocalWaveSolver | null;
+	windTransfer?: number;
+	updraft?: number;
+}
+
+export interface ParticleEventBusBridgeOptions {
+	onCollision?: boolean;
+	onDeath?: boolean;
+	onLocation?: boolean;
+	minSpeed?: number;
+	locationDivisor?: number;
+	setShape?: boolean;
+	spawnMultiplier?: number;
+	velocityInherit?: number;
 }
 
 export interface SparseGasEmberBridgeOptions {
@@ -34,6 +53,24 @@ export declare function bindOceanSprayEmitter(
 	oceanFftSolver: OceanFftSolver,
 	options?: OceanSprayBridgeOptions,
 ): GpuParticleSolver;
+
+export declare function createOceanImportanceEmitter(
+	oceanFftSolver: OceanFftSolver,
+	options?: OceanImportanceEmitterOptions,
+): GpuImportanceEmitterMap;
+
+export declare function bindImportanceEmitter(
+	particleSolver: GpuParticleSolver,
+	importanceMap: GpuImportanceEmitterMap | null,
+	options?: { setShape?: boolean },
+): GpuParticleSolver;
+
+export declare function bindParticleEventBus(
+	parentSolver: GpuParticleSolver | null,
+	childSolver: GpuParticleSolver | null,
+	eventBus: GpuParticleEventBus,
+	options?: ParticleEventBusBridgeOptions,
+): GpuParticleEventBus;
 
 export declare function bindSparseGasEmbers(
 	particleSolver: GpuParticleSolver,

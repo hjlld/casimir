@@ -1,11 +1,14 @@
 /**
- * HLSL SM 6.6 Bindless Compute Shaders for `GpuParticleSolver`.
+ * HLSL SM 6.6 Bindless Compute Shaders for `GpuParticleSolver` (V2 Niagara-Grade).
  *
  * Lifecycle architecture adapted from Wicked Engine (`turanszkij/WickedEngine`, MIT License):
- *   - DeadList / double-buffered AliveList / atomic CounterBuffer / IndirectArgs
- *   - `InitDeadListCS -> KickoffUpdateCS -> EmitCS -> SimulateCS -> FinishUpdateCS`
- *   - Zero CPU readback, single-pass fused forces & collisions via Bindless Data Interface slots
- *   - Optional compile-time `customEmitHlsl` & `customSimulateHlsl` extension hooks
+ *   - DeadList / double-buffered AliveList / atomic CounterBuffer / IndirectArgs (including full-indirect cull args)
+ *   - Opt-in 32-byte Auxiliary Attribute stream (`prevPosDrag`, `meta`: subUvSeed, collisionCount, subType, userParam)
+ *   - Sub-frame emission interpolation (`prevEmitterPos -> currEmitterPos` + `initialAge`)
+ *   - 2D Stream-Compacted `IMPORTANCE_MAP` & GPU-to-GPU `EVENT_BUS` Sub-Emitter spawning
+ *   - Jolt moving-body momentum transfer (reading `c2.xyz` linear velocity & `c2.w` restitution)
+ *   - Opt-in hardware DXR `Inline RayQuery` 360-degree 3D triangle collision
+ *   - Wave-compacted GPU `COLLISION` / `DEATH` / `LOCATION` event publishing into `GpuParticleEventBus`
  */
 
 const PARTICLE_SOLVER_COMMON = `
@@ -25,18 +28,38 @@ struct GpuParticle {
 	float4 colorTint;  // rgb = per-particle tint, a = heat/alpha scale
 };
 
-cbuffer ParticleSolverRootConstants : register(b0) {
-	uint4 u0; // frameBufSrv, particleUav, deadListUav, aliveCurSrvOrUav
-	uint4 u1; // aliveNextUav, counterUav, indirectArgsUav, maxParticles
-	uint4 u2; // requestedEmit, frameSeed, forceFlags, emitterShape
-	uint4 u3; // sceneDepthSrv, gBufferNormalSrv, joltColliderSrv, joltColliderCount
-	uint4 u4; // oceanDispSrv, oceanGradFoamSrv, localWaveSrv, denseVel3DSrv
-	uint4 u5; // gasDens3DSrv, gasVel3DSrv, gasTableSrv, gasActiveBricksSrv
-	uint4 u6; // gasCounterSrv, pbfPosSrv, pbfVelSrv, meshVertSrv
-	uint4 u7; // meshTriCountOrPbfCount, flags (bit0=reversedZ, bit1=hasGBufferNormal), _, _
+// Opt-in 32-byte secondary attribute stream (preserves 64B hot struct compatibility)
+struct GpuParticleAux {
+	float4 prevPosDrag; // xyz = previous frame world position (for Motion Vectors), w = drag multiplier
+	float4 meta;        // x = subUvSeed, y = collisionCount, z = subType (0=default, 1=impact/splash), w = userParam
 };
 
-// FrameBuf layout (32 float4s = 512 bytes):
+struct SpawnCandidate {
+	float4 posEnergy; // xyz = world pos, w = energy
+	float4 velNormal; // xyz = launch velocity, w = impactFlag
+};
+
+struct ParticleEvent {
+	float4 posType;     // xyz = world pos, w = eventType (1=collision, 2=death, 3=location)
+	float4 velScale;    // xyz = parent velocity, w = sizeHint
+	float4 normalColor; // xyz = surface normal or travel dir, w = speed
+};
+
+cbuffer ParticleSolverRootConstants : register(b0) {
+	uint4 u0;  // frameBufSrv, particleUav, deadListUav, aliveCurSrvOrUav
+	uint4 u1;  // aliveNextUav, counterUav, indirectArgsUav, maxParticles
+	uint4 u2;  // requestedEmit, frameSeed, forceFlags, emitterShape
+	uint4 u3;  // sceneDepthSrv, gBufferNormalSrv, joltColliderSrv, joltColliderCount
+	uint4 u4;  // oceanDispSrv, oceanGradFoamSrv, localWaveSrv, denseVel3DSrv
+	uint4 u5;  // gasDens3DSrv, gasVel3DSrv, gasTableSrv, gasActiveBricksSrv
+	uint4 u6;  // gasCounterSrv, pbfPosSrv, pbfVelSrv, meshVertSrv
+	uint4 u7;  // meshTriCountOrPbfCount, flags (bit0=reversedZ, bit1=hasGBufferNormal), _, _
+	uint4 u8;  // auxUav, tlasSrv, importanceCandSrv, importanceCounterSrv
+	uint4 u9;  // eventInBufSrv, eventInCounterSrv, eventOutBufUav, eventOutCounterUav
+	uint4 u10; // eventOutMax, eventSpawnMultiplier, eventLocationDivisor, auxEnabled
+};
+
+// FrameBuf layout (36 float4s = 576 bytes):
 // [0..3]   viewProj (col-major)
 // [4..7]   invViewProj (col-major)
 // [8..11]  viewMatrix (col-major)
@@ -61,7 +84,9 @@ cbuffer ParticleSolverRootConstants : register(b0) {
 // [30]     gasInvAtlasW, gasInvAtlasH, gasInvAtlasD, gasCoupleRate
 // [31]     denseVelMin.xyz, denseVelCoupleRate
 // [32]     denseVelMax.xyz, pbfSplashSpeedThresh
-// [33]     pbfSplashMaxNeighbors, _, _, _
+// [33]     pbfSplashMaxNeighbors, eventMinSpeed, dragVariation, _
+// [34]     prevEmitterPos.xyz, eventVelocityInherit
+// [35]     _, _, _, _
 
 uint PcgHash(uint v) {
 	uint state = v * 747796405u + 2891336453u;
@@ -98,7 +123,6 @@ float3 QuatRotateP(float4 q, float3 v) {
 	return v + q.w * t + cross(q.xyz, t);
 }
 
-// Smooth 3D value noise & finite-difference divergence-free Curl Noise
 float Hash31(float3 p) {
 	p = frac(p * 0.1031f);
 	p += dot(p, p.yzx + 33.33f);
@@ -140,7 +164,6 @@ float3 CurlNoise3D(float3 p) {
 	return float3(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x);
 }
 
-// SparseGasSolver brick atlas lookup (matches GasSparseGridShaders.mjs ABI)
 uint GasHashBrickCoord(int3 bc) {
 	uint h = uint(bc.x * 73856093) ^ uint(bc.y * 19349663) ^ uint(bc.z * 83492791);
 	return h & GAS_HASH_MASK;
@@ -219,10 +242,25 @@ float3 ReconstructWorldPosFromDepth(float2 uv, float depth, float4x4 invVp) {
 	float4 w = mul(invVp, clip);
 	return w.xyz / max(abs(w.w), 1e-6f);
 }
+
+void PublishParticleEvent(float3 pos, uint eventType, float3 vel, float sizeHint, float3 surfNormal) {
+	if (u9.z == 0u || u9.w == 0u || u10.x == 0u) return;
+	RWStructuredBuffer<uint> evCounter = ResourceDescriptorHeap[u9.w];
+	uint slot;
+	InterlockedAdd(evCounter[0], 1u, slot);
+	if (slot < u10.x) {
+		RWStructuredBuffer<ParticleEvent> evBuf = ResourceDescriptorHeap[u9.z];
+		ParticleEvent ev;
+		ev.posType = float4(pos, float(eventType));
+		ev.velScale = float4(vel, sizeHint);
+		ev.normalColor = float4(surfNormal, length(vel));
+		evBuf[slot] = ev;
+	}
+}
 `;
 
 /**
- * One-time / reset compute kernel populating `DeadList` and zeroing atomic `CounterBuffer`.
+ * One-time / reset compute kernel populating reverse-ordered `DeadList` and zeroing `CounterBuffer` & `AuxBuffer`.
  * @type {string}
  */
 export const PARTICLE_INIT_DEADLIST_HLSL = `${PARTICLE_SOLVER_COMMON}
@@ -233,8 +271,8 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	uint maxP = u1.w;
 	if (idx < maxP) {
 		RWStructuredBuffer<uint> deadList = ResourceDescriptorHeap[u0.z];
-		// Reverse stack order so EmitCS pops indices 0, 1, 2, ... first (better cache locality & ribbon linking)
 		deadList[idx] = (maxP - 1u) - idx;
+
 		RWStructuredBuffer<GpuParticle> particles = ResourceDescriptorHeap[u0.y];
 		GpuParticle emptyP;
 		emptyP.posAge = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -242,13 +280,21 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		emptyP.geomParams = float4(0.0f, 0.0f, 0.0f, 0.0f);
 		emptyP.colorTint = float4(1.0f, 1.0f, 1.0f, 0.0f);
 		particles[idx] = emptyP;
+
+		if (u10.w != 0u && u8.x != 0u) {
+			RWStructuredBuffer<GpuParticleAux> auxBuf = ResourceDescriptorHeap[u8.x];
+			GpuParticleAux emptyA;
+			emptyA.prevPosDrag = float4(0.0f, 0.0f, 0.0f, 1.0f);
+			emptyA.meta = float4(0.0f, 0.0f, 0.0f, 0.0f);
+			auxBuf[idx] = emptyA;
+		}
 	}
 	if (idx == 0u) {
 		RWStructuredBuffer<uint> counter = ResourceDescriptorHeap[u1.y];
-		counter[0] = maxP; // deadCount
-		counter[1] = 0u;   // aliveCountCurrent
-		counter[2] = 0u;   // aliveCountNext
-		counter[3] = 0u;   // realEmitCount
+		counter[0] = maxP;
+		counter[1] = 0u;
+		counter[2] = 0u;
+		counter[3] = 0u;
 		counter[4] = 0u;
 		counter[5] = 0u;
 		counter[6] = 0u;
@@ -256,13 +302,14 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 		RWStructuredBuffer<uint> args = ResourceDescriptorHeap[u1.z];
 		[unroll]
-		for (uint i = 0u; i < 12u; ++i) args[i] = 0u;
+		for (uint i = 0u; i < 16u; ++i) args[i] = 0u;
 	}
 }
 `;
 
 /**
- * Single-thread kickoff kernel computing real clamped emit count and Indirect Dispatch arguments.
+ * Single-thread kickoff kernel computing clamped emit count (including GPU EventBus-driven counts)
+ * and writing Indirect Dispatch arguments for EmitCS and SimulateCS.
  * @type {string}
  */
 export const PARTICLE_KICKOFF_HLSL = `${PARTICLE_SOLVER_COMMON}
@@ -274,10 +321,19 @@ void CSMain() {
 
 	uint deadCount = counter[0];
 	uint aliveCur = counter[1];
-	uint realEmit = min(u2.x, deadCount);
+	uint requested = u2.x;
 
-	counter[2] = 0u;       // reset aliveCountNext
-	counter[3] = realEmit; // store realEmitCount
+	// Zero-CPU-readback EventBus sub-emitter count derivation
+	if (u2.w == 9u && u9.y != 0u) {
+		StructuredBuffer<uint> evCounter = ResourceDescriptorHeap[u9.y];
+		uint evCount = min(evCounter[0], evCounter[2]);
+		uint mult = max(1u, u10.y);
+		requested = min(evCount * mult, u1.w);
+	}
+
+	uint realEmit = min(requested, deadCount);
+	counter[2] = 0u;
+	counter[3] = realEmit;
 
 	// Byte offset 0: EmitCS dispatch args
 	args[0] = (realEmit + 63u) / 64u;
@@ -294,7 +350,9 @@ void CSMain() {
 `;
 
 /**
- * Builds the `EmitCS` HLSL source with an optional compile-time user hook.
+ * Builds the `EmitCS` HLSL source supporting geometric shapes, fluid fields,
+ * 2D stream-compacted `IMPORTANCE_MAP`, GPU `EVENT_BUS` sub-emitters, sub-frame interpolation,
+ * and optional compile-time `customEmitHlsl` hook.
  * @param {string} [customEmitHlsl=''] - Optional HLSL snippet modifying `pos`, `vel`, `life`, `size`, `tint`.
  * @returns {string} Complete HLSL shader source.
  */
@@ -312,7 +370,13 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u0.x];
 	uint rng = PcgHash(tid ^ (u2.y * 1664525u + 1013904223u));
 
-	float3 emitCenter = fb[13].xyz;
+	float dt = clamp(fb[12].x, 0.0005f, 0.05f);
+	float3 currCenter = fb[13].xyz;
+	float3 prevCenter = fb[34].xyz;
+	float spawnFrac = (float(tid) + Rand01(rng)) / float(max(realEmit, 1u));
+	bool useSubframe = ((u2.z & (1u << 17u)) != 0u);
+	float3 emitCenter = useSubframe ? lerp(prevCenter, currCenter, spawnFrac) : currCenter;
+
 	float emitRadius = max(fb[13].w, 0.0f);
 	float3 emitExtents = fb[14].xyz;
 	float coneAngle = max(fb[14].w, 0.01f);
@@ -336,6 +400,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float size = lerp(sizeMin, sizeMax, Rand01(rng));
 	float3 tint = colStart;
 	float heatAlpha = opacityBase;
+	float subType = 0.0f;
 
 	uint shape = u2.w;
 	bool accept = true;
@@ -362,7 +427,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		pos = emitCenter + (t * cos(phi) + b * sin(phi)) * (emitRadius * sqrt(Rand01(rng)));
 		vel = dir * lerp(speedMin, speedMax, Rand01(rng));
 	} else if (shape == 4u) {
-		// MESH_SURFACE (vertex buffer storing 3 float4s per triangle: v0, v1, v2)
+		// MESH_SURFACE
 		uint triCount = u7.x;
 		if (triCount > 0u && u6.w != 0u) {
 			StructuredBuffer<float4> tris = ResourceDescriptorHeap[u6.w];
@@ -382,7 +447,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 			accept = false;
 		}
 	} else if (shape == 5u) {
-		// OCEAN_FOAM: sample OceanFftSolver displacement + Jacobian foam (+ optional LocalWave wake)
+		// OCEAN_FOAM direct sampling
 		accept = false;
 		if (u4.x != 0u && u4.y != 0u) {
 			Texture2DArray<float4> dispTex = ResourceDescriptorHeap[u4.x];
@@ -414,7 +479,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 				}
 				if (foam >= foamThresh) {
 					float3 disp = d0.xyz + d1.xyz;
-					pos = float3(xz.x + disp.x, seaLevel + disp.y + localDy + 0.14f, xz.y + disp.z);
+					pos = float3(xz.x + disp.x, seaLevel + disp.y + localDy + 0.12f, xz.y + disp.z);
 					float3 wind = fb[21].xyz;
 					vel = float3(wind.x * 0.55f + (Rand01(rng) - 0.5f) * 1.1f,
 						lerp(speedMin, speedMax, Rand01(rng)) * sprayBoost * saturate(0.65f + foam * 0.5f),
@@ -427,7 +492,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 			}
 		}
 	} else if (shape == 6u) {
-		// SPARSE_GAS_HEAT: sample hot core around emitterCenter inside SparseGasSolver brick atlas (with brick fallback)
+		// SPARSE_GAS_HEAT
 		accept = false;
 		if (u5.x != 0u && u5.z != 0u) {
 			float tempThresh = fb[29].w;
@@ -438,21 +503,20 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 				float4 gDens, gVel;
 				if (SampleSparseGasFields(candPos, fb, u5.z, u5.x, u5.y, gDens, gVel) && gDens.x >= tempThresh) {
 					pos = candPos;
-					vel = gVel.xyz * 0.85f + normalize(emitDir + RandUnitSphere(rng) * velSpread) * lerp(speedMin, speedMax, Rand01(rng));
-					heatAlpha = opacityBase * saturate(0.8f + gDens.x * 0.6f);
+					vel = gVel.xyz * 0.55f + normalize(emitDir + RandUnitSphere(rng) * velSpread) * lerp(speedMin, speedMax, Rand01(rng));
+					heatAlpha = opacityBase * saturate(0.75f + gDens.x * 0.5f);
 					accept = true;
 					break;
 				}
 			}
 		}
 		if (!accept && emitRadius > 0.01f) {
-			// Fallback inside flame core so ember cadence stays lively during ignition ramp-up
-			pos = emitCenter + RandUnitSphere(rng) * (emitRadius * 0.75f);
+			pos = emitCenter + RandUnitSphere(rng) * (emitRadius * 0.7f);
 			vel = normalize(emitDir + RandUnitSphere(rng) * velSpread) * lerp(speedMin, speedMax, Rand01(rng));
 			accept = true;
 		}
 	} else if (shape == 7u) {
-		// PBF_SPLASH: emit mist from fast / surface PbfLiquidSolver particles
+		// PBF_SPLASH
 		accept = false;
 		uint pbfCount = u7.x;
 		if (pbfCount > 0u && u6.y != 0u && u6.z != 0u) {
@@ -461,17 +525,61 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 			float speedThresh = fb[32].w;
 			float maxNeighbors = fb[33].x;
 			[loop]
-			for (uint probe = 0u; probe < 5u; ++probe) {
+			for (uint probe = 0u; probe < 8u; ++probe) {
 				uint pid = PcgHash(rng) % pbfCount;
 				float4 pp = pbfPos[pid];
 				float4 pv = pbfVel[pid];
 				float spd = length(pv.xyz);
 				if (spd >= speedThresh && pv.w <= maxNeighbors) {
-					pos = pp.xyz + RandUnitSphere(rng) * 0.04f;
-					vel = pv.xyz * 0.65f + float3(0.0f, lerp(speedMin, speedMax, Rand01(rng)) * 0.5f, 0.0f) + RandUnitSphere(rng) * velSpread;
+					pos = pp.xyz + RandUnitSphere(rng) * 0.045f;
+					vel = pv.xyz * 0.55f + float3(0.0f, lerp(speedMin, speedMax, Rand01(rng)) * 0.45f, 0.0f) + RandUnitSphere(rng) * (velSpread * 0.8f);
 					accept = true;
 					break;
 				}
+			}
+		}
+	} else if (shape == 8u) {
+		// IMPORTANCE_MAP: zero-waste stream-compacted ocean crest / seawall impact candidates
+		accept = false;
+		if (u8.z != 0u && u8.w != 0u) {
+			StructuredBuffer<uint> impCounter = ResourceDescriptorHeap[u8.w];
+			uint candCount = min(impCounter[0], impCounter[1]);
+			if (candCount > 0u) {
+				StructuredBuffer<SpawnCandidate> cands = ResourceDescriptorHeap[u8.z];
+				uint cIdx = PcgHash(rng) % candCount;
+				SpawnCandidate sc = cands[cIdx];
+				pos = sc.posEnergy.xyz + RandUnitSphere(rng) * 0.14f;
+				vel = sc.velNormal.xyz + RandUnitSphere(rng) * (velSpread * lerp(speedMin, speedMax, Rand01(rng)) * 0.35f);
+				size *= (0.72f + 0.68f * saturate(sc.posEnergy.w));
+				heatAlpha = opacityBase * saturate(0.65f + 0.45f * sc.posEnergy.w);
+				subType = sc.velNormal.w;
+				accept = true;
+			}
+		}
+	} else if (shape == 9u) {
+		// EVENT_BUS: GPU-to-GPU sub-emitter consuming parent COLLISION / DEATH / LOCATION events
+		accept = false;
+		if (u9.x != 0u && u9.y != 0u) {
+			StructuredBuffer<uint> evCounter = ResourceDescriptorHeap[u9.y];
+			uint evCount = min(evCounter[0], evCounter[2]);
+			uint mult = max(1u, u10.y);
+			uint evIdx = tid / mult;
+			if (evIdx < evCount) {
+				StructuredBuffer<ParticleEvent> evBuf = ResourceDescriptorHeap[u9.x];
+				ParticleEvent ev = evBuf[evIdx];
+				float3 n = length(ev.normalColor.xyz) > 1e-4f ? normalize(ev.normalColor.xyz) : float3(0.0f, 1.0f, 0.0f);
+				float3 t, b;
+				BuildOrthoBasis(n, t, b);
+				float phi = Rand01(rng) * (2.0f * PI);
+				float cosT = lerp(cos(coneAngle), 1.0f, Rand01(rng));
+				float sinT = sqrt(max(0.0f, 1.0f - cosT * cosT));
+				float3 burstDir = normalize(n * cosT + (t * cos(phi) + b * sin(phi)) * sinT);
+				float velInherit = fb[34].w;
+				pos = ev.posType.xyz + n * 0.02f;
+				vel = ev.velScale.xyz * velInherit + burstDir * lerp(speedMin, speedMax, Rand01(rng));
+				size *= clamp(ev.velScale.w * 0.65f, 0.35f, 1.25f);
+				subType = ev.posType.w;
+				accept = true;
 			}
 		}
 	} else {
@@ -482,6 +590,9 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	if (!accept) return;
 
 	${customEmitHlsl}
+
+	float initAge = useSubframe ? ((1.0f - spawnFrac) * dt) : 0.0f;
+	float3 spawnPos = pos + vel * initAge;
 
 	uint prevDead;
 	InterlockedAdd(counter[0], 0xFFFFFFFFu, prevDead);
@@ -494,13 +605,22 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	uint pIdx = deadList[prevDead - 1u];
 
 	GpuParticle p;
-	p.posAge = float4(pos, 0.0f);
+	p.posAge = float4(spawnPos, initAge);
 	p.velLife = float4(vel, life);
 	p.geomParams = float4(size, lerp(rotMin, rotMax, Rand01(rng)), (Rand01(rng) * 2.0f - 1.0f) * angVelMax, Rand01(rng));
 	p.colorTint = float4(tint, heatAlpha);
 
 	RWStructuredBuffer<GpuParticle> particles = ResourceDescriptorHeap[u0.y];
 	particles[pIdx] = p;
+
+	if (u10.w != 0u && u8.x != 0u) {
+		RWStructuredBuffer<GpuParticleAux> auxBuf = ResourceDescriptorHeap[u8.x];
+		float dragVar = clamp(fb[33].z, 0.0f, 0.85f);
+		GpuParticleAux a;
+		a.prevPosDrag = float4(pos, max(0.15f, 1.0f + (Rand01(rng) * 2.0f - 1.0f) * dragVar));
+		a.meta = float4(Rand01(rng), 0.0f, subType, 0.0f);
+		auxBuf[pIdx] = a;
+	}
 
 	uint nextSlot;
 	InterlockedAdd(counter[2], 1u, nextSlot);
@@ -514,7 +634,9 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 }
 
 /**
- * Builds the single fused `SimulateCS` HLSL source with an optional compile-time user hook.
+ * Builds the fused `SimulateCS` HLSL source with Jolt moving-body momentum transfer,
+ * opt-in hardware `Inline RayQuery` 3D collision, GPU EventBus publishing, aux attributes,
+ * and optional compile-time `customSimulateHlsl` hook.
  * @param {string} [customSimulateHlsl=''] - Optional HLSL snippet modifying `pos`, `vel`, `p`.
  * @returns {string} Complete HLSL shader source.
  */
@@ -535,12 +657,26 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	RWStructuredBuffer<GpuParticle> particles = ResourceDescriptorHeap[u0.y];
 	GpuParticle p = particles[pIdx];
 
+	GpuParticleAux aux;
+	aux.prevPosDrag = float4(p.posAge.xyz, 1.0f);
+	aux.meta = float4(p.geomParams.w, 0.0f, 0.0f, 0.0f);
+	bool hasAux = (u10.w != 0u && u8.x != 0u);
+	if (hasAux) {
+		RWStructuredBuffer<GpuParticleAux> auxBuf = ResourceDescriptorHeap[u8.x];
+		aux = auxBuf[pIdx];
+	}
+
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u0.x];
 	float dt = clamp(fb[12].x, 0.0001f, 0.05f);
 	float elapsed = fb[12].y;
+	uint fFlags = u2.z;
 
 	p.posAge.w += dt;
 	if (p.velLife.w <= 0.0f || p.posAge.w >= p.velLife.w) {
+		if ((fFlags & (1u << 15u)) != 0u) {
+			float3 dir = length(p.velLife.xyz) > 1e-4f ? normalize(p.velLife.xyz) : float3(0.0f, 1.0f, 0.0f);
+			PublishParticleEvent(p.posAge.xyz, 2u, p.velLife.xyz, p.geomParams.x, dir);
+		}
 		p.velLife.w = 0.0f;
 		particles[pIdx] = p;
 		uint deadSlot;
@@ -552,27 +688,25 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		return;
 	}
 
-	uint fFlags = u2.z;
 	float3 pos = p.posAge.xyz;
 	float3 vel = p.velLife.xyz;
+	float3 prevPos = pos;
 
 	// 1. Analytic Forces
 	if ((fFlags & (1u << 0u)) != 0u) {
-		vel += fb[20].xyz * dt; // GRAVITY
+		vel += fb[20].xyz * dt;
 	}
 	if ((fFlags & (1u << 2u)) != 0u) {
 		float3 wind = fb[21].xyz;
-		vel += (wind - vel) * saturate(0.85f * dt); // WIND
+		vel += (wind - vel) * saturate(0.85f * dt);
 	}
 	if ((fFlags & (1u << 3u)) != 0u) {
-		// CURL_NOISE (divergence-free 3D turbulence)
 		float freq = max(fb[22].x, 0.05f);
 		float scroll = fb[22].y;
 		float3 curl = CurlNoise3D(pos * freq + float3(0.0f, -elapsed * scroll, elapsed * scroll * 0.35f));
 		vel += curl * (fb[21].w * dt);
 	}
 	if ((fFlags & (1u << 4u)) != 0u) {
-		// VORTEX
 		float3 center = fb[24].xyz;
 		float3 axis = length(fb[23].xyz) > 1e-5f ? normalize(fb[23].xyz) : float3(0.0f, 1.0f, 0.0f);
 		float3 rel = pos - center;
@@ -581,7 +715,6 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		vel += (tang / (dist * dist + 0.5f)) * (fb[22].z * dt);
 	}
 	if ((fFlags & (1u << 5u)) != 0u) {
-		// ATTRACTOR
 		float3 toAttr = fb[24].xyz - pos;
 		float d2 = dot(toAttr, toAttr) + 0.25f;
 		vel += normalize(toAttr + float3(1e-5f, 0.0f, 0.0f)) * ((fb[22].w / d2) * dt);
@@ -589,7 +722,6 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 	// 2. External 3D Velocity Fields
 	if ((fFlags & (1u << 6u)) != 0u && u5.z != 0u && u5.y != 0u) {
-		// SPARSE_GAS_VELOCITY (+ optional SPARSE_GAS_HEAT_GLOW)
 		float4 gDens, gVel;
 		if (SampleSparseGasFields(pos, fb, u5.z, u5.x, u5.y, gDens, gVel)) {
 			float couple = saturate(fb[30].w * dt);
@@ -600,7 +732,6 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		}
 	}
 	if ((fFlags & (1u << 7u)) != 0u && u4.w != 0u) {
-		// DENSE_VELOCITY_3D
 		float3 bMin = fb[31].xyz;
 		float3 bMax = fb[32].xyz;
 		float3 uvw = (pos - bMin) / max(bMax - bMin, float3(1e-4f, 1e-4f, 1e-4f));
@@ -612,14 +743,15 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	}
 
 	if ((fFlags & (1u << 1u)) != 0u) {
-		// DRAG
-		vel *= exp(-max(fb[20].w, 0.0f) * dt);
+		vel *= exp(-max(fb[20].w * aux.prevPosDrag.w, 0.0f) * dt);
 	}
 
 	${customSimulateHlsl}
 
 	float3 nextPos = pos + vel * dt;
 	bool collided = false;
+	float3 hitNormal = float3(0.0f, 1.0f, 0.0f);
+	float impactSpeed = 0.0f;
 	float restitution = clamp(fb[24].w, 0.0f, 1.0f);
 	float friction = clamp(fb[25].x, 0.0f, 1.0f);
 
@@ -630,14 +762,16 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		if (nextPos.y < groundY + r) {
 			nextPos.y = groundY + r;
 			if (vel.y < 0.0f) {
+				impactSpeed = max(impactSpeed, -vel.y);
 				vel.y = -vel.y * restitution;
 				vel.xz *= (1.0f - friction * 0.5f);
 			}
+			hitNormal = float3(0.0f, 1.0f, 0.0f);
 			collided = true;
 		}
 	}
 
-	// 4. Jolt Rigid-Body Primitive SDF Collisions (16-float ABI from packJoltRigidBodyColliders)
+	// 4. Jolt Rigid-Body SDF Collisions WITH Moving-Body Momentum Transfer (c2.xyz = bodyVel, c2.w = bodyRest)
 	if ((fFlags & (1u << 9u)) != 0u && u3.w > 0u && u3.z != 0u) {
 		StructuredBuffer<float4> colliders = ResourceDescriptorHeap[u3.z];
 		float pr = max(p.geomParams.x * 0.5f, 0.015f);
@@ -645,7 +779,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		for (uint ci = 0u; ci < u3.w; ++ci) {
 			float4 c0 = colliders[ci * 4u + 0u]; // center.xyz, type (0=sphere, 1=box)
 			float4 c1 = colliders[ci * 4u + 1u]; // halfExtents.xyz, radius
+			float4 c2 = colliders[ci * 4u + 2u]; // linearVelocity.xyz, bodyRestitution
 			float4 c3 = colliders[ci * 4u + 3u]; // quat.xyzw
+			float3 bodyVel = c2.xyz;
+			float effRest = clamp(max(restitution, c2.w), 0.0f, 1.0f);
 			float3 rel = nextPos - c0.xyz;
 			if (c0.w < 0.5f) {
 				float dist = length(rel);
@@ -653,11 +790,14 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 				if (dist < minR) {
 					float3 n = dist > 1e-5f ? (rel / dist) : float3(0.0f, 1.0f, 0.0f);
 					nextPos = c0.xyz + n * minR;
-					float vn = dot(vel, n);
+					float3 relV = vel - bodyVel;
+					float vn = dot(relV, n);
 					if (vn < 0.0f) {
-						float3 vt = vel - n * vn;
-						vel = vt * (1.0f - friction * 0.45f) - n * (vn * restitution);
+						impactSpeed = max(impactSpeed, -vn);
+						float3 vt = relV - n * vn;
+						vel = bodyVel + vt * (1.0f - friction * 0.45f) - n * (vn * effRest);
 					}
+					hitNormal = n;
 					collided = true;
 				}
 			} else {
@@ -681,19 +821,85 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 					}
 					nextPos = c0.xyz + QuatRotateP(c3, localP);
 					float3 worldN = normalize(QuatRotateP(c3, localN));
-					float vn = dot(vel, worldN);
+					float3 relV = vel - bodyVel;
+					float vn = dot(relV, worldN);
 					if (vn < 0.0f) {
-						float3 vt = vel - worldN * vn;
-						vel = vt * (1.0f - friction * 0.45f) - worldN * (vn * restitution);
+						impactSpeed = max(impactSpeed, -vn);
+						float3 vt = relV - worldN * vn;
+						vel = bodyVel + vt * (1.0f - friction * 0.45f) - worldN * (vn * effRest);
 					}
+					hitNormal = worldN;
 					collided = true;
 				}
 			}
 		}
 	}
 
-	// 5. Screen-Space Reversed-Z Depth Buffer Collision (with thickness slab + 3-tap/GBuffer normal)
-	if ((fFlags & (1u << 8u)) != 0u && u3.x != 0u) {
+	// 5. Opt-in Hardware DXR Inline RayQuery 360-degree 3D Triangle Collision (zero depth artifacts!)
+	if ((fFlags & (1u << 13u)) != 0u && u8.y != 0u) {
+		float3 delta = nextPos - pos;
+		float moveLen = length(delta);
+		if (moveLen > 1e-4f) {
+			RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[u8.y];
+			float3 rDir = delta / moveLen;
+			float pr = max(p.geomParams.x * 0.35f, 0.02f);
+			RayDesc ray;
+			ray.Origin = pos;
+			ray.Direction = rDir;
+			ray.TMin = 0.001f;
+			ray.TMax = moveLen + pr;
+
+			RayQuery<RAY_FLAG_FORCE_OPAQUE> rq;
+			rq.TraceRayInline(tlas, RAY_FLAG_FORCE_OPAQUE, 0xFFu, ray);
+			rq.Proceed();
+			if (rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+				float hitT = rq.CommittedRayT();
+				float3 hitP = pos + rDir * hitT;
+				// Reconstruct analytic triangle plane normal via 2 micro-offset probe rays
+				float3 tAxis, bAxis;
+				BuildOrthoBasis(rDir, tAxis, bAxis);
+				float eps = 0.018f;
+				float3 surfN = -rDir;
+
+				RayDesc rA = ray;
+				rA.Origin = pos + tAxis * eps;
+				rA.TMax = hitT + 0.15f;
+				RayQuery<RAY_FLAG_FORCE_OPAQUE> rqA;
+				rqA.TraceRayInline(tlas, RAY_FLAG_FORCE_OPAQUE, 0xFFu, rA);
+				rqA.Proceed();
+
+				RayDesc rB = ray;
+				rB.Origin = pos + bAxis * eps;
+				rB.TMax = hitT + 0.15f;
+				RayQuery<RAY_FLAG_FORCE_OPAQUE> rqB;
+				rqB.TraceRayInline(tlas, RAY_FLAG_FORCE_OPAQUE, 0xFFu, rB);
+				rqB.Proceed();
+
+				if (rqA.CommittedStatus() == COMMITTED_TRIANGLE_HIT && rqB.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+					float3 pA = rA.Origin + rDir * rqA.CommittedRayT();
+					float3 pB = rB.Origin + rDir * rqB.CommittedRayT();
+					float3 cr = cross(pA - hitP, pB - hitP);
+					float cLen = length(cr);
+					if (cLen > 1e-6f) {
+						surfN = cr / cLen;
+						if (dot(surfN, rDir) > 0.0f) surfN = -surfN;
+					}
+				}
+				float vn = dot(vel, surfN);
+				if (vn < 0.0f) {
+					impactSpeed = max(impactSpeed, -vn);
+					nextPos = hitP + surfN * (pr + 0.008f);
+					float3 vt = vel - surfN * vn;
+					vel = vt * (1.0f - friction * 0.45f) - surfN * (vn * restitution);
+					hitNormal = surfN;
+					collided = true;
+				}
+			}
+		}
+	}
+
+	// 6. Screen-Space Reversed-Z Depth Buffer Collision (fallback/complement when RayQuery is off)
+	if (!collided && (fFlags & (1u << 8u)) != 0u && u3.x != 0u) {
 		float4x4 vp = transpose(float4x4(fb[0], fb[1], fb[2], fb[3]));
 		float4 clip = mul(vp, float4(nextPos, 1.0f));
 		if (clip.w > 0.05f) {
@@ -734,9 +940,11 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 						}
 						float vn = dot(vel, surfN);
 						if (vn < 0.0f) {
+							impactSpeed = max(impactSpeed, -vn);
 							nextPos = surfW + surfN * max(p.geomParams.x * 0.35f, 0.025f);
 							float3 vt = vel - surfN * vn;
 							vel = vt * (1.0f - friction * 0.5f) - surfN * (vn * restitution);
+							hitNormal = surfN;
 							collided = true;
 						}
 					}
@@ -745,8 +953,22 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		}
 	}
 
+	// 7. GPU EventBus Publishing (Collision / Location)
+	if (collided) {
+		float minEvSpd = max(fb[33].y, 0.5f);
+		if ((fFlags & (1u << 14u)) != 0u && impactSpeed >= minEvSpd && aux.meta.y < 1.5f) {
+			PublishParticleEvent(nextPos, 1u, vel, p.geomParams.x, hitNormal);
+		}
+		aux.meta.y += 1.0f;
+	} else if ((fFlags & (1u << 16u)) != 0u) {
+		uint div = max(u10.z, 8u);
+		if (((pIdx + u2.y) % div) == 0u) {
+			float3 dir = length(vel) > 1e-4f ? normalize(vel) : float3(0.0f, 1.0f, 0.0f);
+			PublishParticleEvent(nextPos, 3u, vel, p.geomParams.x, dir);
+		}
+	}
+
 	if (collided && (fFlags & (1u << 11u)) != 0u) {
-		// KILL_ON_COLLISION
 		p.velLife.w = 0.0f;
 		particles[pIdx] = p;
 		uint deadSlot;
@@ -763,6 +985,12 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	p.geomParams.y += p.geomParams.z * dt;
 	particles[pIdx] = p;
 
+	if (hasAux) {
+		aux.prevPosDrag.xyz = prevPos;
+		RWStructuredBuffer<GpuParticleAux> auxBuf = ResourceDescriptorHeap[u8.x];
+		auxBuf[pIdx] = aux;
+	}
+
 	uint nextSlot;
 	InterlockedAdd(counter[2], 1u, nextSlot);
 	if (nextSlot < u1.w) {
@@ -776,7 +1004,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 /**
  * Single-thread finish kernel committing `aliveCountNext -> aliveCountCurrent` and
- * building direct unsorted Mesh Shader `ExecuteIndirect` arguments (`ceil(alive / 16)`).
+ * building both direct Mesh Shader args (offset 32) and full-indirect Cull args (offset 48).
  * @type {string}
  */
 export const PARTICLE_FINISH_UPDATE_HLSL = `${PARTICLE_SOLVER_COMMON}
@@ -794,5 +1022,11 @@ void CSMain() {
 	args[9] = 1u;
 	args[10] = 1u;
 	args[11] = 0u;
+
+	// Byte offset 48: full-indirect 64-particles-per-workgroup Cull / BuildSortKeys dispatch args
+	args[12] = (aliveNext + 63u) / 64u;
+	args[13] = 1u;
+	args[14] = 1u;
+	args[15] = 0u;
 }
 `;

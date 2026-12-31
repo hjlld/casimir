@@ -58,9 +58,13 @@ const addonGroups = [
 	[ 'particles', 'GPU particles and ribbons', [
 		'particles/index',
 		'particles/common/ParticleConstants', 'particles/common/ParticleResourceUtils',
+		'particles/events/GpuParticleEventBus',
+		'particles/emitters/GpuImportanceEmitterMap', 'particles/emitters/GpuImportanceEmitterShaders',
 		'particles/sort/index', 'particles/sort/GpuRadixSort', 'particles/sort/GpuRadixSortShaders',
 		'particles/solver/GpuParticleSolver', 'particles/solver/GpuParticleShaders',
 		'particles/render/GpuParticlePass', 'particles/render/GpuParticlePassShaders',
+		'particles/render/GpuMicroDropletPass', 'particles/render/GpuMicroDropletShaders',
+		'particles/mesh/index', 'particles/mesh/GpuParticleMeshPass', 'particles/mesh/GpuParticleMeshShaders',
 		'particles/ribbon/index', 'particles/ribbon/GpuRibbonTrail', 'particles/ribbon/GpuRibbonPass', 'particles/ribbon/GpuRibbonShaders',
 		'particles/bridges/FluidParticleBridges',
 	]],

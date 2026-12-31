@@ -73,6 +73,10 @@
       "types": "./addons/particles/ribbon/index.d.ts",
       "import": "./addons/particles/ribbon/index.mjs"
     },
+    "./addons/particles/mesh": {
+      "types": "./addons/particles/mesh/index.d.ts",
+      "import": "./addons/particles/mesh/index.mjs"
+    },
     "./addons/*": {
       "types": "./addons/*.d.ts",
       "import": "./addons/*.mjs"

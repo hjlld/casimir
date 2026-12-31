@@ -31,6 +31,23 @@ export declare function resolveParticleTextureSrv(
 
 export declare function generateProceduralSoftSpriteBytes( size?: number ): Uint8Array;
 
+export declare function generateProceduralSplashFlipbookBytes( gridSize?: number, cellSize?: number ): {
+	data: Uint8Array;
+	width: number;
+	height: number;
+	cols: number;
+	rows: number;
+};
+
+export declare function generateProceduralSixWaySmokeFlipbookBytes( gridSize?: number, cellSize?: number ): {
+	positive: Uint8Array;
+	negative: Uint8Array;
+	width: number;
+	height: number;
+	cols: number;
+	rows: number;
+};
+
 export declare function generateProceduralSixWaySmokeBytes( size?: number ): {
 	positive: Uint8Array;
 	negative: Uint8Array;

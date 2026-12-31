@@ -29,7 +29,7 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Composing all 3 atomic fluid pillars with Sky, DXR &amp; HDR Bloom</output>
+		<output id="status"><strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Composing all 3 atomic fluid pillars with Sky, DXR, Importance Spray &amp; Micro-Droplets</output>
 		<div class="controls">
 			<button id="toggleOcean">Ocean: ON</button>
 			<button id="toggleLiquid">Basin Liquid: ON</button>
@@ -54,9 +54,9 @@
 
 			import {
 				AmbientLight, BoxGeometry, CylinderGeometry, DataTexture, DirectionalLight,
-				Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NativeRenderer,
-				PerspectiveCamera, PlaneGeometry, PointLight, RepeatWrapping, Scene,
-				SphereGeometry,
+				Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+				NativeRenderer, PerspectiveCamera, PlaneGeometry, PointLight, RepeatWrapping,
+				Scene, SphereGeometry,
 			} from 'three';
 			import { OrbitControls } from '@casimir-gpu/three/addons/controls/OrbitControls.mjs';
 			import { SkyAtmospherePass } from '@casimir-gpu/three/addons/passes/SkyAtmospherePass.mjs';
@@ -70,10 +70,12 @@
 				packJoltRigidBodyColliders,
 			} from '@casimir-gpu/three/addons/fluid/index.mjs';
 			import {
-				GpuParticlePass, GpuParticleSolver, GpuRibbonPass, GpuRibbonTrail,
-				ParticleLightingMode, ParticleOrientation, ParticlePreset,
-				bindJoltParticleColliders, bindOceanSprayEmitter, bindPbfSplashEmitter,
-				bindSparseGasEmbers, createParticleCurveLut, createPbfWhitewaterParticleSource,
+				GpuMicroDropletPass, GpuParticleEventBus, GpuParticlePass, GpuParticleSolver,
+				GpuRibbonPass, GpuRibbonTrail, ParticleEmitterShape, ParticleLightingMode,
+				ParticleOrientation, ParticlePreset,
+				bindImportanceEmitter, bindJoltParticleColliders, bindParticleEventBus,
+				bindPbfSplashEmitter, bindSparseGasEmbers, createOceanImportanceEmitter,
+				createParticleCurveLut, createPbfWhitewaterParticleSource,
 			} from '@casimir-gpu/three/addons/particles/index.mjs';
 
 			function makeTex( size, fn, rx = 1, ry = 1 ) {
@@ -145,11 +147,12 @@
 			controls.enableDamping = true;
 			controls.target.set( 0.0, 2.35, 0.0 );
 
-			// Golden-hour backlit sun + flickering beacon firelight
+			// Golden-hour backlit sun + maritime hemisphere + flickering beacon firelight
 			const sun = new DirectionalLight( 0xffdfb4, 5.0 );
 			sun.position.set( - 24, 14, - 42 );
 			scene.add( sun );
-			scene.add( new AmbientLight( 0x7da0c2, 0.72 ) );
+			scene.add( new HemisphereLight( 0x8cc8f2, 0x163245, 0.75 ) );
+			scene.add( new AmbientLight( 0x7da0c2, 0.55 ) );
 
 			const beaconLight = new PointLight( 0xff7e2c, 46, 20, 1.4 );
 			beaconLight.position.set( 3.2, 4.7, - 0.2 );
@@ -286,38 +289,116 @@
 			} );
 			gasPass.attach( renderer, { before: 'CompositePass' } );
 
-			// Pillar 4: Zero-invasive GPU Particle & Ribbon VFX coupled to Ocean, PBF Basin, and Sparse Fire
+			// Pillar 4 (V2 Niagara-Grade): Importance-Sampled Seawall Spray + Full-Res Sparkling Micro-Droplets + Curling Embers
+			const oceanImpMap = createOceanImportanceEmitter( fftSolver, {
+				localWaveSolver: localSolver,
+				gridResolution: 64,
+				maxCandidates: 4096,
+				center: [ 0, 0, 0 ],
+				extents: [ 14, 1.0, 10 ],
+				seaLevel: 0.0,
+				foamThreshold: 0.36,
+				crestHeightMin: 0.24,
+				minScore: 0.46,
+				seawallBand: 1.05,
+				seawallSprayBoost: 2.1,
+				sprayBoost: 1.05,
+				impactBoxes: [[ - 5.85, - 3.35, 5.85, 3.35 ]],
+			} );
+
 			const oceanSpraySolver = new GpuParticleSolver( {
 				preset: ParticlePreset.OCEAN_SPRAY,
-				maxParticles: 32768,
-				emitRate: 3000,
-				emitterPosition: [ 0, 0.0, 2.0 ],
-				emitterExtents: [ 24, 1.0, 22 ],
-				sizeMin: 0.32,
-				sizeMax: 0.88,
-				curlStrength: 1.85,
-				curlFrequency: 0.42,
-				opacityBase: 0.48,
+				shape: ParticleEmitterShape.IMPORTANCE_MAP,
+				maxParticles: 16384,
+				emitRate: 520,
+				lifeMin: 0.45,
+				lifeMax: 1.15,
+				sizeMin: 0.14,
+				sizeMax: 0.36,
+				speedMin: 0.85,
+				speedMax: 2.1,
+				gravity: [ 0, - 4.8, 0 ],
+				drag: 1.05,
+				curlStrength: 1.25,
+				curlFrequency: 0.9,
+				opacityBase: 0.18,
 			} );
+			bindImportanceEmitter( oceanSpraySolver, oceanImpMap );
+
+			const oceanDropletSolver = new GpuParticleSolver( {
+				preset: ParticlePreset.OCEAN_SPRAY,
+				shape: ParticleEmitterShape.IMPORTANCE_MAP,
+				maxParticles: 16384,
+				emitRate: 1850,
+				lifeMin: 0.38,
+				lifeMax: 0.95,
+				sizeMin: 0.012,
+				sizeMax: 0.026,
+				speedMin: 1.4,
+				speedMax: 3.4,
+				gravity: [ 0, - 8.6, 0 ],
+				drag: 0.35,
+				curlStrength: 0.65,
+				curlFrequency: 1.2,
+			} );
+			bindImportanceEmitter( oceanDropletSolver, oceanImpMap );
+
 			const basinMistSolver = new GpuParticleSolver( {
 				preset: ParticlePreset.LIQUID_MIST,
-				maxParticles: 16384,
-				emitRate: 1800,
-				sizeMin: 0.07,
-				sizeMax: 0.19,
-				opacityBase: 0.6,
+				maxParticles: 12288,
+				emitRate: 480,
+				lifeMin: 0.32,
+				lifeMax: 0.82,
+				sizeMin: 0.06,
+				sizeMax: 0.16,
+				gravity: [ 0, - 3.6, 0 ],
+				drag: 1.65,
+				curlStrength: 1.05,
+				curlFrequency: 1.6,
+				depthCollisionEnabled: true,
+				restitution: 0.18,
+				opacityBase: 0.14,
 			} );
+
+			const basinSplashBus = new GpuParticleEventBus( { maxEvents: 1024 } );
+			const deckDropletSolver = new GpuParticleSolver( {
+				preset: ParticlePreset.LIQUID_DROPLETS,
+				shape: ParticleEmitterShape.EVENT_BUS,
+				maxParticles: 8192,
+				lifeMin: 0.22,
+				lifeMax: 0.58,
+				sizeMin: 0.01,
+				sizeMax: 0.022,
+				speedMin: 0.8,
+				speedMax: 2.2,
+				gravity: [ 0, - 9.81, 0 ],
+				drag: 0.35,
+			} );
+			bindParticleEventBus( basinMistSolver, deckDropletSolver, basinSplashBus, {
+				onCollision: true,
+				minSpeed: 1.2,
+				spawnMultiplier: 3,
+				velocityInherit: 0.32,
+			} );
+
+			// Realistic curling beacon embers (updraft -> turbulent curl -> cooling gravity arc)
 			const emberSolver = new GpuParticleSolver( {
 				preset: ParticlePreset.CAMPFIRE_EMBERS,
-				maxParticles: 8192,
-				emitRate: 420,
-				emitterPosition: [ 3.2, 4.05, - 0.2 ],
-				emitterRadius: 0.55,
-				speedMin: 1.1,
-				speedMax: 2.8,
-				sizeMin: 0.032,
-				sizeMax: 0.068,
-				gravity: [ 0, 0.35, 0 ],
+				maxParticles: 6144,
+				emitRate: 135,
+				emitterPosition: [ 3.2, 3.85, - 0.2 ],
+				emitterRadius: 0.48,
+				speedMin: 0.32,
+				speedMax: 1.15,
+				lifeMin: 1.2,
+				lifeMax: 2.6,
+				sizeMin: 0.014,
+				sizeMax: 0.036,
+				gravity: [ 0, - 1.55, 0 ],
+				drag: 1.35,
+				wind: [ 0.92, 0.38, - 0.22 ],
+				curlStrength: 3.4,
+				curlFrequency: 1.85,
 				depthCollisionEnabled: true,
 				restitution: 0.45,
 				collisionFriction: 0.3,
@@ -325,81 +406,132 @@
 			} );
 
 			const sprayLut = createParticleCurveLut( [
-				{ t: 0.0, color: [ 0.96, 0.98, 1.0 ], opacity: 0.0, size: 0.55, emissive: 0.0, additiveWeight: 0.0 },
-				{ t: 0.22, color: [ 0.92, 0.97, 1.0 ], opacity: 0.85, size: 1.0, emissive: 0.0, additiveWeight: 0.0 },
-				{ t: 0.75, color: [ 0.84, 0.92, 0.97 ], opacity: 0.45, size: 1.45, emissive: 0.0, additiveWeight: 0.0 },
-				{ t: 1.0, color: [ 0.78, 0.88, 0.95 ], opacity: 0.0, size: 1.85, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.0, color: [ 0.95, 0.99, 1.0 ], opacity: 0.0, size: 0.5, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.18, color: [ 0.92, 0.97, 1.0 ], opacity: 0.78, size: 0.95, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.72, color: [ 0.80, 0.91, 0.98 ], opacity: 0.36, size: 1.38, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 1.0, color: [ 0.72, 0.86, 0.95 ], opacity: 0.0, size: 1.72, emissive: 0.0, additiveWeight: 0.0 },
 			] );
 
-			// Half-res bilateral pass for soft ocean spray & basin mist (4x lower fillrate overdraw)
+			// Half-res bilateral pass ONLY for sheer eroding water spray wisps (4x4 Splash Flipbook + Alpha Erosion + WATER_MIE + RT Sun Shadow)
 			const mistParticlePass = new GpuParticlePass( {
 				id: 'FluidMistParticlePass',
-				maxTotalParticles: 65536,
+				maxTotalParticles: 49152,
 				enableSort: true,
 				halfResolution: true,
+				enableRayQueryShadows: true,
 				dependencies: [ gasPass.id ],
 			} );
 			mistParticlePass.addSource( oceanSpraySolver, {
 				preset: ParticlePreset.OCEAN_SPRAY,
-				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
+				useDefaultSplashFlipbook: true,
+				lightingMode: ParticleLightingMode.WATER_MIE,
 				curveLutTexture: sprayLut,
-				opacity: 0.22,
-				softFadeDistance: 0.85,
-				phaseG: 0.55,
-				lightingIntensity: 0.55,
-				maxScreenRadiusPx: 180,
+				opacity: 0.11,
+				softFadeDistance: 0.52,
+				phaseG: 0.68,
+				lightingIntensity: 0.52,
+				alphaErosionStrength: 0.92,
+				erosionSoftness: 0.22,
+				uvFlowStrength: 0.18,
+				useRayQuerySunShadow: true,
+				shadowStrength: 0.72,
+				maxScreenRadiusPx: 84,
 			} );
 			mistParticlePass.addSource( basinMistSolver, {
 				preset: ParticlePreset.LIQUID_MIST,
-				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
+				useDefaultSplashFlipbook: true,
+				lightingMode: ParticleLightingMode.WATER_MIE,
 				curveLutTexture: sprayLut,
-				opacity: 0.46,
-				softFadeDistance: 0.28,
-			} );
-			mistParticlePass.addSource( createPbfWhitewaterParticleSource( liquidSolver ), {
-				orientation: ParticleOrientation.VELOCITY_STRETCH,
-				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
-				colorStart: [ 0.94, 0.99, 1.0 ],
-				colorEnd: [ 0.78, 0.92, 0.98 ],
-				opacity: 0.65,
-				sizeScale: 1.35,
-				softFadeDistance: 0.16,
-				phaseG: 0.45,
+				opacity: 0.08,
+				softFadeDistance: 0.22,
+				phaseG: 0.68,
+				lightingIntensity: 0.58,
+				alphaErosionStrength: 0.92,
+				erosionSoftness: 0.22,
+				uvFlowStrength: 0.15,
+				useRayQuerySunShadow: true,
+				shadowStrength: 0.68,
+				maxScreenRadiusPx: 54,
 			} );
 			mistParticlePass.attach( renderer, { before: 'CompositePass' } );
 
-			// Full-res crisp pass for spiraling beacon embers + GPU spark ribbon trails
+			// Full-resolution crisp Micro-Droplet pass for sparkling PBF splash beads, seawall spray beads, and EventBus deck droplets
+			const microDropletPass = new GpuMicroDropletPass( {
+				id: 'FluidMicroDropletPass',
+				stepSolvers: true,
+				enableRayQueryShadows: true,
+				dependencies: [ mistParticlePass.id ],
+			} );
+			microDropletPass.addSource( createPbfWhitewaterParticleSource( liquidSolver ), {
+				mode: 'water',
+				colorStart: [ 0.94, 0.99, 1.0 ],
+				colorEnd: [ 0.76, 0.92, 0.99 ],
+				opacity: 0.86,
+				sizeScale: 0.85,
+				minRadiusPx: 1.15,
+				maxRadiusPx: 3.4,
+				stretchScale: 0.14,
+				specGlintScale: 1.85,
+				useRayQuerySunShadow: true,
+			} );
+			microDropletPass.addSource( oceanDropletSolver, {
+				mode: 'water',
+				colorStart: [ 0.94, 0.98, 1.0 ],
+				colorEnd: [ 0.78, 0.91, 0.98 ],
+				opacity: 0.76,
+				sizeScale: 0.92,
+				minRadiusPx: 1.05,
+				maxRadiusPx: 2.9,
+				stretchScale: 0.12,
+				specGlintScale: 1.7,
+				useRayQuerySunShadow: true,
+			} );
+			microDropletPass.addSource( deckDropletSolver, {
+				mode: 'water',
+				colorStart: [ 0.95, 0.99, 1.0 ],
+				colorEnd: [ 0.8, 0.93, 0.99 ],
+				opacity: 0.82,
+				sizeScale: 0.88,
+				minRadiusPx: 1.05,
+				maxRadiusPx: 2.6,
+				stretchScale: 0.12,
+				specGlintScale: 1.6,
+			} );
+			microDropletPass.attach( renderer, { before: 'CompositePass' } );
+
+			// Full-res crisp pass for curling beacon embers + Catmull-Rom GPU spark ribbons
 			const emberParticlePass = new GpuParticlePass( {
 				id: 'BeaconEmberParticlePass',
 				maxTotalParticles: 16384,
 				enableSort: true,
 				halfResolution: false,
-				dependencies: [ mistParticlePass.id ],
+				dependencies: [ microDropletPass.id ],
 			} );
 			emberParticlePass.addSource( emberSolver, {
 				preset: ParticlePreset.CAMPFIRE_EMBERS,
 				orientation: ParticleOrientation.VELOCITY_STRETCH,
 				lightingMode: ParticleLightingMode.UNLIT,
-				velocityStretchScale: 0.28,
-				emissiveScale: 6.2,
+				velocityStretchScale: 0.18,
+				emissiveScale: 4.4,
 				additiveWeight: 0.96,
-				softFadeDistance: 0.1,
+				softFadeDistance: 0.08,
+				maxScreenRadiusPx: 14,
 			} );
 			emberParticlePass.attach( renderer, { before: 'CompositePass' } );
 
 			const emberRibbons = new GpuRibbonTrail( {
-				maxRibbons: 96,
-				segmentsPerRibbon: 16,
+				maxRibbons: 48,
+				segmentsPerRibbon: 14,
 				particleSolver: emberSolver,
-				particleStride: 2,
-				baseWidth: 0.52,
-				minSegmentLength: 0.04,
-				maxNodeAge: 0.42,
-				colorStart: [ 1.0, 0.72, 0.24 ],
-				colorEnd: [ 0.95, 0.16, 0.02 ],
-				emissiveScale: 2.6,
+				particleStride: 3,
+				baseWidth: 0.28,
+				minSegmentLength: 0.05,
+				maxNodeAge: 0.26,
+				colorStart: [ 1.0, 0.68, 0.22 ],
+				colorEnd: [ 0.92, 0.14, 0.02 ],
+				emissiveScale: 2.0,
 				additiveWeight: 0.92,
-				opacity: 0.72,
+				opacity: 0.48,
 			} );
 			const emberRibbonPass = new GpuRibbonPass( {
 				id: 'BeaconEmberRibbonPass',
@@ -425,6 +557,7 @@
 
 				oceanPass.enabled = ! oceanPass.enabled;
 				oceanSpraySolver.enabled = oceanPass.enabled && mistParticlePass.enabled;
+				oceanDropletSolver.enabled = oceanPass.enabled && microDropletPass.enabled;
 				btnOcean.textContent = `Ocean: ${oceanPass.enabled ? 'ON' : 'OFF'}`;
 
 			};
@@ -433,6 +566,7 @@
 
 				liquidPass.enabled = ! liquidPass.enabled;
 				basinMistSolver.enabled = liquidPass.enabled && mistParticlePass.enabled;
+				deckDropletSolver.enabled = liquidPass.enabled && microDropletPass.enabled;
 				btnLiquid.textContent = `Basin Liquid: ${liquidPass.enabled ? 'ON' : 'OFF'}`;
 
 			};
@@ -452,6 +586,7 @@
 
 				const nextOn = ! mistParticlePass.enabled;
 				mistParticlePass.enabled = nextOn;
+				microDropletPass.enabled = nextOn;
 				emberParticlePass.enabled = nextOn;
 				emberRibbonPass.enabled = nextOn;
 				liquidPass.renderWhitewater = ! nextOn;
@@ -496,9 +631,22 @@
 				const packed = packJoltRigidBodyColliders( physics );
 				liquidSolver.setColliders( packed.data, packed.count );
 				bindJoltParticleColliders( emberSolver, packed );
-				bindOceanSprayEmitter( oceanSpraySolver, fftSolver, { localWaveSolver: localSolver, seaLevel: 0.0, foamThreshold: 0.08 } );
-				bindPbfSplashEmitter( basinMistSolver, liquidSolver, { speedThreshold: 1.35, maxNeighbors: 22 } );
-				bindSparseGasEmbers( emberSolver, gasSolver, { temperatureThreshold: 0.12, coupleRate: 4.2 } );
+
+				// Refresh ping-pong fluid textures for importance emitter & field-coupled solvers
+				oceanImpMap.setOceanField( {
+					displacementTexture: fftSolver.displacementTexture,
+					gradientFoamTexture: fftSolver.gradientFoamTexture,
+					cascadeScales: fftSolver.cascadeScales,
+					localWaveTexture: localSolver.stateTexture,
+					localCenterX: localSolver.centerX,
+					localCenterZ: localSolver.centerZ,
+					localDomainSize: localSolver.domainSize,
+					seaLevel: 0.0,
+					foamThreshold: 0.36,
+					sprayBoost: 1.15,
+				} );
+				bindPbfSplashEmitter( basinMistSolver, liquidSolver, { speedThreshold: 1.45, maxNeighbors: 20 } );
+				bindSparseGasEmbers( emberSolver, gasSolver, { temperatureThreshold: 0.16, coupleRate: 2.35 } );
 
 				gasSolver.setEmitters( [
 					{ position: [ 3.2, 3.64, - 0.2 ], radius: 0.62, temperature: 0.56, fuel: 0.68, smoke: 0.0, coupleRate: 8.5, velocity: [ 0.55 + 0.3 * Math.sin( t * 1.9 ), 1.6, - 0.12 ] },
@@ -518,7 +666,7 @@
 				renderer.render( scene, camera, dt );
 				example.frames ++;
 				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
-				status.innerHTML = `<strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Ocean FFT (DXR) + ${liquidSolver.particleCount.toLocaleString()} PBF + Sparse 3D Fire · Frame ${example.frames}`;
+				status.innerHTML = `<strong>Coastal Outpost: Ocean + PBF Basin + Volumetric Beacon</strong>Ocean FFT (DXR) + ${liquidSolver.particleCount.toLocaleString()} PBF + Sparse 3D Fire + Micro-Droplets · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}

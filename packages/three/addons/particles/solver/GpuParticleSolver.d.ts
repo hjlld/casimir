@@ -1,6 +1,8 @@
-import type { BinaryCommandEncoder, BufferResource, NativeGpuDevice, TextureResource } from '@casimir-gpu/gpu';
+import type { BinaryCommandEncoder, BufferResource, NativeGpuDevice, TextureResource, TlasResource } from '@casimir-gpu/gpu';
 import type { BufferGeometry, NativeRenderer } from '../../../index.d.ts';
 import type { ParticlePresetConfig } from '../common/ParticleConstants.js';
+import type { GpuImportanceEmitterMap } from '../emitters/GpuImportanceEmitterMap.js';
+import type { GpuParticleEventBus } from '../events/GpuParticleEventBus.js';
 
 export interface OceanFieldBinding {
 	displacementTexture: TextureResource | null;
@@ -51,6 +53,7 @@ export interface ParticleStepContext {
 	viewMatrix?: Float32Array | number[];
 	sceneDepth?: TextureResource | null;
 	gBufferNormal?: TextureResource | null;
+	tlas?: TlasResource | null;
 	width?: number;
 	height?: number;
 	reversedZ?: boolean;
@@ -62,6 +65,7 @@ export interface GpuParticleSolverOptions {
 	shape?: number;
 	emitRate?: number;
 	emitterPosition?: readonly [ number, number, number ];
+	subFrameInterpolation?: boolean;
 	emitterRadius?: number;
 	emitterExtents?: readonly [ number, number, number ];
 	emitterDirection?: readonly [ number, number, number ];
@@ -81,6 +85,7 @@ export interface GpuParticleSolverOptions {
 	opacityBase?: number;
 	gravity?: readonly [ number, number, number ];
 	drag?: number;
+	dragVariation?: number;
 	wind?: readonly [ number, number, number ];
 	curlStrength?: number;
 	curlFrequency?: number;
@@ -93,11 +98,23 @@ export interface GpuParticleSolverOptions {
 	groundY?: number;
 	depthCollisionEnabled?: boolean;
 	joltCollisionEnabled?: boolean;
+	rayQueryCollisionEnabled?: boolean;
 	killOnCollision?: boolean;
 	restitution?: number;
 	collisionFriction?: number;
 	collisionThickness?: number;
 	maxColliders?: number;
+	enableAuxAttributes?: boolean;
+	emitCollisionEvents?: boolean;
+	emitDeathEvents?: boolean;
+	emitLocationEvents?: boolean;
+	eventMinSpeed?: number;
+	eventLocationDivisor?: number;
+	eventSpawnMultiplier?: number;
+	eventVelocityInherit?: number;
+	emitEventBus?: GpuParticleEventBus | null;
+	consumeEventBus?: GpuParticleEventBus | null;
+	importanceEmitterMap?: GpuImportanceEmitterMap | null;
 	customEmitHlsl?: string;
 	customSimulateHlsl?: string;
 	enabled?: boolean;
@@ -108,6 +125,7 @@ export declare class GpuParticleSolver {
 	shape: number;
 	emitRate: number;
 	emitterPosition: number[];
+	subFrameInterpolation: boolean;
 	emitterRadius: number;
 	emitterExtents: number[];
 	emitterDirection: number[];
@@ -127,6 +145,7 @@ export declare class GpuParticleSolver {
 	opacityBase: number;
 	gravity: number[];
 	drag: number;
+	dragVariation: number;
 	wind: number[];
 	curlStrength: number;
 	curlFrequency: number;
@@ -139,11 +158,23 @@ export declare class GpuParticleSolver {
 	groundY: number;
 	depthCollisionEnabled: boolean;
 	joltCollisionEnabled: boolean;
+	rayQueryCollisionEnabled: boolean;
 	killOnCollision: boolean;
 	restitution: number;
 	collisionFriction: number;
 	collisionThickness: number;
 	maxColliders: number;
+	enableAuxAttributes: boolean;
+	emitCollisionEvents: boolean;
+	emitDeathEvents: boolean;
+	emitLocationEvents: boolean;
+	eventMinSpeed: number;
+	eventLocationDivisor: number;
+	eventSpawnMultiplier: number;
+	eventVelocityInherit: number;
+	emitEventBus: GpuParticleEventBus | null;
+	consumeEventBus: GpuParticleEventBus | null;
+	importanceEmitterMap: GpuImportanceEmitterMap | null;
 	customEmitHlsl: string;
 	customSimulateHlsl: string;
 	enabled: boolean;
@@ -152,6 +183,7 @@ export declare class GpuParticleSolver {
 	compiled: boolean;
 	elapsedTime: number;
 	readonly particleBuffer: BufferResource | null;
+	readonly auxBuffer: BufferResource | null;
 	readonly aliveListBuffer: BufferResource | null;
 	readonly deadListBuffer: BufferResource | null;
 	readonly counterBuffer: BufferResource | null;
@@ -165,6 +197,9 @@ export declare class GpuParticleSolver {
 	setSparseGasField( binding: SparseGasFieldBinding | null ): this;
 	setPbfLiquidField( binding: PbfFieldBinding | null ): this;
 	setDenseVelocityField( binding: DenseVelocityFieldBinding | null ): this;
+	setImportanceEmitterMap( map: GpuImportanceEmitterMap | null ): this;
+	setEmitEventBus( bus: GpuParticleEventBus | null, options?: { collision?: boolean; death?: boolean; location?: boolean; minSpeed?: number; locationDivisor?: number } ): this;
+	setConsumeEventBus( bus: GpuParticleEventBus | null, options?: { spawnMultiplier?: number; velocityInherit?: number } ): this;
 	setMeshSurfaceGeometry( geometry: BufferGeometry | null ): this;
 	computeForceFlags(): number;
 	compile( device: NativeGpuDevice ): Promise<this>;

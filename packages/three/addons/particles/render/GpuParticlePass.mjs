@@ -10,14 +10,16 @@ import { remapProjectionToD3D12 } from '../../../src/internal/renderer/DepthConv
 import { waitNextFrame, waitShaderDiagnostic } from '../../../src/renderer/UniformPacker.mjs';
 import {
 	ParticleBlendMode,
+	ParticleEmitterShape,
 	ParticleLightingMode,
 	ParticleOrientation,
 	ParticleSourceKind,
 } from '../common/ParticleConstants.mjs';
 import {
 	createNativeRgba8Texture,
-	generateProceduralSixWaySmokeBytes,
+	generateProceduralSixWaySmokeFlipbookBytes,
 	generateProceduralSoftSpriteBytes,
+	generateProceduralSplashFlipbookBytes,
 	resolveParticleTextureSrv,
 	retireGpuResource,
 	safeDescriptorIndex,
@@ -34,7 +36,7 @@ import {
 } from './GpuParticlePassShaders.mjs';
 
 const MAX_SOURCES = 32;
-const SOURCE_STRIDE_U32 = 32; // 128 bytes = 8 x float4/uint4
+const SOURCE_STRIDE_U32 = 40; // 160 bytes = 10 x float4/uint4
 
 const _clipProj = new Matrix4();
 const _viewProj = new Matrix4();
@@ -46,21 +48,22 @@ const _camUp = new Vector3();
 /**
  * Pluggable native D3D12 RenderGraph pass rendering one or more GPU particle sources
  * (`GpuParticleSolver` instances and/or zero-copy `PbfLiquidSolver.whitewaterBuffer` adapters)
- * in a unified, cross-emitter sorted `ms_6_6` + `ExecuteIndirect` draw.
+ * in a unified, cross-emitter sorted `ms_6_6` + `ExecuteIndirect` draw (V2 Niagara-Grade).
  *
  * Features:
- * - Cross-emitter 16-bit view-Z 8-bit `DeviceRadixSort` (2 passes, optional skip for pure additive layers)
- * - Unified FP16 Premultiplied Alpha blending (mixes emissive embers & translucent mist in exact depth order)
- * - Live Casimir scene lighting (`frame.lights`: Sun, Point, Spot, Hemisphere) + Six-Way Lightmaps + HG scattering
- * - Flipbook animation + optional Optical-Flow Motion Vector UV warping + hot-swappable Curve LUT DataTextures
- * - Opt-in `halfResolution: true` with Depth-Aware Bilateral Upsampling (4x overdraw reduction for fluid mist/smoke)
- * - Never owns or disposes user-supplied textures.
+ * - Full-indirect culling (`ExecuteIndirect` from solver `indirectArgsBuffer` offset 48) + 16-bit `DeviceRadixSort`
+ * - Same-frame EventBus orchestration (clears buses, updates ImportanceEmitterMaps, steps parents before EVENT_BUS children)
+ * - Opt-in 1-ray-per-particle DXR `Inline RayQuery` sun shadows (reusing shared TLAS; `isRayTracingPass` stays `false` by default)
+ * - Dynamic Alpha Erosion + 2D UV Flow Distortion + 4x4 Splash Flipbook + 4x4 Six-Way Smoke Flipbook
+ * - Dual-Lobe Mie Water Spray Scattering (`WATER_MIE`) + Live Casimir `frame.lights` illumination
+ * - Opt-in `halfResolution: true` with Depth-Aware Bilateral Upsampling
+ * - Never owns or disposes user-supplied textures, event buses, or importance maps.
  */
 export class GpuParticlePass {
 
 	/**
 	 * Creates a GpuParticlePass.
-	 * @param {import('./GpuParticlePass.d.ts').GpuParticlePassOptions} [options] - Sorting, half-res, blend, and RenderGraph options.
+	 * @param {import('./GpuParticlePass.d.ts').GpuParticlePassOptions} [options] - Sorting, half-res, blend, shadow, and RenderGraph options.
 	 */
 	constructor( options = {} ) {
 
@@ -80,6 +83,7 @@ export class GpuParticlePass {
 		this.bilateralSigma = Math.max( 0.25, Number( options.bilateralSigma ?? 6.5 ) );
 		this.blendMode = options.blendMode || ParticleBlendMode.PREMULTIPLIED;
 		this.stepSolvers = options.stepSolvers !== false;
+		this.enableRayQueryShadows = options.enableRayQueryShadows === true;
 
 		this.sources = [];
 		if ( Array.isArray( options.sources ) ) {
@@ -107,13 +111,34 @@ export class GpuParticlePass {
 		this._sourcesU32 = new Uint32Array( this._sourcesBufRaw );
 		this._sourcesF32 = new Float32Array( this._sourcesBufRaw );
 		this._defaultSpriteTex = null;
+		this._defaultSplashFlipbookTex = null;
 		this._defaultSixWayPosTex = null;
 		this._defaultSixWayNegTex = null;
 		this._halfTargets = null;
 		this._width = 0;
 		this._height = 0;
 		this._elapsedTime = 0;
+		this._frameCounter = 0;
 		this._disposed = false;
+
+	}
+
+	/**
+	 * Dynamically reports whether this pass needs the shared renderer TLAS this frame.
+	 * Defaults to `false` to preserve lightweight `depth-only` mode when RT shadows & RayQuery collision are off.
+	 * @type {boolean}
+	 */
+	get isRayTracingPass() {
+
+		if ( this.enableRayQueryShadows === true ) return true;
+		for ( const s of this.sources ) {
+
+			if ( ! s.enabled ) continue;
+			if ( s.useRayQuerySunShadow === true || s.solver?.rayQueryCollisionEnabled === true ) return true;
+
+		}
+
+		return false;
 
 	}
 
@@ -130,6 +155,7 @@ export class GpuParticlePass {
 
 		const isSolver = typeof source.step === 'function' && 'maxParticles' in source;
 		const preset = materialOptions.preset || null;
+		const lightingMode = Number( materialOptions.lightingMode ?? preset?.lightingMode ?? ParticleLightingMode.HEMISPHERE_HG );
 		const entry = {
 			enabled: materialOptions.enabled !== false,
 			kind: isSolver ? ParticleSourceKind.SOLVER_64B : Number( source.kind ?? ParticleSourceKind.PBF_WHITEWATER_32B ),
@@ -141,12 +167,19 @@ export class GpuParticlePass {
 			motionVectorTexture: materialOptions.motionVectorTexture ?? source.motionVectorTexture ?? null,
 			curveLutTexture: materialOptions.curveLutTexture ?? source.curveLutTexture ?? null,
 			useDefaultSixWay: materialOptions.useDefaultSixWay === true,
+			useDefaultSplashFlipbook: materialOptions.useDefaultSplashFlipbook ?? ( lightingMode === ParticleLightingMode.WATER_MIE ),
+			usePackedSplashMask: materialOptions.usePackedSplashMask === true,
+			useRayQuerySunShadow: materialOptions.useRayQuerySunShadow === true,
+			shadowStrength: Number( materialOptions.shadowStrength ?? 0.78 ),
+			alphaErosionStrength: Number( materialOptions.alphaErosionStrength ?? preset?.alphaErosionStrength ?? 0.0 ),
+			erosionSoftness: Number( materialOptions.erosionSoftness ?? 0.14 ),
+			uvFlowStrength: Number( materialOptions.uvFlowStrength ?? preset?.uvFlowStrength ?? 0.0 ),
 			flipbookCols: Math.max( 1, Math.trunc( Number( materialOptions.flipbookCols ?? 1 ) ) ),
 			flipbookRows: Math.max( 1, Math.trunc( Number( materialOptions.flipbookRows ?? 1 ) ) ),
 			flipbookSpeed: Number( materialOptions.flipbookSpeed ?? 1.0 ),
 			motionVectorStrength: Number( materialOptions.motionVectorStrength ?? 0.08 ),
 			orientation: Number( materialOptions.orientation ?? preset?.orientation ?? ParticleOrientation.BILLBOARD ),
-			lightingMode: Number( materialOptions.lightingMode ?? preset?.lightingMode ?? ParticleLightingMode.HEMISPHERE_HG ),
+			lightingMode,
 			colorStart: Array.isArray( materialOptions.colorStart )
 				? materialOptions.colorStart.slice( 0, 3 )
 				: ( preset?.colorStart ? Array.from( preset.colorStart ) : ( isSolver ? source.colorStart.slice( 0, 3 ) : [ 1, 1, 1 ] ) ),
@@ -226,7 +259,8 @@ export class GpuParticlePass {
 	}
 
 	/**
-	 * Compiles compute/mesh pipelines, default procedural textures, shared radix sort, and attached solvers.
+	 * Compiles compute/mesh pipelines, default procedural textures (Soft Sprite, 4x4 Splash Flipbook, 4x4 Six-Way Smoke),
+	 * shared radix sort, attached solvers, and any linked event buses / importance maps.
 	 * @param {import('@casimir-gpu/gpu').NativeGpuDevice} device - Native GPU device.
 	 * @param {import('../../../index.d.ts').NativeRenderer | null} [renderer=null] - Optional renderer.
 	 * @returns {Promise<this>}
@@ -240,7 +274,14 @@ export class GpuParticlePass {
 
 		for ( const s of this.sources ) {
 
-			if ( s.solver && ! s.solver.compiled ) await s.solver.compile( device );
+			if ( s.solver ) {
+
+				if ( s.solver.emitEventBus && ! s.solver.emitEventBus.compiled ) await s.solver.emitEventBus.compile( device );
+				if ( s.solver.consumeEventBus && ! s.solver.consumeEventBus.compiled ) await s.solver.consumeEventBus.compile( device );
+				if ( s.solver.importanceEmitterMap && ! s.solver.importanceEmitterMap.compiled ) await s.solver.importanceEmitterMap.compile( device );
+				if ( ! s.solver.compiled ) await s.solver.compile( device );
+
+			}
 
 		}
 
@@ -317,7 +358,7 @@ export class GpuParticlePass {
 
 		const cap = this.maxTotalParticles;
 		this._buffers.frameBuf = makeBuf( 'ParticlePassFrameBuf', this._frameF32.byteLength, 16 );
-		this._buffers.sourcesBuf = makeBuf( 'ParticlePassSourcesBuf', this._sourcesBufRaw.byteLength, 128 );
+		this._buffers.sourcesBuf = makeBuf( 'ParticlePassSourcesBuf', this._sourcesBufRaw.byteLength, SOURCE_STRIDE_U32 * 4 );
 		this._buffers.passCounter = makeBuf( 'ParticlePassCounterBuf', 16, 4 );
 		this._buffers.drawArgs = makeBuf( 'ParticlePassDrawArgs', 16, 4, BufferUsage.INDIRECT_ARGUMENT );
 		this._buffers.sortKeysA = makeBuf( 'ParticleSortKeysA', cap * 4, 4 );
@@ -327,9 +368,11 @@ export class GpuParticlePass {
 
 		// Default procedural fallback textures (never interfere with user-supplied assets)
 		this._defaultSpriteTex = createNativeRgba8Texture( device, 128, 128, generateProceduralSoftSpriteBytes( 128 ), 'ParticleDefaultSoftSprite128' );
-		const sixWay = generateProceduralSixWaySmokeBytes( 128 );
-		this._defaultSixWayPosTex = createNativeRgba8Texture( device, sixWay.size, sixWay.size, sixWay.positive, 'ParticleDefaultSixWayPos128' );
-		this._defaultSixWayNegTex = createNativeRgba8Texture( device, sixWay.size, sixWay.size, sixWay.negative, 'ParticleDefaultSixWayNeg128' );
+		const splash = generateProceduralSplashFlipbookBytes( 4, 64 );
+		this._defaultSplashFlipbookTex = createNativeRgba8Texture( device, splash.width, splash.height, splash.data, 'ParticleDefaultSplashFlipbook256' );
+		const sixWay = generateProceduralSixWaySmokeFlipbookBytes( 4, 64 );
+		this._defaultSixWayPosTex = createNativeRgba8Texture( device, sixWay.width, sixWay.height, sixWay.positive, 'ParticleDefaultSixWayPos256' );
+		this._defaultSixWayNegTex = createNativeRgba8Texture( device, sixWay.width, sixWay.height, sixWay.negative, 'ParticleDefaultSixWayNeg256' );
 
 		this.compiled = true;
 		return this;
@@ -382,8 +425,9 @@ export class GpuParticlePass {
 	}
 
 	/**
-	 * Records optional solver steps, cross-emitter culling, 16-bit DeviceRadixSort,
-	 * and single `ExecuteIndirect` `ms_6_6` particle rendering (with optional half-res bilateral composite).
+	 * Records event bus resets, importance map scans, parent-then-child solver steps,
+	 * full-indirect cross-emitter culling, 16-bit DeviceRadixSort, and single `ExecuteIndirect`
+	 * `ms_6_6` particle rendering (with optional half-res bilateral composite).
 	 * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Command encoder.
 	 * @param {Record<string, unknown>} [context={}] - RenderGraph frame context.
 	 * @returns {this}
@@ -405,6 +449,7 @@ export class GpuParticlePass {
 		const reversedZ = renderer?.reversedDepthBuffer !== false;
 		const dt = Number( renderer?._currentFrame?.deltaSeconds ?? ( 1 / 60 ) );
 		this._elapsedTime += dt;
+		this._frameCounter = ( this._frameCounter + 1 ) >>> 0;
 
 		if ( camera?.projectionMatrix && camera?.matrixWorldInverse ) {
 
@@ -434,17 +479,60 @@ export class GpuParticlePass {
 
 		}
 
-		// Step attached GpuParticleSolvers (passing live camera & Reversed-Z depth for depth collision)
+		// Shared renderer TLAS (only populated when a pass requests isRayTracingPass === true)
+		const tlas = renderer?.gBufferPipeline?.tlas || renderer?.accelerationStructures?.get?.( context.scene )?.tlas || null;
+		const tlasSrv = tlas?.handle ? safeDescriptorIndex( dev, tlas, 'srv' ) : 0;
+
+		// Step attached GpuParticleSolvers in deterministic dependency order:
+		// 1) Clear unique emitEventBuses once
+		// 2) Update unique importanceEmitterMaps once
+		// 3) Step non-EVENT_BUS (parent) solvers -> publishes events
+		// 4) Step EVENT_BUS (child) solvers -> zero-latency same-frame sub-emission
 		const stepCtx = {
 			viewProj: _viewProj.elements,
 			invViewProj: _invViewProj.elements,
 			viewMatrix: camera?.matrixWorldInverse?.elements || null,
 			sceneDepth,
 			gBufferNormal: gBuffer?.normalRoughness || null,
+			tlas,
 			width,
 			height,
 			reversedZ,
 		};
+
+		if ( this.stepSolvers ) {
+
+			const clearedBuses = new Set();
+			const updatedMaps = new Set();
+			const parentSolvers = [];
+			const childSolvers = [];
+			for ( const entry of this.sources ) {
+
+				if ( ! entry.enabled || ! entry.solver?.compiled ) continue;
+				const solver = entry.solver;
+				if ( solver.emitEventBus?.compiled && ! clearedBuses.has( solver.emitEventBus ) ) {
+
+					solver.emitEventBus.clear( encoder );
+					clearedBuses.add( solver.emitEventBus );
+
+				}
+
+				if ( solver.importanceEmitterMap?.compiled && solver.importanceEmitterMap.autoUpdate !== false && ! updatedMaps.has( solver.importanceEmitterMap ) ) {
+
+					solver.importanceEmitterMap.update( encoder, renderer );
+					updatedMaps.add( solver.importanceEmitterMap );
+
+				}
+
+				if ( solver.shape === ParticleEmitterShape.EVENT_BUS ) childSolvers.push( solver );
+				else parentSolvers.push( solver );
+
+			}
+
+			for ( const solver of parentSolvers ) solver.step( encoder, dt, stepCtx );
+			for ( const solver of childSolvers ) solver.step( encoder, dt, stepCtx );
+
+		}
 
 		const activeSources = [];
 		for ( const entry of this.sources ) {
@@ -452,9 +540,7 @@ export class GpuParticlePass {
 			if ( ! entry.enabled ) continue;
 			if ( entry.solver ) {
 
-				if ( ! entry.solver.compiled ) continue;
-				if ( this.stepSolvers ) entry.solver.step( encoder, dt, stepCtx );
-				if ( entry.solver.particleBuffer?.handle && entry.solver.aliveListBuffer?.handle ) {
+				if ( entry.solver.compiled && entry.solver.particleBuffer?.handle && entry.solver.aliveListBuffer?.handle ) {
 
 					activeSources.push( entry );
 
@@ -488,6 +574,7 @@ export class GpuParticlePass {
 
 		// Pack per-source descriptors & collect read barriers
 		const defaultSpriteSrv = safeDescriptorIndex( dev, this._defaultSpriteTex, 'srv' );
+		const defaultSplashSrv = safeDescriptorIndex( dev, this._defaultSplashFlipbookTex, 'srv' );
 		const defaultSixPosSrv = safeDescriptorIndex( dev, this._defaultSixWayPosTex, 'srv' );
 		const defaultSixNegSrv = safeDescriptorIndex( dev, this._defaultSixWayNegTex, 'srv' );
 		const sourceReadBarriers = [
@@ -505,18 +592,22 @@ export class GpuParticlePass {
 			let pBuf = null;
 			let aBuf = null;
 			let cBuf = null;
+			let auxBuf = null;
 			let maxCnt = 0;
 			if ( s.solver ) {
 
 				pBuf = s.solver.particleBuffer;
 				aBuf = s.solver.aliveListBuffer;
 				cBuf = s.solver.counterBuffer;
+				auxBuf = s.solver.auxBuffer;
 				maxCnt = s.solver.maxParticles;
 				sourceReadBarriers.push(
 					{ kind: BarrierKind.TRANSITION, buffer: pBuf, state: ResourceState.SHADER_READ_ALL },
 					{ kind: BarrierKind.TRANSITION, buffer: aBuf, state: ResourceState.SHADER_READ_NON_PIXEL },
 					{ kind: BarrierKind.TRANSITION, buffer: cBuf, state: ResourceState.SHADER_READ_NON_PIXEL },
+					{ kind: BarrierKind.TRANSITION, buffer: s.solver.indirectArgsBuffer, state: ResourceState.INDIRECT_ARGUMENT },
 				);
+				if ( auxBuf?.handle ) sourceReadBarriers.push( { kind: BarrierKind.TRANSITION, buffer: auxBuf, state: ResourceState.SHADER_READ_ALL } );
 
 			} else {
 
@@ -527,18 +618,37 @@ export class GpuParticlePass {
 			}
 
 			const userSpriteSrv = resolveParticleTextureSrv( dev, renderer, s.spriteTexture );
-			const spriteSrv = userSpriteSrv > 0 ? userSpriteSrv : defaultSpriteSrv;
+			const useBuiltInSplash = userSpriteSrv === 0 && s.useDefaultSplashFlipbook === true && s.lightingMode !== ParticleLightingMode.SIX_WAY_LIGHTMAP;
+			const spriteSrv = userSpriteSrv > 0 ? userSpriteSrv : ( useBuiltInSplash ? defaultSplashSrv : defaultSpriteSrv );
+			const usePackedSplashMask = useBuiltInSplash || s.usePackedSplashMask === true;
+
 			const userSixPosSrv = resolveParticleTextureSrv( dev, renderer, s.sixWayPositiveTexture );
 			const userSixNegSrv = resolveParticleTextureSrv( dev, renderer, s.sixWayNegativeTexture );
-			const useSix = s.lightingMode === ParticleLightingMode.SIX_WAY_LIGHTMAP && ( ( userSixPosSrv > 0 && userSixNegSrv > 0 ) || s.useDefaultSixWay );
+			const useBuiltInSix = s.lightingMode === ParticleLightingMode.SIX_WAY_LIGHTMAP && userSixPosSrv === 0 && userSixNegSrv === 0 && s.useDefaultSixWay;
+			const useSix = s.lightingMode === ParticleLightingMode.SIX_WAY_LIGHTMAP && ( ( userSixPosSrv > 0 && userSixNegSrv > 0 ) || useBuiltInSix );
 			const sixPosSrv = userSixPosSrv > 0 ? userSixPosSrv : ( useSix ? defaultSixPosSrv : 0 );
 			const sixNegSrv = userSixNegSrv > 0 ? userSixNegSrv : ( useSix ? defaultSixNegSrv : 0 );
 			const mvSrv = resolveParticleTextureSrv( dev, renderer, s.motionVectorTexture );
 			const lutSrv = resolveParticleTextureSrv( dev, renderer, s.curveLutTexture );
 
+			let flipCols = s.flipbookCols;
+			let flipRows = s.flipbookRows;
+			if ( ( useBuiltInSplash || useBuiltInSix ) && flipCols === 1 && flipRows === 1 ) {
+
+				flipCols = 4;
+				flipRows = 4;
+
+			}
+
+			const useRtShadow = ( this.enableRayQueryShadows === true || s.useRayQuerySunShadow === true ) && tlasSrv > 0 && s.lightingMode !== ParticleLightingMode.UNLIT;
+			const enableErosion = s.alphaErosionStrength > 0.001;
+
 			let flags = ( spriteSrv > 0 ? 1 : 0 ) | ( useSix ? 2 : 0 ) | ( mvSrv > 0 ? 4 : 0 ) | ( lutSrv > 0 ? 8 : 0 );
 			flags |= ( ( s.orientation & 3 ) << 4 );
 			flags |= ( ( s.lightingMode & 3 ) << 6 );
+			if ( usePackedSplashMask ) flags |= 256;
+			if ( useRtShadow ) flags |= 512;
+			if ( enableErosion ) flags |= 1024;
 
 			this._sourcesU32[ o + 0 ] = s.kind >>> 0;
 			this._sourcesU32[ o + 1 ] = safeDescriptorIndex( dev, pBuf, 'srv' );
@@ -549,30 +659,38 @@ export class GpuParticlePass {
 			this._sourcesU32[ o + 6 ] = sixNegSrv;
 			this._sourcesU32[ o + 7 ] = mvSrv;
 			this._sourcesU32[ o + 8 ] = lutSrv;
-			this._sourcesU32[ o + 9 ] = s.flipbookCols >>> 0;
-			this._sourcesU32[ o + 10 ] = s.flipbookRows >>> 0;
+			this._sourcesU32[ o + 9 ] = flipCols >>> 0;
+			this._sourcesU32[ o + 10 ] = flipRows >>> 0;
 			this._sourcesU32[ o + 11 ] = flags >>> 0;
+			this._sourcesU32[ o + 12 ] = auxBuf?.handle ? safeDescriptorIndex( dev, auxBuf, 'srv' ) : 0;
+			this._sourcesU32[ o + 13 ] = useRtShadow ? tlasSrv : 0;
+			this._sourcesU32[ o + 14 ] = 0;
+			this._sourcesU32[ o + 15 ] = 0;
 
-			this._sourcesF32[ o + 12 ] = s.colorStart[ 0 ];
-			this._sourcesF32[ o + 13 ] = s.colorStart[ 1 ];
-			this._sourcesF32[ o + 14 ] = s.colorStart[ 2 ];
-			this._sourcesF32[ o + 15 ] = s.opacity;
-			this._sourcesF32[ o + 16 ] = s.colorEnd[ 0 ];
-			this._sourcesF32[ o + 17 ] = s.colorEnd[ 1 ];
-			this._sourcesF32[ o + 18 ] = s.colorEnd[ 2 ];
-			this._sourcesF32[ o + 19 ] = this.blendMode === ParticleBlendMode.ADDITIVE ? 1.0 : s.additiveWeight;
-			this._sourcesF32[ o + 20 ] = s.emissiveScale;
-			this._sourcesF32[ o + 21 ] = s.sizeScale;
-			this._sourcesF32[ o + 22 ] = s.velocityStretchScale;
-			this._sourcesF32[ o + 23 ] = s.softFadeDistance;
-			this._sourcesF32[ o + 24 ] = s.phaseG;
-			this._sourcesF32[ o + 25 ] = s.motionVectorStrength;
-			this._sourcesF32[ o + 26 ] = s.lightingIntensity;
-			this._sourcesF32[ o + 27 ] = maxCnt;
-			this._sourcesF32[ o + 28 ] = s.ambientScale;
-			this._sourcesF32[ o + 29 ] = s.flipbookSpeed;
-			this._sourcesF32[ o + 30 ] = s.minScreenRadiusPx;
-			this._sourcesF32[ o + 31 ] = s.maxScreenRadiusPx;
+			this._sourcesF32[ o + 16 ] = s.colorStart[ 0 ];
+			this._sourcesF32[ o + 17 ] = s.colorStart[ 1 ];
+			this._sourcesF32[ o + 18 ] = s.colorStart[ 2 ];
+			this._sourcesF32[ o + 19 ] = s.opacity;
+			this._sourcesF32[ o + 20 ] = s.colorEnd[ 0 ];
+			this._sourcesF32[ o + 21 ] = s.colorEnd[ 1 ];
+			this._sourcesF32[ o + 22 ] = s.colorEnd[ 2 ];
+			this._sourcesF32[ o + 23 ] = this.blendMode === ParticleBlendMode.ADDITIVE ? 1.0 : s.additiveWeight;
+			this._sourcesF32[ o + 24 ] = s.emissiveScale;
+			this._sourcesF32[ o + 25 ] = s.sizeScale;
+			this._sourcesF32[ o + 26 ] = s.velocityStretchScale;
+			this._sourcesF32[ o + 27 ] = s.softFadeDistance;
+			this._sourcesF32[ o + 28 ] = s.phaseG;
+			this._sourcesF32[ o + 29 ] = s.motionVectorStrength;
+			this._sourcesF32[ o + 30 ] = s.lightingIntensity;
+			this._sourcesF32[ o + 31 ] = maxCnt;
+			this._sourcesF32[ o + 32 ] = s.ambientScale;
+			this._sourcesF32[ o + 33 ] = s.flipbookSpeed;
+			this._sourcesF32[ o + 34 ] = s.minScreenRadiusPx;
+			this._sourcesF32[ o + 35 ] = s.maxScreenRadiusPx;
+			this._sourcesF32[ o + 36 ] = s.alphaErosionStrength;
+			this._sourcesF32[ o + 37 ] = s.erosionSoftness;
+			this._sourcesF32[ o + 38 ] = s.uvFlowStrength;
+			this._sourcesF32[ o + 39 ] = s.shadowStrength;
 
 		}
 
@@ -610,23 +728,42 @@ export class GpuParticlePass {
 		} );
 
 		// 2. Frustum cull + build quantized 16-bit view-Z keys across all attached sources
+		// Uses full-indirect ExecuteIndirect (offset 48 = ceil(aliveNext/64)) for GpuParticleSolver sources!
 		encoder.barrier( [ { kind: BarrierKind.UAV, buffer: this._buffers.passCounter } ] );
 		for ( let i = 0; i < activeSources.length; i ++ ) {
 
-			const maxCnt = this._sourcesF32[ i * SOURCE_STRIDE_U32 + 27 ];
+			const s = activeSources[ i ];
+			const maxCnt = this._sourcesF32[ i * SOURCE_STRIDE_U32 + 31 ];
 			if ( maxCnt <= 0 ) continue;
-			encoder.dispatchCompute( {
-				pipeline: this._pipelines.buildSortKeys,
-				workgroups: [ Math.ceil( maxCnt / 64 ), 1, 1 ],
-				constants: [
-					frameSrv, sourcesSrv, keysAUav, valsAUav,
-					passCounterUav, drawArgsUav, i, this.maxTotalParticles,
-					sceneDepthSrv, lightsSrv, lightCount, passFlags,
-					renderW, renderH, 0, 0,
-					0, 0, width, height,
-				],
-				explicitSync: true,
-			} );
+			const cullConstants = [
+				frameSrv, sourcesSrv, keysAUav, valsAUav,
+				passCounterUav, drawArgsUav, i, this.maxTotalParticles,
+				sceneDepthSrv, lightsSrv, lightCount, passFlags,
+				renderW, renderH, 0, 0,
+				0, 0, width, height,
+			];
+			if ( s.solver?.indirectArgsBuffer?.handle ) {
+
+				encoder.executeIndirect( {
+					kind: 'compute',
+					pipeline: this._pipelines.buildSortKeys,
+					argsBuffer: s.solver.indirectArgsBuffer,
+					argsOffsetBytes: 48,
+					maxCommandCount: 1,
+					constants: cullConstants,
+					explicitSync: true,
+				} );
+
+			} else {
+
+				encoder.dispatchCompute( {
+					pipeline: this._pipelines.buildSortKeys,
+					workgroups: [ Math.ceil( maxCnt / 64 ), 1, 1 ],
+					constants: cullConstants,
+					explicitSync: true,
+				} );
+
+			}
 
 		}
 
@@ -783,6 +920,7 @@ export class GpuParticlePass {
 		for ( const pso of Object.values( this._pipelines ) ) retireGpuResource( this.device, this.renderer, pso );
 		for ( const sh of this._shaders ) retireGpuResource( this.device, this.renderer, sh );
 		retireGpuResource( this.device, this.renderer, this._defaultSpriteTex );
+		retireGpuResource( this.device, this.renderer, this._defaultSplashFlipbookTex );
 		retireGpuResource( this.device, this.renderer, this._defaultSixWayPosTex );
 		retireGpuResource( this.device, this.renderer, this._defaultSixWayNegTex );
 		if ( this._halfTargets ) {

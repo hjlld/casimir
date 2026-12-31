@@ -79,6 +79,34 @@ function fbm2d( u, v, baseFreq, octaves, seed ) {
 
 }
 
+function worleyCellular2d( u, v, cells, seed ) {
+
+	const px = u * cells;
+	const py = v * cells;
+	const ix = Math.floor( px );
+	const iy = Math.floor( py );
+	let minD2 = 10.0;
+	for ( let dy = - 1; dy <= 1; dy ++ ) {
+
+		for ( let dx = - 1; dx <= 1; dx ++ ) {
+
+			const cx = ( ( ix + dx ) % cells + cells ) % cells;
+			const cy = ( ( iy + dy ) % cells + cells ) % cells;
+			const ox = hash2d( cx, cy, seed ) * 0.85 + 0.075;
+			const oy = hash2d( cx, cy, seed + 97 ) * 0.85 + 0.075;
+			const ddx = ( ix + dx + ox ) - px;
+			const ddy = ( iy + dy + oy ) - py;
+			const d2 = ddx * ddx + ddy * ddy;
+			if ( d2 < minD2 ) minD2 = d2;
+
+		}
+
+	}
+
+	return Math.sqrt( minD2 );
+
+}
+
 /**
  * Generates a procedural soft wispy puff sprite (`RGBA8_UNORM`: RGB=albedo density, A=soft cloud alpha).
  * @param {number} [size=128] - Square texture width/height.
@@ -117,9 +145,190 @@ export function generateProceduralSoftSpriteBytes( size = 128 ) {
 }
 
 /**
- * Generates a procedural EmberGen/Niagara-compatible Six-Way Lightmap texture pair (`RGBA8_UNORM`).
- * - `positive`: R = +X (Right), G = -X (Left), B = +Y (Top), A = Alpha / Optical Density
- * - `negative`: R = -Y (Bottom), G = +Z (Front), B = -Z (Back transmittance), A = Emissive core mask
+ * Generates a procedural 4x4 (16-frame) animated breaking water-splash & cellular breakup Flipbook (`RGBA8_UNORM`).
+ * Channel packing designed for `GpuParticlePass` Alpha Erosion + UV Flow Distortion:
+ * - `R`: Expanding jagged splash-sheet & lacy filament silhouette mask
+ * - `G`: High-frequency cellular droplet breakup & erosion mask
+ * - `B`: Encoded 2D curl flow X (`0.5` = zero)
+ * - `A`: Encoded 2D curl flow Y (`0.5` = zero)
+ * @param {number} [gridSize=4] - Flipbook rows & columns (`4` -> 16 frames).
+ * @param {number} [cellSize=64] - Per-frame resolution (`64` -> `256x256` atlas).
+ * @returns {{ data: Uint8Array, width: number, height: number, cols: number, rows: number }} Packed atlas payload.
+ */
+export function generateProceduralSplashFlipbookBytes( gridSize = 4, cellSize = 64 ) {
+
+	const grid = Math.max( 2, Math.min( 8, Math.trunc( Number( gridSize ) || 4 ) ) );
+	const cell = Math.max( 32, Math.min( 128, Math.trunc( Number( cellSize ) || 64 ) ) );
+	const width = grid * cell;
+	const height = grid * cell;
+	const data = new Uint8Array( width * height * 4 );
+	const totalFrames = grid * grid;
+
+	for ( let f = 0; f < totalFrames; f ++ ) {
+
+		const t = totalFrames > 1 ? f / ( totalFrames - 1 ) : 0;
+		const fx = f % grid;
+		const fy = Math.floor( f / grid );
+		const baseX = fx * cell;
+		const baseY = fy * cell;
+		const expand = 0.58 + 0.42 * Math.pow( t, 0.7 );
+
+		for ( let ly = 0; ly < cell; ly ++ ) {
+
+			const v = ( ly + 0.5 ) / cell;
+			const ny = ( v * 2 - 1 ) / expand;
+			for ( let lx = 0; lx < cell; lx ++ ) {
+
+				const u = ( lx + 0.5 ) / cell;
+				const nx = ( u * 2 - 1 ) / expand;
+				const r = Math.hypot( nx, ny );
+				const ang = Math.atan2( ny, nx );
+
+				// Radial splash fingers + organic domain-warped filaments (no circular cotton balls!)
+				const fingerNoise = fbm2d( ( ang / ( Math.PI * 2 ) + 0.5 ) % 1, t * 0.65 + 0.13, 6, 3, 53 );
+				const warpX = ( fbm2d( u + t * 0.28, v - t * 0.15, 4, 3, 71 ) - 0.5 ) * 0.35;
+				const warpY = ( fbm2d( u - t * 0.19, v + t * 0.32, 4, 3, 89 ) - 0.5 ) * 0.35;
+				const warpedR = Math.hypot( nx + warpX, ny + warpY );
+
+				const edgeDist = 0.88 - warpedR + ( fingerNoise - 0.5 ) * ( 0.48 + 0.28 * t );
+				const radialSoft = clamp01( 1.0 - Math.hypot( u * 2 - 1, v * 2 - 1 ) );
+				const outerMask = Math.pow( clamp01( edgeDist * 1.45 ) * Math.pow( radialSoft, 1.35 ), 1.25 );
+
+				// Wispy turbulence + cellular holes break the spray into soft irregular mist tendrils (zero polka-dot circles!)
+				const wispLo = fbm2d( ( u + warpX * 0.5 + 2 ) % 1, ( v + warpY * 0.5 + 2 ) % 1, 5, 4, 131 );
+				const wispHi = fbm2d( ( u * 1.6 - t * 0.15 + 4 ) % 1, ( v * 1.6 + t * 0.2 + 4 ) % 1, 9, 3, 173 );
+				const cellHi = worleyCellular2d( ( u * 1.4 - t * 0.12 + 4 ) % 1, ( v * 1.4 + t * 0.18 + 4 ) % 1, 7, 199 );
+				const lacyWeb = clamp01( ( wispLo * 0.65 + wispHi * 0.35 ) * ( 0.55 + 0.55 * cellHi ) );
+				const fineBeads = clamp01( wispHi * 1.25 - 0.22 );
+
+				const sheetShape = clamp01( outerMask * ( ( 1.0 - 0.45 * t ) * lacyWeb + ( 0.28 + 0.52 * t ) * fineBeads ) * 1.35 );
+				const breakupMask = clamp01( wispLo * 0.52 + wispHi * 0.38 + cellHi * 0.22 );
+
+				// Divergence-free-ish radial + curl UV flow vector packed in B/A
+				const invR = r > 1e-4 ? ( 1.0 / r ) : 0.0;
+				const flowX = clamp01( 0.5 + ( nx * invR * 0.28 + warpX * 0.85 ) * 0.5 );
+				const flowY = clamp01( 0.5 + ( ny * invR * 0.28 + warpY * 0.85 ) * 0.5 );
+
+				const idx = ( ( baseY + ly ) * width + ( baseX + lx ) ) * 4;
+				data[ idx + 0 ] = Math.round( sheetShape * 255 );
+				data[ idx + 1 ] = Math.round( breakupMask * 255 );
+				data[ idx + 2 ] = Math.round( flowX * 255 );
+				data[ idx + 3 ] = Math.round( flowY * 255 );
+
+			}
+
+		}
+
+	}
+
+	return { data, width, height, cols: grid, rows: grid };
+
+}
+
+/**
+ * Generates a procedural 4x4 (16-frame) evolving EmberGen/Niagara-compatible Six-Way Smoke Flipbook pair (`RGBA8_UNORM`).
+ * - `positive`: R = +X, G = -X, B = +Y, A = Organic billowy alpha silhouette
+ * - `negative`: R = -Y, G = +Z, B = -Z (back transmittance), A = Cellular erosion & core mask
+ * @param {number} [gridSize=4] - Flipbook grid dimension (`4` -> 16 frames).
+ * @param {number} [cellSize=64] - Per-frame pixel size (`64` -> `256x256`).
+ * @returns {{ positive: Uint8Array, negative: Uint8Array, width: number, height: number, cols: number, rows: number }} Packed Six-Way flipbook pair.
+ */
+export function generateProceduralSixWaySmokeFlipbookBytes( gridSize = 4, cellSize = 64 ) {
+
+	const grid = Math.max( 2, Math.min( 8, Math.trunc( Number( gridSize ) || 4 ) ) );
+	const cell = Math.max( 32, Math.min( 128, Math.trunc( Number( cellSize ) || 64 ) ) );
+	const width = grid * cell;
+	const height = grid * cell;
+	const positive = new Uint8Array( width * height * 4 );
+	const negative = new Uint8Array( width * height * 4 );
+	const hField = new Float32Array( cell * cell );
+	const totalFrames = grid * grid;
+
+	for ( let f = 0; f < totalFrames; f ++ ) {
+
+		const t = totalFrames > 1 ? f / ( totalFrames - 1 ) : 0;
+		const fx = f % grid;
+		const fy = Math.floor( f / grid );
+		const baseX = fx * cell;
+		const baseY = fy * cell;
+
+		for ( let ly = 0; ly < cell; ly ++ ) {
+
+			const v = ( ly + 0.5 ) / cell;
+			const ny = v * 2 - 1;
+			for ( let lx = 0; lx < cell; lx ++ ) {
+
+				const u = ( lx + 0.5 ) / cell;
+				const nx = u * 2 - 1;
+				const wx = ( fbm2d( ( u + t * 0.22 + 2 ) % 1, ( v - t * 0.14 + 2 ) % 1, 4, 3, 223 ) - 0.5 ) * 0.28;
+				const wy = ( fbm2d( ( u - t * 0.17 + 2 ) % 1, ( v + t * 0.25 + 2 ) % 1, 4, 3, 251 ) - 0.5 ) * 0.28;
+				const r2 = ( nx + wx ) * ( nx + wx ) + ( ny + wy ) * ( ny + wy );
+				const sphere = r2 < 0.96 ? Math.sqrt( Math.max( 0, 0.96 - r2 ) ) : 0;
+				const billow = fbm2d( ( u + t * 0.12 + 2 ) % 1, ( v - t * 0.18 + 2 ) % 1, 4, 4, 107 );
+				const crinkle = fbm2d( ( u - t * 0.08 + 2 ) % 1, ( v + t * 0.14 + 2 ) % 1, 8, 3, 211 );
+				const borderClamp = clamp01( ( 0.98 - Math.hypot( nx, ny ) ) * 4.5 );
+				hField[ ly * cell + lx ] = clamp01( sphere * ( 0.42 + 0.72 * billow + 0.26 * crinkle ) * borderClamp );
+
+			}
+
+		}
+
+		const sampleH = ( x, y ) => {
+
+			const cx = x < 0 ? 0 : ( x >= cell ? cell - 1 : x );
+			const cy = y < 0 ? 0 : ( y >= cell ? cell - 1 : y );
+			return hField[ cy * cell + cx ];
+
+		};
+
+		for ( let ly = 0; ly < cell; ly ++ ) {
+
+			const ny = ( ( ly + 0.5 ) / cell ) * 2 - 1;
+			for ( let lx = 0; lx < cell; lx ++ ) {
+
+				const nx = ( ( lx + 0.5 ) / cell ) * 2 - 1;
+				const h = hField[ ly * cell + lx ];
+				const dx = ( sampleH( lx + 2, ly ) - sampleH( lx - 2, ly ) ) * 3.1;
+				const dy = ( sampleH( lx, ly - 2 ) - sampleH( lx, ly + 2 ) ) * 3.1;
+				const nz = Math.sqrt( Math.max( 0.08, 1 - clamp01( nx * nx + ny * ny ) ) );
+				const invLen = 1 / Math.hypot( - dx + nx * 0.55, - dy - ny * 0.55, nz );
+				const sx = ( - dx + nx * 0.55 ) * invLen;
+				const sy = ( - dy - ny * 0.55 ) * invLen;
+				const sz = nz * invLen;
+
+				const rPlusX = clamp01( Math.max( 0, sx ) * 0.92 + 0.08 * h );
+				const rMinusX = clamp01( Math.max( 0, - sx ) * 0.92 + 0.08 * h );
+				const rPlusY = clamp01( Math.max( 0, sy ) * 0.92 + 0.08 * h );
+				const rMinusY = clamp01( Math.max( 0, - sy ) * 0.92 + 0.08 * h );
+				const rFrontZ = clamp01( Math.max( 0, sz ) * 0.82 + 0.18 * h );
+				const rBackZ = clamp01( Math.pow( 1 - h, 1.35 ) * ( h > 0.02 ? 0.95 : 0 ) + 0.1 * h );
+				const alpha = clamp01( Math.pow( h, 0.78 ) * 1.52 );
+				const breakup = clamp01( 0.35 * h + 0.65 * fbm2d( ( lx + 0.5 ) / cell, ( ly + 0.5 ) / cell, 6, 3, 277 ) );
+
+				const idx = ( ( baseY + ly ) * width + ( baseX + lx ) ) * 4;
+				positive[ idx + 0 ] = Math.round( rPlusX * 255 );
+				positive[ idx + 1 ] = Math.round( rMinusX * 255 );
+				positive[ idx + 2 ] = Math.round( rPlusY * 255 );
+				positive[ idx + 3 ] = Math.round( alpha * 255 );
+
+				negative[ idx + 0 ] = Math.round( rMinusY * 255 );
+				negative[ idx + 1 ] = Math.round( rFrontZ * 255 );
+				negative[ idx + 2 ] = Math.round( rBackZ * 255 );
+				negative[ idx + 3 ] = Math.round( breakup * 255 );
+
+			}
+
+		}
+
+	}
+
+	return { positive, negative, width, height, cols: grid, rows: grid };
+
+}
+
+/**
+ * Generates a single-frame procedural Six-Way Lightmap texture pair (`RGBA8_UNORM`).
+ * Preserved for backwards compatibility with V1 callers.
  * @param {number} [size=128] - Square texture width/height.
  * @returns {{ positive: Uint8Array, negative: Uint8Array, size: number }} Six-way byte buffers.
  */
@@ -170,7 +379,6 @@ export function generateProceduralSixWaySmokeBytes( size = 128 ) {
 			const sy = ( - dy - ny * 0.65 ) * invLen;
 			const sz = nz * invLen;
 
-			// Directional optical exposure along 6 cardinal axes (+X, -X, +Y, -Y, +Z, -Z)
 			const rPlusX = clamp01( Math.max( 0, sx ) * 0.85 + 0.15 * h );
 			const rMinusX = clamp01( Math.max( 0, - sx ) * 0.85 + 0.15 * h );
 			const rPlusY = clamp01( Math.max( 0, sy ) * 0.85 + 0.15 * h );
@@ -203,9 +411,6 @@ export function generateProceduralSixWaySmokeBytes( size = 128 ) {
  * Builds a 2-row (`width x 2`) RGBA8 `DataTexture` LUT for hot-swappable over-life curves:
  * - Row 0 (`v = 0.25`): `rgb = color multiplier`, `a = opacity multiplier`
  * - Row 1 (`v = 0.75`): `r = size multiplier (0..4 mapped to 0..1)`, `g = emissive multiplier (0..4)`, `b = additiveWeight (0..1)`, `a = 1`
- *
- * Developers can pass this `DataTexture` directly to `GpuParticlePass.addSource(..., { curveLutTexture })`
- * and mutate / replace it at runtime; the pass never takes ownership or disposes it.
  * @param {Array<import('./ParticleResourceUtils.d.ts').ParticleCurveStop>} [stops] - Ordered normalized `[0..1]` curve stops.
  * @param {number} [width=128] - Horizontal sample resolution.
  * @returns {DataTexture} Reusable Three.js DataTexture.

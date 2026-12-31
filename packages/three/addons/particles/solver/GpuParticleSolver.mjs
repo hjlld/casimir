@@ -1,6 +1,7 @@
 import { BarrierKind, BufferUsage, ResourceState } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from '../../../src/renderer/UniformPacker.mjs';
 import {
+	GPU_PARTICLE_AUX_STRIDE_BYTES,
 	GPU_PARTICLE_STRIDE_BYTES,
 	ParticleEmitterShape,
 	ParticleForceFlags,
@@ -15,22 +16,19 @@ import {
 } from './GpuParticleShaders.mjs';
 
 /**
- * Atomic, renderer-agnostic GPU-driven particle pool & simulation solver.
+ * Atomic, renderer-agnostic GPU-driven particle pool & simulation solver (V2 Niagara-Grade).
  *
  * Uses a Wicked Engine-style `DeadList` / ping-pong `AliveList` / atomic `CounterBuffer`
- * lifecycle with zero CPU readback and single-pass fused forces & collisions driven by
- * Bindless Data Interface slots (`OceanFftSolver`, `LocalWaveSolver`, `SparseGasSolver`,
- * `PbfLiquidSolver`, Reversed-Z scene depth, and `packJoltRigidBodyColliders` SDFs).
- *
- * Exposes raw native GPU buffers (`particleBuffer`, `aliveListBuffer`, `deadListBuffer`,
- * `counterBuffer`, `indirectArgsBuffer`) so developers can render via `GpuParticlePass`
- * OR bind directly into custom shaders.
+ * lifecycle with zero CPU readback, opt-in 32-byte auxiliary attribute stream (`prevPos`, drag variation,
+ * collision count, subType), sub-frame emission interpolation, Jolt moving-body momentum transfer,
+ * opt-in hardware DXR `Inline RayQuery` 3D collision, 2D `GpuImportanceEmitterMap`, and
+ * GPU-to-GPU `GpuParticleEventBus` sub-emitters.
  */
 export class GpuParticleSolver {
 
 	/**
 	 * Creates a GpuParticleSolver.
-	 * @param {import('./GpuParticleSolver.d.ts').GpuParticleSolverOptions} [options] - Capacity, emitter, forces, collision, and hook options.
+	 * @param {import('./GpuParticleSolver.d.ts').GpuParticleSolverOptions} [options] - Capacity, emitter, forces, collision, event, and hook options.
 	 */
 	constructor( options = {} ) {
 
@@ -41,6 +39,8 @@ export class GpuParticleSolver {
 		this.shape = Number( options.shape ?? preset?.shape ?? ParticleEmitterShape.SPHERE );
 		this.emitRate = Math.max( 0, Number( options.emitRate ?? preset?.emitRate ?? 1000 ) );
 		this.emitterPosition = Array.isArray( options.emitterPosition ) ? options.emitterPosition.slice( 0, 3 ) : [ 0, 0, 0 ];
+		this._prevEmitterPosition = this.emitterPosition.slice( 0, 3 );
+		this.subFrameInterpolation = options.subFrameInterpolation !== false;
 		this.emitterRadius = Math.max( 0, Number( options.emitterRadius ?? 0.5 ) );
 		this.emitterExtents = Array.isArray( options.emitterExtents ) ? options.emitterExtents.slice( 0, 3 ) : [ 1, 1, 1 ];
 		this.emitterDirection = Array.isArray( options.emitterDirection ) ? options.emitterDirection.slice( 0, 3 ) : [ 0, 1, 0 ];
@@ -68,6 +68,7 @@ export class GpuParticleSolver {
 			? options.gravity.slice( 0, 3 )
 			: ( preset?.gravity ? Array.from( preset.gravity ) : [ 0, - 9.81, 0 ] );
 		this.drag = Math.max( 0, Number( options.drag ?? preset?.drag ?? 0.25 ) );
+		this.dragVariation = Math.max( 0, Math.min( 0.85, Number( options.dragVariation ?? 0.25 ) ) );
 		this.wind = Array.isArray( options.wind )
 			? options.wind.slice( 0, 3 )
 			: ( preset?.wind ? Array.from( preset.wind ) : [ 0, 0, 0 ] );
@@ -83,17 +84,33 @@ export class GpuParticleSolver {
 		this.groundY = Number( options.groundY ?? 0.0 );
 		this.depthCollisionEnabled = options.depthCollisionEnabled === true;
 		this.joltCollisionEnabled = options.joltCollisionEnabled === true;
+		this.rayQueryCollisionEnabled = options.rayQueryCollisionEnabled === true;
 		this.killOnCollision = options.killOnCollision === true;
 		this.restitution = Number( options.restitution ?? 0.45 );
 		this.collisionFriction = Number( options.collisionFriction ?? 0.35 );
 		this.collisionThickness = Number( options.collisionThickness ?? 0.65 );
 		this.maxColliders = Math.max( 8, Math.min( 256, Math.trunc( Number( options.maxColliders ?? 64 ) ) ) );
 
-		// Optional compile-time custom HLSL hooks (Niagara-script style)
+		// Dual-stream auxiliary attributes (prevPos for Motion Vectors, per-particle drag, collisionCount, subType)
+		this.enableAuxAttributes = options.enableAuxAttributes !== false;
+
+		// GPU Sub-Emitter Event Bus options
+		this.emitCollisionEvents = options.emitCollisionEvents === true;
+		this.emitDeathEvents = options.emitDeathEvents === true;
+		this.emitLocationEvents = options.emitLocationEvents === true;
+		this.eventMinSpeed = Number( options.eventMinSpeed ?? 1.5 );
+		this.eventLocationDivisor = Math.max( 4, Math.trunc( Number( options.eventLocationDivisor ?? 24 ) ) );
+		this.eventSpawnMultiplier = Math.max( 1, Math.min( 32, Math.trunc( Number( options.eventSpawnMultiplier ?? 4 ) ) ) );
+		this.eventVelocityInherit = Number( options.eventVelocityInherit ?? 0.35 );
+		this.emitEventBus = options.emitEventBus || null;
+		this.consumeEventBus = options.consumeEventBus || null;
+		this.importanceEmitterMap = options.importanceEmitterMap || null;
+
+		// Optional compile-time custom HLSL hooks
 		this.customEmitHlsl = typeof options.customEmitHlsl === 'string' ? options.customEmitHlsl : '';
 		this.customSimulateHlsl = typeof options.customSimulateHlsl === 'string' ? options.customSimulateHlsl : '';
 
-		// External Bindless Data Interfaces (zero hard coupling to fluid / physics modules)
+		// External Bindless Data Interfaces
 		this._oceanField = null;
 		this._sparseGasField = null;
 		this._pbfField = null;
@@ -115,7 +132,7 @@ export class GpuParticleSolver {
 		this._pipelines = {};
 		this._shaders = [];
 		this._buffers = {};
-		this._frameF32 = new Float32Array( 34 * 4 );
+		this._frameF32 = new Float32Array( 36 * 4 );
 		this._disposed = false;
 
 	}
@@ -127,6 +144,16 @@ export class GpuParticleSolver {
 	get particleBuffer() {
 
 		return this._buffers.particles || null;
+
+	}
+
+	/**
+	 * Optional 32-byte auxiliary attribute buffer (`prevPosDrag`, `meta`).
+	 * @type {import('@casimir-gpu/gpu').BufferResource | null}
+	 */
+	get auxBuffer() {
+
+		return this._buffers.aux || null;
 
 	}
 
@@ -161,7 +188,7 @@ export class GpuParticleSolver {
 	}
 
 	/**
-	 * Indirect dispatch argument buffer (`[0..15]=EmitArgs, [16..31]=SimArgs, [32..47]=DirectMeshArgs`).
+	 * Indirect dispatch argument buffer (`[0]=EmitArgs, [16]=SimArgs, [32]=DirectMeshArgs, [48]=IndirectCullArgs`).
 	 * @type {import('@casimir-gpu/gpu').BufferResource | null}
 	 */
 	get indirectArgsBuffer() {
@@ -224,7 +251,7 @@ export class GpuParticleSolver {
 	}
 
 	/**
-	 * Uploads packed primitive SDF colliders (`packJoltRigidBodyColliders` 16-float ABI).
+	 * Uploads packed primitive SDF colliders (`packJoltRigidBodyColliders` 16-float ABI including velocity in c2).
 	 * @param {Float32Array | null} packedData - 16 floats per collider.
 	 * @param {number} count - Active collider count.
 	 * @returns {this}
@@ -287,6 +314,53 @@ export class GpuParticleSolver {
 	}
 
 	/**
+	 * Binds a `GpuImportanceEmitterMap` for stream-compacted crest / seawall-impact emission.
+	 * @param {import('../emitters/GpuImportanceEmitterMap.d.ts').GpuImportanceEmitterMap | null} map - Importance emitter map.
+	 * @returns {this}
+	 */
+	setImportanceEmitterMap( map ) {
+
+		this.importanceEmitterMap = map || null;
+		if ( map ) this.shape = ParticleEmitterShape.IMPORTANCE_MAP;
+		return this;
+
+	}
+
+	/**
+	 * Binds a `GpuParticleEventBus` to publish collision/death/location events from this solver.
+	 * @param {import('../events/GpuParticleEventBus.d.ts').GpuParticleEventBus | null} bus - Target event bus.
+	 * @param {{ collision?: boolean, death?: boolean, location?: boolean, minSpeed?: number, locationDivisor?: number }} [options={}] - Event trigger toggles.
+	 * @returns {this}
+	 */
+	setEmitEventBus( bus, options = {} ) {
+
+		this.emitEventBus = bus || null;
+		if ( options.collision !== undefined ) this.emitCollisionEvents = Boolean( options.collision );
+		if ( options.death !== undefined ) this.emitDeathEvents = Boolean( options.death );
+		if ( options.location !== undefined ) this.emitLocationEvents = Boolean( options.location );
+		if ( options.minSpeed !== undefined ) this.eventMinSpeed = Number( options.minSpeed );
+		if ( options.locationDivisor !== undefined ) this.eventLocationDivisor = Math.max( 4, Math.trunc( Number( options.locationDivisor ) ) );
+		return this;
+
+	}
+
+	/**
+	 * Binds a `GpuParticleEventBus` to consume parent events as a sub-emitter (`shape = EVENT_BUS`).
+	 * @param {import('../events/GpuParticleEventBus.d.ts').GpuParticleEventBus | null} bus - Source event bus.
+	 * @param {{ spawnMultiplier?: number, velocityInherit?: number }} [options={}] - Sub-emitter spawn tuning.
+	 * @returns {this}
+	 */
+	setConsumeEventBus( bus, options = {} ) {
+
+		this.consumeEventBus = bus || null;
+		if ( bus ) this.shape = ParticleEmitterShape.EVENT_BUS;
+		if ( options.spawnMultiplier !== undefined ) this.eventSpawnMultiplier = Math.max( 1, Math.min( 32, Math.trunc( Number( options.spawnMultiplier ) ) ) );
+		if ( options.velocityInherit !== undefined ) this.eventVelocityInherit = Number( options.velocityInherit );
+		return this;
+
+	}
+
+	/**
 	 * Uploads triangles from a Three.js `BufferGeometry` for `MESH_SURFACE` emission.
 	 * @param {import('../../../index.d.ts').BufferGeometry | null} geometry - Source triangle geometry.
 	 * @returns {this}
@@ -323,7 +397,7 @@ export class GpuParticleSolver {
 
 	/**
 	 * Computes the active `ParticleForceFlags` bitmask from current properties.
-	 * @returns {number} Active force/collision bitmask.
+	 * @returns {number} Active force/collision/event bitmask.
 	 */
 	computeForceFlags() {
 
@@ -346,12 +420,22 @@ export class GpuParticleSolver {
 		if ( this.joltCollisionEnabled && this._colliderCount > 0 ) flags |= ParticleForceFlags.JOLT_SDF_COLLISION;
 		if ( this.groundPlaneEnabled ) flags |= ParticleForceFlags.GROUND_PLANE;
 		if ( this.killOnCollision ) flags |= ParticleForceFlags.KILL_ON_COLLISION;
+		if ( this.rayQueryCollisionEnabled ) flags |= ParticleForceFlags.RAYQUERY_COLLISION;
+		if ( this.emitEventBus?.eventsBuffer?.handle ) {
+
+			if ( this.emitCollisionEvents ) flags |= ParticleForceFlags.EMIT_COLLISION_EVENTS;
+			if ( this.emitDeathEvents ) flags |= ParticleForceFlags.EMIT_DEATH_EVENTS;
+			if ( this.emitLocationEvents ) flags |= ParticleForceFlags.EMIT_LOCATION_EVENTS;
+
+		}
+
+		if ( this.subFrameInterpolation ) flags |= ParticleForceFlags.SUBFRAME_INTERPOLATION;
 		return flags;
 
 	}
 
 	/**
-	 * Compiles SM 6.6 compute pipelines and allocates GPU particle pool buffers.
+	 * Compiles SM 6.6 compute pipelines and allocates GPU particle pool & optional aux buffers.
 	 * @param {import('@casimir-gpu/gpu').NativeGpuDevice} device - Native GPU device.
 	 * @returns {Promise<this>}
 	 */
@@ -360,6 +444,10 @@ export class GpuParticleSolver {
 		if ( this.compiled && this.device === device ) return this;
 		this.device = device;
 		this._disposed = false;
+		if ( this.emitEventBus && ! this.emitEventBus.compiled ) await this.emitEventBus.compile( device );
+		if ( this.consumeEventBus && ! this.consumeEventBus.compiled ) await this.consumeEventBus.compile( device );
+		if ( this.importanceEmitterMap && ! this.importanceEmitterMap.compiled ) await this.importanceEmitterMap.compile( device );
+
 		if ( ! device?.isNative ) {
 
 			this.compiled = true;
@@ -403,17 +491,24 @@ export class GpuParticleSolver {
 		const n = this.maxParticles;
 		this._buffers.frameBuf = makeBuf( 'ParticleSolverFrameBuf', this._frameF32.byteLength, 16 );
 		this._buffers.particles = makeBuf( 'ParticlePool64B', n * GPU_PARTICLE_STRIDE_BYTES, GPU_PARTICLE_STRIDE_BYTES );
+		if ( this.enableAuxAttributes ) {
+
+			this._buffers.aux = makeBuf( 'ParticleAux32B', n * GPU_PARTICLE_AUX_STRIDE_BYTES, GPU_PARTICLE_AUX_STRIDE_BYTES );
+
+		}
+
 		this._buffers.deadList = makeBuf( 'ParticleDeadList', n * 4, 4 );
 		this._buffers.aliveLists = [
 			makeBuf( 'ParticleAliveList[0]', n * 4, 4 ),
 			makeBuf( 'ParticleAliveList[1]', n * 4, 4 ),
 		];
 		this._buffers.counter = makeBuf( 'ParticleCounterBuf', 32, 4 );
-		this._buffers.indirectArgs = makeBuf( 'ParticleIndirectArgs', 48, 4, BufferUsage.INDIRECT_ARGUMENT );
+		this._buffers.indirectArgs = makeBuf( 'ParticleIndirectArgs', 64, 4, BufferUsage.INDIRECT_ARGUMENT );
 		this._buffers.colliders = makeBuf( 'ParticleJoltColliders', this.maxColliders * 64, 16 );
 
 		this._needsInitDeadList = true;
 		this._aliveIdx = 0;
+		this._prevEmitterPosition = this.emitterPosition.slice( 0, 3 );
 		this.compiled = true;
 		return this;
 
@@ -423,7 +518,7 @@ export class GpuParticleSolver {
 	 * Records one GPU-driven particle emit & fused simulate step via `ExecuteIndirect`.
 	 * @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Active command encoder.
 	 * @param {number} [dt=0.0166666667] - Frame delta time in seconds.
-	 * @param {import('./GpuParticleSolver.d.ts').ParticleStepContext} [stepCtx={}] - Optional camera/depth context for screen-space depth collision.
+	 * @param {import('./GpuParticleSolver.d.ts').ParticleStepContext} [stepCtx={}] - Camera, depth, and optional shared TLAS context.
 	 * @returns {boolean} True when GPU dispatches were recorded.
 	 */
 	step( encoder, dt = 1 / 60, stepCtx = {} ) {
@@ -433,7 +528,6 @@ export class GpuParticleSolver {
 		const clampedDt = Math.max( 0.0005, Math.min( 0.05, Number( dt ) || ( 1 / 60 ) ) );
 		this.elapsedTime += clampedDt;
 
-		// Upload pending Jolt colliders & mesh surface triangles if dirty
 		if ( this._pendingColliderData && this._colliderCount > 0 ) {
 
 			const byteLen = Math.min( this._pendingColliderData.byteLength, this.maxColliders * 64 );
@@ -458,7 +552,6 @@ export class GpuParticleSolver {
 
 		}
 
-		// Accumulate fractional emit rate + explicit bursts
 		this._emitAccumulator += this.emitRate * clampedDt;
 		const rateEmit = Math.floor( this._emitAccumulator );
 		this._emitAccumulator -= rateEmit;
@@ -487,7 +580,6 @@ export class GpuParticleSolver {
 		f[ 96 ] = this.attractorPosition[ 0 ]; f[ 97 ] = this.attractorPosition[ 1 ]; f[ 98 ] = this.attractorPosition[ 2 ]; f[ 99 ] = this.restitution;
 		f[ 100 ] = this.collisionFriction; f[ 101 ] = this.collisionThickness;
 
-		// Ocean field data
 		const ocean = this._oceanField;
 		f[ 102 ] = Number( ocean?.seaLevel ?? 0 );
 		f[ 103 ] = Number( ocean?.foamThreshold ?? 0.35 );
@@ -498,7 +590,6 @@ export class GpuParticleSolver {
 		f[ 110 ] = ocean?.localDomainSize ? ( 1.0 / Math.max( 0.1, Number( ocean.localDomainSize ) ) ) : 0;
 		f[ 111 ] = Number( ocean?.sprayBoost ?? 1.0 );
 
-		// SparseGas field data
 		const gas = this._sparseGasField;
 		const gasOrigin = gas?.origin || [ 0, 0, 0 ];
 		const gasBricks = gas?.atlasBricks || [ 4, 4, 4 ];
@@ -508,13 +599,17 @@ export class GpuParticleSolver {
 		f[ 120 ] = 1.0 / Math.max( 1, gasDims[ 0 ] ); f[ 121 ] = 1.0 / Math.max( 1, gasDims[ 1 ] ); f[ 122 ] = 1.0 / Math.max( 1, gasDims[ 2 ] );
 		f[ 123 ] = Number( gas?.coupleRate ?? 4.5 );
 
-		// Dense 3D velocity & PBF splash data
 		const dv = this._denseVelocityField;
 		const dvMin = dv?.boundsMin || [ - 4, 0, - 4 ];
 		const dvMax = dv?.boundsMax || [ 4, 8, 4 ];
 		f[ 124 ] = dvMin[ 0 ]; f[ 125 ] = dvMin[ 1 ]; f[ 126 ] = dvMin[ 2 ]; f[ 127 ] = Number( dv?.coupleRate ?? 4.0 );
 		f[ 128 ] = dvMax[ 0 ]; f[ 129 ] = dvMax[ 1 ]; f[ 130 ] = dvMax[ 2 ]; f[ 131 ] = Number( this._pbfField?.speedThreshold ?? 1.8 );
 		f[ 132 ] = Number( this._pbfField?.maxNeighbors ?? 18 );
+		f[ 133 ] = this.eventMinSpeed;
+		f[ 134 ] = this.dragVariation;
+		f[ 136 ] = this._prevEmitterPosition[ 0 ]; f[ 137 ] = this._prevEmitterPosition[ 1 ]; f[ 138 ] = this._prevEmitterPosition[ 2 ];
+		f[ 139 ] = this.eventVelocityInherit;
+		this._prevEmitterPosition = this.emitterPosition.slice( 0, 3 );
 		dev.writeBuffer( this._buffers.frameBuf, 0, f );
 
 		const aliveCurBuf = this._buffers.aliveLists[ this._aliveIdx ];
@@ -522,6 +617,7 @@ export class GpuParticleSolver {
 
 		const frameSrv = safeDescriptorIndex( dev, this._buffers.frameBuf, 'srv' );
 		const particleUav = safeDescriptorIndex( dev, this._buffers.particles, 'uav' );
+		const auxUav = this._buffers.aux?.handle ? safeDescriptorIndex( dev, this._buffers.aux, 'uav' ) : 0;
 		const deadUav = safeDescriptorIndex( dev, this._buffers.deadList, 'uav' );
 		const deadSrv = safeDescriptorIndex( dev, this._buffers.deadList, 'srv' );
 		const aliveCurSrv = safeDescriptorIndex( dev, aliveCurBuf, 'srv' );
@@ -535,6 +631,8 @@ export class GpuParticleSolver {
 			? safeDescriptorIndex( dev, stepCtx.sceneDepth, 'srv' ) : 0;
 		const gNormSrv = ( this.depthCollisionEnabled && stepCtx.gBufferNormal?.handle )
 			? safeDescriptorIndex( dev, stepCtx.gBufferNormal, 'srv' ) : 0;
+		const tlasSrv = ( this.rayQueryCollisionEnabled && stepCtx.tlas?.handle )
+			? safeDescriptorIndex( dev, stepCtx.tlas, 'srv' ) : 0;
 		const colliderSrv = this._colliderCount > 0 ? safeDescriptorIndex( dev, this._buffers.colliders, 'srv' ) : 0;
 
 		const oceanDispSrv = ocean?.displacementTexture?.handle ? safeDescriptorIndex( dev, ocean.displacementTexture, 'srv' ) : 0;
@@ -556,6 +654,20 @@ export class GpuParticleSolver {
 			: ( this._meshSurface?.triCount ?? 0 );
 		const ctxFlags = ( stepCtx.reversedZ !== false ? 1 : 0 ) | ( gNormSrv > 0 ? 2 : 0 );
 
+		const impCandSrv = this.importanceEmitterMap?.candidatesBuffer?.handle
+			? safeDescriptorIndex( dev, this.importanceEmitterMap.candidatesBuffer, 'srv' ) : 0;
+		const impCounterSrv = this.importanceEmitterMap?.counterBuffer?.handle
+			? safeDescriptorIndex( dev, this.importanceEmitterMap.counterBuffer, 'srv' ) : 0;
+		const evInBufSrv = this.consumeEventBus?.eventsBuffer?.handle
+			? safeDescriptorIndex( dev, this.consumeEventBus.eventsBuffer, 'srv' ) : 0;
+		const evInCounterSrv = this.consumeEventBus?.counterBuffer?.handle
+			? safeDescriptorIndex( dev, this.consumeEventBus.counterBuffer, 'srv' ) : 0;
+		const evOutBufUav = this.emitEventBus?.eventsBuffer?.handle
+			? safeDescriptorIndex( dev, this.emitEventBus.eventsBuffer, 'uav' ) : 0;
+		const evOutCounterUav = this.emitEventBus?.counterBuffer?.handle
+			? safeDescriptorIndex( dev, this.emitEventBus.counterBuffer, 'uav' ) : 0;
+		const evOutMax = this.emitEventBus?.maxEvents ?? 0;
+
 		const baseConstants = [
 			frameSrv, particleUav, deadUav, aliveCurSrv,
 			aliveNextUav, counterUav, argsUav, this.maxParticles,
@@ -565,17 +677,21 @@ export class GpuParticleSolver {
 			gasDensSrv, gasVelSrv, gasTableSrv, gasBricksSrv,
 			gasCounterSrv, pbfPosSrv, pbfVelSrv, meshVertSrv,
 			meshOrPbfCount, ctxFlags, 0, 0,
+			auxUav, tlasSrv, impCandSrv, impCounterSrv,
+			evInBufSrv, evInCounterSrv, evOutBufUav, evOutCounterUav,
+			evOutMax, this.eventSpawnMultiplier, this.eventLocationDivisor, auxUav > 0 ? 1 : 0,
 		];
 
-		// One-time / reset dead list initialization
 		if ( this._needsInitDeadList ) {
 
-			encoder.barrier( [
+			const initBarriers = [
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.particles, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.deadList, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.counter, state: ResourceState.UNORDERED_ACCESS },
 				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
-			] );
+			];
+			if ( this._buffers.aux?.handle ) initBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._buffers.aux, state: ResourceState.UNORDERED_ACCESS } );
+			encoder.barrier( initBarriers );
 			encoder.dispatchCompute( {
 				pipeline: this._pipelines.initDeadList,
 				workgroups: [ Math.ceil( this.maxParticles / 256 ), 1, 1 ],
@@ -586,13 +702,15 @@ export class GpuParticleSolver {
 
 		}
 
-		// 1. KickoffUpdateCS: compute clamped realEmitCount & indirect dispatch args
-		encoder.barrier( [
+		// 1. KickoffUpdateCS
+		const kickBarriers = [
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.frameBuf, state: ResourceState.SHADER_READ_NON_PIXEL },
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.counter, state: ResourceState.UNORDERED_ACCESS },
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
 			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
-		] );
+		];
+		if ( evInCounterSrv > 0 ) kickBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.consumeEventBus.counterBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
+		encoder.barrier( kickBarriers );
 		encoder.dispatchCompute( {
 			pipeline: this._pipelines.kickoff,
 			workgroups: [ 1, 1, 1 ],
@@ -600,7 +718,7 @@ export class GpuParticleSolver {
 			explicitSync: true,
 		} );
 
-		// Prepare external data interface barriers
+		// 2. EmitCS (ExecuteIndirect at byte offset 0)
 		const preEmitBarriers = [
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.INDIRECT_ARGUMENT },
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.particles, state: ResourceState.UNORDERED_ACCESS },
@@ -608,6 +726,7 @@ export class GpuParticleSolver {
 			{ kind: BarrierKind.TRANSITION, buffer: aliveNextBuf, state: ResourceState.UNORDERED_ACCESS },
 			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
 		];
+		if ( this._buffers.aux?.handle ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._buffers.aux, state: ResourceState.UNORDERED_ACCESS } );
 		if ( oceanDispSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: ocean.displacementTexture, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( oceanGfSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: ocean.gradientFoamTexture, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( localWaveSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: ocean.localWaveTexture, state: ResourceState.SHADER_READ_NON_PIXEL } );
@@ -619,8 +738,10 @@ export class GpuParticleSolver {
 		if ( pbfPosSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._pbfField.positionsBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( pbfVelSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._pbfField.velocitiesBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( meshVertSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._meshSurface.buffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
+		if ( impCandSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.importanceEmitterMap.candidatesBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
+		if ( impCounterSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.importanceEmitterMap.counterBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
+		if ( evInBufSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.consumeEventBus.eventsBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
 
-		// 2. EmitCS (ExecuteIndirect at byte offset 0)
 		const emitConstants = baseConstants.slice();
 		emitConstants[ 2 ] = deadSrv;
 		encoder.barrier( preEmitBarriers );
@@ -642,10 +763,19 @@ export class GpuParticleSolver {
 			{ kind: BarrierKind.UAV, buffer: aliveNextBuf },
 			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
 		];
+		if ( this._buffers.aux?.handle ) preSimBarriers.push( { kind: BarrierKind.UAV, buffer: this._buffers.aux } );
 		if ( depthSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, texture: stepCtx.sceneDepth, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( gNormSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, texture: stepCtx.gBufferNormal, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( colliderSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._buffers.colliders, state: ResourceState.SHADER_READ_NON_PIXEL } );
 		if ( denseVelSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, texture: dv.texture3D, state: ResourceState.SHADER_READ_NON_PIXEL } );
+		if ( evOutBufUav > 0 ) {
+
+			preSimBarriers.push(
+				{ kind: BarrierKind.TRANSITION, buffer: this.emitEventBus.eventsBuffer, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.TRANSITION, buffer: this.emitEventBus.counterBuffer, state: ResourceState.UNORDERED_ACCESS },
+			);
+
+		}
 
 		encoder.barrier( preSimBarriers );
 		encoder.executeIndirect( {
@@ -658,7 +788,7 @@ export class GpuParticleSolver {
 			explicitSync: true,
 		} );
 
-		// 4. FinishUpdateCS: commit aliveNext -> aliveCur & build direct Mesh Shader args at byte offset 32
+		// 4. FinishUpdateCS: commit aliveNext -> aliveCur & build direct Mesh (offset 32) + Indirect Cull (offset 48) args
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
 			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
@@ -672,7 +802,6 @@ export class GpuParticleSolver {
 			explicitSync: true,
 		} );
 
-		// Flip ping-pong alive buffer index so `this.aliveListBuffer` points to the freshly populated list
 		this._aliveIdx = 1 - this._aliveIdx;
 		return true;
 
@@ -680,6 +809,7 @@ export class GpuParticleSolver {
 
 	/**
 	 * Releases GPU buffers and compiled pipelines.
+	 * External event buses and importance maps remain owned by the caller.
 	 * @param {import('../../../index.d.ts').NativeRenderer | null} [renderer=null] - Optional renderer for deferred retirement.
 	 * @returns {void}
 	 */

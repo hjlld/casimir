@@ -7,6 +7,8 @@ export declare const ParticleEmitterShape: Readonly<{
 	OCEAN_FOAM: 5;
 	SPARSE_GAS_HEAT: 6;
 	PBF_SPLASH: 7;
+	IMPORTANCE_MAP: 8;
+	EVENT_BUS: 9;
 }>;
 
 export declare const ParticleForceFlags: Readonly<{
@@ -24,6 +26,18 @@ export declare const ParticleForceFlags: Readonly<{
 	GROUND_PLANE: 1024;
 	KILL_ON_COLLISION: 2048;
 	SPARSE_GAS_HEAT_GLOW: 4096;
+	RAYQUERY_COLLISION: 8192;
+	EMIT_COLLISION_EVENTS: 16384;
+	EMIT_DEATH_EVENTS: 32768;
+	EMIT_LOCATION_EVENTS: 65536;
+	SUBFRAME_INTERPOLATION: 131072;
+}>;
+
+export declare const ParticleEventType: Readonly<{
+	NONE: 0;
+	COLLISION: 1;
+	DEATH: 2;
+	LOCATION: 3;
 }>;
 
 export declare const ParticleBlendMode: Readonly<{
@@ -36,6 +50,7 @@ export declare const ParticleLightingMode: Readonly<{
 	UNLIT: 0;
 	HEMISPHERE_HG: 1;
 	SIX_WAY_LIGHTMAP: 2;
+	WATER_MIE: 3;
 }>;
 
 export declare const ParticleOrientation: Readonly<{
@@ -51,6 +66,7 @@ export declare const ParticleSourceKind: Readonly<{
 }>;
 
 export declare const GPU_PARTICLE_STRIDE_BYTES: number;
+export declare const GPU_PARTICLE_AUX_STRIDE_BYTES: number;
 
 export interface ParticlePresetConfig {
 	readonly shape: number;
@@ -75,14 +91,19 @@ export interface ParticlePresetConfig {
 	readonly colorStart: readonly [ number, number, number ];
 	readonly colorEnd: readonly [ number, number, number ];
 	readonly emissiveScale: number;
+	readonly alphaErosionStrength?: number;
+	readonly uvFlowStrength?: number;
 }
 
 export declare const ParticlePreset: Readonly<{
 	OCEAN_SPRAY: ParticlePresetConfig;
+	OCEAN_MIST: ParticlePresetConfig;
 	LIQUID_MIST: ParticlePresetConfig;
+	LIQUID_DROPLETS: ParticlePresetConfig;
 	CAMPFIRE_EMBERS: ParticlePresetConfig;
 	CAMPFIRE_SMOKE: ParticlePresetConfig;
 	SPARK_SHOWER: ParticlePresetConfig;
+	DEBRIS_ROCKS: ParticlePresetConfig;
 }>;
 
 export declare function particleFloatToU32( value: number ): number;

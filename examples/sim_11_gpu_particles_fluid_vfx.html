@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
-		<title>GPU Particles SOTA: RadixSort, Six-Way Smoke, Depth Bounce &amp; Ribbons</title>
+		<title>GPU Particles V2: RayQuery Bounce, Sub-Emitters, 3D PBR Debris &amp; Catmull-Rom Ribbons</title>
 		<style>
 			:root { color-scheme: dark; font-family: "JetBrains Mono", ui-monospace, monospace; }
 			* { box-sizing: border-box; }
@@ -29,13 +29,15 @@
 	</head>
 	<body>
 		<canvas id="canvas"></canvas>
-		<output id="status"><strong>Foundry VFX: GPU Particles + 8-Bit DeviceRadixSort + GPU Ribbons</strong>Cross-emitter sorted Premultiplied Alpha, Six-Way Smoke, Reversed-Z Depth &amp; Jolt SDF Bounce</output>
+		<output id="status"><strong>Foundry VFX V2: RayQuery 3D Bounce + EventBus Sub-Emitters + 3D PBR Debris</strong>4x4 Six-Way Smoke, Hardware RT Shadows, Moving Jolt Momentum Transfer &amp; Catmull-Rom Ribbons</output>
 		<div class="controls">
 			<button id="toggleSort">RadixSort: ON</button>
-			<button id="toggleHalfRes">Half-Res Bilateral: OFF</button>
-			<button id="toggleDepthCol">Depth Bounce: ON</button>
-			<button id="toggleSixWay">Six-Way Smoke: ON</button>
-			<button id="toggleRibbons">GPU Ribbons: ON</button>
+			<button id="toggleHalfRes">Half-Res: OFF</button>
+			<button id="toggleRayBounce">RayQuery Bounce: ON</button>
+			<button id="toggleRtShadow">RT Shadows: ON</button>
+			<button id="toggleSubEmit">Sub-Emitters: ON</button>
+			<button id="toggleDebris">3D Debris: ON</button>
+			<button id="toggleRibbons">Ribbons: ON</button>
 			<button id="burstBtn">Burst 6K Sparks</button>
 		</div>
 		<script type="importmap">
@@ -66,6 +68,9 @@
 			import { PhysicsWorld } from '@casimir-gpu/three/addons/physics/PhysicsWorld.mjs';
 			import { packJoltRigidBodyColliders } from '@casimir-gpu/three/addons/fluid/index.mjs';
 			import {
+				GpuMicroDropletPass,
+				GpuParticleEventBus,
+				GpuParticleMeshPass,
 				GpuParticlePass,
 				GpuParticleSolver,
 				GpuRibbonPass,
@@ -75,6 +80,7 @@
 				ParticleOrientation,
 				ParticlePreset,
 				bindJoltParticleColliders,
+				bindParticleEventBus,
 				createParticleCurveLut,
 			} from '@casimir-gpu/three/addons/particles/index.mjs';
 
@@ -109,6 +115,25 @@
 
 			}
 
+			function makeAngularSlagGeometry() {
+
+				const geo = new SphereGeometry( 1.0, 6, 4 );
+				const pos = geo.attributes.position;
+				for ( let i = 0; i < pos.count; i ++ ) {
+
+					const x = pos.getX( i );
+					const y = pos.getY( i );
+					const z = pos.getZ( i );
+					const s = 0.72 + 0.42 * Math.abs( Math.sin( x * 5.7 + y * 9.3 + z * 7.1 ) );
+					pos.setXYZ( i, x * s * 1.15, y * s * 0.78, z * s * 1.05 );
+
+				}
+
+				geo.computeVertexNormals();
+				return geo;
+
+			}
+
 			const canvas = document.getElementById( 'canvas' );
 			const status = document.getElementById( 'status' );
 			const example = {
@@ -119,8 +144,10 @@
 				metrics: {
 					sortEnabled: true,
 					halfResolution: false,
-					depthCollision: true,
-					sixWayEnabled: true,
+					rayQueryBounce: true,
+					rtShadows: true,
+					subEmitters: true,
+					meshDebris: true,
 					ribbonsEnabled: true,
 					maxCapacity: 0,
 				},
@@ -136,11 +163,11 @@
 			controls.target.set( 0, 1.85, 0 );
 
 			// Cool twilight directional rim + warm flickering crucible point light + hemisphere fill
-			const moonSun = new DirectionalLight( 0xb8d4ff, 2.8 );
-			moonSun.position.set( - 14, 18, 12 );
+			const moonSun = new DirectionalLight( 0xd8e8ff, 3.6 );
+			moonSun.position.set( 12, 18, 16 );
 			scene.add( moonSun );
-			scene.add( new HemisphereLight( 0x5c7ca8, 0x261a14, 0.85 ) );
-			scene.add( new AmbientLight( 0x3b485e, 0.4 ) );
+			scene.add( new HemisphereLight( 0x7ba4d8, 0x38281e, 1.15 ) );
+			scene.add( new AmbientLight( 0x4d5e7a, 0.55 ) );
 
 			const forgeLight = new PointLight( 0xff7b28, 55, 22, 1.35 );
 			forgeLight.position.set( 0, 2.15, 0 );
@@ -150,10 +177,10 @@
 			rimLight.position.set( 3.2, 2.8, - 2.6 );
 			scene.add( rimLight );
 
-			// Architectural Foundry Courtyard (for Reversed-Z depth bounce & soft particle grounding)
+			// Architectural Foundry Courtyard (for Hardware RayQuery 3D triangle bounce + RT shadows)
 			const stoneMat = new MeshStandardMaterial( { map: makeStoneTex( 128 ), roughness: 0.78, metalness: 0.08 } );
-			const steelMat = new MeshStandardMaterial( { color: 0x45505e, roughness: 0.34, metalness: 0.72 } );
-			const brassMat = new MeshStandardMaterial( { color: 0xd99b44, roughness: 0.25, metalness: 0.78 } );
+			const steelMat = new MeshStandardMaterial( { color: 0x627082, roughness: 0.36, metalness: 0.38 } );
+			const brassMat = new MeshStandardMaterial( { color: 0xe6ad52, roughness: 0.28, metalness: 0.42 } );
 			const coalMat = new MeshBasicMaterial( { color: 0xff6e1e } );
 
 			const floor = new Mesh( new PlaneGeometry( 44, 44 ), stoneMat );
@@ -171,7 +198,6 @@
 			coalBed.position.set( 0, 1.44, 0 );
 			courtyard.add( dais, crucibleBase, crucibleRim, coalBed );
 
-			// Flanking stone steps & deflecting walls for visible depth-buffer bounce
 			for ( const sx of [ - 3.6, 3.6 ] ) {
 
 				const pillar = new Mesh( new BoxGeometry( 0.95, 3.4, 0.95 ), stoneMat );
@@ -185,25 +211,25 @@
 			courtyard.add( backWall );
 			scene.add( courtyard );
 
-			// Jolt Rigid-Body SDF Colliders (sparks bounce cleanly off both the sphere and tilted steel baffle)
+			// Jolt Rigid-Body SDF Colliders (kinematic sweeping brass orb transfers momentum to sparks & 3D debris!)
 			const physics = new PhysicsWorld( { maxBodies: 16, gravity: [ 0, - 9.81, 0 ] } );
-			const deflectorOrb = new Mesh( new SphereGeometry( 0.62, 32, 24 ), brassMat );
-			deflectorOrb.position.set( - 1.65, 2.75, 0.45 );
+			const deflectorOrb = new Mesh( new SphereGeometry( 0.58, 32, 24 ), brassMat );
+			deflectorOrb.position.set( - 1.55, 2.7, 0.35 );
 			scene.add( deflectorOrb );
-			physics.addBody( deflectorOrb, { motionType: 'static', shape: 'sphere', radius: 0.62 } );
+			const orbBody = physics.addBody( deflectorOrb, { motionType: 'kinematic', shape: 'sphere', radius: 0.58, restitution: 0.85 } );
 
 			const steelBaffle = new Mesh( new BoxGeometry( 1.9, 0.18, 1.4 ), steelMat );
 			steelBaffle.position.set( 1.85, 2.45, 0.25 );
 			steelBaffle.rotation.z = 0.48;
 			scene.add( steelBaffle );
-			physics.addBody( steelBaffle, { motionType: 'static', shape: 'box', halfExtents: [ 0.95, 0.09, 0.7 ] } );
+			physics.addBody( steelBaffle, { motionType: 'static', shape: 'box', halfExtents: [ 0.95, 0.09, 0.7 ], restitution: 0.65 } );
 
-			// 1. Six-Way Lightmapped Volumetric Foundry Smoke
+			// 1. 4x4 Six-Way Lightmapped Volumetric Foundry Smoke with Alpha Erosion & Hardware RT Sun Shadows
 			const smokeSolver = new GpuParticleSolver( {
 				preset: ParticlePreset.CAMPFIRE_SMOKE,
 				maxParticles: 16384,
 				shape: ParticleEmitterShape.SPHERE,
-				emitRate: 95,
+				emitRate: 92,
 				emitterPosition: [ 0, 1.92, 0 ],
 				emitterRadius: 0.72,
 				emitterDirection: [ 0.25, 1.0, 0.05 ],
@@ -211,29 +237,29 @@
 				speedMax: 1.85,
 				lifeMin: 2.6,
 				lifeMax: 4.8,
-				sizeMin: 0.65,
-				sizeMax: 1.35,
+				sizeMin: 0.62,
+				sizeMax: 1.32,
 				gravity: [ 0, 0.42, 0 ],
-				drag: 0.4,
-				wind: [ 0.75, 0.48, - 0.15 ],
-				curlStrength: 1.45,
-				curlFrequency: 0.65,
+				drag: 0.42,
+				wind: [ 0.72, 0.48, - 0.15 ],
+				curlStrength: 1.48,
+				curlFrequency: 0.68,
 				depthCollisionEnabled: false,
 			} );
 
 			const smokeCurveLut = createParticleCurveLut( [
 				{ t: 0.0, color: [ 0.72, 0.52, 0.42 ], opacity: 0.0, size: 0.55, emissive: 0.0, additiveWeight: 0.0 },
-				{ t: 0.16, color: [ 0.42, 0.44, 0.48 ], opacity: 0.88, size: 0.95, emissive: 0.0, additiveWeight: 0.0 },
-				{ t: 0.65, color: [ 0.28, 0.32, 0.38 ], opacity: 0.62, size: 1.45, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.16, color: [ 0.42, 0.44, 0.48 ], opacity: 0.85, size: 0.95, emissive: 0.0, additiveWeight: 0.0 },
+				{ t: 0.68, color: [ 0.28, 0.32, 0.38 ], opacity: 0.58, size: 1.45, emissive: 0.0, additiveWeight: 0.0 },
 				{ t: 1.0, color: [ 0.18, 0.22, 0.28 ], opacity: 0.0, size: 1.9, emissive: 0.0, additiveWeight: 0.0 },
 			] );
 
-			// 2. High-Velocity Molten Sparks (Depth-Buffer + Jolt SDF + Ground Bounce)
+			// 2. High-Velocity Molten Sparks (Opt-In Hardware RayQuery 3D Triangle Bounce + Moving Jolt Momentum + EventBus Publisher)
 			const sparkSolver = new GpuParticleSolver( {
 				preset: ParticlePreset.SPARK_SHOWER,
 				maxParticles: 131072,
 				shape: ParticleEmitterShape.CONE,
-				emitRate: 1400,
+				emitRate: 1350,
 				emitterPosition: [ 0, 1.82, 0 ],
 				emitterRadius: 0.38,
 				emitterDirection: [ 0, 1, 0 ],
@@ -242,19 +268,45 @@
 				speedMax: 8.8,
 				lifeMin: 1.3,
 				lifeMax: 2.9,
-				sizeMin: 0.022,
-				sizeMax: 0.048,
+				sizeMin: 0.02,
+				sizeMax: 0.044,
 				gravity: [ 0, - 9.81, 0 ],
 				drag: 0.22,
-				curlStrength: 1.65,
+				curlStrength: 1.55,
 				curlFrequency: 1.15,
 				depthCollisionEnabled: true,
+				rayQueryCollisionEnabled: true,
 				joltCollisionEnabled: true,
 				groundPlaneEnabled: true,
 				groundY: 0.02,
 				restitution: 0.62,
 				collisionFriction: 0.22,
 				collisionThickness: 0.75,
+			} );
+
+			// 2b. Zero-CPU-Readback Same-Frame EventBus Sub-Emitter: Secondary Impact Micro-Sparks!
+			const sparkImpactBus = new GpuParticleEventBus( { maxEvents: 4096 } );
+			const impactMicroSparkSolver = new GpuParticleSolver( {
+				preset: ParticlePreset.SPARK_SHOWER,
+				shape: ParticleEmitterShape.EVENT_BUS,
+				maxParticles: 32768,
+				lifeMin: 0.22,
+				lifeMax: 0.62,
+				sizeMin: 0.012,
+				sizeMax: 0.026,
+				speedMin: 1.2,
+				speedMax: 3.6,
+				gravity: [ 0, - 9.81, 0 ],
+				drag: 0.48,
+				groundPlaneEnabled: true,
+				groundY: 0.02,
+				restitution: 0.45,
+			} );
+			bindParticleEventBus( sparkSolver, impactMicroSparkSolver, sparkImpactBus, {
+				onCollision: true,
+				minSpeed: 2.4,
+				spawnMultiplier: 4,
+				velocityInherit: 0.38,
 			} );
 
 			const sparkCurveLut = createParticleCurveLut( [
@@ -264,11 +316,11 @@
 				{ t: 1.0, color: [ 0.45, 0.05, 0.01 ], opacity: 0.0, size: 0.22, emissive: 0.0, additiveWeight: 0.82 },
 			] );
 
-			// 3. Swirling Cyan-Tinted Arc Vortex Wisps (demonstrating Vortex + Curl + Cross-Emitter Sort)
+			// 3. Swirling Cyan-Tinted Arc Vortex Wisps
 			const wispSolver = new GpuParticleSolver( {
 				maxParticles: 32768,
 				shape: ParticleEmitterShape.SPHERE,
-				emitRate: 750,
+				emitRate: 700,
 				emitterPosition: [ 0, 2.2, 0 ],
 				emitterRadius: 1.65,
 				emitterDirection: [ 0, 1, 0 ],
@@ -276,8 +328,8 @@
 				speedMax: 1.2,
 				lifeMin: 1.6,
 				lifeMax: 3.2,
-				sizeMin: 0.032,
-				sizeMax: 0.078,
+				sizeMin: 0.028,
+				sizeMax: 0.068,
 				gravity: [ 0, 0.45, 0 ],
 				drag: 0.65,
 				curlStrength: 1.6,
@@ -290,17 +342,60 @@
 				colorEnd: [ 1.0, 0.68, 0.35 ],
 			} );
 
-			example.metrics.maxCapacity = smokeSolver.maxParticles + sparkSolver.maxParticles + wispSolver.maxParticles;
+			// 4. 3D PBR Tumbling Molten Slag / Metal Debris Chunks (GpuParticleMeshPass)
+			const debrisSolver = new GpuParticleSolver( {
+				preset: ParticlePreset.DEBRIS_ROCKS,
+				maxParticles: 1024,
+				shape: ParticleEmitterShape.CONE,
+				emitRate: 34,
+				emitterPosition: [ 0, 1.85, 0 ],
+				emitterRadius: 0.35,
+				emitterDirection: [ 0, 1, 0 ],
+				coneAngle: 0.56,
+				speedMin: 4.2,
+				speedMax: 7.4,
+				lifeMin: 2.4,
+				lifeMax: 4.2,
+				sizeMin: 0.045,
+				sizeMax: 0.115,
+				angularVelocityMax: 9.5,
+				gravity: [ 0, - 9.81, 0 ],
+				drag: 0.08,
+				joltCollisionEnabled: true,
+				rayQueryCollisionEnabled: true,
+				groundPlaneEnabled: true,
+				groundY: 0.08,
+				restitution: 0.48,
+				collisionFriction: 0.32,
+			} );
 
-			// RenderGraph Composition: Sky -> Unified Cross-Sorted Particles -> GPU Ribbons -> Bloom -> ToneMapping
-			const skyPass = new SkyAtmospherePass( { sunElevation: 4, sunAzimuth: 220, sunLight: moonSun } );
+			example.metrics.maxCapacity = smokeSolver.maxParticles + sparkSolver.maxParticles + impactMicroSparkSolver.maxParticles + wispSolver.maxParticles + debrisSolver.maxParticles;
+
+			// RenderGraph Composition: Sky -> 3D PBR Debris -> Unified Sorted Particles -> Full-Res Impact Micro-Sparks -> Catmull-Rom Ribbons -> Bloom -> ToneMapping
+			const skyPass = new SkyAtmospherePass( { sunElevation: 8, sunAzimuth: 220, sunLight: moonSun } );
 			skyPass.attach( renderer, { before: 'TransparentForwardPass' } );
+
+			const meshDebrisPass = new GpuParticleMeshPass( {
+				id: 'FoundryDebrisMeshPass',
+				stepSolvers: true,
+				dependencies: [ 'TransparentForwardPass' ],
+			} );
+			meshDebrisPass.addSource( debrisSolver, makeAngularSlagGeometry(), {
+				baseColor: [ 0.28, 0.26, 0.3 ],
+				emissiveColor: [ 2.2, 0.42, 0.04 ],
+				emissiveCooling: 1.9,
+				roughness: 0.48,
+				metalness: 0.35,
+				meshScale: 1.0,
+			} );
+			meshDebrisPass.attach( renderer, { before: 'CompositePass' } );
 
 			const particlePass = new GpuParticlePass( {
 				maxTotalParticles: 196608,
 				enableSort: true,
 				halfResolution: false,
-				dependencies: [ 'TransparentForwardPass' ],
+				enableRayQueryShadows: true,
+				dependencies: [ meshDebrisPass.id ],
 			} );
 			const smokeEntry = particlePass.addSource( smokeSolver, {
 				preset: ParticlePreset.CAMPFIRE_SMOKE,
@@ -310,8 +405,13 @@
 				opacity: 0.48,
 				emissiveScale: 0.0,
 				softFadeDistance: 0.52,
-				lightingIntensity: 0.16,
-				ambientScale: 0.45,
+				lightingIntensity: 0.22,
+				ambientScale: 0.48,
+				alphaErosionStrength: 0.68,
+				erosionSoftness: 0.16,
+				uvFlowStrength: 0.12,
+				useRayQuerySunShadow: true,
+				shadowStrength: 0.78,
 				maxScreenRadiusPx: 240,
 			} );
 			particlePass.addSource( sparkSolver, {
@@ -319,7 +419,7 @@
 				orientation: ParticleOrientation.VELOCITY_STRETCH,
 				lightingMode: ParticleLightingMode.UNLIT,
 				curveLutTexture: sparkCurveLut,
-				velocityStretchScale: 0.28,
+				velocityStretchScale: 0.26,
 				emissiveScale: 1.9,
 				additiveWeight: 0.94,
 				softFadeDistance: 0.1,
@@ -327,46 +427,65 @@
 			particlePass.addSource( wispSolver, {
 				orientation: ParticleOrientation.BILLBOARD,
 				lightingMode: ParticleLightingMode.HEMISPHERE_HG,
-				emissiveScale: 1.6,
+				emissiveScale: 1.55,
 				additiveWeight: 0.86,
-				opacity: 0.78,
+				opacity: 0.76,
 				softFadeDistance: 0.2,
 			} );
 			particlePass.attach( renderer, { before: 'CompositePass' } );
 
-			// GPU Ribbon Trails: 1) Particle-linked spark streaks + 2) Anchor-driven orbiting energy arcs
+			// Full-res crisp secondary impact micro-sparks (EventBus consumer stepped cleanly right after sparkSolver!)
+			const impactMicroPass = new GpuMicroDropletPass( {
+				id: 'FoundryImpactMicroSparks',
+				stepSolvers: true,
+				dependencies: [ particlePass.id ],
+			} );
+			impactMicroPass.addSource( impactMicroSparkSolver, {
+				mode: 'spark',
+				colorStart: [ 1.0, 0.94, 0.62 ],
+				colorEnd: [ 1.0, 0.28, 0.04 ],
+				opacity: 0.95,
+				minRadiusPx: 1.1,
+				maxRadiusPx: 3.1,
+				stretchScale: 0.22,
+				emissiveScale: 5.2,
+				additiveWeight: 0.96,
+			} );
+			impactMicroPass.attach( renderer, { before: 'CompositePass' } );
+
+			// Catmull-Rom Cubic Spline GPU Ribbon Trails
 			const sparkRibbons = new GpuRibbonTrail( {
-				maxRibbons: 160,
-				segmentsPerRibbon: 16,
+				maxRibbons: 96,
+				segmentsPerRibbon: 14,
 				particleSolver: sparkSolver,
-				particleStride: 4,
-				baseWidth: 0.58,
-				minSegmentLength: 0.08,
-				maxNodeAge: 0.36,
+				particleStride: 5,
+				baseWidth: 0.16,
+				minSegmentLength: 0.06,
+				maxNodeAge: 0.24,
 				colorStart: [ 1.0, 0.74, 0.28 ],
 				colorEnd: [ 0.98, 0.18, 0.02 ],
-				emissiveScale: 1.8,
+				emissiveScale: 1.35,
 				additiveWeight: 0.92,
-				opacity: 0.65,
+				opacity: 0.44,
 			} );
 
 			const orbitRibbons = new GpuRibbonTrail( {
 				maxRibbons: 6,
-				segmentsPerRibbon: 32,
-				baseWidth: 0.048,
-				minSegmentLength: 0.045,
-				maxNodeAge: 1.35,
-				driftVelocity: [ 0, 0.14, 0 ],
-				colorStart: [ 0.28, 0.78, 1.0 ],
-				colorEnd: [ 1.0, 0.44, 0.08 ],
-				emissiveScale: 1.35,
-				additiveWeight: 0.85,
-				opacity: 0.82,
+				segmentsPerRibbon: 24,
+				baseWidth: 0.052,
+				minSegmentLength: 0.05,
+				maxNodeAge: 1.45,
+				driftVelocity: [ 0, 0.12, 0 ],
+				colorStart: [ 0.28, 0.84, 1.0 ],
+				colorEnd: [ 1.0, 0.46, 0.1 ],
+				emissiveScale: 1.6,
+				additiveWeight: 0.86,
+				opacity: 0.88,
 			} );
 
 			const ribbonPass = new GpuRibbonPass( {
 				trails: [ sparkRibbons, orbitRibbons ],
-				dependencies: [ particlePass.id ],
+				dependencies: [ impactMicroPass.id ],
 			} );
 			ribbonPass.attach( renderer, { before: 'CompositePass' } );
 
@@ -379,8 +498,10 @@
 			// Interactive Controls
 			const btnSort = document.getElementById( 'toggleSort' );
 			const btnHalf = document.getElementById( 'toggleHalfRes' );
-			const btnDepth = document.getElementById( 'toggleDepthCol' );
-			const btnSix = document.getElementById( 'toggleSixWay' );
+			const btnRayBounce = document.getElementById( 'toggleRayBounce' );
+			const btnRtShadow = document.getElementById( 'toggleRtShadow' );
+			const btnSubEmit = document.getElementById( 'toggleSubEmit' );
+			const btnDebris = document.getElementById( 'toggleDebris' );
 			const btnRib = document.getElementById( 'toggleRibbons' );
 
 			btnSort.onclick = () => {
@@ -395,24 +516,45 @@
 
 				particlePass.halfResolution = ! particlePass.halfResolution;
 				example.metrics.halfResolution = particlePass.halfResolution;
-				btnHalf.textContent = `Half-Res Bilateral: ${particlePass.halfResolution ? 'ON' : 'OFF'}`;
+				btnHalf.textContent = `Half-Res: ${particlePass.halfResolution ? 'ON' : 'OFF'}`;
 
 			};
 
-			btnDepth.onclick = () => {
+			btnRayBounce.onclick = () => {
 
-				sparkSolver.depthCollisionEnabled = ! sparkSolver.depthCollisionEnabled;
-				example.metrics.depthCollision = sparkSolver.depthCollisionEnabled;
-				btnDepth.textContent = `Depth Bounce: ${sparkSolver.depthCollisionEnabled ? 'ON' : 'OFF'}`;
+				const next = ! sparkSolver.rayQueryCollisionEnabled;
+				sparkSolver.rayQueryCollisionEnabled = next;
+				debrisSolver.rayQueryCollisionEnabled = next;
+				example.metrics.rayQueryBounce = next;
+				btnRayBounce.textContent = `RayQuery Bounce: ${next ? 'ON' : 'OFF'}`;
 
 			};
 
-			btnSix.onclick = () => {
+			btnRtShadow.onclick = () => {
 
-				const nextSix = smokeEntry.lightingMode !== ParticleLightingMode.SIX_WAY_LIGHTMAP;
-				smokeEntry.lightingMode = nextSix ? ParticleLightingMode.SIX_WAY_LIGHTMAP : ParticleLightingMode.HEMISPHERE_HG;
-				example.metrics.sixWayEnabled = nextSix;
-				btnSix.textContent = `Six-Way Smoke: ${nextSix ? 'ON' : 'OFF'}`;
+				const next = ! particlePass.enableRayQueryShadows;
+				particlePass.enableRayQueryShadows = next;
+				smokeEntry.useRayQuerySunShadow = next;
+				example.metrics.rtShadows = next;
+				btnRtShadow.textContent = `RT Shadows: ${next ? 'ON' : 'OFF'}`;
+
+			};
+
+			btnSubEmit.onclick = () => {
+
+				const next = ! impactMicroPass.enabled;
+				impactMicroPass.enabled = next;
+				sparkSolver.emitCollisionEvents = next;
+				example.metrics.subEmitters = next;
+				btnSubEmit.textContent = `Sub-Emitters: ${next ? 'ON' : 'OFF'}`;
+
+			};
+
+			btnDebris.onclick = () => {
+
+				meshDebrisPass.enabled = ! meshDebrisPass.enabled;
+				example.metrics.meshDebris = meshDebrisPass.enabled;
+				btnDebris.textContent = `3D Debris: ${meshDebrisPass.enabled ? 'ON' : 'OFF'}`;
 
 			};
 
@@ -420,13 +562,14 @@
 
 				ribbonPass.enabled = ! ribbonPass.enabled;
 				example.metrics.ribbonsEnabled = ribbonPass.enabled;
-				btnRib.textContent = `GPU Ribbons: ${ribbonPass.enabled ? 'ON' : 'OFF'}`;
+				btnRib.textContent = `Ribbons: ${ribbonPass.enabled ? 'ON' : 'OFF'}`;
 
 			};
 
 			document.getElementById( 'burstBtn' ).onclick = () => {
 
 				sparkSolver.burst( 6000 );
+				debrisSolver.burst( 45 );
 
 			};
 
@@ -448,30 +591,53 @@
 			resize();
 
 			await renderer.ready( scene );
-			sparkSolver.burst( 1600 );
-			smokeSolver.burst( 90 );
+			sparkSolver.burst( 1800 );
+			smokeSolver.burst( 85 );
+			debrisSolver.burst( 28 );
 			example.ready = true;
 			example.backend = renderer.isNative ? 'casimir-dx12' : 'fallback';
 
 			let lastTime = performance.now();
+			let simTime = 0;
+			let prevOrbX = deflectorOrb.position.x;
 			function animate( now ) {
 
 				const dt = Math.min( 0.025, Math.max( 0.001, ( now - lastTime ) * 0.001 ) );
 				lastTime = now;
-				const t = now * 0.001;
+				simTime += dt;
+				const t = simTime;
 
-				// Animate forge firelight & orbiting ribbon anchors
+				// Sweep the brass deflector orb slowly across the spark stream so Jolt velocity momentum transfer is live
+				const orbX = - 1.35 + Math.sin( t * 1.15 ) * 0.65;
+				const orbVx = ( orbX - prevOrbX ) / Math.max( dt, 0.004 );
+				prevOrbX = orbX;
+				deflectorOrb.position.x = orbX;
+				if ( typeof physics.setBodyTransform === 'function' ) {
+
+					physics.setBodyTransform( orbBody, [ orbX, 2.7, 0.35 ], [ 0, 0, 0, 1 ] );
+
+				}
+
+				if ( typeof physics.setLinearVelocity === 'function' ) {
+
+					physics.setLinearVelocity( orbBody, [ orbVx, 0, 0 ] );
+
+				}
+
+				physics.step( dt );
+
+				// Animate forge firelight & orbiting Catmull-Rom ribbon anchors
 				forgeLight.intensity = 48 + Math.sin( t * 13.0 ) * 9.0 + Math.cos( t * 7.3 ) * 5.0;
 				const anchors = [];
 				for ( let i = 0; i < 6; i ++ ) {
 
 					const ang = t * ( 1.85 + i * 0.16 ) + ( i * Math.PI * 2 ) / 6;
-					const rad = 1.45 + 0.35 * Math.sin( t * 1.4 + i * 1.3 );
-					const y = 2.0 + 0.72 * Math.sin( t * 2.1 + i * 0.9 ) + ( i % 2 ) * 0.45;
+					const rad = 2.15 + 0.42 * Math.sin( t * 1.4 + i * 1.3 );
+					const y = 2.1 + 0.78 * Math.sin( t * 2.1 + i * 0.9 ) + ( i % 2 ) * 0.45;
 					anchors.push( {
 						position: [ Math.cos( ang ) * rad, y, Math.sin( ang ) * rad ],
-						width: 0.048,
-						color: i % 2 === 0 ? [ 0.38, 0.86, 1.0 ] : [ 1.0, 0.62, 0.22 ],
+						width: 0.052,
+						color: i % 2 === 0 ? [ 0.34, 0.88, 1.0 ] : [ 1.0, 0.62, 0.22 ],
 					} );
 
 				}
@@ -479,13 +645,21 @@
 				orbitRibbons.setAnchors( anchors );
 
 				const packed = packJoltRigidBodyColliders( physics );
+				// Inject kinematic orb linear velocity in packed slot 0 if physics backend leaves kinematic vel zero
+				if ( packed.count > 0 && packed.data.length >= 16 ) {
+
+					packed.data[ 8 ] = orbVx;
+
+				}
+
 				bindJoltParticleColliders( sparkSolver, packed );
+				bindJoltParticleColliders( debrisSolver, packed );
 
 				controls.update();
 				renderer.render( scene, camera, dt );
 				example.frames ++;
 				example.errorSeq = Number( renderer.device?.getLastError?.()?.seq ?? 0 );
-				status.innerHTML = `<strong>Foundry VFX: GPU Particles + 8-Bit DeviceRadixSort + GPU Ribbons</strong>${( example.metrics.maxCapacity / 1000 ).toFixed( 0 )}K Pool · Sort:${particlePass.enableSort ? 'ON' : 'OFF'} · HalfRes:${particlePass.halfResolution ? 'ON' : 'OFF'} · Ribbons:${ribbonPass.enabled ? 'ON' : 'OFF'} · Frame ${example.frames}`;
+				status.innerHTML = `<strong>Foundry VFX V2: RayQuery 3D Bounce + Sub-Emitters + 3D PBR Debris</strong>${( example.metrics.maxCapacity / 1000 ).toFixed( 0 )}K Pool · RayBounce:${sparkSolver.rayQueryCollisionEnabled ? 'ON' : 'OFF'} · RTShadow:${particlePass.enableRayQueryShadows ? 'ON' : 'OFF'} · Debris:${meshDebrisPass.enabled ? 'ON' : 'OFF'} · Frame ${example.frames}`;
 				requestAnimationFrame( animate );
 
 			}

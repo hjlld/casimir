@@ -222,10 +222,13 @@ void vgAssetPromise.then((asset) => {
   void [staticVg, instVg, skinVg, nodeBuilder, vgPass, vgRtBackend, ProxyBlasBackend];
 });
 import {
-  GpuParticlePass, GpuParticleSolver, GpuRadixSort, GpuRibbonPass, GpuRibbonTrail,
+  GpuImportanceEmitterMap, GpuMicroDropletPass, GpuParticleEventBus,
+  GpuParticleMeshPass, GpuParticlePass, GpuParticleSolver, GpuRadixSort,
+  GpuRibbonPass, GpuRibbonTrail,
   ParticleEmitterShape, ParticleLightingMode, ParticlePreset,
-  bindJoltParticleColliders, bindOceanSprayEmitter, bindPbfSplashEmitter,
-  bindSparseGasEmbers, createParticleCurveLut, createPbfWhitewaterParticleSource,
+  bindImportanceEmitter, bindJoltParticleColliders, bindOceanSprayEmitter,
+  bindParticleEventBus, bindPbfSplashEmitter, bindSparseGasEmbers,
+  createOceanImportanceEmitter, createParticleCurveLut, createPbfWhitewaterParticleSource,
 } from './addons/particles/index.js';
 import type { OceanFftSolver } from './addons/fluid/ocean/OceanFftSolver.js';
 import type { PbfLiquidSolver } from './addons/fluid/liquid/PbfLiquidSolver.js';
@@ -234,12 +237,27 @@ const testParticleSolver = new GpuParticleSolver({
   preset: ParticlePreset.SPARK_SHOWER,
   shape: ParticleEmitterShape.CONE,
   maxParticles: 4096,
+  rayQueryCollisionEnabled: false,
 });
-const testParticlePass = new GpuParticlePass({ enableSort: true, halfResolution: true });
+const testChildSolver = new GpuParticleSolver({
+  preset: ParticlePreset.LIQUID_DROPLETS,
+  shape: ParticleEmitterShape.EVENT_BUS,
+  maxParticles: 2048,
+});
+const testEventBus = new GpuParticleEventBus({ maxEvents: 1024 });
+bindParticleEventBus(testParticleSolver, testChildSolver, testEventBus, { onCollision: true, spawnMultiplier: 3 });
+const testImpMap = createOceanImportanceEmitter({} as OceanFftSolver, { gridResolution: 32 });
+bindImportanceEmitter(testParticleSolver, testImpMap);
+const testParticlePass = new GpuParticlePass({ enableSort: true, halfResolution: true, enableRayQueryShadows: false });
 testParticlePass.addSource(testParticleSolver, {
   lightingMode: ParticleLightingMode.SIX_WAY_LIGHTMAP,
   curveLutTexture: createParticleCurveLut(),
+  alphaErosionStrength: 0.7,
 });
+const testMicroDropletPass = new GpuMicroDropletPass();
+testMicroDropletPass.addSource(createPbfWhitewaterParticleSource({} as PbfLiquidSolver), { mode: 'water' });
+const testMeshPass = new GpuParticleMeshPass();
+testMeshPass.addSource(testParticleSolver, new BoxGeometry(0.1, 0.1, 0.1), { roughness: 0.5, metalness: 0.4 });
 const testRibbon = new GpuRibbonTrail({ maxRibbons: 16, segmentsPerRibbon: 16, particleSolver: testParticleSolver });
 const testRibbonPass = new GpuRibbonPass({ trails: [testRibbon] });
 const testRadix = new GpuRadixSort({ maxElements: 4096 });
@@ -248,6 +266,7 @@ bindPbfSplashEmitter(testParticleSolver, {} as PbfLiquidSolver);
 bindSparseGasEmbers(testParticleSolver, {} as SparseGasSolver);
 bindJoltParticleColliders(testParticleSolver, null);
 testParticlePass.addSource(createPbfWhitewaterParticleSource({} as PbfLiquidSolver));
+void [testImpMap, testMicroDropletPass, testMeshPass, testRibbonPass, testRadix];
 testParticlePass.attach(renderer);
 testRibbonPass.attach(renderer);
 void [testRadix, testRibbon, testParticlePass, testRibbonPass];

@@ -1,14 +1,13 @@
 /**
- * HLSL SM 6.6 Bindless Compute + Mesh + Pixel Shaders for `GpuParticlePass`.
+ * HLSL SM 6.6 Bindless Compute + Mesh + Pixel Shaders for `GpuParticlePass` (V2 Niagara-Grade).
  *
  * Features:
- * - Cross-emitter frustum culling & 16-bit quantized view-Z key generation (wave-compacted atomics)
+ * - Full-indirect cross-emitter frustum culling & 16-bit quantized view-Z key generation
  * - Single `ExecuteIndirect` `ms_6_6` Mesh Shader drawing all sorted sources (GpuParticleSolver 64B + PbfLiquidSolver whitewater 32B)
- * - Unified FP16 Premultiplied Alpha blending (mixes additive embers & translucent smoke/mist in exact depth order)
- * - Native Casimir `frame.lights` illumination (Directional + Point + Spot + Hemisphere)
- * - Six-Way Lightmap (EmberGen / UE5 Niagara 2-texture convention) & default procedural Hemisphere + Henyey-Greenstein scattering
- * - Flipbook frame blending + optional Optical-Flow Motion Vector UV warping
- * - Optional Half-Resolution rendering + Depth-Aware Bilateral Upsample composite
+ * - Opt-in 1-ray-per-particle DXR `Inline RayQuery` sun shadow transmittance (reusing shared TLAS)
+ * - Dynamic Alpha Erosion + 2D UV Flow Distortion (eliminates soft circular "cotton ball" fade-outs)
+ * - Dual-Lobe Mie Water Spray Scattering (`ParticleLightingMode.WATER_MIE`) + 4x4 Six-Way Smoke Lightmaps
+ * - Unified FP16 Premultiplied Alpha blending + Optional Half-Resolution Depth-Aware Bilateral Upsample
  */
 
 const PARTICLE_PASS_COMMON = `
@@ -32,16 +31,18 @@ struct LightData {
 	float4 spot;
 };
 
-// 128 bytes per attached source (8 x uint4 / float4)
+// 160 bytes per attached source (10 x uint4 / float4)
 struct ParticleSourceDesc {
 	uint4 r0; // kind (0=SOLVER_64B, 1=PBF_WW_32B), particleBufSrv, aliveListSrv, counterBufSrv
 	uint4 r1; // spriteTexSrv, sixWayPosSrv, sixWayNegSrv, motionVecSrv
 	uint4 r2; // curveLutSrv, flipbookCols, flipbookRows, flags
+	uint4 r3; // auxBufSrv, tlasSrv, reserved0, reserved1
 	float4 colorStartOpacity; // rgb = colorStart, a = opacity
 	float4 colorEndAdditive;  // rgb = colorEnd, a = additiveWeight (0=alpha, 1=additive)
 	float4 scaleParams;       // x = emissiveScale, y = sizeScale, z = velStretchScale, w = softFadeDistance
 	float4 lightParams;       // x = phaseG, y = motionVecStrength, z = lightIntensity, w = maxCount
 	float4 extraParams;       // x = ambientScale, y = flipbookSpeed, z = minScreenPx, w = maxScreenPx
+	float4 vfxParams;         // x = alphaErosionStrength, y = erosionSoftness, z = uvFlowStrength, w = shadowStrength
 };
 
 // Flags in r2.w:
@@ -50,7 +51,10 @@ struct ParticleSourceDesc {
 // bit 2: hasMotionVecTex
 // bit 3: hasCurveLutTex
 // bits 4..5: orientation (0=BILLBOARD, 1=VELOCITY_STRETCH, 2=HORIZONTAL, 3=LOCKED_Y)
-// bits 6..7: lightingMode (0=UNLIT, 1=HEMISPHERE_HG, 2=SIX_WAY_LIGHTMAP)
+// bits 6..7: lightingMode (0=UNLIT, 1=HEMISPHERE_HG, 2=SIX_WAY_LIGHTMAP, 3=WATER_MIE)
+// bit 8: usePackedSplashMask (R=alpha, G=erosionMask, BA=2D curl flow)
+// bit 9: useRayQuerySunShadow (opt-in 1-ray/particle Inline RayQuery against shared TLAS)
+// bit 10: enableAlphaErosion
 
 cbuffer ParticlePassRootConstants : register(b0) {
 	uint4 u0; // frameBufSrv, sourcesBufSrv, sortKeysUavOrSrv, sortValsUavOrSrv
@@ -133,6 +137,29 @@ float Hash11P(uint n) {
 	n *= 0x27d4eb2du;
 	return float((n ^ (n >> 15u)) & 0xFFFFu) * (1.0f / 65535.0f);
 }
+
+float Hash21P(float2 p) {
+	p = frac(p * float2(123.34f, 456.21f));
+	p += dot(p, p + 45.32f);
+	return frac(p.x * p.y);
+}
+
+float ValueNoise2DP(float2 p) {
+	float2 i = floor(p);
+	float2 f = frac(p);
+	float2 u = f * f * (3.0f - 2.0f * f);
+	float a = Hash21P(i);
+	float b = Hash21P(i + float2(1.0f, 0.0f));
+	float c = Hash21P(i + float2(0.0f, 1.0f));
+	float d = Hash21P(i + float2(1.0f, 1.0f));
+	return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float ProceduralErosionNoiseP(float2 uv, float seed) {
+	float2 p = uv * 4.5f + float2(seed * 7.3f, seed * 3.1f);
+	float v = ValueNoise2DP(p) * 0.62f + ValueNoise2DP(p * 2.13f + 3.7f) * 0.38f;
+	return saturate(v);
+}
 `;
 
 /**
@@ -152,7 +179,8 @@ void CSMain() {
 `;
 
 /**
- * Frustum-culls particles for one attached source and appends `(16-bit depthKey, (sourceId<<24)|pid)`
+ * Frustum-culls particles for one attached source (dispatched via full-indirect for `GpuParticleSolver`
+ * using `indirectArgsBuffer` offset 48) and appends `(16-bit depthKey, (sourceId<<24)|pid)`
  * using wave-compacted atomics into the pass's shared sort buffer.
  * @type {string}
  */
@@ -270,7 +298,8 @@ void CSMain() {
 /**
  * Mesh Shader (`ms_6_6`): emits 16 sorted particles (64 vertices, 32 triangles) per workgroup,
  * supporting camera billboards, velocity-stretched sprites, horizontal decals, Y-locked quads,
- * over-life Curve LUTs, Flipbook animation, and zero-copy PBF whitewater rendering.
+ * over-life Curve LUTs, Flipbook animation, opt-in 1-ray/particle hardware `Inline RayQuery` sun shadow,
+ * and zero-copy PBF whitewater rendering.
  * @type {string}
  */
 export const PARTICLE_BILLBOARD_MS_HLSL = `${PARTICLE_PASS_COMMON}
@@ -284,7 +313,7 @@ struct ParticleVertOut {
 	float4 quadRightLife : TEXCOORD4; // xyz = quadRight, w = lifeFrac
 	float4 quadUpViewZ : TEXCOORD5;   // xyz = quadUp, w = viewZ
 	nointerpolation uint sourceId : TEXCOORD6;
-	nointerpolation float flipFrame : TEXCOORD7;
+	nointerpolation float2 flipAndSunTrans : TEXCOORD7; // x = flipFrame, y = sunShadowTransmittance
 };
 
 [numthreads(16, 1, 1)]
@@ -298,7 +327,7 @@ void MSMain(
 	StructuredBuffer<uint> passCounter = ResourceDescriptorHeap[u1.x];
 	uint totalVis = min(passCounter[0], u1.w);
 	uint baseIdx = gid * 16u;
-	uint count = (baseIdx < totalVis) ? min(16u, totalVis - baseIdx) : 0u;
+	uint count = min(16u, select(baseIdx < totalVis, totalVis - baseIdx, 0u));
 	SetMeshOutputCounts(count * 4u, count * 2u);
 	if (gtid >= count) return;
 
@@ -348,7 +377,8 @@ void MSMain(
 	}
 
 	float3 col = lerp(desc.colorStartOpacity.rgb, desc.colorEndAdditive.rgb, lifeFrac);
-	float alpha = desc.colorStartOpacity.a * sin(saturate(lifeFrac) * PI);
+	float lifeEnv = smoothstep(0.0f, 0.14f, lifeFrac) * smoothstep(1.0f, 0.62f, lifeFrac);
+	float alpha = desc.colorStartOpacity.a * lifeEnv;
 	float sizeMul = desc.scaleParams.y;
 	float emissiveMul = desc.scaleParams.x;
 	float additiveW = saturate(desc.colorEndAdditive.a);
@@ -368,6 +398,28 @@ void MSMain(
 		alpha *= saturate(0.45f + 0.55f * heatAlpha);
 	}
 
+	// Opt-in 1-ray-per-particle hardware Inline RayQuery sun shadow transmittance
+	float sunTrans = 1.0f;
+	if ((desc.r2.w & 512u) != 0u && desc.r3.y != 0u && u2.z > 0u && u2.y != 0u) {
+		StructuredBuffer<LightData> lights = ResourceDescriptorHeap[u2.y];
+		LightData sunLd = lights[0u];
+		if (sunLd.colorType.w < 0.5f && sunLd.directionIntensity.w > 1e-4f) {
+			float3 sunDir = normalize(sunLd.directionIntensity.xyz);
+			RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[NonUniformResourceIndex(desc.r3.y)];
+			RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+			RayDesc ray;
+			ray.Origin = wp + sunDir * 0.12f;
+			ray.Direction = sunDir;
+			ray.TMin = 0.02f;
+			ray.TMax = 120.0f;
+			rq.TraceRayInline(tlas, 0u, 0xFFu, ray);
+			rq.Proceed();
+			if (rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
+				sunTrans = 1.0f - saturate(desc.vfxParams.w);
+			}
+		}
+	}
+
 	float4x4 vp = transpose(float4x4(fb[0], fb[1], fb[2], fb[3]));
 	float4x4 viewMat = transpose(float4x4(fb[8], fb[9], fb[10], fb[11]));
 	float3 camRight = fb[13].xyz;
@@ -380,6 +432,11 @@ void MSMain(
 	if (maxScreenPx > 1.0f && u3.y > 0u) {
 		float maxWorldR = (maxScreenPx / float(u3.y)) * viewZ;
 		radius = min(radius, maxWorldR);
+	}
+	float minScreenPx = desc.extraParams.z;
+	if (minScreenPx > 0.25f && u3.y > 0u) {
+		float minWorldR = (minScreenPx / float(u3.y)) * viewZ;
+		radius = max(radius, minWorldR);
 	}
 
 	uint orient = (desc.r2.w >> 4u) & 3u;
@@ -440,7 +497,7 @@ void MSMain(
 		vo.quadRightLife = float4(axisU, lifeFrac);
 		vo.quadUpViewZ = float4(axisV, viewZ);
 		vo.sourceId = sourceId;
-		vo.flipFrame = flipFrame;
+		vo.flipAndSunTrans = float2(flipFrame, sunTrans);
 		verts[vBase + c] = vo;
 	}
 	tris[tBase + 0u] = uint3(vBase + 0u, vBase + 1u, vBase + 2u);
@@ -449,8 +506,9 @@ void MSMain(
 `;
 
 /**
- * Pixel Shader (`ps_6_6`): Flipbook + Optical-Flow Motion Vector blending, Soft Particle depth fade,
- * Six-Way Lightmap or Hemisphere+HG lighting against live Casimir `frame.lights`, and unified FP16 Premultiplied Alpha output.
+ * Pixel Shader (`ps_6_6`): Flipbook + Optical-Flow / 2D UV Flow Distortion, Dynamic Alpha Erosion,
+ * Soft Particle Reversed-Z depth fade, Dual-Lobe Mie Water Scattering (`WATER_MIE`),
+ * Six-Way Lightmaps, opt-in hardware RayQuery sun shadows, and unified FP16 Premultiplied Alpha output.
  * @type {string}
  */
 export const PARTICLE_BILLBOARD_PS_HLSL = `${PARTICLE_PASS_COMMON}
@@ -464,7 +522,7 @@ struct ParticleVertOut {
 	float4 quadRightLife : TEXCOORD4;
 	float4 quadUpViewZ : TEXCOORD5;
 	nointerpolation uint sourceId : TEXCOORD6;
-	nointerpolation float flipFrame : TEXCOORD7;
+	nointerpolation float2 flipAndSunTrans : TEXCOORD7;
 };
 
 float2 FlipbookFrameUv(float2 localUv, uint frameIdx, uint cols, uint rows) {
@@ -472,7 +530,7 @@ float2 FlipbookFrameUv(float2 localUv, uint frameIdx, uint cols, uint rows) {
 	uint f = frameIdx % total;
 	uint col = f % max(1u, cols);
 	uint row = f / max(1u, cols);
-	return (float2(float(col), float(row)) + localUv) / float2(float(max(1u, cols)), float(max(1u, rows)));
+	return (float2(float(col), float(row)) + saturate(localUv)) / float2(float(max(1u, cols)), float(max(1u, rows)));
 }
 
 float4 PSMain(ParticleVertOut inp) : SV_Target0 {
@@ -484,9 +542,12 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 
 	uint cols = max(1u, desc.r2.y);
 	uint rows = max(1u, desc.r2.z);
-	uint f0 = uint(floor(inp.flipFrame));
+	float flipFrame = inp.flipAndSunTrans.x;
+	float sunTrans = inp.flipAndSunTrans.y;
+	float lifeFrac = saturate(inp.quadRightLife.w);
+	uint f0 = uint(floor(flipFrame));
 	uint f1 = f0 + 1u;
-	float fBlend = frac(inp.flipFrame);
+	float fBlend = frac(flipFrame);
 
 	float2 uv0 = FlipbookFrameUv(inp.quadUv, f0, cols, rows);
 	float2 uv1 = FlipbookFrameUv(inp.quadUv, f1, cols, rows);
@@ -503,14 +564,23 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 
 	uint lightMode = (desc.r2.w >> 6u) & 3u;
 	bool useSixWay = (lightMode == 2u) && ((desc.r2.w & 2u) != 0u) && (desc.r1.y != 0u) && (desc.r1.z != 0u);
+	bool usePackedSplash = ((desc.r2.w & 256u) != 0u) && !useSixWay && ((desc.r2.w & 1u) != 0u) && (desc.r1.x != 0u);
+	bool enableErosion = ((desc.r2.w & 1024u) != 0u) && (desc.vfxParams.x > 0.001f);
 
 	float4 texColor = float4(1.0f, 1.0f, 1.0f, 1.0f);
 	float4 sixPos = float4(0.5f, 0.5f, 0.5f, 1.0f);
 	float4 sixNeg = float4(0.5f, 0.5f, 0.5f, 0.0f);
+	float erosionNoise = 1.0f;
 
 	if (useSixWay) {
 		Texture2D<float4> posTex = ResourceDescriptorHeap[NonUniformResourceIndex(desc.r1.y)];
 		Texture2D<float4> negTex = ResourceDescriptorHeap[NonUniformResourceIndex(desc.r1.z)];
+		float uvFlow = desc.vfxParams.z;
+		if (uvFlow > 0.001f) {
+			float2 dUv = (float2(ProceduralErosionNoiseP(inp.quadUv, flipFrame * 0.07f), ProceduralErosionNoiseP(inp.quadUv + 0.37f, flipFrame * 0.07f)) - 0.5f) * (uvFlow * lifeFrac);
+			uv0 = FlipbookFrameUv(inp.quadUv + dUv, f0, cols, rows);
+			uv1 = FlipbookFrameUv(inp.quadUv + dUv, f1, cols, rows);
+		}
 		if (cols * rows > 1u) {
 			sixPos = lerp(posTex.Sample(g_LinearClamp, uv0), posTex.Sample(g_LinearClamp, uv1), fBlend);
 			sixNeg = lerp(negTex.Sample(g_LinearClamp, uv0), negTex.Sample(g_LinearClamp, uv1), fBlend);
@@ -519,6 +589,27 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 			sixNeg = negTex.Sample(g_LinearClamp, inp.quadUv);
 		}
 		texColor = float4(1.0f, 1.0f, 1.0f, sixPos.a);
+		erosionNoise = saturate(sixPos.a * 0.55f + ProceduralErosionNoiseP(inp.quadUv * 1.15f, floor(flipFrame) * 0.13f) * 0.55f);
+	} else if (usePackedSplash) {
+		// Packed splash flipbook: R = splash alpha, G = cellular erosion noise, B/A = 2D curl flow
+		Texture2D<float4> spTex = ResourceDescriptorHeap[NonUniformResourceIndex(desc.r1.x)];
+		float4 rawS = (cols * rows > 1u)
+			? lerp(spTex.Sample(g_LinearClamp, uv0), spTex.Sample(g_LinearClamp, uv1), fBlend)
+			: spTex.Sample(g_LinearClamp, inp.quadUv);
+		float uvFlow = desc.vfxParams.z;
+		if (uvFlow > 0.001f) {
+			float2 flow = (rawS.ba * 2.0f - 1.0f) * (uvFlow * (0.25f + 0.75f * lifeFrac));
+			float2 warpedLocal = clamp(inp.quadUv - flow, float2(0.01f, 0.01f), float2(0.99f, 0.99f));
+			if (cols * rows > 1u) {
+				float2 wuv0 = FlipbookFrameUv(warpedLocal, f0, cols, rows);
+				float2 wuv1 = FlipbookFrameUv(warpedLocal, f1, cols, rows);
+				rawS = lerp(spTex.Sample(g_LinearClamp, wuv0), spTex.Sample(g_LinearClamp, wuv1), fBlend);
+			} else {
+				rawS = spTex.Sample(g_LinearClamp, warpedLocal);
+			}
+		}
+		texColor = float4(1.0f, 1.0f, 1.0f, rawS.r);
+		erosionNoise = rawS.g;
 	} else if ((desc.r2.w & 1u) != 0u && desc.r1.x != 0u) {
 		Texture2D<float4> spTex = ResourceDescriptorHeap[NonUniformResourceIndex(desc.r1.x)];
 		if (cols * rows > 1u) {
@@ -526,15 +617,24 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 		} else {
 			texColor = spTex.Sample(g_LinearClamp, inp.quadUv);
 		}
+		erosionNoise = ProceduralErosionNoiseP(inp.quadUv, floor(flipFrame) * 0.17f);
 	} else {
 		float2 d = inp.quadUv * 2.0f - 1.0f;
 		float r2 = dot(d, d);
 		if (r2 >= 1.0f) discard;
 		float soft = exp(-r2 * 3.0f) * (1.0f - r2);
 		texColor = float4(1.0f, 1.0f, 1.0f, soft);
+		erosionNoise = ProceduralErosionNoiseP(inp.quadUv, floor(flipFrame) * 0.17f);
 	}
 
 	float finalAlpha = saturate(texColor.a * inp.colorAlpha.a);
+	if (enableErosion) {
+		// Organic filament breakup as particles age (replaces uniform circular cotton-ball fade)
+		float erodeThresh = saturate(pow(lifeFrac, 1.15f) * desc.vfxParams.x);
+		float softness = max(desc.vfxParams.y, 0.06f);
+		float erosionMask = smoothstep(erodeThresh - softness, erodeThresh + softness, erosionNoise);
+		finalAlpha *= erosionMask;
+	}
 	if (finalAlpha <= 0.002f) discard;
 
 	// Soft Particle depth fade & occlusion against Reversed-Z sceneDepth (full-res or half-res depth)
@@ -576,7 +676,7 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 
 		float3 ambientCol = fb[15].rgb * max(desc.extraParams.x, 0.25f);
 		float3 hemiCol = SampleHemisphereLightP(u2.y, sphereN) * max(desc.extraParams.x, 0.25f);
-		float3 accumLight = (ambientCol + hemiCol) * 0.85f;
+		float3 accumLight = (ambientCol + hemiCol) * (lightMode == 3u ? 0.95f : 0.85f);
 
 		uint lightCount = min(u2.z, 16u);
 		if (lightCount > 0u && u2.y != 0u) {
@@ -589,7 +689,8 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 				float3 L;
 				float atten = EvaluateLightAttenP(ld, inp.worldPos, L);
 				if (atten <= 1e-4f) continue;
-				float3 lRad = ld.colorType.rgb * (atten * lightScale);
+				float shadowMul = (li == 0u && ld.colorType.w < 0.5f) ? sunTrans : 1.0f;
+				float3 lRad = ld.colorType.rgb * (atten * lightScale * shadowMul);
 
 				if (useSixWay) {
 					// Six-Way directional self-shadowed scattering in billboard tangent frame
@@ -602,6 +703,15 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 					float sixFactor = saturate((wX + wY + wZ) * 1.35f + 0.08f);
 					float backScatter = HgPhase(dot(-V, L), gPhase) * sixNeg.b * 0.85f;
 					accumLight += lRad * (sixFactor + backScatter);
+				} else if (lightMode == 3u) {
+					// WATER_MIE: Dual-Lobe Mie scattering (clamped backlit highlight prevents opaque white snowballs against sun path)
+					float cosTheta = dot(-V, L);
+					float fwdMie = HgPhase(cosTheta, clamp(gPhase, 0.45f, 0.80f));
+					float backMie = HgPhase(cosTheta, -0.22f);
+					float dualMie = min(fwdMie * 0.72f + backMie * 0.28f, 0.85f);
+					float wrapNdl = saturate(dot(sphereN, L) * 0.5f + 0.5f);
+					float rim = pow(1.0f - saturate(dot(sphereN, V)), 2.5f);
+					accumLight += lRad * (wrapNdl * 0.42f + dualMie * 1.45f + rim * 0.22f);
 				} else {
 					// Procedural spherical wrap + Henyey-Greenstein scattering
 					float wrapNdl = saturate(dot(sphereN, L) * 0.55f + 0.45f);
@@ -609,6 +719,12 @@ float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 					accumLight += lRad * (wrapNdl * 0.72f + phase * 0.42f);
 				}
 			}
+		}
+
+		if (lightMode == 3u) {
+			// Cool maritime sky rim prevents water spray from looking muddy/grey when side-lit
+			float rim = pow(1.0f - saturate(dot(sphereN, V)), 2.4f);
+			accumLight += (hemiCol + float3(0.08f, 0.14f, 0.19f)) * (rim * 0.45f);
 		}
 
 		litColor = baseAlbedo * accumLight;
