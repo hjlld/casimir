@@ -1,8 +1,8 @@
 /**
  * HLSL SM 6.6 Bindless volumetric raymarcher for Sparse 3D Brick Atlas (NVIDIA Flow BSD-3-Clause style)
- * OR arbitrary user-supplied dense `Texture3D` volumes, with Planck blackbody fire emission,
- * Henyey-Greenstein + Beer-Powder multi-scattering, directional self-shadowing, blue-noise jitter,
- * and Reversed-Z scene depth soft compositing.
+ * OR arbitrary user-supplied dense `Texture3D` volumes, using the exact NVIDIA Flow 6-stop Fire/Smoke
+ * Colormap transfer function (`NvFlowRayMarchColormapParams_default_rgbaPoints_fire`), directional
+ * self-shadowing, and Reversed-Z scene depth compositing (zero fake noise erosion or striping).
  */
 
 /**
@@ -82,61 +82,20 @@ float4 SampleVolume(
 	return tex.SampleLevel(g_LinearClamp, atlasPos * invAtlas, 0.0f);
 }
 
-// Rich cinema blackbody ramp (Kelvin -> HDR linear RGB: deep crimson -> fiery orange -> gold -> white-hot core)
-float3 BlackbodyRgb(float tempK) {
-	float t = clamp(tempK, 700.0f, 6500.0f) / 1000.0f;
-	float r = saturate(1.4f * smoothstep(0.62f, 1.35f, t));
-	float g = saturate(pow(saturate((t - 1.18f) / 2.2f), 2.15f));
-	float b = saturate(pow(saturate((t - 2.65f) / 2.8f), 2.8f));
-	float lum = pow(max(t - 0.55f, 0.0f) * 0.46f, 2.65f);
-	return float3(r, g, b) * lum;
-}
-
-float Hash31(float3 p) {
-	p = frac(p * float3(0.1031f, 0.1030f, 0.0973f));
-	p += dot(p, p.yxz + 33.33f);
-	return frac((p.x + p.y) * p.z);
-}
-
-float Noise3D(float3 p) {
-	float3 i = floor(p);
-	float3 f = frac(p);
-	f = f * f * (3.0f - 2.0f * f);
-	float n000 = Hash31(i + float3(0, 0, 0));
-	float n100 = Hash31(i + float3(1, 0, 0));
-	float n010 = Hash31(i + float3(0, 1, 0));
-	float n110 = Hash31(i + float3(1, 1, 0));
-	float n001 = Hash31(i + float3(0, 0, 1));
-	float n101 = Hash31(i + float3(1, 0, 1));
-	float n011 = Hash31(i + float3(0, 1, 1));
-	float n111 = Hash31(i + float3(1, 1, 1));
-	float nx00 = lerp(n000, n100, f.x);
-	float nx10 = lerp(n010, n110, f.x);
-	float nx01 = lerp(n001, n101, f.x);
-	float nx11 = lerp(n011, n111, f.x);
-	return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
-}
-
-// 4-octave animated 3D fBm for razor-sharp wispy flame tongues & cauliflower smoke curls
-float Fbm3D(float3 p) {
-	float v = 0.0f;
-	float a = 0.52f;
-	[unroll]
-	for (int i = 0; i < 4; ++i) {
-		v += a * Noise3D(p);
-		p = p * 2.09f + float3(13.1f, -7.4f, 5.9f);
-		a *= 0.49f;
-	}
-	return v;
-}
-
-// Smooth 3D domain-warping displacement for organic licking flames & billowing turbulent eddies
-float3 CurlWarp3D(float3 p, float t) {
-	float3 q = p * 2.2f - float3(0.0f, t * 3.1f, 0.0f);
-	float wx = Noise3D(q + float3(17.3f, 3.1f, 9.7f)) * 2.0f - 1.0f;
-	float wy = Noise3D(q + float3(5.2f, 29.4f, 1.8f)) * 2.0f - 1.0f;
-	float wz = Noise3D(q + float3(11.9f, 7.6f, 23.5f)) * 2.0f - 1.0f;
-	return float3(wx, wy * 0.45f, wz);
+// Exact NVIDIA Flow default Fire/Smoke Colormap (NvFlowExt.h NvFlowRayMarchColormapParams_default_rgbaPoints_fire)
+float4 EvalNvFlowFireColormap(float tempNorm) {
+	float u = saturate(tempNorm);
+	const float4 c0 = float4(0.0154f,   0.0177f,    0.0154f,    0.0049f);
+	const float4 c1 = float4(0.03575f,  0.03575f,   0.03575f,   0.5049f);
+	const float4 c2 = float4(0.03575f,  0.03575f,   0.03575f,   0.5049f);
+	const float4 c3 = float4(1.0000f,   0.1594125f, 0.0135315f, 0.8000f);
+	const float4 c4 = float4(13.535f,   2.986956f,  0.125991f,  0.8000f);
+	const float4 c5 = float4(78.08f,    39.04f,     6.10f,      0.7000f);
+	if (u < 0.05f) return lerp(c0, c1, u / 0.05f);
+	if (u < 0.15f) return lerp(c1, c2, (u - 0.05f) / 0.10f);
+	if (u < 0.60f) return lerp(c2, c3, (u - 0.15f) / 0.45f);
+	if (u < 0.85f) return lerp(c3, c4, (u - 0.60f) / 0.25f);
+	return lerp(c4, c5, (u - 0.85f) / 0.15f);
 }
 
 float HenyeyGreenstein(float cosTheta, float g) {
@@ -145,7 +104,7 @@ float HenyeyGreenstein(float cosTheta, float g) {
 }
 
 float IgnJitter(uint2 px, uint frame) {
-	float2 p = float2(px) + float2(frame * 5.588238f, frame * 11.176476f);
+	float2 p = float2(px) + float2(float(frame & 63u) * 5.588238f, float(frame & 63u) * 11.176476f);
 	return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
 }
 
@@ -178,7 +137,6 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float tempScale = fb[7].w;
 	uint atlasX = uint(fb[8].x);
 	uint atlasY = uint(fb[8].y);
-	float elapsedTime = fb[8].w;
 	float3 invAtlas = fb[9].xyz;
 	float phaseG = fb[9].w;
 	float3 sunDir = normalize(fb[10].xyz);
@@ -188,7 +146,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 	bool reversedZ = (u2.x & 1u) != 0u;
 	bool sparseMode = (u2.x & 2u) != 0u;
-	uint steps = max(u2.y, 8u);
+	uint steps = max(u2.y, 16u);
 	uint shadowSteps = u2.z;
 
 	float2 uv = (float2(dtid.xy) + 0.5f) / float2(float(w), float(h));
@@ -202,7 +160,6 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		return;
 	}
 
-	// Clamp ray exit cleanly against opaque/ocean/liquid scene depth (Reversed-Z safe)
 	float sDepth = depthTex.Load(int3(dtid.xy, 0));
 	bool hasScene = reversedZ ? (sDepth > 1e-6f) : (sDepth < 0.999999f);
 	float sceneDist = 1e6f;
@@ -220,13 +177,11 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	Texture3D<float4> densTex = ResourceDescriptorHeap[u1.y];
 	StructuredBuffer<int4> table = ResourceDescriptorHeap[u1.z];
 
-	// Fine sub-voxel adaptive step size eliminates diagonal raymarch stipple striping completely
-	float fineStep = clamp((tEnd - hit.x) / float(steps), voxelSize * 0.35f, voxelSize * 0.72f);
-	float t = hit.x + fineStep * 0.5f * IgnJitter(dtid.xy, u2.w);
-	float cosV = dot(rd, sunDir);
-	// Dual-lobe Henyey-Greenstein phase: silver-lining forward scatter + soft back-scatter
-	float phase = lerp(HenyeyGreenstein(cosV, max(phaseG, 0.58f)), HenyeyGreenstein(cosV, -0.25f), 0.30f);
-	float3 fireCoreApprox = float3((volMin.x + volMax.x) * 0.5f, volMin.y + 0.75f, (volMin.z + volMax.z) * 0.5f);
+	// Uniform fine sub-voxel raymarch step (matches NVIDIA Flow stepSizeScale ~ 0.75 * voxelSize; zero brick-skipping seams)
+	float stepLen = max((tEnd - hit.x) / float(steps), voxelSize * 0.45f);
+	float t = hit.x + stepLen * 0.5f * IgnJitter(dtid.xy, u2.w);
+	float phase = lerp(HenyeyGreenstein(dot(rd, sunDir), max(phaseG, 0.35f)), HenyeyGreenstein(dot(rd, sunDir), -0.15f), 0.3f);
+	float tempNormScale = clamp(tempScale / 2400.0f, 0.4f, 1.8f);
 
 	float3 accumLight = float3(0.0f, 0.0f, 0.0f);
 	float transmittance = 1.0f;
@@ -235,70 +190,47 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	for (uint s = 0u; s < steps; ++s) {
 		if (transmittance < 0.008f || t >= tEnd) break;
 		float3 p = camPos + rd * t;
+		float4 val = SampleVolume(densTex, table, sparseMode, p, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
+		float temp = max(0.0f, val.x);
+		float smoke = max(0.0f, val.w);
+		float depthSoft = hasScene ? smoothstep(0.0f, voxelSize * 2.5f, sceneDist - t) : 1.0f;
+		temp *= depthSoft;
+		smoke *= depthSoft;
 
-		// Fast empty-brick skip in sparse mode (avoids wasting fine steps in empty air)
-		if (sparseMode) {
-			int3 bc = int3(floor((p - gridOrigin) * invVoxel / BRICK_CORE));
-			if (LookupBrick(table, bc) < 0) {
-				t += voxelSize * 6.0f;
-				continue;
+		float rawDens = smoke + temp * 0.25f;
+		if (rawDens > 0.002f) {
+			// Directional self-shadowing through smoke volume
+			float shadowOpt = 0.0f;
+			float shStep = voxelSize * 2.2f;
+			[loop]
+			for (uint k = 1u; k <= shadowSteps; ++k) {
+				float3 sp = p + sunDir * (float(k) * shStep);
+				float4 sv = SampleVolume(densTex, table, sparseMode, sp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
+				shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
 			}
-		}
+			float lightAtten = exp(-shadowOpt);
 
-		// Domain-warped lookup carves sharp licking flame tongues & rolling smoke tendrils beyond voxel grid
-		float3 pWarp = p + CurlWarp3D(p, elapsedTime) * (voxelSize * 2.1f);
-		float4 val = SampleVolume(densTex, table, sparseMode, pWarp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
-		float rawTemp = max(0.0f, val.x);
-		float rawSmoke = max(0.0f, val.w);
-		float rawDens = rawSmoke + rawTemp * 0.38f;
-
-		if (rawDens > 0.003f) {
-			// Upward-advected 4-octave 3D fBm erosion for razor-sharp photographic flame & smoke detail
-			float3 noiseP = p * 3.2f - float3(0.0f, elapsedTime * 3.5f, 0.0f);
-			float nDetail = Fbm3D(noiseP);
-			float erode = smoothstep(0.20f, 0.82f, nDetail);
-			float depthSoft = hasScene ? smoothstep(0.0f, 0.16f, sceneDist - t) : 1.0f;
-			float temp = max(0.0f, rawTemp * (0.48f + 1.08f * erode) - (1.0f - nDetail) * 0.24f) * depthSoft;
-			float smoke = max(0.0f, rawSmoke * (0.42f + 1.12f * erode) - (1.0f - nDetail) * 0.15f) * depthSoft;
-			float density = smoke + temp * 0.36f;
-
-			if (density > 0.002f) {
-				// Directional self-shadowing + Beer-Powder multi-scattering
-				float shadowOpt = 0.0f;
-				float shStep = voxelSize * 2.4f;
-				[loop]
-				for (uint k = 1u; k <= shadowSteps; ++k) {
-					float3 sp = p + sunDir * (float(k) * shStep);
-					float4 sv = SampleVolume(densTex, table, sparseMode, sp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
-					shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
-				}
-				float beer = exp(-shadowOpt);
-				float powder = 1.0f - exp(-shadowOpt * 2.4f);
-				float directLight = lerp(beer, beer * (0.42f + 1.35f * powder), 0.48f) * phase * sunIntensity * 2.5f;
-
-				// Internal fire-to-smoke radiance bounce: dark billowing smoke glows warm orange on its underside!
-				float distCore = length(p - fireCoreApprox);
-				float coreGlow = (emissionScale > 0.0f)
-					? (1.0f / (1.0f + distCore * distCore * 0.72f)) * min(emissionScale * 0.26f, 2.8f)
-					: 0.0f;
-				float3 fireBounce = float3(1.55f, 0.44f, 0.07f) * (coreGlow + saturate(temp) * 0.92f * min(emissionScale * 0.16f, 1.7f));
-
-				float sigmaT = density * extinctionScale;
-				float stepTrans = exp(-sigmaT * fineStep);
-				float3 scatter = smokeAlbedo * smoke * (ambientInt + directLight + fireBounce);
-
-				// Sharp turbulent flame filaments: ruby-crimson tips -> vivid orange -> incandescent white-gold core
-				float flameMask = smoothstep(0.18f, 0.45f, temp);
-				float3 fireEmit = (flameMask > 0.001f && emissionScale > 0.0f)
-					? BlackbodyRgb(temp * tempScale * (0.72f + 0.62f * nDetail)) * emissionScale * flameMask * (0.65f + 0.95f * erode)
-					: float3(0.0f, 0.0f, 0.0f);
-
-				float3 stepRadiance = (scatter + fireEmit) * (1.0f - stepTrans) / max(sigmaT, 1e-4f);
-				accumLight += transmittance * stepRadiance;
-				transmittance *= stepTrans;
+			float3 stepColor;
+			float sigmaT;
+			if (emissionScale > 0.0f) {
+				// Faithful NVIDIA Flow Fire/Smoke colormap scaled to physical HDR radiance (attenuation ~ 0.05)
+				float4 cm = EvalNvFlowFireColormap(temp * tempNormScale);
+				float fireWeight = smoothstep(0.14f, 0.58f, temp * tempNormScale);
+				float3 smokeCol = smokeAlbedo * (ambientInt + lightAtten * phase * sunIntensity * 2.2f);
+				float3 fireCol = cm.rgb * (emissionScale * 0.032f);
+				stepColor = lerp(smokeCol, fireCol, fireWeight);
+				sigmaT = (smoke * 0.85f + fireWeight * cm.a * 0.65f) * extinctionScale;
+			} else {
+				// Clean volumetric steam / cloud scattering (NVIDIA Flow smoke mode)
+				stepColor = smokeAlbedo * (ambientInt + lightAtten * phase * sunIntensity * 2.4f);
+				sigmaT = smoke * extinctionScale;
 			}
+
+			float stepTrans = exp(-sigmaT * stepLen);
+			accumLight += transmittance * stepColor * (1.0f - stepTrans);
+			transmittance *= stepTrans;
 		}
-		t += fineStep;
+		t += stepLen;
 	}
 
 	float3 finalRgb = base.rgb * transmittance + accumLight;

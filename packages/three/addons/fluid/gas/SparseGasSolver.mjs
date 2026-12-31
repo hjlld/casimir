@@ -63,7 +63,7 @@ export class SparseGasSolver {
 		this.fuelFade = Number( options.fuelFade ?? preset.fuelFade );
 		this.vorticityStrength = Number( options.vorticityStrength ?? preset.vorticityStrength );
 		this.macCormackBlend = Number( options.macCormackBlend ?? 0.85 );
-		this.pressureIterations = Math.max( 4, Math.min( 32, Math.trunc( Number( options.pressureIterations ?? 14 ) ) ) );
+		this.pressureIterations = Math.max( 4, Math.min( 32, Math.trunc( Number( options.pressureIterations ?? 16 ) ) ) );
 		this.maxEmitters = Math.max( 4, Math.min( 64, Math.trunc( Number( options.maxEmitters ?? 16 ) ) ) );
 
 		this.device = null;

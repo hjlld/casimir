@@ -2,11 +2,11 @@
  * HLSL SM 6.6 Bindless compute shaders for Sparse 3D Volumetric Gas simulation (Smoke / Fire / Steam / Explosion)
  * operating on Casimir native `Texture3D` / `RWTexture3D` Brick Atlases.
  *
- * Advection, combustion, vorticity, and pressure projection kernels ported directly from
+ * Advection, combustion, linear fade, vorticity, and pressure projection kernels ported directly from
  * NVIDIA Flow (`NVIDIA-Omniverse/PhysX/flow`, BSD-3-Clause License):
  *   SPDX-FileCopyrightText: Copyright (c) 2014-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  *   SPDX-License-Identifier: BSD-3-Clause
- *   - AdvectionCommon.hlsli (semiLagrangian4f, macCormackCorrection4f, combustSimulate, combustVelocity)
+ *   - AdvectionCommon.hlsli (semiLagrangian4f, macCormackCorrection4f, damping + linear fade, combustSimulate, combustVelocity)
  *   - Vorticity1CS.hlsl (6-neighbor curl + 7-point lowpass confinement)
  *   - PressureJacobiCS.hlsl (6-neighbor Jacobi Poisson pressure solve)
  */
@@ -28,17 +28,17 @@ cbuffer GasRootConstants : register(b0) {
 	uint4 u3; // emitterSrv, emitterCount, indirectArgsUav, flags
 };
 
-// FrameBuf layout (12 float4s):
+// FrameBuf layout (10 float4s):
 // [0]  gridOrigin.xyz, voxelSize
-// [1]  atlasBricksX, atlasBricksY, atlasBricksZ, maxBricks (stored as float-encoded ints or bounds)
+// [1]  atlasBricksX, atlasBricksY, atlasBricksZ, maxBricks
 // [2]  invAtlasTexW, invAtlasTexH, invAtlasTexD, dt
 // [3]  gravity.xyz, buoyancyPerTemp
 // [4]  coolingRate, ignitionTemp, burnPerTemp, burnPerFuel
 // [5]  fuelPerBurn, tempPerBurn, smokePerBurn, divergencePerBurn
 // [6]  smokeFade, fuelFade, vorticityStrength, macCormackBlend
 // [7]  buoyancyPerSmoke, maxDisplacement, dx2, timeSeconds
-// [8]  virtualMin.xyz, _ (brick coords)
-// [9]  virtualMax.xyz, _ (brick coords)
+// [8]  virtualMin.xyz, _
+// [9]  virtualMax.xyz, _
 
 uint HashBrickCoord(int3 bc) {
 	uint h = uint(bc.x * 73856093) ^ uint(bc.y * 19349663) ^ uint(bc.z * 83492791);
@@ -52,7 +52,6 @@ int3 BrickIdToAtlasOrigin(uint brickId, uint atlasX, uint atlasY) {
 	return int3(int(bx) * BRICK_STRIDE, int(by) * BRICK_STRIDE, int(bz) * BRICK_STRIDE);
 }
 
-// Lookup physical brick ID from open-addressed virtual brick hash table (table entry: int4(bx, by, bz, brickId+1))
 int LookupBrick(StructuredBuffer<int4> table, int3 bc) {
 	uint slot = HashBrickCoord(bc);
 	[loop]
@@ -72,43 +71,10 @@ void MinMax4(inout float4 mn, inout float4 mx, float4 v) {
 	mn = min(mn, v);
 	mx = max(mx, v);
 }
-
-float GasHash31(float3 p) {
-	p = frac(p * float3(0.1031f, 0.1030f, 0.0973f));
-	p += dot(p, p.yxz + 33.33f);
-	return frac((p.x + p.y) * p.z);
-}
-
-float GasNoise3D(float3 p) {
-	float3 i = floor(p);
-	float3 f = frac(p);
-	f = f * f * (3.0f - 2.0f * f);
-	float n000 = GasHash31(i + float3(0, 0, 0));
-	float n100 = GasHash31(i + float3(1, 0, 0));
-	float n010 = GasHash31(i + float3(0, 1, 0));
-	float n110 = GasHash31(i + float3(1, 1, 0));
-	float n001 = GasHash31(i + float3(0, 0, 1));
-	float n101 = GasHash31(i + float3(1, 0, 1));
-	float n011 = GasHash31(i + float3(0, 1, 1));
-	float n111 = GasHash31(i + float3(1, 1, 1));
-	float nx00 = lerp(n000, n100, f.x);
-	float nx10 = lerp(n010, n110, f.x);
-	float nx01 = lerp(n001, n101, f.x);
-	float nx11 = lerp(n011, n111, f.x);
-	return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
-}
-
-float3 GasTurbulence3D(float3 wp, float t) {
-	float3 q = wp * 1.45f - float3(0.0f, t * 2.1f, 0.0f);
-	float nx = GasNoise3D(q + float3(11.3f, 0.0f, 4.7f)) * 2.0f - 1.0f;
-	float ny = GasNoise3D(q + float3(2.1f, 17.5f, 9.2f)) * 2.0f - 1.0f;
-	float nz = GasNoise3D(q + float3(7.4f, 5.1f, 23.8f)) * 2.0f - 1.0f;
-	return float3(nx, ny * 0.55f, nz);
-}
 `;
 
 /**
- * Dynamically allocates sparse 16^3 bricks around active emitters and builds ExecuteIndirect compute args.
+ * Dynamically allocates sparse 16^3 bricks and builds ExecuteIndirect compute args.
  * @type {string}
  */
 export const GAS_ALLOCATE_BRICKS_HLSL = `${GAS_SPARSE_COMMON}
@@ -171,7 +137,6 @@ void BuildIndirectArgsCS(uint3 dtid : SV_DispatchThreadID) {
 	RWStructuredBuffer<uint> counter = ResourceDescriptorHeap[u0.w];
 	RWStructuredBuffer<uint> args = ResourceDescriptorHeap[u3.z];
 	uint activeCount = min(counter[0], maxBricks);
-	// DispatchCompute indirect args: (4096/128 = 32 groups X per brick, activeCount groups Y, 1)
 	args[0] = 32u;
 	args[1] = max(activeCount, 1u);
 	args[2] = 1u;
@@ -188,7 +153,6 @@ export const GAS_SYNC_HALO_HLSL = `${GAS_SPARSE_COMMON}
 
 [numthreads(6, 6, 6)]
 void CSMain(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID) {
-	// Dispatch [3, 3, 3 * activeBricks] -> 18x18x18 threads per brick
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u0.x];
 	uint atlasX = uint(fb[1].x);
 	uint atlasY = uint(fb[1].y);
@@ -199,7 +163,6 @@ void CSMain(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID) {
 	if (brickIdx >= activeCount) return;
 
 	int3 local = int3(gid.x * 6u + gtid.x, gid.y * 6u + gtid.y, (gid.z % 3u) * 6u + gtid.z);
-	// Only process halo shell (0 or 17 on any axis)
 	if (all(local >= 1) && all(local <= 16)) return;
 
 	StructuredBuffer<int4> activeList = ResourceDescriptorHeap[u0.z];
@@ -226,7 +189,7 @@ void CSMain(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID) {
 `;
 
 /**
- * Injects smoke, fuel, temperature, and velocity impulses from active GasEmitters.
+ * Clean spherical emitter coupling matching NVIDIA Flow EmitterSimpleCS (zero synthetic noise pulsing).
  * @type {string}
  */
 export const GAS_EMIT_HLSL = `${GAS_SPARSE_COMMON}
@@ -261,10 +224,6 @@ void CSMain(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) {
 		StructuredBuffer<float4> emitters = ResourceDescriptorHeap[u3.x];
 		[loop]
 		for (uint i = 0u; i < emitCount; ++i) {
-			// 3 float4 per emitter:
-			// [0] pos.xyz, radius
-			// [1] tempRate, fuelRate, smokeRate, coupleRate
-			// [2] vel.xyz, radialSpeed
 			float4 e0 = emitters[i * 3u + 0u];
 			float4 e1 = emitters[i * 3u + 1u];
 			float4 e2 = emitters[i * 3u + 2u];
@@ -272,16 +231,13 @@ void CSMain(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) {
 			float dist = length(delta);
 			float r = max(e0.w, voxelSize);
 			if (dist < r) {
-				float tSec = fb[7].w;
-				float turbScalar = 0.65f + 0.7f * GasNoise3D(worldPos * 2.4f - float3(0.0f, tSec * 3.2f, 0.0f));
-				float falloff = smoothstep(r, r * 0.18f, dist) * turbScalar;
+				float falloff = smoothstep(r, r * 0.2f, dist);
 				float blend = saturate(e1.w * dt * falloff);
-				dens.x = max(dens.x, lerp(dens.x, e1.x * turbScalar, blend));
-				dens.y = max(dens.y, lerp(dens.y, e1.y * turbScalar, blend));
-				dens.w = max(dens.w, lerp(dens.w, e1.z, blend));
+				dens.x = lerp(dens.x, e1.x, blend);
+				dens.y = lerp(dens.y, e1.y, blend);
+				if (e1.z > 0.0f) dens.w = lerp(dens.w, e1.z, blend);
 				float3 dir = dist > 1e-4f ? (delta / dist) : float3(0.0f, 1.0f, 0.0f);
-				float3 swirl = GasTurbulence3D(worldPos, tSec) * 1.8f;
-				float3 targetVel = e2.xyz + dir * e2.w + swirl;
+				float3 targetVel = e2.xyz + dir * e2.w;
 				vel.xyz = lerp(vel.xyz, targetVel, blend);
 			}
 		}
@@ -293,7 +249,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) {
 `;
 
 /**
- * NVIDIA Flow Semi-Lagrangian Predict + MacCormack Correction + Combustion & Buoyancy
+ * NVIDIA Flow Semi-Lagrangian Predict + MacCormack Correction + Damping/Linear Fade + Combustion & Buoyancy
  * (ported directly from AdvectionCommon.hlsli, BSD-3-Clause).
  * @type {string}
  */
@@ -338,7 +294,7 @@ void PredictDensityCS(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) 
 	float3 invAtlas = fb[2].xyz;
 	float dt = fb[2].w;
 	float invVoxel = 1.0f / max(fb[0].w, 1e-4f);
-	float maxDisp = max(fb[7].y, 1.0f);
+	float maxDisp = max(fb[7].y, 0.9f);
 
 	int3 local = LocalIdxFromThread(dtid.x);
 	int3 orig = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY);
@@ -369,7 +325,7 @@ void MacCormackCombustCS(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupI
 	float smokeFade = fb[6].x;
 	float fuelFade = fb[6].y;
 	float mcBlend = fb[6].w;
-	float maxDisp = max(fb[7].y, 1.0f);
+	float maxDisp = max(fb[7].y, 0.9f);
 
 	int3 local = LocalIdxFromThread(dtid.x);
 	int3 orig = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY);
@@ -403,15 +359,18 @@ void MacCormackCombustCS(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupI
 	MinMax4(mn, mx, densIn[c + int3(1, 1, 1)]);
 	val = clamp(val, mn, mx);
 
-	// Fade & NVIDIA Flow combustion simulation
-	val.y = max(0.0f, val.y - fuelFade * dt * val.y);
-	val.w = max(0.0f, val.w - smokeFade * dt * val.w);
+	// Exact NVIDIA Flow AdvectionCommon.hlsli damping + linear fade (guarantees outer smoke clears to 0!)
+	val.y = max(0.0f, val.y - min(val.y, max(val.y * fuelFade * dt, fuelFade * 0.25f * dt)));
+	val.w = max(0.0f, val.w - min(val.w, max(val.w * 0.30f * dt, smokeFade * dt)));
 	val = FlowCombustSimulate(fb, val, dt);
 	densOut[pos] = val;
 
-	// Advect velocity + NVIDIA Flow combustVelocity (thermal buoyancy + burn expansion divergence)
+	// Advect velocity + NVIDIA Flow velocity linear fade & combustVelocity buoyancy
 	float3 velSampleCoord = (float3(pos) + 0.5f - disp) * invAtlas;
 	float4 advVel = velIn.SampleLevel(g_LinearClamp, velSampleCoord, 0.0f);
+	float3 vFade = sign(advVel.xyz) * min(abs(advVel.xyz), max(abs(advVel.xyz) * 0.02f * dt, 0.45f * dt));
+	advVel.xyz -= vFade;
+
 	float3 gravity = fb[3].xyz;
 	float buoyTemp = fb[3].w;
 	float divPerBurn = fb[5].w;
@@ -424,7 +383,7 @@ void MacCormackCombustCS(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupI
 `;
 
 /**
- * NVIDIA Flow Vorticity Confinement + Pressure Divergence + Jacobi Projection
+ * NVIDIA Flow Vorticity Confinement (with 7-point lowpass smoothing) + Pressure Divergence + Jacobi Projection
  * (ported directly from Vorticity1CS.hlsl & PressureJacobiCS.hlsl, BSD-3-Clause).
  * @type {string}
  */
@@ -443,7 +402,6 @@ void VorticityCurlCS(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) {
 	Texture3D<float4> velIn = ResourceDescriptorHeap[u1.w];
 	RWTexture3D<float4> curlOut = ResourceDescriptorHeap[u2.w];
 
-	// Exact 6-neighbor curl from NVIDIA Flow Vorticity1CS.hlsl
 	float4 curl = float4(0.0f, 0.0f, 0.0f, 0.0f);
 	float4 t;
 	t = velIn[pos + int3(-1, 0, 0)]; curl.y += t.z; curl.z -= t.y;
@@ -467,34 +425,31 @@ void DivergenceAndVorticityForceCS(uint3 dtid : SV_DispatchThreadID, uint3 gid :
 
 	float dt = fb[2].w;
 	float vortStrength = fb[6].z;
-	float tSec = fb[7].w;
-	StructuredBuffer<int4> activeList = ResourceDescriptorHeap[u0.z];
-	int3 bc = activeList[brickIdx].xyz;
-	int3 local = LocalIdxFromThread(dtid.x);
-	int3 pos = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY) + local + int3(1, 1, 1);
-	float3 worldPos = fb[0].xyz + (float3(bc * BRICK_CORE + local) + 0.5f) * fb[0].w;
+	int3 pos = BrickIdToAtlasOrigin(brickIdx, atlasX, atlasY) + LocalIdxFromThread(dtid.x) + int3(1, 1, 1);
 
 	Texture3D<float4> velIn = ResourceDescriptorHeap[u1.w];
 	Texture3D<float4> curlIn = ResourceDescriptorHeap[u2.w];
 	RWTexture3D<float4> velOut = ResourceDescriptorHeap[u2.x];
 	RWTexture3D<float4> pressOut = ResourceDescriptorHeap[u2.z];
 
-	float4 c = curlIn[pos];
-	float3 gradMag = float3(
-		curlIn[pos + int3(1, 0, 0)].w - curlIn[pos + int3(-1, 0, 0)].w,
-		curlIn[pos + int3(0, 1, 0)].w - curlIn[pos + int3(0, -1, 0)].w,
-		curlIn[pos + int3(0, 0, 1)].w - curlIn[pos + int3(0, 0, -1)].w);
+	// 7-point lowpass curl smoothing (matches NVIDIA Flow Vorticity1CS.hlsl to suppress grid-scale jitter)
+	float4 cC = curlIn[pos];
+	float4 cXp = curlIn[pos + int3(1, 0, 0)];
+	float4 cXm = curlIn[pos + int3(-1, 0, 0)];
+	float4 cYp = curlIn[pos + int3(0, 1, 0)];
+	float4 cYm = curlIn[pos + int3(0, -1, 0)];
+	float4 cZp = curlIn[pos + int3(0, 0, 1)];
+	float4 cZm = curlIn[pos + int3(0, 0, -1)];
+	float3 curlSmooth = (cC.xyz * 2.0f + cXp.xyz + cXm.xyz + cYp.xyz + cYm.xyz + cZp.xyz + cZm.xyz) * (1.0f / 8.0f);
+
+	float3 gradMag = float3(cXp.w - cXm.w, cYp.w - cYm.w, cZp.w - cZm.w);
 	float len = length(gradMag);
-	float3 force = len > 1e-5f ? cross(gradMag / len, c.xyz) * vortStrength : float3(0.0f, 0.0f, 0.0f);
+	float3 force = len > 1e-5f ? cross(gradMag / len, curlSmooth) * vortStrength : float3(0.0f, 0.0f, 0.0f);
 
 	float4 v = velIn[pos];
-	float speed = length(v.xyz);
-	// Inject animated 3D turbulence proportional to active plume speed so rolling smoke & fire break into eddies
-	force += GasTurbulence3D(worldPos, tSec) * (min(speed, 4.0f) * vortStrength * 0.42f);
 	v.xyz += force * dt;
 	velOut[pos] = v;
 
-	// Divergence + combustion expansion source (v.w)
 	float div = 0.5f * (
 		(velIn[pos + int3(1, 0, 0)].x - velIn[pos + int3(-1, 0, 0)].x) +
 		(velIn[pos + int3(0, 1, 0)].y - velIn[pos + int3(0, -1, 0)].y) +
@@ -517,7 +472,6 @@ void PressureJacobiCS(uint3 dtid : SV_DispatchThreadID, uint3 gid : SV_GroupID) 
 	Texture3D<float4> pIn = ResourceDescriptorHeap[u2.y];
 	RWTexture3D<float4> pOut = ResourceDescriptorHeap[u2.z];
 
-	// Exact 6-neighbor Jacobi solve from NVIDIA Flow PressureJacobiCS.hlsl
 	float pxp = pIn[pos + int3(+1, 0, 0)].x;
 	float pxn = pIn[pos + int3(-1, 0, 0)].x;
 	float pyp = pIn[pos + int3(0, +1, 0)].x;

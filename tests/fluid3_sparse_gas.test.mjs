@@ -28,7 +28,7 @@ test( 'fluid3: SparseGasSolver computes 18^3 halo Texture3D atlas dimensions and
 	assert.ok( GAS_SYNC_HALO_HLSL.includes( 'RWTexture3D<float4>' ) );
 	assert.ok( GAS_ADVECTION_COMBUSTION_HLSL.includes( 'FlowCombustSimulate' ) );
 	assert.ok( GAS_VORTICITY_PRESSURE_HLSL.includes( 'PressureJacobiCS' ) );
-	assert.ok( GAS_RAYMARCH_CS_HLSL.includes( 'BlackbodyRgb' ) );
+	assert.ok( GAS_RAYMARCH_CS_HLSL.includes( 'EvalNvFlowFireColormap' ) );
 
 } );
 

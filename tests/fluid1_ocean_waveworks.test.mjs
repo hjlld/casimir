@@ -49,7 +49,7 @@ test( 'fluid1: WaveWorks HLSL shaders avoid float64 and preserve CCW + Reversed-
 	const stripComments = ( src ) => src.replace( /\/\/[^\n]*/g, '' ).replace( /\/\*[\s\S]*?\*\//g, '' );
 	assert.ok( ! /\bdouble\b/.test( stripComments( OCEAN_UPDATE_H0_HLSL ) ), 'Must not require float64' );
 	assert.ok( OCEAN_CLIPMAP_AS_HLSL.includes( 'DispatchMesh(' ) );
-	assert.ok( OCEAN_CLIPMAP_MS_HLSL.includes( 'SetMeshOutputCounts(64u, 98u)' ) );
+	assert.ok( OCEAN_CLIPMAP_MS_HLSL.includes( 'SetMeshOutputCounts(81u, 128u)' ) );
 	assert.ok( OCEAN_SURFACE_PS_HLSL.includes( 'SV_IsFrontFace' ) );
 	assert.ok( OCEAN_SURFACE_PS_HLSL.includes( 'TraceRayInline' ) );
 

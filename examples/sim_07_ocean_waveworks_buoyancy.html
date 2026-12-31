@@ -294,12 +294,12 @@
 
 			const oceanPass = new OceanSurfacePass( {
 				fftSolver, localWaveSolver, seaLevel: 0.0,
-				basePatchSize: 2.5, ringCount: 9,
-				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.0,
-				absorption: [ 0.46, 0.14, 0.055 ],
-				waterBodyReflectance: [ 0.004, 0.02, 0.044 ],
-				waterCrestTransmittance: [ 0.025, 0.24, 0.28 ],
-				subsurfaceStrength: 0.72,
+				basePatchSize: 3.0, ringCount: 9,
+				sunColor: [ 1.0, 0.9, 0.78 ], sunIntensity: 4.6,
+				absorption: [ 0.28, 0.068, 0.022 ],
+				waterBodyReflectance: [ 0.008, 0.036, 0.062 ],
+				waterCrestTransmittance: [ 0.025, 0.26, 0.24 ],
+				subsurfaceStrength: 0.95,
 				dependencies: [ causticsPass.id ],
 				enableDxrReflections: false,
 			} );
