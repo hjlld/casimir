@@ -1,4 +1,4 @@
-import { BarrierKind, BufferUsage, ResourceState } from '@casimir-gpu/gpu';
+import { BufferUsage } from '@casimir-gpu/gpu';
 import { waitNextFrame, waitShaderDiagnostic } from '../../../src/renderer/UniformPacker.mjs';
 import {
 	GPU_PARTICLE_AUX_STRIDE_BYTES,
@@ -6,7 +6,8 @@ import {
 	ParticleEmitterShape,
 	ParticleForceFlags,
 } from '../common/ParticleConstants.mjs';
-import { retireGpuResource, safeDescriptorIndex } from '../common/ParticleResourceUtils.mjs';
+import { retireGpuResource } from '../common/ParticleResourceUtils.mjs';
+import { recordParticleSolverStep } from './GpuParticleSolverStep.mjs';
 import {
 	PARTICLE_FINISH_UPDATE_HLSL,
 	PARTICLE_INIT_DEADLIST_HLSL,
@@ -16,7 +17,7 @@ import {
 } from './GpuParticleShaders.mjs';
 
 /**
- * Atomic, renderer-agnostic GPU-driven particle pool & simulation solver (V2 Niagara-Grade).
+ * Atomic, renderer-agnostic GPU-driven particle pool & simulation solver (Niagara-Grade).
  *
  * Uses a Wicked Engine-style `DeadList` / ping-pong `AliveList` / atomic `CounterBuffer`
  * lifecycle with zero CPU readback, opt-in 32-byte auxiliary attribute stream (`prevPos`, drag variation,
@@ -329,7 +330,7 @@ export class GpuParticleSolver {
 	/**
 	 * Binds a `GpuParticleEventBus` to publish collision/death/location events from this solver.
 	 * @param {import('../events/GpuParticleEventBus.d.ts').GpuParticleEventBus | null} bus - Target event bus.
-	 * @param {{ collision?: boolean, death?: boolean, location?: boolean, minSpeed?: number, locationDivisor?: number }} [options={}] - Event trigger toggles.
+	 * @param {Parameters<import('./GpuParticleSolver.d.ts').GpuParticleSolver['setEmitEventBus']>[1]} [options={}] - Event trigger toggles.
 	 * @returns {this}
 	 */
 	setEmitEventBus( bus, options = {} ) {
@@ -347,7 +348,7 @@ export class GpuParticleSolver {
 	/**
 	 * Binds a `GpuParticleEventBus` to consume parent events as a sub-emitter (`shape = EVENT_BUS`).
 	 * @param {import('../events/GpuParticleEventBus.d.ts').GpuParticleEventBus | null} bus - Source event bus.
-	 * @param {{ spawnMultiplier?: number, velocityInherit?: number }} [options={}] - Sub-emitter spawn tuning.
+	 * @param {Parameters<import('./GpuParticleSolver.d.ts').GpuParticleSolver['setConsumeEventBus']>[1]} [options={}] - Sub-emitter spawn tuning.
 	 * @returns {this}
 	 */
 	setConsumeEventBus( bus, options = {} ) {
@@ -523,287 +524,7 @@ export class GpuParticleSolver {
 	 */
 	step( encoder, dt = 1 / 60, stepCtx = {} ) {
 
-		if ( ! this.enabled || this.paused || this._disposed || ! this.compiled || ! this.device?.isNative ) return false;
-		const dev = this.device;
-		const clampedDt = Math.max( 0.0005, Math.min( 0.05, Number( dt ) || ( 1 / 60 ) ) );
-		this.elapsedTime += clampedDt;
-
-		if ( this._pendingColliderData && this._colliderCount > 0 ) {
-
-			const byteLen = Math.min( this._pendingColliderData.byteLength, this.maxColliders * 64 );
-			const floats = new Float32Array( this._pendingColliderData.buffer, this._pendingColliderData.byteOffset, byteLen / 4 );
-			dev.writeBuffer( this._buffers.colliders, 0, floats );
-			this._pendingColliderData = null;
-
-		}
-
-		if ( this._meshSurface?.dirty && this._meshSurface.packed ) {
-
-			retireGpuResource( dev, null, this._meshSurface.buffer );
-			this._meshSurface.buffer = dev.createBuffer( {
-				sizeBytes: Math.max( 48, this._meshSurface.packed.byteLength ),
-				usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
-				structureStride: 16,
-				bindless: true,
-				label: 'ParticleMeshSurfaceTris',
-			} );
-			dev.writeBuffer( this._meshSurface.buffer, 0, this._meshSurface.packed );
-			this._meshSurface.dirty = false;
-
-		}
-
-		this._emitAccumulator += this.emitRate * clampedDt;
-		const rateEmit = Math.floor( this._emitAccumulator );
-		this._emitAccumulator -= rateEmit;
-		const requestedEmit = Math.min( this.maxParticles, rateEmit + this._pendingBurst );
-		this._pendingBurst = 0;
-
-		const f = this._frameF32;
-		f.fill( 0 );
-		if ( stepCtx.viewProj ) f.set( stepCtx.viewProj, 0 );
-		if ( stepCtx.invViewProj ) f.set( stepCtx.invViewProj, 16 );
-		if ( stepCtx.viewMatrix ) f.set( stepCtx.viewMatrix, 32 );
-		f[ 48 ] = clampedDt; f[ 49 ] = this.elapsedTime;
-		f[ 50 ] = Math.max( 1, Number( stepCtx.width ?? 1 ) );
-		f[ 51 ] = Math.max( 1, Number( stepCtx.height ?? 1 ) );
-		f[ 52 ] = this.emitterPosition[ 0 ]; f[ 53 ] = this.emitterPosition[ 1 ]; f[ 54 ] = this.emitterPosition[ 2 ]; f[ 55 ] = this.emitterRadius;
-		f[ 56 ] = this.emitterExtents[ 0 ]; f[ 57 ] = this.emitterExtents[ 1 ]; f[ 58 ] = this.emitterExtents[ 2 ]; f[ 59 ] = this.coneAngle;
-		f[ 60 ] = this.emitterDirection[ 0 ]; f[ 61 ] = this.emitterDirection[ 1 ]; f[ 62 ] = this.emitterDirection[ 2 ]; f[ 63 ] = this.speedMin;
-		f[ 64 ] = this.speedMax; f[ 65 ] = this.lifeMin; f[ 66 ] = this.lifeMax; f[ 67 ] = this.sizeMin;
-		f[ 68 ] = this.sizeMax; f[ 69 ] = this.rotationMin; f[ 70 ] = this.rotationMax; f[ 71 ] = this.angularVelocityMax;
-		f[ 72 ] = this.colorStart[ 0 ]; f[ 73 ] = this.colorStart[ 1 ]; f[ 74 ] = this.colorStart[ 2 ]; f[ 75 ] = this.opacityBase;
-		f[ 76 ] = this.colorEnd[ 0 ]; f[ 77 ] = this.colorEnd[ 1 ]; f[ 78 ] = this.colorEnd[ 2 ]; f[ 79 ] = this.velocitySpread;
-		f[ 80 ] = this.gravity[ 0 ]; f[ 81 ] = this.gravity[ 1 ]; f[ 82 ] = this.gravity[ 2 ]; f[ 83 ] = this.drag;
-		f[ 84 ] = this.wind[ 0 ]; f[ 85 ] = this.wind[ 1 ]; f[ 86 ] = this.wind[ 2 ]; f[ 87 ] = this.curlStrength;
-		f[ 88 ] = this.curlFrequency; f[ 89 ] = this.curlScrollSpeed; f[ 90 ] = this.vortexStrength; f[ 91 ] = this.attractorStrength;
-		f[ 92 ] = this.vortexAxis[ 0 ]; f[ 93 ] = this.vortexAxis[ 1 ]; f[ 94 ] = this.vortexAxis[ 2 ]; f[ 95 ] = this.groundY;
-		f[ 96 ] = this.attractorPosition[ 0 ]; f[ 97 ] = this.attractorPosition[ 1 ]; f[ 98 ] = this.attractorPosition[ 2 ]; f[ 99 ] = this.restitution;
-		f[ 100 ] = this.collisionFriction; f[ 101 ] = this.collisionThickness;
-
-		const ocean = this._oceanField;
-		f[ 102 ] = Number( ocean?.seaLevel ?? 0 );
-		f[ 103 ] = Number( ocean?.foamThreshold ?? 0.35 );
-		const oScales = ocean?.cascadeScales || [ 250, 50, 10, 2 ];
-		f[ 104 ] = oScales[ 0 ]; f[ 105 ] = oScales[ 1 ]; f[ 106 ] = oScales[ 2 ]; f[ 107 ] = oScales[ 3 ];
-		f[ 108 ] = Number( ocean?.localCenterX ?? 0 );
-		f[ 109 ] = Number( ocean?.localCenterZ ?? 0 );
-		f[ 110 ] = ocean?.localDomainSize ? ( 1.0 / Math.max( 0.1, Number( ocean.localDomainSize ) ) ) : 0;
-		f[ 111 ] = Number( ocean?.sprayBoost ?? 1.0 );
-
-		const gas = this._sparseGasField;
-		const gasOrigin = gas?.origin || [ 0, 0, 0 ];
-		const gasBricks = gas?.atlasBricks || [ 4, 4, 4 ];
-		const gasDims = gas?.atlasTexelDims || [ 72, 72, 72 ];
-		f[ 112 ] = gasOrigin[ 0 ]; f[ 113 ] = gasOrigin[ 1 ]; f[ 114 ] = gasOrigin[ 2 ]; f[ 115 ] = Number( gas?.voxelSize ?? 0.12 );
-		f[ 116 ] = gasBricks[ 0 ]; f[ 117 ] = gasBricks[ 1 ]; f[ 118 ] = gasBricks[ 2 ]; f[ 119 ] = Number( gas?.temperatureThreshold ?? 0.25 );
-		f[ 120 ] = 1.0 / Math.max( 1, gasDims[ 0 ] ); f[ 121 ] = 1.0 / Math.max( 1, gasDims[ 1 ] ); f[ 122 ] = 1.0 / Math.max( 1, gasDims[ 2 ] );
-		f[ 123 ] = Number( gas?.coupleRate ?? 4.5 );
-
-		const dv = this._denseVelocityField;
-		const dvMin = dv?.boundsMin || [ - 4, 0, - 4 ];
-		const dvMax = dv?.boundsMax || [ 4, 8, 4 ];
-		f[ 124 ] = dvMin[ 0 ]; f[ 125 ] = dvMin[ 1 ]; f[ 126 ] = dvMin[ 2 ]; f[ 127 ] = Number( dv?.coupleRate ?? 4.0 );
-		f[ 128 ] = dvMax[ 0 ]; f[ 129 ] = dvMax[ 1 ]; f[ 130 ] = dvMax[ 2 ]; f[ 131 ] = Number( this._pbfField?.speedThreshold ?? 1.8 );
-		f[ 132 ] = Number( this._pbfField?.maxNeighbors ?? 18 );
-		f[ 133 ] = this.eventMinSpeed;
-		f[ 134 ] = this.dragVariation;
-		f[ 136 ] = this._prevEmitterPosition[ 0 ]; f[ 137 ] = this._prevEmitterPosition[ 1 ]; f[ 138 ] = this._prevEmitterPosition[ 2 ];
-		f[ 139 ] = this.eventVelocityInherit;
-		this._prevEmitterPosition = this.emitterPosition.slice( 0, 3 );
-		dev.writeBuffer( this._buffers.frameBuf, 0, f );
-
-		const aliveCurBuf = this._buffers.aliveLists[ this._aliveIdx ];
-		const aliveNextBuf = this._buffers.aliveLists[ 1 - this._aliveIdx ];
-
-		const frameSrv = safeDescriptorIndex( dev, this._buffers.frameBuf, 'srv' );
-		const particleUav = safeDescriptorIndex( dev, this._buffers.particles, 'uav' );
-		const auxUav = this._buffers.aux?.handle ? safeDescriptorIndex( dev, this._buffers.aux, 'uav' ) : 0;
-		const deadUav = safeDescriptorIndex( dev, this._buffers.deadList, 'uav' );
-		const deadSrv = safeDescriptorIndex( dev, this._buffers.deadList, 'srv' );
-		const aliveCurSrv = safeDescriptorIndex( dev, aliveCurBuf, 'srv' );
-		const aliveNextUav = safeDescriptorIndex( dev, aliveNextBuf, 'uav' );
-		const counterUav = safeDescriptorIndex( dev, this._buffers.counter, 'uav' );
-		const argsUav = safeDescriptorIndex( dev, this._buffers.indirectArgs, 'uav' );
-
-		const forceFlags = this.computeForceFlags();
-		const frameSeed = ( ++ this._frameCounter ) >>> 0;
-		const depthSrv = ( this.depthCollisionEnabled && stepCtx.sceneDepth?.handle )
-			? safeDescriptorIndex( dev, stepCtx.sceneDepth, 'srv' ) : 0;
-		const gNormSrv = ( this.depthCollisionEnabled && stepCtx.gBufferNormal?.handle )
-			? safeDescriptorIndex( dev, stepCtx.gBufferNormal, 'srv' ) : 0;
-		const tlasSrv = ( this.rayQueryCollisionEnabled && stepCtx.tlas?.handle )
-			? safeDescriptorIndex( dev, stepCtx.tlas, 'srv' ) : 0;
-		const colliderSrv = this._colliderCount > 0 ? safeDescriptorIndex( dev, this._buffers.colliders, 'srv' ) : 0;
-
-		const oceanDispSrv = ocean?.displacementTexture?.handle ? safeDescriptorIndex( dev, ocean.displacementTexture, 'srv' ) : 0;
-		const oceanGfSrv = ocean?.gradientFoamTexture?.handle ? safeDescriptorIndex( dev, ocean.gradientFoamTexture, 'srv' ) : 0;
-		const localWaveSrv = ocean?.localWaveTexture?.handle ? safeDescriptorIndex( dev, ocean.localWaveTexture, 'srv' ) : 0;
-		const denseVelSrv = dv?.texture3D?.handle ? safeDescriptorIndex( dev, dv.texture3D, 'srv' ) : 0;
-
-		const gasDensSrv = gas?.densityTexture3D?.handle ? safeDescriptorIndex( dev, gas.densityTexture3D, 'srv' ) : 0;
-		const gasVelSrv = gas?.velocityTexture3D?.handle ? safeDescriptorIndex( dev, gas.velocityTexture3D, 'srv' ) : 0;
-		const gasTableSrv = gas?.indirectionBuffer?.handle ? safeDescriptorIndex( dev, gas.indirectionBuffer, 'srv' ) : 0;
-		const gasBricksSrv = gas?.activeBricksBuffer?.handle ? safeDescriptorIndex( dev, gas.activeBricksBuffer, 'srv' ) : 0;
-		const gasCounterSrv = gas?.brickCounterBuffer?.handle ? safeDescriptorIndex( dev, gas.brickCounterBuffer, 'srv' ) : 0;
-
-		const pbfPosSrv = this._pbfField?.positionsBuffer?.handle ? safeDescriptorIndex( dev, this._pbfField.positionsBuffer, 'srv' ) : 0;
-		const pbfVelSrv = this._pbfField?.velocitiesBuffer?.handle ? safeDescriptorIndex( dev, this._pbfField.velocitiesBuffer, 'srv' ) : 0;
-		const meshVertSrv = this._meshSurface?.buffer?.handle ? safeDescriptorIndex( dev, this._meshSurface.buffer, 'srv' ) : 0;
-		const meshOrPbfCount = this.shape === ParticleEmitterShape.PBF_SPLASH
-			? Math.max( 0, Math.trunc( Number( this._pbfField?.particleCount ?? 0 ) ) )
-			: ( this._meshSurface?.triCount ?? 0 );
-		const ctxFlags = ( stepCtx.reversedZ !== false ? 1 : 0 ) | ( gNormSrv > 0 ? 2 : 0 );
-
-		const impCandSrv = this.importanceEmitterMap?.candidatesBuffer?.handle
-			? safeDescriptorIndex( dev, this.importanceEmitterMap.candidatesBuffer, 'srv' ) : 0;
-		const impCounterSrv = this.importanceEmitterMap?.counterBuffer?.handle
-			? safeDescriptorIndex( dev, this.importanceEmitterMap.counterBuffer, 'srv' ) : 0;
-		const evInBufSrv = this.consumeEventBus?.eventsBuffer?.handle
-			? safeDescriptorIndex( dev, this.consumeEventBus.eventsBuffer, 'srv' ) : 0;
-		const evInCounterSrv = this.consumeEventBus?.counterBuffer?.handle
-			? safeDescriptorIndex( dev, this.consumeEventBus.counterBuffer, 'srv' ) : 0;
-		const evOutBufUav = this.emitEventBus?.eventsBuffer?.handle
-			? safeDescriptorIndex( dev, this.emitEventBus.eventsBuffer, 'uav' ) : 0;
-		const evOutCounterUav = this.emitEventBus?.counterBuffer?.handle
-			? safeDescriptorIndex( dev, this.emitEventBus.counterBuffer, 'uav' ) : 0;
-		const evOutMax = this.emitEventBus?.maxEvents ?? 0;
-
-		const baseConstants = [
-			frameSrv, particleUav, deadUav, aliveCurSrv,
-			aliveNextUav, counterUav, argsUav, this.maxParticles,
-			requestedEmit, frameSeed, forceFlags, this.shape,
-			depthSrv, gNormSrv, colliderSrv, this._colliderCount,
-			oceanDispSrv, oceanGfSrv, localWaveSrv, denseVelSrv,
-			gasDensSrv, gasVelSrv, gasTableSrv, gasBricksSrv,
-			gasCounterSrv, pbfPosSrv, pbfVelSrv, meshVertSrv,
-			meshOrPbfCount, ctxFlags, 0, 0,
-			auxUav, tlasSrv, impCandSrv, impCounterSrv,
-			evInBufSrv, evInCounterSrv, evOutBufUav, evOutCounterUav,
-			evOutMax, this.eventSpawnMultiplier, this.eventLocationDivisor, auxUav > 0 ? 1 : 0,
-		];
-
-		if ( this._needsInitDeadList ) {
-
-			const initBarriers = [
-				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.particles, state: ResourceState.UNORDERED_ACCESS },
-				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.deadList, state: ResourceState.UNORDERED_ACCESS },
-				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.counter, state: ResourceState.UNORDERED_ACCESS },
-				{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
-			];
-			if ( this._buffers.aux?.handle ) initBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._buffers.aux, state: ResourceState.UNORDERED_ACCESS } );
-			encoder.barrier( initBarriers );
-			encoder.dispatchCompute( {
-				pipeline: this._pipelines.initDeadList,
-				workgroups: [ Math.ceil( this.maxParticles / 256 ), 1, 1 ],
-				constants: baseConstants,
-				explicitSync: true,
-			} );
-			this._needsInitDeadList = false;
-
-		}
-
-		// 1. KickoffUpdateCS
-		const kickBarriers = [
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.frameBuf, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.counter, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
-		];
-		if ( evInCounterSrv > 0 ) kickBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.consumeEventBus.counterBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		encoder.barrier( kickBarriers );
-		encoder.dispatchCompute( {
-			pipeline: this._pipelines.kickoff,
-			workgroups: [ 1, 1, 1 ],
-			constants: baseConstants,
-			explicitSync: true,
-		} );
-
-		// 2. EmitCS (ExecuteIndirect at byte offset 0)
-		const preEmitBarriers = [
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.INDIRECT_ARGUMENT },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.particles, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.deadList, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, buffer: aliveNextBuf, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
-		];
-		if ( this._buffers.aux?.handle ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._buffers.aux, state: ResourceState.UNORDERED_ACCESS } );
-		if ( oceanDispSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: ocean.displacementTexture, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( oceanGfSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: ocean.gradientFoamTexture, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( localWaveSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: ocean.localWaveTexture, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( gasDensSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: gas.densityTexture3D, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( gasVelSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, texture: gas.velocityTexture3D, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( gasTableSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: gas.indirectionBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( gasBricksSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: gas.activeBricksBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( gasCounterSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: gas.brickCounterBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( pbfPosSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._pbfField.positionsBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( pbfVelSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._pbfField.velocitiesBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( meshVertSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._meshSurface.buffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( impCandSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.importanceEmitterMap.candidatesBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( impCounterSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.importanceEmitterMap.counterBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( evInBufSrv > 0 ) preEmitBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this.consumeEventBus.eventsBuffer, state: ResourceState.SHADER_READ_NON_PIXEL } );
-
-		const emitConstants = baseConstants.slice();
-		emitConstants[ 2 ] = deadSrv;
-		encoder.barrier( preEmitBarriers );
-		encoder.executeIndirect( {
-			kind: 'compute',
-			pipeline: this._pipelines.emit,
-			argsBuffer: this._buffers.indirectArgs,
-			argsOffsetBytes: 0,
-			maxCommandCount: 1,
-			constants: emitConstants,
-			explicitSync: true,
-		} );
-
-		// 3. SimulateCS (ExecuteIndirect at byte offset 16)
-		const preSimBarriers = [
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.deadList, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.TRANSITION, buffer: aliveCurBuf, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.UAV, buffer: this._buffers.particles },
-			{ kind: BarrierKind.UAV, buffer: aliveNextBuf },
-			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
-		];
-		if ( this._buffers.aux?.handle ) preSimBarriers.push( { kind: BarrierKind.UAV, buffer: this._buffers.aux } );
-		if ( depthSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, texture: stepCtx.sceneDepth, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( gNormSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, texture: stepCtx.gBufferNormal, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( colliderSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, buffer: this._buffers.colliders, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( denseVelSrv > 0 ) preSimBarriers.push( { kind: BarrierKind.TRANSITION, texture: dv.texture3D, state: ResourceState.SHADER_READ_NON_PIXEL } );
-		if ( evOutBufUav > 0 ) {
-
-			preSimBarriers.push(
-				{ kind: BarrierKind.TRANSITION, buffer: this.emitEventBus.eventsBuffer, state: ResourceState.UNORDERED_ACCESS },
-				{ kind: BarrierKind.TRANSITION, buffer: this.emitEventBus.counterBuffer, state: ResourceState.UNORDERED_ACCESS },
-			);
-
-		}
-
-		encoder.barrier( preSimBarriers );
-		encoder.executeIndirect( {
-			kind: 'compute',
-			pipeline: this._pipelines.simulate,
-			argsBuffer: this._buffers.indirectArgs,
-			argsOffsetBytes: 16,
-			maxCommandCount: 1,
-			constants: baseConstants,
-			explicitSync: true,
-		} );
-
-		// 4. FinishUpdateCS: commit aliveNext -> aliveCur & build direct Mesh (offset 32) + Indirect Cull (offset 48) args
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, buffer: this._buffers.indirectArgs, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.UAV, buffer: this._buffers.counter },
-			{ kind: BarrierKind.UAV, buffer: this._buffers.particles },
-			{ kind: BarrierKind.UAV, buffer: aliveNextBuf },
-		] );
-		encoder.dispatchCompute( {
-			pipeline: this._pipelines.finish,
-			workgroups: [ 1, 1, 1 ],
-			constants: baseConstants,
-			explicitSync: true,
-		} );
-
-		this._aliveIdx = 1 - this._aliveIdx;
-		return true;
+		return recordParticleSolverStep( this, encoder, dt, stepCtx );
 
 	}
 

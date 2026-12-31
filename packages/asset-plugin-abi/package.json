@@ -1,6 +1,6 @@
 {
   "name": "@casimir-gpu/asset-plugin-abi",
-  "version": "0.20261230.2",
+  "version": "0.20261231.0",
   "private": true,
   "license": "MIT OR Apache-2.0",
   "files": [

@@ -113,6 +113,7 @@ export const GPU_PARTICLE_AUX_STRIDE_BYTES = 32;
 
 /**
  * Curated VFX presets for rapid fluid + scene composition (every property remains mutable).
+ * @type {Readonly<Record<string, Readonly<Record<string, unknown>>>>}
  */
 export const ParticlePreset = Object.freeze( {
 	OCEAN_SPRAY: Object.freeze( {

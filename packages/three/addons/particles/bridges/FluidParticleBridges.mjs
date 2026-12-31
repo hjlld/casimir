@@ -96,7 +96,7 @@ export function createOceanImportanceEmitter( oceanFftSolver, options = {} ) {
  * Binds a `GpuImportanceEmitterMap` to a `GpuParticleSolver` (optionally switching shape to `IMPORTANCE_MAP`).
  * @param {import('../solver/GpuParticleSolver.d.ts').GpuParticleSolver} particleSolver - Target particle solver.
  * @param {GpuImportanceEmitterMap | null} importanceMap - Importance emitter map.
- * @param {{ setShape?: boolean }} [options={}] - Binding options.
+ * @param {import('./FluidParticleBridges.d.ts').ImportanceEmitterBindOptions} [options={}] - Binding options.
  * @returns {import('../solver/GpuParticleSolver.d.ts').GpuParticleSolver} The updated particle solver.
  */
 export function bindImportanceEmitter( particleSolver, importanceMap, options = {} ) {
@@ -219,7 +219,7 @@ export function createPbfWhitewaterParticleSource( pbfLiquidSolver ) {
  * Forwards packed primitive SDF colliders (from `packJoltRigidBodyColliders(physicsWorld)`)
  * directly into `GpuParticleSolver` (including linear velocity & restitution for moving-body momentum transfer).
  * @param {import('../solver/GpuParticleSolver.d.ts').GpuParticleSolver} particleSolver - Target particle solver.
- * @param {{ data: Float32Array, count: number } | null} packedColliders - Packed Jolt rigid-body SDF result.
+ * @param {import('./FluidParticleBridges.d.ts').PackedJoltColliders | null} packedColliders - Packed Jolt rigid-body SDF result.
  * @returns {import('../solver/GpuParticleSolver.d.ts').GpuParticleSolver} The updated particle solver.
  */
 export function bindJoltParticleColliders( particleSolver, packedColliders ) {
