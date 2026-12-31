@@ -55,6 +55,15 @@ const addonGroups = [
 		'fluid/gas/index', 'fluid/gas/GasRaymarchPass', 'fluid/gas/GasRaymarchShaders',
 		'fluid/gas/GasSparseGridShaders', 'fluid/gas/GasVolume', 'fluid/gas/SparseGasSolver',
 	]],
+	[ 'particles', 'GPU particles and ribbons', [
+		'particles/index',
+		'particles/common/ParticleConstants', 'particles/common/ParticleResourceUtils',
+		'particles/sort/index', 'particles/sort/GpuRadixSort', 'particles/sort/GpuRadixSortShaders',
+		'particles/solver/GpuParticleSolver', 'particles/solver/GpuParticleShaders',
+		'particles/render/GpuParticlePass', 'particles/render/GpuParticlePassShaders',
+		'particles/ribbon/index', 'particles/ribbon/GpuRibbonTrail', 'particles/ribbon/GpuRibbonPass', 'particles/ribbon/GpuRibbonShaders',
+		'particles/bridges/FluidParticleBridges',
+	]],
 ];
 const addonByFile = new Map( addonGroups.flatMap( ( [ slug, , files ] ) => (
 	files.map( ( file ) => [ `packages/three/addons/${file}.d.ts`, `three-addons/${slug}` ] )

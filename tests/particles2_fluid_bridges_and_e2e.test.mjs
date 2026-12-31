@@ -87,3 +87,27 @@ test( 'particles2: sim_11 and upgraded sim_10 HTML examples have valid imports a
 	}
 
 } );
+
+test( 'particles2: host About & Settings pages include Wicked Engine, GPUSorting, and MiniEngine notices with 0 CJK', () => {
+
+	const coreRoot = path.resolve( ROOT, '..' );
+	const aboutPath = path.join( coreRoot, 'host', 'ui_casimir', 'about.html' );
+	const settingsPath = path.join( coreRoot, 'host', 'ui_casimir', 'settings.html' );
+	if ( fs.existsSync( aboutPath ) && fs.existsSync( settingsPath ) ) {
+
+		const files = [
+			[ 'about.html', fs.readFileSync( aboutPath, 'utf8' ) ],
+			[ 'settings.html', fs.readFileSync( settingsPath, 'utf8' ) ],
+		];
+		for ( const [ name, text ] of files ) {
+
+			assert.ok( text.includes( 'Wicked Engine' ), `${name} missing Wicked Engine attribution` );
+			assert.ok( text.includes( 'GPUSorting' ), `${name} missing GPUSorting attribution` );
+			assert.ok( text.includes( 'MiniEngine' ), `${name} missing MiniEngine attribution` );
+			assert.equal( /[\u4e00-\u9fff]/.test( text ), false, `${name} must contain 0 CJK characters` );
+
+		}
+
+	}
+
+} );
