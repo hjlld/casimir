@@ -323,7 +323,7 @@
 				smokeFade: 0.68,
 				fuelFade: 0.45,
 				vorticityStrength: 2.8,
-				pressureIterations: 16,
+				pressureIterations: 10,
 			} );
 
 			let mode = 'campfire';
@@ -332,7 +332,7 @@
 			const gasPass = new GasRaymarchPass( {
 				solver: gasSolver,
 				preset: GasPreset.CAMPFIRE,
-				stepCount: 144,
+				stepCount: 96,
 				shadowSteps: 6,
 				emissionScale: 2.4,
 				extinctionScale: 2.8,

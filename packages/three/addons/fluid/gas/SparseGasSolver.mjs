@@ -63,12 +63,15 @@ export class SparseGasSolver {
 		this.fuelFade = Number( options.fuelFade ?? preset.fuelFade );
 		this.vorticityStrength = Number( options.vorticityStrength ?? preset.vorticityStrength );
 		this.macCormackBlend = Number( options.macCormackBlend ?? 0.85 );
-		this.pressureIterations = Math.max( 4, Math.min( 32, Math.trunc( Number( options.pressureIterations ?? 16 ) ) ) );
+		this.pressureIterations = Math.max( 4, Math.min( 32, Math.trunc( Number( options.pressureIterations ?? 12 ) ) ) );
 		this.maxEmitters = Math.max( 4, Math.min( 64, Math.trunc( Number( options.maxEmitters ?? 16 ) ) ) );
+		this.fixedTimeStep = Math.max( 0, Number( options.fixedTimeStep ?? ( 1 / 120 ) ) );
+		this.maxSubsteps = Math.max( 1, Math.min( 8, Math.trunc( Number( options.maxSubsteps ?? 4 ) ) ) );
 
 		this.device = null;
 		this.compiled = false;
 		this.elapsedTime = 0;
+		this._timeAccumulator = 0;
 		this._pipelines = {};
 		this._shaders = [];
 		this._buffers = {};
@@ -248,16 +251,45 @@ export class SparseGasSolver {
 	step( encoder, dt = 1 / 60 ) {
 
 		if ( this._disposed || ! this.compiled || ! encoder ) return false;
-		const clampedDt = Math.max( 0.001, Math.min( 0.033, Number( dt ) || ( 1 / 60 ) ) );
-		this.elapsedTime += clampedDt;
-		if ( ! this.device?.isNative || ! this._pipelines.macCormack ) return false;
+		const clampedDt = Math.max( 0.001, Math.min( 0.05, Number( dt ) || ( 1 / 60 ) ) );
+		if ( ! this.device?.isNative || ! this._pipelines.macCormack ) {
+
+			this.elapsedTime += clampedDt;
+			return false;
+
+		}
+
+		let subDt = clampedDt;
+		let substeps = 1;
+		if ( this.fixedTimeStep > 0 ) {
+
+			subDt = this.fixedTimeStep;
+			const maxAcc = subDt * this.maxSubsteps;
+			this._timeAccumulator = Math.min( this._timeAccumulator + clampedDt, maxAcc );
+			substeps = Math.floor( this._timeAccumulator / subDt );
+			if ( substeps === 0 && ! this._bricksAllocated ) {
+
+				substeps = 1;
+				this._timeAccumulator = 0;
+
+			} else {
+
+				this._timeAccumulator -= substeps * subDt;
+
+			}
+
+			if ( substeps <= 0 ) return false;
+
+		}
+
+		this.elapsedTime += substeps * subDt;
 
 		const dev = this.device;
 		const [ w, h, d ] = this.atlasTexelDims;
 		const f = this._frameF32;
 		f[ 0 ] = this.origin[ 0 ]; f[ 1 ] = this.origin[ 1 ]; f[ 2 ] = this.origin[ 2 ]; f[ 3 ] = this.voxelSize;
 		f[ 4 ] = this.atlasBricks[ 0 ]; f[ 5 ] = this.atlasBricks[ 1 ]; f[ 6 ] = this.atlasBricks[ 2 ]; f[ 7 ] = this.maxBricks;
-		f[ 8 ] = 1.0 / w; f[ 9 ] = 1.0 / h; f[ 10 ] = 1.0 / d; f[ 11 ] = clampedDt;
+		f[ 8 ] = 1.0 / w; f[ 9 ] = 1.0 / h; f[ 10 ] = 1.0 / d; f[ 11 ] = subDt;
 		f[ 12 ] = this.gravity[ 0 ]; f[ 13 ] = this.gravity[ 1 ]; f[ 14 ] = this.gravity[ 2 ]; f[ 15 ] = this.buoyancyPerTemp;
 		f[ 16 ] = this.coolingRate; f[ 17 ] = this.ignitionTemp; f[ 18 ] = this.burnPerTemp; f[ 19 ] = this.burnPerFuel;
 		f[ 20 ] = this.fuelPerBurn; f[ 21 ] = this.tempPerBurn; f[ 22 ] = this.smokePerBurn; f[ 23 ] = this.divergencePerBurn;
@@ -373,135 +405,140 @@ export class SparseGasSolver {
 
 		};
 
-		const dIn = this._densityPingPong[ this._densIdx ];
-		const dOut = this._densityPingPong[ 1 - this._densIdx ];
-		const vIn = this._velocityPingPong[ this._velIdx ];
-		const vOut = this._velocityPingPong[ 1 - this._velIdx ];
+		for ( let sub = 0; sub < substeps; sub ++ ) {
 
-		// 2. Emit fuel / temperature / smoke / velocity impulses into current Texture3D
-		if ( emitCount > 0 ) {
+			const dIn = this._densityPingPong[ this._densIdx ];
+			const dOut = this._densityPingPong[ 1 - this._densIdx ];
+			const vIn = this._velocityPingPong[ this._velIdx ];
+			const vOut = this._velocityPingPong[ 1 - this._velIdx ];
+
+			// 2. Emit fuel / temperature / smoke / velocity impulses into current Texture3D
+			if ( emitCount > 0 ) {
+
+				encoder.barrier( [
+					{ kind: BarrierKind.TRANSITION, texture: dIn, state: ResourceState.UNORDERED_ACCESS },
+					{ kind: BarrierKind.TRANSITION, texture: vIn, state: ResourceState.UNORDERED_ACCESS },
+				] );
+				runIndirect( this._pipelines.emit, [
+					frameSrv, tableSrv, activeSrv, counterSrv,
+					0, safeDescriptorIndex( dev, dIn, 'uav' ), 0, 0,
+					safeDescriptorIndex( dev, vIn, 'uav' ), 0, 0, 0,
+					emitSrv, emitCount, 0, 0,
+				] );
+
+			}
+
+			// 3. Sync 1-voxel brick halos for hardware trilinear advection
+			syncHalo( dIn );
+			syncHalo( vIn );
+
+			// 4. MacCormack Step 1 (Semi-Lagrangian Predict) + Step 2 (Correction + Combustion + Buoyancy)
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: dIn, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: vIn, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: this._densityPredict, state: ResourceState.UNORDERED_ACCESS },
+			] );
+			runIndirect( this._pipelines.predictDensity, [
+				frameSrv, tableSrv, activeSrv, counterSrv,
+				safeDescriptorIndex( dev, dIn, 'srv' ), safeDescriptorIndex( dev, this._densityPredict, 'uav' ),
+				0, safeDescriptorIndex( dev, vIn, 'srv' ),
+				0, 0, 0, 0, 0, 0, 0, 0,
+			] );
+			syncHalo( this._densityPredict );
 
 			encoder.barrier( [
-				{ kind: BarrierKind.TRANSITION, texture: dIn, state: ResourceState.UNORDERED_ACCESS },
-				{ kind: BarrierKind.TRANSITION, texture: vIn, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.TRANSITION, texture: this._densityPredict, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: dOut, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.TRANSITION, texture: vOut, state: ResourceState.UNORDERED_ACCESS },
 			] );
-			runIndirect( this._pipelines.emit, [
+			runIndirect( this._pipelines.macCormack, [
 				frameSrv, tableSrv, activeSrv, counterSrv,
-				0, safeDescriptorIndex( dev, dIn, 'uav' ), 0, 0,
-				safeDescriptorIndex( dev, vIn, 'uav' ), 0, 0, 0,
-				emitSrv, emitCount, 0, 0,
+				safeDescriptorIndex( dev, dIn, 'srv' ), safeDescriptorIndex( dev, dOut, 'uav' ),
+				safeDescriptorIndex( dev, this._densityPredict, 'srv' ), safeDescriptorIndex( dev, vIn, 'srv' ),
+				safeDescriptorIndex( dev, vOut, 'uav' ), 0, 0, 0, 0, 0, 0, 0,
 			] );
+			this._densIdx = 1 - this._densIdx;
+			this._velIdx = 1 - this._velIdx;
+
+			// 5. Vorticity Confinement + Divergence
+			const vCurr = this._velocityPingPong[ this._velIdx ];
+			const vNext = this._velocityPingPong[ 1 - this._velIdx ];
+			syncHalo( vCurr );
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: vCurr, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: this._curlTex, state: ResourceState.UNORDERED_ACCESS },
+			] );
+			runIndirect( this._pipelines.curl, [
+				frameSrv, tableSrv, activeSrv, counterSrv,
+				0, 0, 0, safeDescriptorIndex( dev, vCurr, 'srv' ),
+				0, 0, 0, safeDescriptorIndex( dev, this._curlTex, 'uav' ),
+				0, 0, 0, 0,
+			] );
+			syncHalo( this._curlTex );
+
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: this._curlTex, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: vNext, state: ResourceState.UNORDERED_ACCESS },
+				{ kind: BarrierKind.TRANSITION, texture: this._pressurePingPong[ 0 ], state: ResourceState.UNORDERED_ACCESS },
+			] );
+			runIndirect( this._pipelines.divergence, [
+				frameSrv, tableSrv, activeSrv, counterSrv,
+				0, 0, 0, safeDescriptorIndex( dev, vCurr, 'srv' ),
+				safeDescriptorIndex( dev, vNext, 'uav' ), 0,
+				safeDescriptorIndex( dev, this._pressurePingPong[ 0 ], 'uav' ),
+				safeDescriptorIndex( dev, this._curlTex, 'srv' ),
+				0, 0, 0, 0,
+			] );
+			this._velIdx = 1 - this._velIdx;
+
+			// 6. Pressure Jacobi iterations (exact NVIDIA Flow 6-neighbor stencil)
+			let pRead = 0;
+			for ( let it = 0; it < this.pressureIterations; it ++ ) {
+
+				const pSrc = this._pressurePingPong[ pRead ];
+				const pDst = this._pressurePingPong[ 1 - pRead ];
+				syncHalo( pSrc );
+				encoder.barrier( [
+					{ kind: BarrierKind.TRANSITION, texture: pSrc, state: ResourceState.SHADER_READ_NON_PIXEL },
+					{ kind: BarrierKind.TRANSITION, texture: pDst, state: ResourceState.UNORDERED_ACCESS },
+				] );
+				runIndirect( this._pipelines.jacobi, [
+					frameSrv, tableSrv, activeSrv, counterSrv,
+					0, 0, 0, 0,
+					0, safeDescriptorIndex( dev, pSrc, 'srv' ), safeDescriptorIndex( dev, pDst, 'uav' ), 0,
+					0, 0, 0, 0,
+				] );
+				pRead = 1 - pRead;
+
+			}
+
+			// 7. Velocity projection (subtract pressure gradient)
+			const pFinal = this._pressurePingPong[ pRead ];
+			syncHalo( pFinal );
+			const vPreProj = this._velocityPingPong[ this._velIdx ];
+			const vFinal = this._velocityPingPong[ 1 - this._velIdx ];
+			encoder.barrier( [
+				{ kind: BarrierKind.TRANSITION, texture: pFinal, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: vPreProj, state: ResourceState.SHADER_READ_NON_PIXEL },
+				{ kind: BarrierKind.TRANSITION, texture: vFinal, state: ResourceState.UNORDERED_ACCESS },
+			] );
+			runIndirect( this._pipelines.project, [
+				frameSrv, tableSrv, activeSrv, counterSrv,
+				0, 0, 0, safeDescriptorIndex( dev, vPreProj, 'srv' ),
+				safeDescriptorIndex( dev, vFinal, 'uav' ), safeDescriptorIndex( dev, pFinal, 'srv' ), 0, 0,
+				0, 0, 0, 0,
+			] );
+			this._velIdx = 1 - this._velIdx;
 
 		}
 
-		// 3. Sync 1-voxel brick halos for hardware trilinear advection
-		syncHalo( dIn );
-		syncHalo( vIn );
-
-		// 4. MacCormack Step 1 (Semi-Lagrangian Predict) + Step 2 (Correction + Combustion + Buoyancy)
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: dIn, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: vIn, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: this._densityPredict, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		runIndirect( this._pipelines.predictDensity, [
-			frameSrv, tableSrv, activeSrv, counterSrv,
-			safeDescriptorIndex( dev, dIn, 'srv' ), safeDescriptorIndex( dev, this._densityPredict, 'uav' ),
-			0, safeDescriptorIndex( dev, vIn, 'srv' ),
-			0, 0, 0, 0, 0, 0, 0, 0,
-		] );
-		syncHalo( this._densityPredict );
-
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: this._densityPredict, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: dOut, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.TRANSITION, texture: vOut, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		runIndirect( this._pipelines.macCormack, [
-			frameSrv, tableSrv, activeSrv, counterSrv,
-			safeDescriptorIndex( dev, dIn, 'srv' ), safeDescriptorIndex( dev, dOut, 'uav' ),
-			safeDescriptorIndex( dev, this._densityPredict, 'srv' ), safeDescriptorIndex( dev, vIn, 'srv' ),
-			safeDescriptorIndex( dev, vOut, 'uav' ), 0, 0, 0, 0, 0, 0, 0,
-		] );
-		this._densIdx = 1 - this._densIdx;
-		this._velIdx = 1 - this._velIdx;
-
-		// 5. Vorticity Confinement + Divergence
-		const vCurr = this._velocityPingPong[ this._velIdx ];
-		const vNext = this._velocityPingPong[ 1 - this._velIdx ];
-		syncHalo( vCurr );
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: vCurr, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: this._curlTex, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		runIndirect( this._pipelines.curl, [
-			frameSrv, tableSrv, activeSrv, counterSrv,
-			0, 0, 0, safeDescriptorIndex( dev, vCurr, 'srv' ),
-			0, 0, 0, safeDescriptorIndex( dev, this._curlTex, 'uav' ),
-			0, 0, 0, 0,
-		] );
-		syncHalo( this._curlTex );
-
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: this._curlTex, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: vNext, state: ResourceState.UNORDERED_ACCESS },
-			{ kind: BarrierKind.TRANSITION, texture: this._pressurePingPong[ 0 ], state: ResourceState.UNORDERED_ACCESS },
-		] );
-		runIndirect( this._pipelines.divergence, [
-			frameSrv, tableSrv, activeSrv, counterSrv,
-			0, 0, 0, safeDescriptorIndex( dev, vCurr, 'srv' ),
-			safeDescriptorIndex( dev, vNext, 'uav' ), 0,
-			safeDescriptorIndex( dev, this._pressurePingPong[ 0 ], 'uav' ),
-			safeDescriptorIndex( dev, this._curlTex, 'srv' ),
-			0, 0, 0, 0,
-		] );
-		this._velIdx = 1 - this._velIdx;
-
-		// 6. Pressure Jacobi iterations (exact NVIDIA Flow 6-neighbor stencil)
-		let pRead = 0;
-		for ( let it = 0; it < this.pressureIterations; it ++ ) {
-
-			const pSrc = this._pressurePingPong[ pRead ];
-			const pDst = this._pressurePingPong[ 1 - pRead ];
-			syncHalo( pSrc );
-			encoder.barrier( [
-				{ kind: BarrierKind.TRANSITION, texture: pSrc, state: ResourceState.SHADER_READ_NON_PIXEL },
-				{ kind: BarrierKind.TRANSITION, texture: pDst, state: ResourceState.UNORDERED_ACCESS },
-			] );
-			runIndirect( this._pipelines.jacobi, [
-				frameSrv, tableSrv, activeSrv, counterSrv,
-				0, 0, 0, 0,
-				0, safeDescriptorIndex( dev, pSrc, 'srv' ), safeDescriptorIndex( dev, pDst, 'uav' ), 0,
-				0, 0, 0, 0,
-			] );
-			pRead = 1 - pRead;
-
-		}
-
-		// 7. Velocity projection (subtract pressure gradient)
-		const pFinal = this._pressurePingPong[ pRead ];
-		syncHalo( pFinal );
-		const vPreProj = this._velocityPingPong[ this._velIdx ];
-		const vFinal = this._velocityPingPong[ 1 - this._velIdx ];
-		encoder.barrier( [
-			{ kind: BarrierKind.TRANSITION, texture: pFinal, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: vPreProj, state: ResourceState.SHADER_READ_NON_PIXEL },
-			{ kind: BarrierKind.TRANSITION, texture: vFinal, state: ResourceState.UNORDERED_ACCESS },
-		] );
-		runIndirect( this._pipelines.project, [
-			frameSrv, tableSrv, activeSrv, counterSrv,
-			0, 0, 0, safeDescriptorIndex( dev, vPreProj, 'srv' ),
-			safeDescriptorIndex( dev, vFinal, 'uav' ), safeDescriptorIndex( dev, pFinal, 'srv' ), 0, 0,
-			0, 0, 0, 0,
-		] );
-		this._velIdx = 1 - this._velIdx;
-
-		// 8. Sync final density halo for seamless raymarch trilinear sampling
+		// 8. Sync final density halo for seamless raymarch tricubic sampling
 		const finalDens = this._densityPingPong[ this._densIdx ];
+		const finalVel = this._velocityPingPong[ this._velIdx ];
 		syncHalo( finalDens );
 		encoder.barrier( [
 			{ kind: BarrierKind.TRANSITION, texture: finalDens, state: ResourceState.SHADER_READ_ALL },
-			{ kind: BarrierKind.TRANSITION, texture: vFinal, state: ResourceState.SHADER_READ_ALL },
+			{ kind: BarrierKind.TRANSITION, texture: finalVel, state: ResourceState.SHADER_READ_ALL },
 		] );
 		return true;
 

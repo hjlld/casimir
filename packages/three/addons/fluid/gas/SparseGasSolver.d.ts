@@ -70,6 +70,10 @@ export interface SparseGasSolverOptions {
 	pressureIterations?: number;
 	/** Maximum simultaneous gas emitters uploaded per step. */
 	maxEmitters?: number;
+	/** Fixed simulation substep in seconds for frame-rate and resolution invariant flame dynamics (default 1/120; set 0 to use raw frame dt). */
+	fixedTimeStep?: number;
+	/** Maximum fixed substeps executed per rendered frame (default 4). */
+	maxSubsteps?: number;
 }
 
 /** Atomic GPU fluid component implementing SparseGasSolver. */
@@ -122,6 +126,10 @@ export declare class SparseGasSolver {
 	pressureIterations: number;
 	/** Maximum simultaneous gas emitters uploaded per step. */
 	readonly maxEmitters: number;
+	/** Fixed simulation substep in seconds for frame-rate and resolution invariant flame dynamics (default 1/120; set 0 to use raw frame dt). */
+	fixedTimeStep: number;
+	/** Maximum fixed substeps executed per rendered frame (default 4). */
+	maxSubsteps: number;
 	/** Accumulated ocean simulation clock in seconds. */
 	elapsedTime: number;
 	/** Whether GPU shaders and pipeline state objects have finished compiling. */

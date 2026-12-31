@@ -21,6 +21,10 @@ test( 'fluid3: SparseGasSolver computes 18^3 halo Texture3D atlas dimensions and
 	} );
 	assert.equal( solver.maxBricks, 24 );
 	assert.deepEqual( solver.atlasTexelDims, [ 72, 54, 36 ] );
+	assert.ok( Math.abs( solver.fixedTimeStep - ( 1 / 120 ) ) < 1e-6 );
+	assert.equal( solver.maxSubsteps, 4 );
+	const rawDtSolver = new SparseGasSolver( { fixedTimeStep: 0 } );
+	assert.equal( rawDtSolver.fixedTimeStep, 0 );
 	solver.setEmitters( [
 		{ position: [ 0, 1, 0 ], radius: 0.8, temperature: 1.0, fuel: 1.0, smoke: 1.0 },
 	] );

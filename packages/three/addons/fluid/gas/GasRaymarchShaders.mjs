@@ -250,35 +250,37 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 		float rawDens = smoke + temp * 0.25f + burn * 0.2f;
 		if (rawDens > 0.002f) {
-			// Directional self-shadowing through smoke volume (1-tap trilinear for shadow efficiency)
-			float shadowOpt = 0.0f;
-			float shStep = voxelSize * 2.2f;
-			[loop]
-			for (uint k = 1u; k <= shadowSteps; ++k) {
-				float3 sp = p + sunDir * (float(k) * shStep);
-				float4 sv = SampleVolume(densTex, table, sparseMode, false, sp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
-				shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
-			}
-			float lightAtten = exp(-shadowOpt);
-
-			// 3D volumetric fire-to-smoke internal self-illumination (4-tap occlusion march toward flame core)
+			// Directional self-shadowing & 3D fire-to-smoke internal illumination (only evaluated where smoke exists!)
+			float lightAtten = 1.0f;
 			float3 fireScat = float3(0.0f, 0.0f, 0.0f);
-			if (emissionScale > 0.0f && selfIllumStrength > 0.0f && smoke > 0.006f) {
-				float3 toFire = fireCorePos - p;
-				float fDist2 = dot(toFire, toFire);
-				float fDist = sqrt(max(fDist2, 1e-4f));
-				float3 fDir = toFire / fDist;
-				float fStep = min(fDist * 0.24f, voxelSize * 3.8f);
-				float fireOpt = 0.0f;
-				[unroll]
-				for (uint f = 1u; f <= 4u; ++f) {
-					float3 fp = p + fDir * (float(f) * fStep);
-					float4 fv = SampleVolume(densTex, table, sparseMode, false, fp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
-					fireOpt += max(0.0f, fv.w) * extinctionScale * fStep;
+			if (smoke > 0.006f) {
+				float shadowOpt = 0.0f;
+				float shStep = voxelSize * 2.2f;
+				[loop]
+				for (uint k = 1u; k <= shadowSteps; ++k) {
+					float3 sp = p + sunDir * (float(k) * shStep);
+					float4 sv = SampleVolume(densTex, table, sparseMode, false, sp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
+					shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
 				}
-				float firePhase = HenyeyGreenstein(dot(rd, fDir), 0.25f) * 0.65f + 0.35f / (4.0f * PI);
-				float fireAtten = exp(-fireOpt * 0.85f) / (0.32f + fDist2 * 0.85f);
-				fireScat = float3(1.0f, 0.36f, 0.07f) * (fireAtten * firePhase * 12.0f * selfIllumStrength * min(emissionScale, 3.5f));
+				lightAtten = exp(-shadowOpt);
+
+				if (emissionScale > 0.0f && selfIllumStrength > 0.0f) {
+					float3 toFire = fireCorePos - p;
+					float fDist2 = dot(toFire, toFire);
+					float fDist = sqrt(max(fDist2, 1e-4f));
+					float3 fDir = toFire / fDist;
+					float fStep = min(fDist * 0.24f, voxelSize * 3.8f);
+					float fireOpt = 0.0f;
+					[unroll]
+					for (uint f = 1u; f <= 4u; ++f) {
+						float3 fp = p + fDir * (float(f) * fStep);
+						float4 fv = SampleVolume(densTex, table, sparseMode, false, fp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
+						fireOpt += max(0.0f, fv.w) * extinctionScale * fStep;
+					}
+					float firePhase = HenyeyGreenstein(dot(rd, fDir), 0.25f) * 0.65f + 0.35f / (4.0f * PI);
+					float fireAtten = exp(-fireOpt * 0.85f) / (0.32f + fDist2 * 0.85f);
+					fireScat = float3(1.0f, 0.36f, 0.07f) * (fireAtten * firePhase * 12.0f * selfIllumStrength * min(emissionScale, 3.5f));
+				}
 			}
 
 			if (emissionScale > 0.0f) {
