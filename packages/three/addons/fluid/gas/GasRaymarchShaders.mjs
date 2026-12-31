@@ -117,17 +117,26 @@ float Noise3D(float3 p) {
 	return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
 }
 
-// 3-octave animated 3D fBm for wispy flame tongues & crisp billowing smoke curls beyond voxel resolution
+// 4-octave animated 3D fBm for razor-sharp wispy flame tongues & cauliflower smoke curls
 float Fbm3D(float3 p) {
 	float v = 0.0f;
-	float a = 0.55f;
+	float a = 0.52f;
 	[unroll]
-	for (int i = 0; i < 3; ++i) {
+	for (int i = 0; i < 4; ++i) {
 		v += a * Noise3D(p);
-		p = p * 2.07f + float3(13.1f, -7.4f, 5.9f);
-		a *= 0.48f;
+		p = p * 2.09f + float3(13.1f, -7.4f, 5.9f);
+		a *= 0.49f;
 	}
 	return v;
+}
+
+// Smooth 3D domain-warping displacement for organic licking flames & billowing turbulent eddies
+float3 CurlWarp3D(float3 p, float t) {
+	float3 q = p * 2.2f - float3(0.0f, t * 3.1f, 0.0f);
+	float wx = Noise3D(q + float3(17.3f, 3.1f, 9.7f)) * 2.0f - 1.0f;
+	float wy = Noise3D(q + float3(5.2f, 29.4f, 1.8f)) * 2.0f - 1.0f;
+	float wz = Noise3D(q + float3(11.9f, 7.6f, 23.5f)) * 2.0f - 1.0f;
+	return float3(wx, wy * 0.45f, wz);
 }
 
 float HenyeyGreenstein(float cosTheta, float g) {
@@ -196,10 +205,11 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	// Clamp ray exit cleanly against opaque/ocean/liquid scene depth (Reversed-Z safe)
 	float sDepth = depthTex.Load(int3(dtid.xy, 0));
 	bool hasScene = reversedZ ? (sDepth > 1e-6f) : (sDepth < 0.999999f);
+	float sceneDist = 1e6f;
 	float tEnd = hit.y;
 	if (hasScene) {
 		float3 sceneW = ReconstructWorld(uv, sDepth, invVp);
-		float sceneDist = length(sceneW - camPos);
+		sceneDist = length(sceneW - camPos);
 		tEnd = min(tEnd, sceneDist);
 	}
 	if (hit.x >= tEnd) {
@@ -210,38 +220,52 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	Texture3D<float4> densTex = ResourceDescriptorHeap[u1.y];
 	StructuredBuffer<int4> table = ResourceDescriptorHeap[u1.z];
 
-	float stepLen = (tEnd - hit.x) / float(steps);
-	float t = hit.x + stepLen * IgnJitter(dtid.xy, u2.w);
+	// Fine sub-voxel adaptive step size eliminates diagonal raymarch stipple striping completely
+	float fineStep = clamp((tEnd - hit.x) / float(steps), voxelSize * 0.35f, voxelSize * 0.72f);
+	float t = hit.x + fineStep * 0.5f * IgnJitter(dtid.xy, u2.w);
 	float cosV = dot(rd, sunDir);
 	// Dual-lobe Henyey-Greenstein phase: silver-lining forward scatter + soft back-scatter
-	float phase = lerp(HenyeyGreenstein(cosV, max(phaseG, 0.55f)), HenyeyGreenstein(cosV, -0.22f), 0.32f);
-	float3 fireCoreApprox = float3((volMin.x + volMax.x) * 0.5f, volMin.y + 0.85f, (volMin.z + volMax.z) * 0.5f);
+	float phase = lerp(HenyeyGreenstein(cosV, max(phaseG, 0.58f)), HenyeyGreenstein(cosV, -0.25f), 0.30f);
+	float3 fireCoreApprox = float3((volMin.x + volMax.x) * 0.5f, volMin.y + 0.75f, (volMin.z + volMax.z) * 0.5f);
 
 	float3 accumLight = float3(0.0f, 0.0f, 0.0f);
 	float transmittance = 1.0f;
 
 	[loop]
 	for (uint s = 0u; s < steps; ++s) {
-		if (transmittance < 0.01f) break;
+		if (transmittance < 0.008f || t >= tEnd) break;
 		float3 p = camPos + rd * t;
-		float4 val = SampleVolume(densTex, table, sparseMode, p, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
+
+		// Fast empty-brick skip in sparse mode (avoids wasting fine steps in empty air)
+		if (sparseMode) {
+			int3 bc = int3(floor((p - gridOrigin) * invVoxel / BRICK_CORE));
+			if (LookupBrick(table, bc) < 0) {
+				t += voxelSize * 6.0f;
+				continue;
+			}
+		}
+
+		// Domain-warped lookup carves sharp licking flame tongues & rolling smoke tendrils beyond voxel grid
+		float3 pWarp = p + CurlWarp3D(p, elapsedTime) * (voxelSize * 2.1f);
+		float4 val = SampleVolume(densTex, table, sparseMode, pWarp, gridOrigin, invVoxel, volMin, volMax, atlasX, atlasY, invAtlas);
 		float rawTemp = max(0.0f, val.x);
 		float rawSmoke = max(0.0f, val.w);
-		float rawDens = rawSmoke + rawTemp * 0.35f;
+		float rawDens = rawSmoke + rawTemp * 0.38f;
 
-		if (rawDens > 0.004f) {
-			// Upward-advected 3D fBm erosion turns smooth voxel fields into crisp wispy fire tongues & cauliflower smoke
-			float3 noiseP = p * 2.1f - float3(0.0f, elapsedTime * 2.6f, 0.0f);
+		if (rawDens > 0.003f) {
+			// Upward-advected 4-octave 3D fBm erosion for razor-sharp photographic flame & smoke detail
+			float3 noiseP = p * 3.2f - float3(0.0f, elapsedTime * 3.5f, 0.0f);
 			float nDetail = Fbm3D(noiseP);
-			float erode = smoothstep(0.18f, 0.84f, nDetail);
-			float temp = max(0.0f, rawTemp * (0.55f + 0.95f * erode) - (1.0f - nDetail) * 0.22f);
-			float smoke = max(0.0f, rawSmoke * (0.45f + 1.05f * erode) - (1.0f - nDetail) * 0.14f);
-			float density = smoke + temp * 0.32f;
+			float erode = smoothstep(0.20f, 0.82f, nDetail);
+			float depthSoft = hasScene ? smoothstep(0.0f, 0.16f, sceneDist - t) : 1.0f;
+			float temp = max(0.0f, rawTemp * (0.48f + 1.08f * erode) - (1.0f - nDetail) * 0.24f) * depthSoft;
+			float smoke = max(0.0f, rawSmoke * (0.42f + 1.12f * erode) - (1.0f - nDetail) * 0.15f) * depthSoft;
+			float density = smoke + temp * 0.36f;
 
-			if (density > 0.003f) {
+			if (density > 0.002f) {
 				// Directional self-shadowing + Beer-Powder multi-scattering
 				float shadowOpt = 0.0f;
-				float shStep = voxelSize * 2.8f;
+				float shStep = voxelSize * 2.4f;
 				[loop]
 				for (uint k = 1u; k <= shadowSteps; ++k) {
 					float3 sp = p + sunDir * (float(k) * shStep);
@@ -249,24 +273,24 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 					shadowOpt += max(0.0f, sv.w) * extinctionScale * shStep;
 				}
 				float beer = exp(-shadowOpt);
-				float powder = 1.0f - exp(-shadowOpt * 2.2f);
-				float directLight = lerp(beer, beer * (0.45f + 1.25f * powder), 0.45f) * phase * sunIntensity * 2.4f;
+				float powder = 1.0f - exp(-shadowOpt * 2.4f);
+				float directLight = lerp(beer, beer * (0.42f + 1.35f * powder), 0.48f) * phase * sunIntensity * 2.5f;
 
 				// Internal fire-to-smoke radiance bounce: dark billowing smoke glows warm orange on its underside!
 				float distCore = length(p - fireCoreApprox);
 				float coreGlow = (emissionScale > 0.0f)
-					? (1.0f / (1.0f + distCore * distCore * 0.65f)) * min(emissionScale * 0.22f, 2.4f)
+					? (1.0f / (1.0f + distCore * distCore * 0.72f)) * min(emissionScale * 0.26f, 2.8f)
 					: 0.0f;
-				float3 fireBounce = float3(1.45f, 0.42f, 0.07f) * (coreGlow + saturate(temp) * 0.85f * min(emissionScale * 0.15f, 1.5f));
+				float3 fireBounce = float3(1.55f, 0.44f, 0.07f) * (coreGlow + saturate(temp) * 0.92f * min(emissionScale * 0.16f, 1.7f));
 
 				float sigmaT = density * extinctionScale;
-				float stepTrans = exp(-sigmaT * stepLen);
+				float stepTrans = exp(-sigmaT * fineStep);
 				float3 scatter = smokeAlbedo * smoke * (ambientInt + directLight + fireBounce);
 
-				// Sharp turbulent flame filaments: crimson edges -> fiery orange -> incandescent white-hot core
-				float flameMask = smoothstep(0.16f, 0.42f, temp);
+				// Sharp turbulent flame filaments: ruby-crimson tips -> vivid orange -> incandescent white-gold core
+				float flameMask = smoothstep(0.18f, 0.45f, temp);
 				float3 fireEmit = (flameMask > 0.001f && emissionScale > 0.0f)
-					? BlackbodyRgb(temp * tempScale * (0.75f + 0.55f * nDetail)) * emissionScale * flameMask * (0.7f + 0.85f * erode)
+					? BlackbodyRgb(temp * tempScale * (0.72f + 0.62f * nDetail)) * emissionScale * flameMask * (0.65f + 0.95f * erode)
 					: float3(0.0f, 0.0f, 0.0f);
 
 				float3 stepRadiance = (scatter + fireEmit) * (1.0f - stepTrans) / max(sigmaT, 1e-4f);
@@ -274,7 +298,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 				transmittance *= stepTrans;
 			}
 		}
-		t += stepLen;
+		t += fineStep;
 	}
 
 	float3 finalRgb = base.rgb * transmittance + accumLight;

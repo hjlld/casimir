@@ -289,7 +289,9 @@ export class SsfrLiquidPass {
 		const meshGroups = Math.ceil( count / 16 );
 		const frameSrv = safeDescriptorIndex( dev, this._frameBuf, 'srv' );
 		const posSrv = safeDescriptorIndex( dev, posBuf, 'srv' );
-		const baseFlags = ( reversedZ ? 1 : 0 ) | ( env.isCube && env.srv > 0 ? 2 : 0 );
+		const velBuf = this.velocitiesBuffer || this.solver?.velocitiesBuffer || null;
+		const velSrv = velBuf?.handle ? safeDescriptorIndex( dev, velBuf, 'srv' ) : 0;
+		const baseFlags = ( reversedZ ? 1 : 0 ) | ( env.isCube && env.srv > 0 ? 2 : 0 ) | ( velSrv > 0 ? 8 : 0 );
 
 		// 1. Rasterize linear particle sphere depth into depthA + hwDepth
 		encoder.barrier( [
@@ -305,7 +307,7 @@ export class SsfrLiquidPass {
 		encoder.dispatchMesh( {
 			pipeline: this._pipelines.depthMesh,
 			workgroups: [ meshGroups, 1, 1 ],
-			constants: [ width, height, count, posSrv, frameSrv, 0, 0, 0, 0, 0, 0, baseFlags, 0, 0, 0, 0 ],
+			constants: [ width, height, count, posSrv, frameSrv, 0, 0, 0, 0, 0, 0, baseFlags, 0, 0, velSrv, 0 ],
 			explicitSync: true,
 		} );
 		encoder.endRenderPass();
@@ -319,15 +321,15 @@ export class SsfrLiquidPass {
 		encoder.dispatchMesh( {
 			pipeline: this._pipelines.thickMesh,
 			workgroups: [ meshGroups, 1, 1 ],
-			constants: [ width, height, count, posSrv, frameSrv, 0, 0, 0, 0, 0, 0, baseFlags, 0, 0, 0, 0 ],
+			constants: [ width, height, count, posSrv, frameSrv, 0, 0, 0, 0, 0, 0, baseFlags, 0, 0, velSrv, 0 ],
 			explicitSync: true,
 		} );
 		encoder.endRenderPass();
 
-		// 3. Separable 3-Iteration Narrow-Range Bilateral + Curvature-Preserving Depth Filter
+		// 3. Separable 4-Iteration Narrow-Range Bilateral + Curvature-Preserving Depth Filter
 		const gx = Math.ceil( width / 8 );
 		const gy = Math.ceil( height / 8 );
-		for ( let iter = 0; iter < 3; iter ++ ) {
+		for ( let iter = 0; iter < 4; iter ++ ) {
 
 			encoder.barrier( [
 				{ kind: BarrierKind.TRANSITION, texture: t.depthA, state: ResourceState.SHADER_READ_NON_PIXEL },

@@ -198,33 +198,35 @@
 			scene.add( weirBlock );
 			physics.addBody( weirBlock, { motionType: 'static', shape: 'box', halfExtents: [ 0.28, 0.525, 0.825 ] } );
 
-			// High-resolution 26,000+ particle GPU PBF solver + 3-pass Optical Narrow-Range SSFR + Caustics
+			// High-resolution 32,000+ particle GPU PBF solver + 4-pass Optical Narrow-Range SSFR + Caustics
 			const solver = new PbfLiquidSolver( {
 				maxParticles: 48000,
-				particleRadius: 0.052,
+				particleRadius: 0.047,
 				boundsMin: [ - 3.55, 0.06, - 2.18 ],
 				boundsMax: [ 3.55, 4.6, 2.18 ],
-				solverIterations: 4,
+				solverIterations: 5,
 				substeps: 2,
-				relaxationEps: 130.0,
-				damping: 0.9992,
-				viscosity: 0.008,
+				relaxationEps: 420.0,
+				damping: 0.9925,
+				viscosity: 0.042,
 				preset: LiquidMaterialPreset.WATER,
 			} );
-			example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.02 ], [ - 1.15, 2.95, 2.02 ], [ 1.35, 0.0, 0.0 ] );
+			example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.04 ], [ - 1.12, 2.88, 2.04 ], [ 1.45, 0.0, 0.0 ] );
 
 			const ssfrPass = new SsfrLiquidPass( {
 				solver,
 				preset: LiquidMaterialPreset.WATER,
-				thicknessScale: 1.45,
-				refractionStrength: 0.032,
-				filterRadius: 9,
+				absorption: [ 0.36, 0.095, 0.032 ],
+				scatterColor: [ 0.012, 0.065, 0.105 ],
+				thicknessScale: 1.25,
+				refractionStrength: 0.036,
+				filterRadius: 10,
 				sunDirection: [ 0.5, 0.75, 0.42 ],
 				sunIntensity: 4.8,
 			} );
 			ssfrPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
-			const bloomPass = new BloomPass( { threshold: 1.85, strength: 0.18, radius: 0.75 } );
+			const bloomPass = new BloomPass( { threshold: 1.9, strength: 0.16, radius: 0.75 } );
 			bloomPass.attach( renderer, { before: 'CompositePass' } );
 
 			const toneMapPass = new ToneMappingPass( { mode: 'aces', exposure: 1.02 } );
@@ -236,27 +238,33 @@
 				ssfrPass.scatterColor = Array.from( preset.scatterColor );
 				ssfrPass.ior = preset.ior;
 				ssfrPass.roughness = preset.roughness;
-				solver.viscosity = preset.viscosity;
+				solver.viscosity = Math.max( 0.038, preset.viscosity );
 
 			}
 
 			document.getElementById( 'reset' ).onclick = () => {
 
-				example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.02 ], [ - 1.15, 2.95, 2.02 ], [ 1.35, 0.0, 0.0 ] );
+				example.metrics.particles = solver.seedBox( [ - 3.45, 0.14, - 2.04 ], [ - 1.12, 2.88, 2.04 ], [ 1.45, 0.0, 0.0 ] );
 
 			};
 
 			document.getElementById( 'drop' ).onclick = () => {
 
-				example.metrics.particles = solver.seedBox( [ - 0.95, 1.9, - 1.1 ], [ 1.75, 3.9, 1.1 ], [ 0, - 2.2, 0 ] );
+				example.metrics.particles = solver.seedBox( [ - 1.2, 1.55, - 1.35 ], [ 1.95, 3.85, 1.35 ], [ 0, - 1.4, 0 ] );
 
 			};
 
-			document.getElementById( 'water' ).onclick = () => applyPreset( LiquidMaterialPreset.WATER );
-			document.getElementById( 'tropical' ).onclick = () => applyPreset( LiquidMaterialPreset.TROPICAL );
-			document.getElementById( 'honey' ).onclick = () => applyPreset( LiquidMaterialPreset.HONEY );
+			document.getElementById( 'water' ).onclick = () => applyPreset( {
+				absorption: [ 0.36, 0.095, 0.032 ], scatterColor: [ 0.012, 0.065, 0.105 ], ior: 1.333, roughness: 0.022, viscosity: 0.042,
+			} );
+			document.getElementById( 'tropical' ).onclick = () => applyPreset( {
+				absorption: [ 0.42, 0.065, 0.075 ], scatterColor: [ 0.015, 0.19, 0.18 ], ior: 1.333, roughness: 0.022, viscosity: 0.042,
+			} );
+			document.getElementById( 'honey' ).onclick = () => applyPreset( {
+				absorption: [ 0.22, 0.85, 2.8 ], scatterColor: [ 0.48, 0.22, 0.02 ], ior: 1.49, roughness: 0.055, viscosity: 0.18,
+			} );
 			document.getElementById( 'mercury' ).onclick = () => applyPreset( {
-				absorption: [ 6.5, 6.2, 5.8 ], scatterColor: [ 0.72, 0.76, 0.82 ], ior: 2.8, roughness: 0.02, viscosity: 0.015,
+				absorption: [ 6.5, 6.2, 5.8 ], scatterColor: [ 0.84, 0.88, 0.94 ], ior: 2.85, roughness: 0.015, viscosity: 0.055,
 			} );
 
 			function resize() {

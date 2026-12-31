@@ -49,8 +49,8 @@ export class GasRaymarchPass {
 		this.stepSolver = options.stepSolver !== false;
 
 		const preset = options.preset || GasPreset.CAMPFIRE;
-		this.stepCount = Math.max( 16, Math.min( 128, Math.trunc( Number( options.stepCount ?? 56 ) ) ) );
-		this.shadowSteps = Math.max( 0, Math.min( 12, Math.trunc( Number( options.shadowSteps ?? 5 ) ) ) );
+		this.stepCount = Math.max( 16, Math.min( 256, Math.trunc( Number( options.stepCount ?? 96 ) ) ) );
+		this.shadowSteps = Math.max( 0, Math.min( 12, Math.trunc( Number( options.shadowSteps ?? 6 ) ) ) );
 		this.extinctionScale = Number( options.extinctionScale ?? preset.extinctionScale );
 		this.emissionScale = Number( options.emissionScale ?? preset.emissionScale );
 		this.temperatureScale = Number( options.temperatureScale ?? preset.temperatureScale );

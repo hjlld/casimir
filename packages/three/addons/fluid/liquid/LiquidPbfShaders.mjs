@@ -326,7 +326,9 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u3.x];
 	float dt = max(fb[0].w, 1e-4f);
+	float3 boundsMin = fb[1].xyz;
 	float h = fb[1].w;
+	float3 boundsMax = fb[2].xyz;
 	float invH = fb[2].w;
 	float h2 = h * h;
 	float invRestDensity = fb[3].y;
@@ -347,9 +349,10 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 	float3 newP = predBuf[idx].xyz;
 	float3 vi = (newP - oldP) / dt;
 
-	// Physically-normalized XSPH artificial viscosity (Macklin & Mueller eq. 17: weighted by m / rho_0)
+	// Physically-normalized XSPH artificial viscosity + gentle surface-tension cohesion
 	int3 baseCell = WorldToCell(newP, invH);
 	float3 xsphAccum = float3(0.0f, 0.0f, 0.0f);
+	float3 cohesionAccum = float3(0.0f, 0.0f, 0.0f);
 	float wSum = 0.0f;
 	uint neighborCount = 0u;
 	[loop]
@@ -367,6 +370,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 							float w = mass * invRestDensity * Poly6Kernel(r2, h2, poly6Coeff);
 							float3 vj = velBuf[j].xyz;
 							xsphAccum += (vj - vi) * w;
+							cohesionAccum -= r * w;
 							wSum += w;
 							++neighborCount;
 						}
@@ -378,11 +382,26 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		}
 	}
 
-	float xsphScale = min(xsph, 0.45f / max(wSum, 1.0f));
-	vi = (vi + xsphScale * xsphAccum) * damping;
+	float xsphScale = min(xsph, 0.48f / max(wSum, 1.0f));
+	vi += xsphScale * xsphAccum;
+	// Surface cohesion gently pulls stray droplets back toward nearby fluid sheets (suppresses popcorn scatter)
+	if (neighborCount >= 2u && neighborCount <= 16u && wSum > 1e-4f) {
+		vi += (cohesionAccum / wSum) * (2.6f * dt);
+	}
+	vi *= damping;
+
+	// Container wall/floor friction & anti-chatter damping so settled liquid stays glassy calm
+	float wallBand = h * 0.38f;
+	if (newP.y <= boundsMin.y + wallBand) {
+		vi.xz *= 0.965f;
+		if (vi.y > 0.0f && vi.y < 0.45f) vi.y *= 0.45f;
+	}
+	if (newP.x <= boundsMin.x + wallBand || newP.x >= boundsMax.x - wallBand) vi.yz *= 0.97f;
+	if (newP.z <= boundsMin.z + wallBand || newP.z >= boundsMax.z - wallBand) vi.xy *= 0.97f;
+
 	float speed = length(vi);
 	// Clamp extreme speeds to guarantee unconditional visual stability
-	if (speed > 20.0f) vi *= (20.0f / speed);
+	if (speed > 16.0f) vi *= (16.0f / speed);
 
 	posBuf[idx] = float4(newP, saturate(speed * 0.12f));
 	velBuf[idx] = float4(vi, float(neighborCount));

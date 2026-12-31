@@ -191,16 +191,20 @@ void MSMain(
 
 	uint vx = gtid & 7u;
 	uint vz = gtid >> 3u;
+	// Exact watertight patch domain (zero overlapping 1.06x Z-fighting strips!)
+	// + subtle downward skirt on outer patch ring borders to prevent any T-junction cracks
 	float2 localUv = float2(vx, vz) * (1.0f / 7.0f) - 0.5f;
-	float2 xz = centerXZ + localUv * (patchSize * 1.06f);
-	float3 undisplaced = float3(xz.x, seaLevel, xz.y);
+	float2 xz = centerXZ + localUv * patchSize;
+	bool isBorder = (vx == 0u || vx == 7u || vz == 0u || vz == 7u);
+	float skirtDrop = (patchIdx >= 64u && isBorder) ? (-0.012f * patchSize) : 0.0f;
+	float3 undisplaced = float3(xz.x, seaLevel + skirtDrop, xz.y);
 
 	float dist = length(undisplaced - camPos);
 	// Smooth distance-based cascade morphing & horizon seam suppression (zero distant sky pinholes)
 	float4 cBlend = saturate((cascadeScales * 26.0f - dist) / max(cascadeScales * 14.0f, 1.0f));
 	cBlend.x = 1.0f;
-	float farHorizFade = saturate(1.0f - (dist - 50.0f) / 140.0f);
-	float farVertFade = saturate(1.0f - (dist - 75.0f) / 160.0f);
+	float farHorizFade = saturate(1.0f - (dist - 45.0f) / 130.0f);
+	float farVertFade = saturate(1.0f - (dist - 70.0f) / 160.0f);
 
 	float3 disp = float3(0.0f, 0.0f, 0.0f);
 	if ((u2.w & 1u) != 0u && u0.y != 0u) {
@@ -209,7 +213,9 @@ void MSMain(
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.y, 1.0f), 0.0f).xyz * cBlend.y;
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.z, 2.0f), 0.0f).xyz * cBlend.z;
 		disp += dispTex.SampleLevel(g_LinearWrap, float3(xz / cascadeScales.w, 3.0f), 0.0f).xyz * cBlend.w;
-		disp.xz *= farHorizFade;
+		// Soft hyperbolic choppiness clamp prevents mesh quad self-folding even in Beaufort 10 storms
+		float maxHoriz = max(patchSize * 0.11f, 0.22f);
+		disp.xz = (disp.xz * farHorizFade) / (1.0f + abs(disp.xz * farHorizFade) / maxHoriz);
 		disp.y *= farVertFade;
 	}
 	if ((u2.w & 2u) != 0u && u1.x != 0u) {
@@ -369,26 +375,29 @@ float ProceduralFoamNoise(float2 xz) {
 	return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
-// High-frequency animated capillary micro-wave slope perturbation for sparkling sun glitter
+// 6-direction isotropic analytical capillary micro-ripples (C-inf smooth, zero lattice grid lines!)
 float2 CapillaryRippleSlope(float2 xz, float t) {
-	float2 p1 = xz * 2.1f + float2(t * 0.55f, -t * 0.38f);
-	float2 p2 = xz * 5.3f + float2(-t * 0.72f, t * 0.64f);
-	float e = 0.08f;
-	float h1 = ProceduralFoamNoise(p1);
-	float2 g1 = float2(ProceduralFoamNoise(p1 + float2(e, 0.0f)) - h1, ProceduralFoamNoise(p1 + float2(0.0f, e)) - h1) / e;
-	float h2 = ProceduralFoamNoise(p2);
-	float2 g2 = float2(ProceduralFoamNoise(p2 + float2(e, 0.0f)) - h2, ProceduralFoamNoise(p2 + float2(0.0f, e)) - h2) / e;
-	return g1 * 0.045f + g2 * 0.028f;
+	float2 s = float2(0.0f, 0.0f);
+	float2 d0 = float2( 0.862f,  0.507f); float p0 = dot(xz, d0 * 3.1f) + t * 2.1f; s += d0 * cos(p0) * 0.016f;
+	float2 d1 = float2(-0.418f,  0.908f); float p1 = dot(xz, d1 * 5.7f) - t * 2.8f; s += d1 * cos(p1) * 0.013f;
+	float2 d2 = float2( 0.271f, -0.963f); float p2 = dot(xz, d2 * 9.3f) + t * 3.6f; s += d2 * cos(p2) * 0.010f;
+	float2 d3 = float2(-0.931f, -0.365f); float p3 = dot(xz, d3 * 14.8f) - t * 4.4f; s += d3 * cos(p3) * 0.008f;
+	float2 d4 = float2( 0.643f, -0.766f); float p4 = dot(xz, d4 * 22.5f) + t * 5.3f; s += d4 * cos(p4) * 0.006f;
+	float2 d5 = float2(-0.774f,  0.633f); float p5 = dot(xz, d5 * 33.1f) - t * 6.2f; s += d5 * cos(p5) * 0.004f;
+	return s;
 }
 
-// Multi-scale lacy ocean foam web (cellular tendrils + fine sea-spray grain)
+// Rotated multi-octave domain-warped lacy ocean foam (zero world-axis grid alignment)
 float LacyOceanFoam(float2 xz, float t) {
-	float n1 = ProceduralFoamNoise(xz * 0.75f + float2(t * 0.06f, t * 0.04f));
-	float n2 = ProceduralFoamNoise(xz * 2.4f - float2(t * 0.11f, -t * 0.08f));
-	float n3 = ProceduralFoamNoise(xz * 7.8f + float2(t * 0.15f, t * 0.12f));
-	float web = 1.0f - abs(n1 * 2.0f - 1.0f);
-	float lace = pow(saturate(web), 1.8f) * (0.45f + 0.55f * n2) + n3 * 0.25f;
-	return saturate(lace);
+	float2x2 rot = float2x2(0.8f, 0.6f, -0.6f, 0.8f);
+	float2 p1 = mul(rot, xz * 0.65f) + float2(t * 0.05f, t * 0.03f);
+	float2 p2 = mul(rot, p1 * 2.35f) - float2(t * 0.09f, -t * 0.07f);
+	float2 p3 = mul(rot, p2 * 2.45f) + float2(t * 0.12f, t * 0.10f);
+	float n1 = ProceduralFoamNoise(p1);
+	float n2 = ProceduralFoamNoise(p2 + float2(n1, -n1) * 0.65f);
+	float n3 = ProceduralFoamNoise(p3);
+	float web = 1.0f - abs(n2 * 2.0f - 1.0f);
+	return saturate(pow(saturate(web), 1.9f) * (0.45f + 0.55f * n1) + n3 * 0.22f);
 }
 
 float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
@@ -495,12 +504,12 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 		refractedColor = sceneColorTex.SampleLevel(g_LinearClamp, sampleUv, 0.0f).rgb;
 	}
 
-	// Underwater view (looking up from beneath water surface -> Snell's window + TIR)
-	if (!isFrontFace) {
+	// Underwater view ONLY when camera is actually submerged (never misfire on folded storm crests from above!)
+	if (!isFrontFace && camPos.y < (frameBuf[12].w + 0.6f)) {
 		float3 Ndown = -N;
 		float cosTheta = saturate(dot(Ndown, V));
 		float sin2T = (ior * ior) * (1.0f - cosTheta * cosTheta);
-		float3 skyCol = float3(0.25f, 0.55f, 0.85f) * envIntensity;
+		float3 skyCol = float3(0.22f, 0.52f, 0.82f) * envIntensity;
 		if (sin2T < 1.0f) {
 			float3 Rsky = refract(-V, Ndown, ior);
 			if (hasEnvCube) {
@@ -513,27 +522,28 @@ float4 PSMain(OceanVertexOut inp, bool isFrontFace : SV_IsFrontFace) : SV_Target
 		}
 		return float4(bodyRefl * 0.35f * envIntensity, 1.0f);
 	}
+	if (dot(N, V) < 0.0f) N = normalize(N - V * (dot(N, V) - 0.05f));
 
-	// Beer-Lambert depth absorption + deep-water body scatter
+	// Beer-Lambert depth absorption + photorealistic deep pelagic marine body scatter
 	float3 transmittance = exp(-absorption * waterColumnDist);
-	float3 deepWaterCol = max(bodyRefl, float3(0.008f, 0.048f, 0.088f)) * (0.45f + 0.55f * saturate(sunDir.y + 0.15f)) * envIntensity;
+	float3 deepWaterCol = max(bodyRefl, float3(0.004f, 0.022f, 0.048f)) * (0.38f + 0.62f * saturate(sunDir.y + 0.12f)) * envIntensity;
 	float3 underwaterRadiance = lerp(deepWaterCol, refractedColor, transmittance);
 
-	// WaveWorks backlit emerald-jade wave-crest subsurface scattering
-	float waveCrest = saturate((inp.worldPos.y - frameBuf[12].w) * 0.65f + 0.3f);
-	float backLight = pow(saturate(dot(V, -sunDir + N * 0.52f)), 3.2f) * waveCrest;
-	float grazingScatter = pow(1.0f - saturate(dot(N, V)), 2.5f) * saturate(dot(N, sunDir) * 0.5f + 0.5f) * 0.28f;
-	float3 sss = crestTrans * sunColor * sunIntensity * (backLight * 1.45f + grazingScatter) * sssStrength;
+	// WaveWorks backlit emerald-jade wave-crest subsurface scattering (tightened to real thin backlit crests)
+	float waveCrest = saturate((inp.worldPos.y - frameBuf[12].w) * 0.55f + 0.12f);
+	float backLight = pow(saturate(dot(V, -sunDir + N * 0.48f)), 4.2f) * waveCrest;
+	float grazingScatter = pow(1.0f - saturate(dot(N, V)), 3.0f) * saturate(dot(N, sunDir) * 0.5f + 0.5f) * 0.14f;
+	float3 sss = crestTrans * sunColor * sunIntensity * (backLight * 1.15f + grazingScatter) * sssStrength;
 
 	// Environment / SkyAtmosphere IBL reflection + Layer 2 Opt-in Inline RayQuery DXR reflection
 	float3 R = reflect(-V, N);
-	R.y = max(R.y, 0.008f);
-	float skyT = pow(saturate(R.y), 0.45f);
+	R.y = max(R.y, 0.01f);
+	float skyT = pow(saturate(R.y), 0.48f);
 	float sunAlign = saturate(dot(normalize(R), sunDir));
-	float3 warmHorizon = lerp(float3(0.62f, 0.76f, 0.90f), sunColor * 1.35f, pow(sunAlign, 3.0f) * 0.62f);
-	float3 zenithSky = float3(0.08f, 0.24f, 0.58f);
-	float3 reflectionColor = lerp(warmHorizon, zenithSky, skyT) * (0.45f + 0.55f * saturate(sunDir.y + 0.25f)) * envIntensity;
-	reflectionColor += sunColor * sunIntensity * pow(sunAlign, 64.0f) * 0.35f;
+	float3 warmHorizon = lerp(float3(0.48f, 0.64f, 0.80f), sunColor * 1.25f, pow(sunAlign, 3.5f) * 0.58f);
+	float3 zenithSky = float3(0.05f, 0.16f, 0.42f);
+	float3 reflectionColor = lerp(warmHorizon, zenithSky, skyT) * (0.42f + 0.58f * saturate(sunDir.y + 0.22f)) * envIntensity;
+	reflectionColor += sunColor * sunIntensity * pow(sunAlign, 84.0f) * 0.28f;
 	if (hasEnvCube) {
 		TextureCube<float4> envCube = ResourceDescriptorHeap[u2.x];
 		float slopeRough = saturate(sqrt(max(0.0f, m2.x + m2.y - dot(m1, m1))) * 2.5f);

@@ -227,42 +227,48 @@
 
 			const oceanPass = new OceanSurfacePass( {
 				fftSolver, localWaveSolver: localSolver,
-				seaLevel: 0.0, basePatchSize: 4.0, ringCount: 8,
-				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.2,
-				subsurfaceStrength: 0.9,
+				seaLevel: 0.0, basePatchSize: 2.5, ringCount: 9,
+				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.0,
+				absorption: [ 0.46, 0.14, 0.055 ],
+				waterBodyReflectance: [ 0.004, 0.02, 0.044 ],
+				waterCrestTransmittance: [ 0.025, 0.24, 0.28 ],
+				subsurfaceStrength: 0.72,
 				enableDxrReflections: true,
 				dependencies: [ causticsPass.id ],
 			} );
 			oceanPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
 			const liquidSolver = new PbfLiquidSolver( {
-				maxParticles: 24000, particleRadius: 0.052,
+				maxParticles: 24000, particleRadius: 0.048,
 				boundsMin: [ - 4.72, 1.38, - 2.08 ], boundsMax: [ - 0.48, 4.2, 1.2 ],
-				solverIterations: 4, substeps: 2, relaxationEps: 135.0, damping: 0.999, viscosity: 0.009,
+				solverIterations: 5, substeps: 2, relaxationEps: 400.0, damping: 0.9925, viscosity: 0.042,
 				preset: LiquidMaterialPreset.TROPICAL,
 			} );
 			liquidSolver.seedBox( [ - 4.55, 1.48, - 1.92 ], [ - 2.55, 3.35, 1.05 ], [ 1.1, 0, 0 ] );
 			const liquidPass = new SsfrLiquidPass( {
 				solver: liquidSolver, preset: LiquidMaterialPreset.TROPICAL,
-				thicknessScale: 1.45, refractionStrength: 0.032, filterRadius: 8,
+				absorption: [ 0.38, 0.08, 0.065 ],
+				scatterColor: [ 0.015, 0.16, 0.16 ],
+				thicknessScale: 1.25, refractionStrength: 0.036, filterRadius: 9,
 				dependencies: [ oceanPass.id ],
 			} );
 			liquidPass.attach( renderer, { before: 'TransparentForwardPass' } );
 
 			const gasSolver = new SparseGasSolver( {
-				atlasBricks: [ 3, 3, 3 ], voxelSize: 0.14, origin: [ 0.0, 3.2, - 3.3 ],
+				atlasBricks: [ 4, 5, 4 ], voxelSize: 0.072, origin: [ 0.9, 3.3, - 2.5 ],
 				preset: GasPreset.CAMPFIRE,
-				buoyancyPerTemp: 3.6,
-				coolingRate: 0.95,
-				smokePerBurn: 1.4,
-				vorticityStrength: 4.0,
-				smokeFade: 0.14,
+				buoyancyPerTemp: 3.1,
+				coolingRate: 2.35,
+				fuelFade: 0.55,
+				smokePerBurn: 1.6,
+				vorticityStrength: 4.5,
+				smokeFade: 0.16,
 			} );
 			const gasPass = new GasRaymarchPass( {
 				solver: gasSolver, preset: GasPreset.CAMPFIRE,
-				stepCount: 68, shadowSteps: 6,
-				emissionScale: 7.2, extinctionScale: 3.4, temperatureScale: 2500.0,
-				smokeAlbedo: [ 0.3, 0.32, 0.36 ],
+				stepCount: 120, shadowSteps: 6,
+				emissionScale: 7.4, extinctionScale: 3.8, temperatureScale: 2550.0,
+				smokeAlbedo: [ 0.24, 0.25, 0.28 ],
 				dependencies: [ 'TransparentForwardPass' ],
 			} );
 			gasPass.attach( renderer, { before: 'CompositePass' } );

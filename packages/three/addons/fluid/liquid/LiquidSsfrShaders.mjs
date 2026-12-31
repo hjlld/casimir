@@ -10,8 +10,8 @@ SamplerState g_LinearClamp : register(s1);
 cbuffer SsfrRootConstants : register(b0) {
 	uint4 u0; // width, height, particleCount, positionsSrv
 	uint4 u1; // frameBufSrv, fluidDepthSrv, thicknessSrv, sceneColorSrv
-	uint4 u2; // sceneDepthSrv, outColorUav, envSrv, flags (bit0=reversedZ, bit1=hasEnvCube, bit2=horizontalPass)
-	uint4 u3; // filterOutUav, filterRadius, _, _
+	uint4 u2; // sceneDepthSrv, outColorUav, envSrv, flags (bit0=reversedZ, bit1=hasEnvCube, bit2=horizontalPass, bit3=hasVelocities)
+	uint4 u3; // filterOutUav, filterRadius, velocitiesSrv, _
 };
 
 // FrameBuf layout (24 float4s):
@@ -40,8 +40,17 @@ struct ParticleVertOut {
 	float4 clipPos : SV_Position;
 	float2 quadUv : TEXCOORD0;
 	float3 viewPos : TEXCOORD1;
-	float radius : TEXCOORD2;
+	float2 radBulk : TEXCOORD2; // x = effective radius, y = bulk density factor [0=spray, 1=bulk]
 };
+
+float Hash11(uint n) {
+	n = (n ^ 61u) ^ (n >> 16u);
+	n *= 9u;
+	n = n ^ (n >> 4u);
+	n *= 0x27d4eb2du;
+	n = n ^ (n >> 15u);
+	return float(n & 0xFFFFu) * (1.0f / 65535.0f);
+}
 
 [numthreads(16, 1, 1)]
 [outputtopology("triangle")]
@@ -56,6 +65,7 @@ void MSMain(
 	SetMeshOutputCounts(activeCount * 4u, activeCount * 2u);
 	if (gtid >= activeCount) return;
 
+	uint pid = baseP + gtid;
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u1.x];
 	StructuredBuffer<float4> posBuf = ResourceDescriptorHeap[u0.w];
 
@@ -63,9 +73,40 @@ void MSMain(
 	float4x4 viewMat = transpose(float4x4(fb[8], fb[9], fb[10], fb[11]));
 	float3 camRight = fb[13].xyz;
 	float3 camUp = fb[14].xyz;
-	float radius = fb[12].w * 2.1f;
+	float pRad = fb[12].w;
 
-	float3 wp = posBuf[baseP + gtid].xyz;
+	// Density-adaptive organic droplet sizing + velocity-aligned anisotropic ellipsoid stretching
+	float bulk = 1.0f;
+	float3 axisU = camRight;
+	float3 axisV = camUp;
+	float stretchU = 1.0f;
+	float stretchV = 1.0f;
+	float radius = pRad * 1.72f;
+
+	if ((u2.w & 8u) != 0u && u3.z != 0u) {
+		StructuredBuffer<float4> velBuf = ResourceDescriptorHeap[u3.z];
+		float4 velData = velBuf[pid];
+		float neigh = velData.w;
+		bulk = smoothstep(2.0f, 14.0f, neigh);
+		float rnd = Hash11(pid);
+		// Fine, varied organic spray droplets when airborne; seamless overlapping sheet in bulk fluid
+		float sprayScale = 0.24f + 0.44f * (rnd * rnd);
+		float bulkScale = 1.62f + 0.16f * rnd;
+		radius = pRad * lerp(sprayScale, bulkScale, bulk);
+
+		float2 vScreen = float2(dot(velData.xyz, camRight), dot(velData.xyz, camUp));
+		float vLen = length(vScreen);
+		if (vLen > 0.35f) {
+			float2 dir = vScreen / vLen;
+			axisU = camRight * dir.x + camUp * dir.y;
+			axisV = -camRight * dir.y + camUp * dir.x;
+			float aniso = 1.0f + min(vLen * 0.15f, 1.45f) * (1.0f - bulk * 0.78f);
+			stretchU = aniso;
+			stretchV = 1.0f / sqrt(aniso);
+		}
+	}
+
+	float3 wp = posBuf[pid].xyz;
 	float3 vpCenter = mul(viewMat, float4(wp, 1.0f)).xyz;
 
 	static const float2 kCorners[4] = {
@@ -79,12 +120,12 @@ void MSMain(
 	[unroll]
 	for (uint c = 0u; c < 4u; ++c) {
 		float2 uv = kCorners[c];
-		float3 cornerWorld = wp + (camRight * uv.x + camUp * uv.y) * radius;
+		float3 cornerWorld = wp + (axisU * (uv.x * stretchU) + axisV * (uv.y * stretchV)) * radius;
 		ParticleVertOut vo;
 		vo.clipPos = mul(vp, float4(cornerWorld, 1.0f));
 		vo.quadUv = uv;
 		vo.viewPos = vpCenter;
-		vo.radius = radius;
+		vo.radBulk = float2(radius, bulk);
 		verts[vBase + c] = vo;
 	}
 
@@ -105,7 +146,7 @@ struct ParticleVertOut {
 	float4 clipPos : SV_Position;
 	float2 quadUv : TEXCOORD0;
 	float3 viewPos : TEXCOORD1;
-	float radius : TEXCOORD2;
+	float2 radBulk : TEXCOORD2;
 };
 
 struct DepthPsOut {
@@ -119,11 +160,12 @@ DepthPsOut PSMain(ParticleVertOut inp) {
 	float nz = sqrt(max(0.0f, 1.0f - r2));
 	StructuredBuffer<float4> fb = ResourceDescriptorHeap[u1.x];
 	float4x4 projMat = transpose(float4x4(fb[19], fb[20], fb[21], fb[22]));
+	float rad = inp.radBulk.x;
 	// Exact true-sphere view-space position & full 32-bit R32F depth (zero Z-fighting & zero 16-bit normal banding)
 	float3 sphereView = float3(
-		inp.viewPos.x + inp.quadUv.x * inp.radius,
-		inp.viewPos.y + inp.quadUv.y * inp.radius,
-		inp.viewPos.z + nz * inp.radius);
+		inp.viewPos.x + inp.quadUv.x * rad,
+		inp.viewPos.y + inp.quadUv.y * rad,
+		inp.viewPos.z + nz * rad);
 	float4 clip = mul(projMat, float4(sphereView, 1.0f));
 	float viewDepth = max(0.001f, -sphereView.z);
 	DepthPsOut o;
@@ -143,15 +185,15 @@ struct ParticleVertOut {
 	float4 clipPos : SV_Position;
 	float2 quadUv : TEXCOORD0;
 	float3 viewPos : TEXCOORD1;
-	float radius : TEXCOORD2;
+	float2 radBulk : TEXCOORD2;
 };
 
 float4 PSMain(ParticleVertOut inp) : SV_Target0 {
 	float r2 = dot(inp.quadUv, inp.quadUv);
 	if (r2 > 1.0f) discard;
 	float nz = sqrt(max(0.0f, 1.0f - r2));
-	float thickness = nz * inp.radius * 2.0f;
-	return float4(thickness, thickness, thickness, 1.0f);
+	float thickness = nz * inp.radBulk.x * lerp(0.55f, 1.35f, inp.radBulk.y);
+	return float4(thickness, inp.radBulk.y * 0.25f, thickness, 1.0f);
 }
 `;
 
@@ -351,51 +393,66 @@ void CSMain(uint3 dtid : SV_DispatchThreadID) {
 		ndv = saturate(dot(N, V));
 	}
 
-	float thickness = max(0.06f, thickTex.Load(int3(dtid.xy, 0)).x * thickScale);
-	float2 refrDir = float2(dot(N, camRight), -dot(N, camUp)) * refrStrength * min(thickness, 1.8f);
+	float rawThick = thickTex.Load(int3(dtid.xy, 0)).x * thickScale;
+	// Soft logarithmic optical depth keeps deep water luminous & glassy instead of turning opaque/milky
+	float thickness = max(0.04f, log(1.0f + rawThick * 1.45f) * 1.65f);
+	float2 refrDir = float2(dot(N, camRight), -dot(N, camUp)) * refrStrength * min(thickness, 1.6f);
 	// Subtle chromatic dispersion across R/G/B refraction rays for crystal-clear optical glass/water
-	float2 uvR = clamp(uv + refrDir * 0.94f, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
+	float2 uvR = clamp(uv + refrDir * 0.96f, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
 	float2 uvG = clamp(uv + refrDir * 1.00f, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
-	float2 uvB = clamp(uv + refrDir * 1.07f, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
+	float2 uvB = clamp(uv + refrDir * 1.04f, float2(0.001f, 0.001f), float2(0.999f, 0.999f));
 	float3 bgColor = float3(
 		sceneColorTex.SampleLevel(g_LinearClamp, uvR, 0.0f).r,
 		sceneColorTex.SampleLevel(g_LinearClamp, uvG, 0.0f).g,
 		sceneColorTex.SampleLevel(g_LinearClamp, uvB, 0.0f).b);
 
-	// Project animated Voronoi underwater caustics onto refracted submerged scene geometry
-	if (hasScene) {
-		float2 cUv = sceneW.xz * 1.55f + sceneW.y * 0.35f;
+	// Project animated Voronoi underwater caustics onto upward-facing submerged floors & obstacles (zero vertical wall streaks)
+	if (hasScene && ior < 2.0f) {
+		float sDepthR = sceneDepthTex.Load(int3(min(int(w) - 1, p.x + 1), p.y, 0));
+		float sDepthD = sceneDepthTex.Load(int3(p.x, min(int(h) - 1, p.y + 1), 0));
+		float3 swR = ReconstructWorld(uv + float2(invSize.x, 0.0f), sDepthR, invVp);
+		float3 swD = ReconstructWorld(uv + float2(0.0f, invSize.y), sDepthD, invVp);
+		float3 sceneN = normalize(cross(swD - sceneW, swR - sceneW));
+		float floorMask = smoothstep(0.35f, 0.78f, abs(sceneN.y));
+		float2 cUv = sceneW.xz * 1.75f + N.xz * 0.45f;
 		float c1 = VoronoiCaustic(cUv, elapsedTime);
 		float c2 = VoronoiCaustic(cUv * 1.65f + float2(3.7f, -2.1f), elapsedTime * 1.25f);
-		float caustic = (c1 * 0.65f + c2 * 0.55f) * saturate(thickness * 1.2f) * exp(-thickness * 0.25f);
-		bgColor += sunColor * caustic * 0.55f * exp(-absorption * 0.45f);
+		float caustic = (c1 * 0.65f + c2 * 0.55f) * floorMask * saturate(thickness * 1.35f) * exp(-thickness * 0.25f);
+		bgColor += sunColor * caustic * 0.62f * exp(-absorption * 0.4f);
 	}
 
-	float3 transmittance = exp(-absorption * thickness * 1.25f);
-	float3 bodyTint = scatterCol * (0.45f + 0.55f * saturate(dot(N, sunDir) * 0.5f + 0.5f)) * envIntensity;
+	float3 transmittance = exp(-absorption * thickness * 1.05f);
+	float3 bodyTint = scatterCol * (0.35f + 0.65f * saturate(dot(N, sunDir) * 0.5f + 0.5f)) * envIntensity;
 	float3 refracted = lerp(bodyTint, bgColor, transmittance);
 
-	// Multi-softbox HDR studio environment reflection (or scene.environment cubemap when present)
+	// High-contrast 360-degree HDR studio environment reflection (dark floor + crisp architectural softboxes)
 	float3 R = reflect(-V, N);
-	float skyUp = saturate(R.y * 0.5f + 0.5f);
-	float3 reflCol = lerp(float3(0.06f, 0.10f, 0.15f), float3(0.45f, 0.66f, 0.88f), pow(skyUp, 1.35f)) * envIntensity;
-	// Two overhead softbox light strips for photorealistic curved-water reflections
-	float softboxA = smoothstep(0.62f, 0.86f, R.y) * smoothstep(0.55f, 0.15f, abs(R.x - 0.25f));
-	float softboxB = smoothstep(0.35f, 0.68f, R.y) * smoothstep(0.45f, 0.10f, abs(R.x + 0.55f));
-	reflCol += float3(1.15f, 1.12f, 1.08f) * softboxA * 1.45f + float3(0.65f, 0.85f, 1.15f) * softboxB * 0.9f;
-	reflCol += sunColor * pow(saturate(dot(R, sunDir)), 72.0f) * 2.2f;
+	float3 reflCol;
 	if (hasEnvCube) {
 		TextureCube<float4> envCube = ResourceDescriptorHeap[u2.z];
 		reflCol = envCube.SampleLevel(g_LinearClamp, R, roughness * 4.0f).rgb * envIntensity;
+	} else {
+		float3 studioDark = lerp(float3(0.025f, 0.038f, 0.055f), float3(0.09f, 0.14f, 0.22f), saturate(R.y + 0.35f));
+		float horizonBand = exp(-pow(abs(R.y - 0.04f) * 9.0f, 2.0f)) * 0.38f;
+		float softboxA = smoothstep(0.60f, 0.80f, R.y) * smoothstep(0.50f, 0.18f, abs(R.x - 0.28f));
+		float softboxB = smoothstep(0.28f, 0.55f, R.y) * smoothstep(0.32f, 0.08f, abs(R.x + 0.62f)) * smoothstep(-0.2f, 0.4f, R.z);
+		float warmRim = smoothstep(0.18f, 0.48f, R.y) * smoothstep(0.35f, 0.08f, abs(R.z + 0.72f));
+		reflCol = (studioDark + float3(0.32f, 0.46f, 0.62f) * horizonBand) * envIntensity;
+		reflCol += float3(1.55f, 1.52f, 1.48f) * softboxA + float3(0.62f, 0.86f, 1.25f) * softboxB + float3(1.35f, 0.85f, 0.45f) * warmRim * 0.85f;
+		reflCol += sunColor * pow(saturate(dot(R, sunDir)), 96.0f) * 2.8f;
 	}
 
-	float f0 = pow((1.0f - ior) / (1.0f + ior), 2.0f);
-	float fresnel = f0 + (1.0f - f0) * pow(1.0f - ndv, 4.5f);
+	// True Conductor Fresnel for metallic liquids (ior > 2.0, e.g. Liquid Mercury) vs Dielectric Fresnel for water/honey
+	bool isMetal = (ior > 2.0f);
+	float f0Diel = pow((1.0f - ior) / (1.0f + ior), 2.0f);
+	float3 F0 = isMetal ? saturate(scatterCol * 1.15f) : float3(f0Diel, f0Diel, f0Diel);
+	float3 fresnel = F0 + (1.0f - F0) * pow(1.0f - ndv, isMetal ? 4.0f : 4.8f);
 
 	float3 H = normalize(sunDir + V);
-	float specExp = clamp(2.0f / max(roughness * roughness, 0.002f), 28.0f, 480.0f);
-	float spec = min(pow(saturate(dot(N, H)), specExp) * 1.1f, 2.2f);
-	float3 finalRgb = lerp(refracted, reflCol, saturate(fresnel)) + sunColor * sunIntensity * spec * 0.45f;
-	outColor[dtid.xy] = float4(clamp(finalRgb, 0.0f, 3.8f), 1.0f);
+	float specExp = clamp(2.0f / max(roughness * roughness, 0.0015f), 42.0f, 640.0f);
+	float spec = min(pow(saturate(dot(N, H)), specExp) * 1.35f, 2.5f);
+	float3 baseMix = isMetal ? (reflCol * fresnel) : lerp(refracted, reflCol, saturate(fresnel));
+	float3 finalRgb = baseMix + sunColor * sunIntensity * spec * (isMetal ? 0.65f : 0.48f);
+	outColor[dtid.xy] = float4(clamp(finalRgb, 0.0f, 4.0f), 1.0f);
 }
 `;

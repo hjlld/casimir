@@ -154,27 +154,40 @@
 			seabed.position.set( - 4, - 4.4, - 4 );
 			scene.add( seabed );
 
-			// Weathered coastal timber pier with pilings, crossbeams, and mooring bollards
+			// Weathered coastal timber pier elevated above rough swells with pilings, crossbeams, and bollards
 			const pierGroup = new Group();
 			const deckWoodMat = new MeshStandardMaterial( { map: teakTex, roughness: 0.78, metalness: 0.0 } );
-			const pilingMat = new MeshStandardMaterial( { color: 0x523f30, roughness: 0.88, metalness: 0.0 } );
-			const pierDeck = new Mesh( new BoxGeometry( 4.6, 0.34, 11.8 ), deckWoodMat );
-			pierDeck.position.set( - 9.4, 1.38, - 2.2 );
+			const pilingMat = new MeshStandardMaterial( { color: 0x4b382a, roughness: 0.88, metalness: 0.0 } );
+			const pierDeck = new Mesh( new BoxGeometry( 4.8, 0.38, 12.2 ), deckWoodMat );
+			pierDeck.position.set( - 9.8, 2.25, - 2.4 );
 			pierGroup.add( pierDeck );
-			for ( const px of [ - 11.3, - 7.5 ] ) {
+			const curbLeft = new Mesh( new BoxGeometry( 0.22, 0.22, 12.2 ), pilingMat );
+			curbLeft.position.set( - 12.05, 2.52, - 2.4 );
+			const curbRight = new Mesh( new BoxGeometry( 0.22, 0.22, 12.2 ), pilingMat );
+			curbRight.position.set( - 7.55, 2.52, - 2.4 );
+			pierGroup.add( curbLeft, curbRight );
+			for ( const px of [ - 11.7, - 7.9 ] ) {
 
-				for ( const pz of [ - 7.2, - 3.8, - 0.4, 3.0 ] ) {
+				for ( const pz of [ - 7.4, - 4.0, - 0.6, 2.8 ] ) {
 
-					const post = new Mesh( new CylinderGeometry( 0.23, 0.27, 6.8, 14 ), pilingMat );
-					post.position.set( px, - 1.3, pz );
+					const post = new Mesh( new CylinderGeometry( 0.24, 0.28, 7.6, 14 ), pilingMat );
+					post.position.set( px, - 0.85, pz );
 					pierGroup.add( post );
 
 				}
 
 			}
 
+			for ( const pz of [ - 7.4, - 4.0, - 0.6, 2.8 ] ) {
+
+				const girder = new Mesh( new BoxGeometry( 4.3, 0.28, 0.32 ), pilingMat );
+				girder.position.set( - 9.8, 1.92, pz );
+				pierGroup.add( girder );
+
+			}
+
 			const bollard = new Mesh( new CylinderGeometry( 0.2, 0.25, 0.62, 14 ), new MeshStandardMaterial( { color: 0xb8382a, roughness: 0.48 } ) );
-			bollard.position.set( - 7.6, 1.82, 2.7 );
+			bollard.position.set( - 7.95, 2.75, 2.6 );
 			pierGroup.add( bollard );
 			scene.add( pierGroup );
 
@@ -281,9 +294,12 @@
 
 			const oceanPass = new OceanSurfacePass( {
 				fftSolver, localWaveSolver, seaLevel: 0.0,
-				basePatchSize: 4.0, ringCount: 8,
-				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.5,
-				subsurfaceStrength: 0.95,
+				basePatchSize: 2.5, ringCount: 9,
+				sunColor: [ 1.0, 0.87, 0.72 ], sunIntensity: 5.0,
+				absorption: [ 0.46, 0.14, 0.055 ],
+				waterBodyReflectance: [ 0.004, 0.02, 0.044 ],
+				waterCrestTransmittance: [ 0.025, 0.24, 0.28 ],
+				subsurfaceStrength: 0.72,
 				dependencies: [ causticsPass.id ],
 				enableDxrReflections: false,
 			} );
