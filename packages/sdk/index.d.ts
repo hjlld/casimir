@@ -149,6 +149,8 @@ export interface RuntimeCapabilities {
   readonly directStorage: boolean;
   /** Authorized virtual-mount support. */
   readonly virtualMounts: boolean;
+  /** Native C++ gamepad and haptics bridge availability. */
+  readonly nativeGamepad?: boolean;
 }
 
 /** Result of requesting access to an asset mount. */

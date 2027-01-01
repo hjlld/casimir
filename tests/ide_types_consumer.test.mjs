@@ -11,6 +11,7 @@ const tsc = path.join(root, 'node_modules/typescript/bin/tsc');
 const packageDirectories = {
   gpu: 'gpu',
   'jolt-physics': 'jolt-physics',
+  gamepad: 'gamepad',
   three: 'three',
   sdk: 'sdk',
   mcp: 'mcp-server',
@@ -21,6 +22,7 @@ import * as gpu from '@casimir-gpu/gpu';
 import { BinaryCommandEncoder } from '@casimir-gpu/gpu/binary-command-encoder';
 import { CBufferPacker } from '@casimir-gpu/gpu/cbuffer-packer.mjs';
 import * as physics from '@casimir-gpu/jolt-physics';
+import * as gamepad from '@casimir-gpu/gamepad';
 import * as three from '@casimir-gpu/three';
 import {
   Fn, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, hlslFn, texture as tslTexture, uniform, uv,
@@ -36,6 +38,7 @@ type IsUnknown<T> = unknown extends T ? true : false;
 type Adapter = ReturnType<gpu.NativeGpuDevice['getAdapterInfo']>;
 type Renderer = InstanceType<typeof three.NativeRenderer>;
 type World = ReturnType<typeof physics.getPhysicsCapabilities>;
+type GamepadCaps = ReturnType<typeof gamepad.getGamepadCapabilities>;
 
 const adapterIsNotAny: IsAny<Adapter> = false;
 const adapterIsNotUnknown: IsUnknown<Adapter> = false;
@@ -43,6 +46,8 @@ const rendererIsNotAny: IsAny<Renderer> = false;
 const rendererIsNotUnknown: IsUnknown<Renderer> = false;
 const worldIsNotAny: IsAny<World> = false;
 const worldIsNotUnknown: IsUnknown<World> = false;
+const gamepadIsNotAny: IsAny<GamepadCaps> = false;
+const gamepadIsNotUnknown: IsUnknown<GamepadCaps> = false;
 const nodeMaterial = new MeshStandardNodeMaterial();
 nodeMaterial.colorNode = tslTexture(new three.DataTexture(new Uint8Array(4), 1, 1));
 nodeMaterial.roughnessNode = uniform(0.5);
@@ -69,6 +74,7 @@ declare const result: McpToolResult;
 void client; void tool; void result; void settings;
 void adapterIsNotAny; void adapterIsNotUnknown; void rendererIsNotAny;
 void rendererIsNotUnknown; void worldIsNotAny; void worldIsNotUnknown;
+void gamepadIsNotAny; void gamepadIsNotUnknown;
 `;
 
 const threeAlias = `

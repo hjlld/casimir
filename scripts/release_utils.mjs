@@ -7,6 +7,7 @@ export const repositoryUrl = 'git+https://github.com/hjlld/casimir.git';
 export const publicPackages = [
 	{ name: '@casimir-gpu/gpu', directory: 'packages/gpu' },
 	{ name: '@casimir-gpu/jolt-physics', directory: 'packages/jolt-physics' },
+	{ name: '@casimir-gpu/gamepad', directory: 'packages/gamepad' },
 	{ name: '@casimir-gpu/three', directory: 'packages/three' },
 	{ name: '@casimir-gpu/sdk', directory: 'packages/sdk' },
 	{ name: '@casimir-gpu/mcp', directory: 'packages/mcp-server' },

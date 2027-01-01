@@ -14,6 +14,7 @@ const runtimeImports = [
 	'@casimir-gpu/gpu/binary-command-encoder',
 	'@casimir-gpu/gpu/cbuffer-packer',
 	'@casimir-gpu/jolt-physics',
+	'@casimir-gpu/gamepad',
 	'@casimir-gpu/three',
 	'@casimir-gpu/three/renderer',
 	'@casimir-gpu/three/tsl',

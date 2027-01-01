@@ -21,7 +21,7 @@ const rootVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 
 test(`release packages and Track A examples are aligned to ${rootVersion}`, () => {
   const manifests = [
     'package.json', 'packages/asset-plugin-abi/package.json', 'packages/gpu/package.json',
-    'packages/jolt-physics/package.json', 'packages/three/package.json',
+    'packages/jolt-physics/package.json', 'packages/gamepad/package.json', 'packages/three/package.json',
     'packages/sdk/package.json', 'packages/mcp-server/package.json',
     'tools/casimir-pix-mcp/package.json',
   ];

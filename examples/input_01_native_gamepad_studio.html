@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Casimir Native Gamepad &amp; Haptics Studio</title>
+	<style>
+		:root {
+			--bg: #0c0f14;
+			--panel: #151a23;
+			--border: #273142;
+			--text: #e6edf7;
+			--muted: #8b9bb4;
+			--accent: #38bdf8;
+			--ok: #34d399;
+			--warn: #fbbf24;
+		}
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			padding: 18px;
+			background: var(--bg);
+			color: var(--text);
+			font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+		}
+		header {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			margin-bottom: 16px;
+			padding: 12px 16px;
+			background: var(--panel);
+			border: 1px solid var(--border);
+			border-radius: 10px;
+		}
+		h1 { margin: 0; font-size: 16px; font-weight: 600; }
+		.badge {
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+			padding: 4px 10px;
+			border-radius: 999px;
+			background: #1f2937;
+			border: 1px solid var(--border);
+			font-size: 12px;
+		}
+		.badge.ok { border-color: #10b981; color: var(--ok); }
+		.badge.warn { border-color: #f59e0b; color: var(--warn); }
+		.grid {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+			gap: 14px;
+		}
+		.card {
+			background: var(--panel);
+			border: 1px solid var(--border);
+			border-radius: 10px;
+			padding: 14px;
+		}
+		.card h2 {
+			margin: 0 0 10px 0;
+			font-size: 13px;
+			text-transform: uppercase;
+			letter-spacing: 0.06em;
+			color: var(--accent);
+		}
+		.row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			margin-bottom: 8px;
+			flex-wrap: wrap;
+		}
+		label { color: var(--muted); font-size: 12px; }
+		select, input[type="range"], input[type="text"], button {
+			background: #0f141c;
+			color: var(--text);
+			border: 1px solid var(--border);
+			border-radius: 6px;
+			padding: 5px 9px;
+			font-size: 12px;
+		}
+		button { cursor: pointer; }
+		button:hover { border-color: var(--accent); }
+		button.primary { background: #0369a1; border-color: #0284c7; }
+		.canvas-row {
+			display: flex;
+			gap: 10px;
+			justify-content: space-between;
+		}
+		canvas {
+			background: #090c11;
+			border: 1px solid var(--border);
+			border-radius: 8px;
+		}
+		.btns-grid {
+			display: grid;
+			grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+			gap: 5px;
+		}
+		.btn-pill {
+			padding: 4px 6px;
+			border-radius: 5px;
+			border: 1px solid var(--border);
+			background: #0f141c;
+			color: var(--muted);
+			text-align: center;
+			font-size: 11px;
+		}
+		.btn-pill.active {
+			background: #0284c7;
+			border-color: #38bdf8;
+			color: #fff;
+			font-weight: 600;
+		}
+		.mono { font-family: Consolas, monospace; font-size: 12px; color: #cbd5e1; }
+		.bar-wrap { flex: 1; height: 10px; background: #090c11; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+		.bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 40ms linear; }
+	</style>
+</head>
+<body>
+	<header>
+		<div>
+			<h1>Casimir Native C++ Gamepad &amp; Haptics Studio</h1>
+			<div id="subtitle" class="mono">Initializing @casimir-gpu/gamepad...</div>
+		</div>
+		<div class="row" style="margin:0;">
+			<span id="runtimeBadge" class="badge">Runtime: checking</span>
+			<span id="focusBadge" class="badge ok">Window Focused</span>
+			<select id="slotSelect"></select>
+			<button id="btnReset">Reset Controller</button>
+		</div>
+	</header>
+
+	<div class="grid">
+		<section class="card">
+			<h2>Device Telemetry &amp; Analog Controls</h2>
+			<div id="deviceMeta" class="mono" style="margin-bottom:10px;">No controller connected. Plug in DualSense (USB/BT), Xbox One/Series, or X360.</div>
+			<div class="row">
+				<label><input type="checkbox" id="chkDeadzone" /> Apply opt-in radial deadzone (0.08)</label>
+			</div>
+			<div class="canvas-row">
+				<canvas id="stickL" width="140" height="140"></canvas>
+				<canvas id="stickR" width="140" height="140"></canvas>
+			</div>
+			<div class="row" style="margin-top:10px;">
+				<label style="width:74px;">L2 / LT</label>
+				<div class="bar-wrap"><div id="barL2" class="bar-fill"></div></div>
+				<span id="lblL2Fb" class="mono" style="width:82px;text-align:right;">FB 0</span>
+			</div>
+			<div class="row">
+				<label style="width:74px;">R2 / RT</label>
+				<div class="bar-wrap"><div id="barR2" class="bar-fill"></div></div>
+				<span id="lblR2Fb" class="mono" style="width:82px;text-align:right;">FB 0</span>
+			</div>
+		</section>
+
+		<section class="card">
+			<h2>Buttons (Unified + Edge + Share + Paddles)</h2>
+			<div id="buttonsGrid" class="btns-grid"></div>
+		</section>
+
+		<section class="card">
+			<h2>DualSense 6-Axis IMU &amp; Touchpad</h2>
+			<div class="canvas-row">
+				<canvas id="imuCanvas" width="150" height="130"></canvas>
+				<canvas id="touchCanvas" width="160" height="130"></canvas>
+			</div>
+			<div class="row" style="margin-top:8px;">
+				<button id="btnRecenterImu">Recenter IMU</button>
+				<span id="imuStats" class="mono">Gyro: 0, 0, 0</span>
+			</div>
+		</section>
+
+		<section class="card">
+			<h2>DualSense Adaptive Triggers (L2 / R2)</h2>
+			<div class="row">
+				<label>Side</label>
+				<select id="trigSide">
+					<option value="right">Right (R2)</option>
+					<option value="left">Left (L2)</option>
+				</select>
+				<label>Mode</label>
+				<select id="trigMode">
+					<option value="off">Off</option>
+					<option value="feedback">Continuous Feedback</option>
+					<option value="weapon" selected>Weapon Snap</option>
+					<option value="vibration">Vibration</option>
+					<option value="slope_feedback">Slope Feedback</option>
+					<option value="multi_position_feedback">Multi-Position Feedback</option>
+					<option value="multi_position_vibration">Multi-Position Vibration</option>
+				</select>
+			</div>
+			<div class="row">
+				<label>Start</label><input id="trigStart" type="range" min="0" max="1" step="0.05" value="0.25" />
+				<label>End</label><input id="trigEnd" type="range" min="0" max="1" step="0.05" value="0.65" />
+			</div>
+			<div class="row">
+				<label>Strength</label><input id="trigStrength" type="range" min="0" max="1" step="0.05" value="0.9" />
+				<label>Freq Hz</label><input id="trigFreq" type="range" min="0" max="200" step="2" value="38" />
+			</div>
+			<div class="row">
+				<button id="btnApplyTrigger" class="primary">Apply Trigger Effect</button>
+				<button id="btnClearTriggers">Release Both</button>
+			</div>
+		</section>
+
+		<section class="card">
+			<h2>DualSense LEDs &amp; Audio Routing</h2>
+			<div class="row">
+				<label>Lightbar</label>
+				<input id="lightColor" type="color" value="#38bdf8" />
+				<button id="btnLightbar">Set Lightbar</button>
+			</div>
+			<div class="row">
+				<label>Player LEDs (5-bit)</label>
+				<input id="playerMask" type="range" min="0" max="31" value="4" />
+				<select id="playerBright">
+					<option value="high">High</option>
+					<option value="medium">Medium</option>
+					<option value="low">Low</option>
+				</select>
+				<button id="btnPlayerLeds">Set</button>
+			</div>
+			<div class="row">
+				<label>Mute LED</label>
+				<select id="muteLed">
+					<option value="off">Off</option>
+					<option value="solid">Solid</option>
+					<option value="pulse">Pulse</option>
+				</select>
+				<button id="btnMuteLed">Set</button>
+			</div>
+		</section>
+
+		<section class="card">
+			<h2>Motor Rumble &amp; DualSense USB / BT HD Audio Haptics</h2>
+			<div class="row">
+				<label>L Grip</label><input id="rumbleL" type="range" min="0" max="1" step="0.05" value="0" />
+				<label>R Grip</label><input id="rumbleR" type="range" min="0" max="1" step="0.05" value="0" />
+			</div>
+			<div class="row">
+				<label>Xbox LT</label><input id="rumbleLT" type="range" min="0" max="1" step="0.05" value="0" />
+				<label>Xbox RT</label><input id="rumbleRT" type="range" min="0" max="1" step="0.05" value="0" />
+				<button id="btnRumble">Apply Motors</button>
+			</div>
+			<hr style="border:0;border-top:1px solid var(--border);margin:10px 0;" />
+			<div class="row">
+				<button id="btnOpenHaptics" class="primary">Open HD Haptics (USB / BT 0x32)</button>
+				<button id="btnOpenSpeaker">Open Haptics + Speaker (USB / BT Opus)</button>
+				<button id="btnCloseAudio">Close Stream</button>
+			</div>
+			<div class="row">
+				<button id="btnPushChirp">Pulse VCM Chirp</button>
+				<button id="btnPushTexture">Pulse VCM Texture</button>
+				<button id="btnPushSpeakerTone">Play Speaker 440Hz</button>
+			</div>
+			<div id="audioStatus" class="mono">Stream: none</div>
+		</section>
+	</div>
+
+	<script type="module">
+		import {
+			GamepadButton,
+			applyRadialDeadzone,
+			createGamepadSession,
+			createImuTracker,
+			generateChirpPcm,
+			generateTonePcm,
+		} from '../packages/gamepad/index.mjs';
+
+		const session = createGamepadSession();
+		const imuTracker = createImuTracker( { beta: 0.08 } );
+		const imuBatchBuf = new Float32Array( 64 * 8 );
+		let selectedSlot = 0;
+
+		const BUTTON_DEFS = [
+			[ 'South / A / X', GamepadButton.SOUTH ],
+			[ 'East / B / O', GamepadButton.EAST ],
+			[ 'West / X / Sq', GamepadButton.WEST ],
+			[ 'North / Y / Tri', GamepadButton.NORTH ],
+			[ 'L1 / LB', GamepadButton.L1 ],
+			[ 'R1 / RB', GamepadButton.R1 ],
+			[ 'L2 Dig', GamepadButton.L2_DIGITAL ],
+			[ 'R2 Dig', GamepadButton.R2_DIGITAL ],
+			[ 'Select / Create', GamepadButton.SELECT ],
+			[ 'Start / Opt', GamepadButton.START ],
+			[ 'L3', GamepadButton.L3 ],
+			[ 'R3', GamepadButton.R3 ],
+			[ 'D-Up', GamepadButton.DPAD_UP ],
+			[ 'D-Down', GamepadButton.DPAD_DOWN ],
+			[ 'D-Left', GamepadButton.DPAD_LEFT ],
+			[ 'D-Right', GamepadButton.DPAD_RIGHT ],
+			[ 'Guide / PS', GamepadButton.GUIDE ],
+			[ 'Touch Click', GamepadButton.TOUCHPAD_CLICK ],
+			[ 'Mute', GamepadButton.MUTE ],
+			[ 'Share', GamepadButton.SHARE ],
+			[ 'Edge FnL', GamepadButton.FN_LEFT ],
+			[ 'Edge FnR', GamepadButton.FN_RIGHT ],
+			[ 'Paddle L', GamepadButton.PADDLE_LEFT ],
+			[ 'Paddle R', GamepadButton.PADDLE_RIGHT ],
+			[ 'Paddle L2', GamepadButton.PADDLE_LEFT_2 ],
+			[ 'Paddle R2', GamepadButton.PADDLE_RIGHT_2 ],
+		];
+
+		const buttonsGrid = document.getElementById( 'buttonsGrid' );
+		const buttonEls = BUTTON_DEFS.map( ( [ label, bit ] ) => {
+
+			const el = document.createElement( 'div' );
+			el.className = 'btn-pill';
+			el.textContent = label;
+			buttonsGrid.appendChild( el );
+			return { el, bit };
+
+		} );
+
+		const runtimeBadge = document.getElementById( 'runtimeBadge' );
+		const focusBadge = document.getElementById( 'focusBadge' );
+		const slotSelect = document.getElementById( 'slotSelect' );
+		const subtitle = document.getElementById( 'subtitle' );
+		const caps = session.getCapabilities();
+
+		runtimeBadge.textContent = session.isNative ? 'Native C++ Engine' : 'Web Fallback';
+		runtimeBadge.className = `badge ${session.isNative ? 'ok' : 'warn'}`;
+		subtitle.textContent = `ABI v${caps.abiVersion} | Slots=${caps.maxSlots} | PCM=${caps.audioSampleRateHz}Hz | Backends: DS-HID=${caps.backends.dualsenseHid} WASAPI=${caps.backends.dualsenseWasapi} BT-Audio=${caps.backends.dualsenseBtAudio} WGI=${caps.backends.windowsGamingInput} XInput=${caps.backends.xinput}`;
+
+		window.addEventListener( 'focus', () => {
+
+			focusBadge.textContent = 'Window Focused';
+			focusBadge.className = 'badge ok';
+
+		} );
+		window.addEventListener( 'blur', () => {
+
+			focusBadge.textContent = 'Blurred (Hardware Auto-Reset)';
+			focusBadge.className = 'badge warn';
+
+		} );
+
+		session.onEvent( ( ev ) => {
+
+			if ( ev.type === 'focusLost' ) {
+
+				focusBadge.textContent = 'Focus Lost (Hardware Reset)';
+				focusBadge.className = 'badge warn';
+
+			}
+
+		} );
+
+		function currentDevice() {
+
+			return session.getDevice( selectedSlot );
+
+		}
+
+		function syncSlotDropdown( slots ) {
+
+			const key = slots.join( ',' );
+			if ( slotSelect.dataset.slots === key ) return;
+			slotSelect.dataset.slots = key;
+			slotSelect.innerHTML = '';
+			if ( slots.length === 0 ) {
+
+				const opt = document.createElement( 'option' );
+				opt.value = '0';
+				opt.textContent = 'No controllers';
+				slotSelect.appendChild( opt );
+				selectedSlot = 0;
+				return;
+
+			}
+
+			for ( const s of slots ) {
+
+				const opt = document.createElement( 'option' );
+				opt.value = String( s );
+				opt.textContent = `Slot ${s}`;
+				slotSelect.appendChild( opt );
+
+			}
+
+			if ( ! slots.includes( selectedSlot ) ) selectedSlot = slots[ 0 ];
+			slotSelect.value = String( selectedSlot );
+
+		}
+
+		slotSelect.addEventListener( 'change', () => {
+
+			selectedSlot = Number( slotSelect.value ) || 0;
+			imuTracker.reset();
+
+		} );
+
+		document.getElementById( 'btnReset' ).addEventListener( 'click', () => {
+
+			currentDevice().reset();
+
+		} );
+
+		document.getElementById( 'btnRecenterImu' ).addEventListener( 'click', () => {
+
+			imuTracker.recenter();
+
+		} );
+
+		document.getElementById( 'btnApplyTrigger' ).addEventListener( 'click', () => {
+
+			const side = document.getElementById( 'trigSide' ).value;
+			const mode = document.getElementById( 'trigMode' ).value;
+			const startPosition = Number( document.getElementById( 'trigStart' ).value );
+			const endPosition = Number( document.getElementById( 'trigEnd' ).value );
+			const strength = Number( document.getElementById( 'trigStrength' ).value );
+			const frequencyHz = Number( document.getElementById( 'trigFreq' ).value );
+			currentDevice().setAdaptiveTrigger( side, {
+				mode,
+				startPosition,
+				endPosition,
+				strength,
+				startStrength: 0.2,
+				endStrength: strength,
+				frequencyHz,
+				zoneStrengths: [ 0, 2, 4, 6, 8, 8, 6, 4, 2, 1 ],
+			} );
+
+		} );
+
+		document.getElementById( 'btnClearTriggers' ).addEventListener( 'click', () => {
+
+			currentDevice().setAdaptiveTrigger( 'left', { mode: 'off' } );
+			currentDevice().setAdaptiveTrigger( 'right', { mode: 'off' } );
+
+		} );
+
+		document.getElementById( 'btnLightbar' ).addEventListener( 'click', () => {
+
+			const hex = document.getElementById( 'lightColor' ).value;
+			const r = parseInt( hex.slice( 1, 3 ), 16 );
+			const g = parseInt( hex.slice( 3, 5 ), 16 );
+			const b = parseInt( hex.slice( 5, 7 ), 16 );
+			currentDevice().setLightbar( r, g, b );
+
+		} );
+
+		document.getElementById( 'btnPlayerLeds' ).addEventListener( 'click', () => {
+
+			const mask = Number( document.getElementById( 'playerMask' ).value );
+			const bright = document.getElementById( 'playerBright' ).value;
+			currentDevice().setPlayerLeds( mask, bright );
+
+		} );
+
+		document.getElementById( 'btnMuteLed' ).addEventListener( 'click', () => {
+
+			currentDevice().setMuteLed( document.getElementById( 'muteLed' ).value );
+
+		} );
+
+		document.getElementById( 'btnRumble' ).addEventListener( 'click', () => {
+
+			currentDevice().setRumble( {
+				left: Number( document.getElementById( 'rumbleL' ).value ),
+				right: Number( document.getElementById( 'rumbleR' ).value ),
+				leftTrigger: Number( document.getElementById( 'rumbleLT' ).value ),
+				rightTrigger: Number( document.getElementById( 'rumbleRT' ).value ),
+			} );
+
+		} );
+
+		document.getElementById( 'btnOpenHaptics' ).addEventListener( 'click', () => {
+
+			currentDevice().openAudioStream( { haptics: true, speaker: false } );
+
+		} );
+
+		document.getElementById( 'btnOpenSpeaker' ).addEventListener( 'click', () => {
+
+			currentDevice().setAudioRouting( { outputRoute: 'speaker', speakerVolume: 100, speakerPreGain: 5 } );
+			currentDevice().openAudioStream( { haptics: true, speaker: true, routeToHeadset: false } );
+
+		} );
+
+		document.getElementById( 'btnCloseAudio' ).addEventListener( 'click', () => {
+
+			currentDevice().closeAudioStream();
+
+		} );
+
+		function queuePcmChunks( pcm, writerFn ) {
+
+			let offset = 0;
+			function pump() {
+
+				if ( offset >= pcm.length ) return;
+				const slice = pcm.subarray( offset, Math.min( pcm.length, offset + 2048 * 2 ) );
+				const writtenFrames = writerFn( slice );
+				offset += writtenFrames * 2;
+				if ( offset < pcm.length ) setTimeout( pump, 12 );
+
+			}
+
+			pump();
+
+		}
+
+		document.getElementById( 'btnPushChirp' ).addEventListener( 'click', () => {
+
+			const pcm = generateChirpPcm( { startFreqHz: 220, endFreqHz: 42, durationMs: 260, leftGain: 0.9, rightGain: 0.9 } );
+			queuePcmChunks( pcm, ( buf ) => currentDevice().writeHapticsPcm( buf ) );
+
+		} );
+
+		document.getElementById( 'btnPushTexture' ).addEventListener( 'click', () => {
+
+			const pcm = generateTonePcm( { frequencyHz: 95, durationMs: 320, waveform: 'triangle', leftGain: 0.75, rightGain: 0.5 } );
+			queuePcmChunks( pcm, ( buf ) => currentDevice().writeHapticsPcm( buf ) );
+
+		} );
+
+		document.getElementById( 'btnPushSpeakerTone' ).addEventListener( 'click', () => {
+
+			const pcm = generateTonePcm( { frequencyHz: 440, durationMs: 350, waveform: 'sine', leftGain: 0.45, rightGain: 0.45 } );
+			queuePcmChunks( pcm, ( buf ) => currentDevice().writeSpeakerPcm( buf ) );
+
+		} );
+
+		function drawStick( canvas, x, y, title ) {
+
+			const ctx = canvas.getContext( '2d' );
+			const w = canvas.width;
+			const h = canvas.height;
+			const cx = w / 2;
+			const cy = h / 2;
+			const r = 52;
+			ctx.clearRect( 0, 0, w, h );
+			ctx.strokeStyle = '#334155';
+			ctx.beginPath();
+			ctx.arc( cx, cy, r, 0, Math.PI * 2 );
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo( cx - r, cy );
+			ctx.lineTo( cx + r, cy );
+			ctx.moveTo( cx, cy - r );
+			ctx.lineTo( cx, cy + r );
+			ctx.stroke();
+			ctx.fillStyle = '#38bdf8';
+			ctx.beginPath();
+			ctx.arc( cx + x * r, cy + y * r, 7, 0, Math.PI * 2 );
+			ctx.fill();
+			ctx.fillStyle = '#94a3b8';
+			ctx.font = '11px Consolas';
+			ctx.fillText( `${title} (${x.toFixed( 2 )}, ${y.toFixed( 2 )})`, 8, h - 8 );
+
+		}
+
+		function drawTouchpad( canvas, points ) {
+
+			const ctx = canvas.getContext( '2d' );
+			const w = canvas.width;
+			const h = canvas.height;
+			ctx.clearRect( 0, 0, w, h );
+			ctx.strokeStyle = '#334155';
+			ctx.strokeRect( 8, 12, w - 16, h - 24 );
+			const colors = [ '#38bdf8', '#34d399' ];
+			points.forEach( ( pt, idx ) => {
+
+				if ( ! pt.active ) return;
+				const px = 8 + ( pt.x / 1919 ) * ( w - 16 );
+				const py = 12 + ( pt.y / 1079 ) * ( h - 24 );
+				ctx.fillStyle = colors[ idx % 2 ];
+				ctx.beginPath();
+				ctx.arc( px, py, 8, 0, Math.PI * 2 );
+				ctx.fill();
+
+			} );
+
+		}
+
+		function drawImuCube( canvas, q ) {
+
+			const ctx = canvas.getContext( '2d' );
+			const w = canvas.width;
+			const h = canvas.height;
+			ctx.clearRect( 0, 0, w, h );
+			const [ qx, qy, qz, qw ] = q;
+			const verts = [
+				[ - 1, - 0.35, - 0.7 ], [ 1, - 0.35, - 0.7 ], [ 1, 0.35, - 0.7 ], [ - 1, 0.35, - 0.7 ],
+				[ - 1, - 0.35, 0.7 ], [ 1, - 0.35, 0.7 ], [ 1, 0.35, 0.7 ], [ - 1, 0.35, 0.7 ],
+			];
+			const proj = verts.map( ( [ vx, vy, vz ] ) => {
+
+				const ix = qw * vx + qy * vz - qz * vy;
+				const iy = qw * vy + qz * vx - qx * vz;
+				const iz = qw * vz + qx * vy - qy * vx;
+				const iw = - qx * vx - qy * vy - qz * vz;
+				const rx = ix * qw + iw * - qx + iy * - qz - iz * - qy;
+				const ry = iy * qw + iw * - qy + iz * - qx - ix * - qz;
+				const rz = iz * qw + iw * - qz + ix * - qy - iy * - qx;
+				const scale = 95 / ( 3.2 - rz );
+				return [ w / 2 + rx * scale, h / 2 - ry * scale ];
+
+			} );
+			const edges = [
+				[ 0, 1 ], [ 1, 2 ], [ 2, 3 ], [ 3, 0 ],
+				[ 4, 5 ], [ 5, 6 ], [ 6, 7 ], [ 7, 4 ],
+				[ 0, 4 ], [ 1, 5 ], [ 2, 6 ], [ 3, 7 ],
+			];
+			ctx.strokeStyle = '#38bdf8';
+			ctx.lineWidth = 1.6;
+			ctx.beginPath();
+			for ( const [ a, b ] of edges ) {
+
+				ctx.moveTo( proj[ a ][ 0 ], proj[ a ][ 1 ] );
+				ctx.lineTo( proj[ b ][ 0 ], proj[ b ][ 1 ] );
+
+			}
+
+			ctx.stroke();
+
+		}
+
+		function frame() {
+
+			const slots = session.listConnectedSlots();
+			syncSlotDropdown( slots );
+			const dev = currentDevice();
+			const snap = dev.readSnapshot();
+
+			if ( ! snap ) {
+
+				document.getElementById( 'deviceMeta' ).textContent =
+					'No controller active in focused tab. Connect DualSense (USB/BT), Xbox One/Series, or X360.';
+				drawStick( document.getElementById( 'stickL' ), 0, 0, 'L' );
+				drawStick( document.getElementById( 'stickR' ), 0, 0, 'R' );
+				drawTouchpad( document.getElementById( 'touchCanvas' ), [] );
+				drawImuCube( document.getElementById( 'imuCanvas' ), [ 0, 0, 0, 1 ] );
+				requestAnimationFrame( frame );
+				return;
+
+			}
+
+			const drained = dev.drainImuSamples( imuBatchBuf );
+			if ( drained > 0 ) imuTracker.updateFromBatch( imuBatchBuf, drained );
+
+			const useDz = document.getElementById( 'chkDeadzone' ).checked;
+			const ls = useDz ? applyRadialDeadzone( snap.axes[ 0 ], snap.axes[ 1 ], 0.08 ) : { x: snap.axes[ 0 ], y: snap.axes[ 1 ] };
+			const rs = useDz ? applyRadialDeadzone( snap.axes[ 2 ], snap.axes[ 3 ], 0.08 ) : { x: snap.axes[ 2 ], y: snap.axes[ 3 ] };
+
+			drawStick( document.getElementById( 'stickL' ), ls.x, ls.y, 'L' );
+			drawStick( document.getElementById( 'stickR' ), rs.x, rs.y, 'R' );
+			drawTouchpad( document.getElementById( 'touchCanvas' ), snap.touchpad );
+			drawImuCube( document.getElementById( 'imuCanvas' ), imuTracker.getQuaternion() );
+
+			document.getElementById( 'deviceMeta' ).textContent =
+				`${snap.name} [${snap.type} | ${snap.transport}] VID:0x${snap.vendorId.toString( 16 )} PID:0x${snap.productId.toString( 16 )} | ${snap.pollHz.toFixed( 0 )} Hz | Batt: ${snap.batteryPercent}% (${snap.chargingState}) | Jack: HP=${snap.headphonesPlugged} Mic=${snap.micPlugged}`;
+			document.getElementById( 'barL2' ).style.width = `${( snap.triggers[ 0 ] * 100 ).toFixed( 1 )}%`;
+			document.getElementById( 'barR2' ).style.width = `${( snap.triggers[ 1 ] * 100 ).toFixed( 1 )}%`;
+			document.getElementById( 'lblL2Fb' ).textContent = `FB ${snap.triggerFeedback[ 0 ].forceLevel} (t${snap.triggerFeedback[ 0 ].effectType})`;
+			document.getElementById( 'lblR2Fb' ).textContent = `FB ${snap.triggerFeedback[ 1 ].forceLevel} (t${snap.triggerFeedback[ 1 ].effectType})`;
+
+			for ( const item of buttonEls ) {
+
+				item.el.classList.toggle( 'active', ( snap.buttonsMask & item.bit ) !== 0 );
+
+			}
+
+			document.getElementById( 'imuStats' ).textContent =
+				`Cal=${snap.imu.calibrated} | Gyro=(${snap.imu.gyro.map( ( v ) => v.toFixed( 2 ) ).join( ', ' )}) | Drained=${drained}`;
+			const st = dev.getAudioStreamStatus();
+			document.getElementById( 'audioStatus' ).textContent =
+				`Stream: ${st.mode} | HapticsQ=${st.hapticsQueuedFrames}/${st.ringCapacityFrames} | SpeakerQ=${st.speakerQueuedFrames}/${st.ringCapacityFrames} | Pkts=${st.packetsSent}`;
+
+			requestAnimationFrame( frame );
+
+		}
+
+		requestAnimationFrame( frame );
+	</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "name": "@casimir-gpu/gamepad",
+  "version": "0.20261231.0",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "main": "index.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "src/constants.mjs",
+    "src/math-utils.mjs",
+    "src/imu-tracker.mjs",
+    "src/pcm-utils.mjs",
+    "src/fallback-web.mjs",
+    "src/session.mjs",
+    "tsconfig.json"
+  ],
+  "homepage": "https://casimir.graphics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hjlld/casimir.git",
+    "directory": "packages/gamepad"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "description": "Atomic native C++ gamepad, DualSense adaptive trigger, IMU, USB/Bluetooth HD haptics, and Xbox impulse trigger SDK with safe browser fallbacks."
+}

@@ -7,7 +7,7 @@ import { isVendoredThreeFile } from './lib/vendor_paths.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const website = 'F:/Code/casimir-website';
-const packages = ['gpu', 'jolt-physics', 'three', 'sdk', 'mcp-server'];
+const packages = ['gpu', 'jolt-physics', 'gamepad', 'three', 'sdk', 'mcp-server'];
 
 async function walk(directory, accept = () => true) {
   const result = [];

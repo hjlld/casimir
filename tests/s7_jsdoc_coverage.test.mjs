@@ -9,6 +9,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const packageRoots = [
   'packages/gpu',
   'packages/jolt-physics',
+  'packages/gamepad',
   'packages/three/src',
   'packages/three/addons',
   'packages/sdk',
