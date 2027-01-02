@@ -125,6 +125,43 @@ function resolveInstanceBufferStream( attribute, geometry, object, inputSlot, sh
 
 }
 
+/**
+ * Reports whether a BufferAttribute or InterleavedBufferAttribute is instanced.
+ * @param {import('../../upstream/core/BufferAttribute.mjs').BufferAttribute | import('../../upstream/core/InterleavedBufferAttribute.mjs').InterleavedBufferAttribute | null | undefined} attribute - Geometry attribute.
+ * @returns {boolean} True when stepped per instance.
+ */
+export function isInstancedAttribute( attribute ) {
+
+	return attribute?.isInstancedBufferAttribute === true ||
+		attribute?.data?.isInstancedInterleavedBuffer === true;
+
+}
+
+/**
+ * Returns the hardware D3D12 instance step rate (`0` for per-vertex, `>= 1` for per-instance).
+ * @param {import('../../upstream/core/BufferAttribute.mjs').BufferAttribute | import('../../upstream/core/InterleavedBufferAttribute.mjs').InterleavedBufferAttribute | null | undefined} attribute - Geometry attribute.
+ * @returns {number} Hardware InstanceDataStepRate.
+ */
+export function attributeStepRate( attribute ) {
+
+	if ( ! isInstancedAttribute( attribute ) ) return 0;
+	return Math.max( 1, Math.trunc( Number( attribute?.meshPerAttribute ?? attribute?.data?.meshPerAttribute ) || 1 ) );
+
+}
+
+/**
+ * Computes the total instance count covered by an instanced BufferAttribute or InterleavedBufferAttribute.
+ * @param {import('../../upstream/core/BufferAttribute.mjs').BufferAttribute | import('../../upstream/core/InterleavedBufferAttribute.mjs').InterleavedBufferAttribute | null | undefined} attribute - Instanced geometry attribute.
+ * @returns {number} Instance capacity.
+ */
+export function attributeInstanceCount( attribute ) {
+
+	const count = Number( attribute?.data?.count ?? attribute?.count ) || 0;
+	const meshPerAttribute = Math.max( 1, Number( attribute?.meshPerAttribute ?? attribute?.data?.meshPerAttribute ) || 1 );
+	return Math.max( 0, Math.floor( count * meshPerAttribute ) );
+
+}
+
 export function streamsFor( builder, geometry, object = null ) {
 
 	builder._ensureBufferAttributeSemantics?.();
@@ -137,6 +174,7 @@ export function streamsFor( builder, geometry, object = null ) {
 		const view = geometry.attributes.get( attrName );
 		if ( view ) {
 
+			const stepRate = view.instance ? ( view.stepRate || 1 ) : 0;
 			const interleavedData = view.attribute?.isInterleavedBufferAttribute ? view.attribute.data : null;
 			if ( interleavedData ) {
 
@@ -152,7 +190,7 @@ export function streamsFor( builder, geometry, object = null ) {
 					semanticName: attribute.semanticName, semanticIndex: attribute.semanticIndex ?? 0,
 					format: nodeVertexFormat( attribute.type, view.attribute ), inputSlot: slot,
 					alignedByteOffset: view.offset ?? 0,
-					stride: view.stride, stepRate: view.instance ? 1 : 0, attributeName: attrName,
+					stride: view.stride, stepRate, attributeName: attrName,
 					interleaved: true,
 				};
 
@@ -162,7 +200,7 @@ export function streamsFor( builder, geometry, object = null ) {
 			return {
 				semanticName: attribute.semanticName, semanticIndex: attribute.semanticIndex ?? 0,
 				format: nodeVertexFormat( attribute.type, view.attribute ), inputSlot: slot, alignedByteOffset: 0,
-				stride: view.stride, stepRate: view.instance ? 1 : 0, attributeName: attrName,
+				stride: view.stride, stepRate, attributeName: attrName,
 			};
 
 		}

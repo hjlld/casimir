@@ -2,7 +2,9 @@ import {
 	BufferUsage,
 } from './cache-dependencies.mjs';
 import { TextureResourceStore } from './TextureResourceStore.mjs';
-import { drainRetiredResources, resolveGeometryIndex } from '../internal/renderer/NodeMaterialHelpers.mjs';
+import {
+	attributeStepRate, drainRetiredResources, isInstancedAttribute, resolveGeometryIndex,
+} from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { GeometryMorphStore } from './GeometryMorphStore.mjs';
 import { uploadCacheBuffer } from './GpuBufferUpload.mjs';
 
@@ -98,7 +100,7 @@ function geometrySignature( owner, geometry ) {
 	}
 
 	const attrLayout = Object.entries( geometry.attributes || {} )
-		.map( ( [ name, attr ] ) => `${name}:${attr?.gpuBuffer?.isStorageBuffer ? 's' : rawBytes( attr ).byteLength}:${strideOf( attr )}:${attr?.isInstancedBufferAttribute ? 1 : 0}` )
+		.map( ( [ name, attr ] ) => `${name}:${attr?.gpuBuffer?.isStorageBuffer ? 's' : rawBytes( attr ).byteLength}:${strideOf( attr )}:${attributeStepRate( attr )}` )
 		.join( ',' );
 	const indexLayout = geometry.index
 		? `${rawBytes( geometry.index ).byteLength}:${geometry.index.array?.BYTES_PER_ELEMENT || 2}`
@@ -280,7 +282,8 @@ export class GpuResourceCache {
 
 			}
 
-			const view = { attribute, name, resource, offset, stride, itemSize: attribute.itemSize, count: attribute.count, instance: !! attribute.isInstancedBufferAttribute };
+			const view = { attribute, name, resource, offset, stride, itemSize: attribute.itemSize, count: attribute.count,
+				instance: isInstancedAttribute( attribute ), stepRate: attributeStepRate( attribute ) };
 			record.attributes.set( name, view ); record.views.push( view );
 
 		}

@@ -3,14 +3,16 @@ import test from 'node:test';
 import { BinaryCommandEncoder, ResourceState } from '@casimir-gpu/gpu';
 import {
 	AccelerationStructureManager, BufferAttribute, BufferGeometry, DataArrayTexture, DataTexture,
-	GpuResourceCache, InstancedBufferAttribute, InstancedBufferGeometry,
+	GpuResourceCache, InstancedBufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer,
 	InstancedMesh, InterleavedBuffer, InterleavedBufferAttribute, Matrix3, Matrix4,
-	Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, NativeRenderer,
-	PerspectiveCamera, RedFormat, Scene, Sphere, StorageBuffer, StorageBufferAttribute,
+	Mesh, MeshBasicMaterial, MeshBasicNodeMaterial, MeshStandardMaterial, MeshletAsset, MeshletMesh,
+	NativeRenderer, PerspectiveCamera, RedFormat, Scene, Sphere, StorageBuffer, StorageBufferAttribute,
 	UnsignedByteType, Vector3,
 } from '@casimir-gpu/three';
 import { HLSLNodeBuilder } from '../packages/three/src/tsl/HLSLNodeBuilder.mjs';
 import { NodeMaterialRuntime } from '../packages/three/src/renderer/NodeMaterialRuntime.mjs';
+import { builtinVariant } from '../packages/three/src/renderer/BuiltinPipelines.mjs';
+import { drawObject, forwardPass } from '../packages/three/src/internal/renderer/NativeRendererDraw.mjs';
 import {
 	attribute, inverse, mat3, mat4, storage, uniform, vec3, vec4,
 } from '@casimir-gpu/three/tsl';
@@ -377,5 +379,188 @@ test( 'Wave 3 (#12 + #13): TextureResourceStore supports DataArrayTexture & RedF
 	assert.equal( rec2, rec1 );
 	assert.equal( device.bufferWrites.length, writesBefore, 'Static manual mode must skip redundant uploads in O(1)' );
 	assert.equal( device.tlasUpdates.length, 0 );
+
+} );
+
+test( 'Issue #16: InstancedInterleavedBuffer propagates instance stepRate across GpuResourceCache, BuiltinPipelines, NodeMaterial, and InstancedBufferGeometry', async () => {
+
+	const device = createMockDevice();
+	const cache = new GpuResourceCache( device );
+	const runtime = new NodeMaterialRuntime( device, cache, { info: { render: { frame: 1 } } } );
+
+	// 6 instances, stride = 8 floats (vec4 color @ offset 0, vec4 xform @ offset 4), meshPerAttribute = 2 -> 12 instances
+	const iib = new InstancedInterleavedBuffer( new Float32Array( 6 * 8 ), 8, 2 );
+	const geo = new InstancedBufferGeometry();
+	geo.setAttribute( 'position', new BufferAttribute( new Float32Array( [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ] ), 3 ) );
+	geo.setAttribute( 'instColor', new InterleavedBufferAttribute( iib, 4, 0 ) );
+	geo.setAttribute( 'instXform', new InterleavedBufferAttribute( iib, 4, 4 ) );
+	assert.equal( geo.instanceCount, Infinity );
+
+	const record = cache.getGeometry( geo );
+	assert.equal( record.attributes.get( 'instColor' ).instance, true, 'InterleavedBufferAttribute backed by InstancedInterleavedBuffer must set instance=true' );
+	assert.equal( record.attributes.get( 'instColor' ).stepRate, 2 );
+	assert.equal( record.attributes.get( 'instXform' ).instance, true );
+	assert.equal( record.attributes.get( 'instXform' ).offset, 16 );
+
+	// BuiltinPipelines variant must also see stepRate from InstancedInterleavedBuffer
+	const colorGeo = new InstancedBufferGeometry();
+	colorGeo.setAttribute( 'position', new BufferAttribute( new Float32Array( [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ] ), 3 ) );
+	colorGeo.setAttribute( 'color', new InterleavedBufferAttribute( iib, 4, 0 ) );
+	const bVar = builtinVariant( cache.getGeometry( colorGeo ) );
+	const colorStream = bVar.streams.find( ( s ) => s.attributeName === 'color' );
+	assert.equal( colorStream.stepRate, 2, 'BuiltinPipelines must forward InstancedInterleavedBuffer stepRate' );
+
+	// NodeMaterial coalesces both instanced interleaved attributes onto one shared slot with stepRate=2
+	const mat = new MeshBasicNodeMaterial();
+	mat.colorNode = vec4( attribute( 'instColor', 'vec4' ).rgb.add( attribute( 'instXform', 'vec4' ).rgb ), 1 );
+	const mesh = new Mesh( geo, mat );
+	const scene = new Scene();
+	scene.add( mesh );
+	const camera = new PerspectiveCamera( 60, 1, 0.1, 100 );
+	await runtime.ready( scene, camera );
+	const draw = runtime.prepareDraw(
+		{ _uniforms: new WeakMap(), _uniformEntries: new Set() },
+		mesh, mat, record, { scene, camera, time: 0, deltaSeconds: 0.016 },
+	);
+	const instColorStream = draw.vertexInputs.find( ( s ) => s.attributeName === 'instColor' );
+	const instXformStream = draw.vertexInputs.find( ( s ) => s.attributeName === 'instXform' );
+	assert.equal( instColorStream.stepRate, 2 );
+	assert.equal( instXformStream.stepRate, 2 );
+	assert.equal( instColorStream.inputSlot, instXformStream.inputSlot );
+	assert.equal( instColorStream.alignedByteOffset, 0 );
+	assert.equal( instXformStream.alignedByteOffset, 16 );
+	assert.equal( draw.vertexBuffers.length, 2, 'position + 1 shared InstancedInterleavedBuffer slot' );
+
+	// NativeRendererDraw clamps InstancedBufferGeometry.instanceCount=Infinity via InstancedInterleavedBuffer count * meshPerAttribute
+	const renderer = new NativeRenderer( { device, width: 64, height: 64, allocateTargets: false } );
+	renderer.nodeMaterials = runtime;
+	let recordedInstanceCount = 0;
+	const fakeEncoder = {
+		drawIndexed: ( desc ) => { recordedInstanceCount = desc.instanceCount; },
+	};
+	drawObject( renderer, fakeEncoder, mesh, { scene, camera, time: 0, deltaSeconds: 0.016 }, false );
+	assert.equal( recordedInstanceCount, 12, '6 elements * meshPerAttribute(2) = 12 instances' );
+	renderer.dispose();
+
+} );
+
+test( 'Issue #15 Option A: MeshletMesh compiles 4-RT MRT Split-Lighting pipeline and participates cleanly in NativeRendererDraw MRT pass', async () => {
+
+	const meshPipelines = [];
+	const device = createMockDevice( {
+		getAdapterInfo: () => ( { framesExecuted: 1, features: { rayTracing: true, meshShader: true } } ),
+		getShaderReflection: () => ( {
+			ok: true,
+			inputs: [],
+			cbuffers: [ {
+				name: 'MeshUniforms',
+				sizeBytes: 256,
+				vars: [
+					{ name: 'model', startOffset: 0, sizeBytes: 64, varType: 'float', rows: 4, columns: 4 },
+					{ name: 'viewProj', startOffset: 64, sizeBytes: 64, varType: 'float', rows: 4, columns: 4 },
+					{ name: 'cameraPos', startOffset: 128, sizeBytes: 16, varType: 'float', rows: 1, columns: 4 },
+					{ name: 'baseColor', startOffset: 144, sizeBytes: 16, varType: 'float', rows: 1, columns: 4 },
+					{ name: 'materialParams', startOffset: 160, sizeBytes: 16, varType: 'float', rows: 1, columns: 4 },
+					{ name: 'emissive', startOffset: 176, sizeBytes: 16, varType: 'float', rows: 1, columns: 4 },
+					{ name: 'ambient', startOffset: 192, sizeBytes: 16, varType: 'float', rows: 1, columns: 4 },
+					{ name: 'vertexDataIndex', startOffset: 208, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'meshletDataIndex', startOffset: 212, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'vertexIndicesIndex', startOffset: 216, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'triangleDataIndex', startOffset: 220, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'meshletCount', startOffset: 224, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'statisticsIndex', startOffset: 228, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'lightsIndex', startOffset: 232, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'lightCount', startOffset: 236, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'baseMapIndex', startOffset: 240, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'roughnessMapIndex', startOffset: 244, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'metalnessMapIndex', startOffset: 248, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+					{ name: 'cullingFlags', startOffset: 252, sizeBytes: 4, varType: 'uint', rows: 1, columns: 1 },
+				],
+			} ],
+		} ),
+		createMeshPipeline( desc ) {
+
+			const p = { handle: 500 + meshPipelines.length, ...desc };
+			meshPipelines.push( p );
+			return p;
+
+		},
+	} );
+
+	const geo = new BufferGeometry();
+	geo.setAttribute( 'position', new BufferAttribute( new Float32Array( [ 0, 0, 0, 1, 0, 0, 0, 1, 0 ] ), 3 ) );
+	const asset = MeshletAsset.fromGeometry( geo );
+	const stdMeshlet = new MeshletMesh( asset, new MeshStandardMaterial(), { splitLighting: false } );
+	await stdMeshlet.compile( device );
+	assert.equal( stdMeshlet.hasMrtVariant(), false, 'Default MeshletMesh without splitLighting must report hasMrtVariant() === false' );
+
+	const mrtMeshlet = new MeshletMesh( asset, new MeshStandardMaterial(), { splitLighting: true } );
+	await mrtMeshlet.compile( device );
+	assert.equal( mrtMeshlet.hasMrtVariant(), true, 'splitLighting: true MeshletMesh must compile 4-RT MRT mesh pipeline' );
+	const mrtPso = meshPipelines.find( ( p ) => p.colorFormats?.length === 4 );
+	assert.ok( mrtPso, 'Must create a 4-RT mesh pipeline' );
+
+	// Custom isMeshletMesh implementing the standard hasMrtVariant() / record(enc, frame, useMrt) / getTriangleCount() contract
+	const customCalls = [];
+	const customMrtMeshlet = {
+		isMeshletMesh: true,
+		visible: true,
+		material: new MeshStandardMaterial(),
+		hasMrtVariant: () => true,
+		getTriangleCount: () => 4200,
+		record( _enc, _frame, useMrt ) {
+
+			customCalls.push( useMrt );
+			return { calls: 2, triangles: 4200 };
+
+		},
+	};
+
+	const renderer = new NativeRenderer( { device, width: 64, height: 64, allocateTargets: true } );
+	const scene = new Scene();
+	const camera = new PerspectiveCamera( 60, 1, 0.1, 100 );
+	const dispatches = [];
+	const passColorCounts = [];
+	const fakeEncoder = {
+		beginRenderPass: ( desc ) => passColorCounts.push( desc.colors.length ),
+		setViewportScissor: () => {},
+		endRenderPass: () => {},
+		dispatchMesh: ( desc ) => dispatches.push( desc ),
+	};
+	renderer.gBuffer = {
+		mode: 'mrt',
+		depth: renderer._depthTarget,
+		normalRoughness: device.createTexture( { width: 64, height: 64, format: 'rgba16float' } ),
+		albedoMetallic: device.createTexture( { width: 64, height: 64, format: 'rgba8unorm' } ),
+		motionVectors: device.createTexture( { width: 64, height: 64, format: 'rg16float' } ),
+	};
+	renderer._currentFrame = {
+		opaqueObjects: [ stdMeshlet, mrtMeshlet, customMrtMeshlet ],
+		transparentObjects: [],
+		camera, scene,
+		viewProj: new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] ),
+		unjitteredViewProj: new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] ),
+		previousUnjitteredViewProj: new Float32Array( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 ] ),
+		lights: { count: 0, srvIndex: 0 },
+		mrtActive: true,
+		splitLightingActive: true,
+		renderer,
+	};
+	renderer.info.render.calls = 0;
+	renderer.info.render.triangles = 0;
+	forwardPass( renderer, fakeEncoder, 'opaque' );
+
+	assert.deepEqual( passColorCounts, [ 1, 4 ], '1-RT stdMeshlet goes in custom 1-RT pass; mrtMeshlet + customMrtMeshlet go in 4-RT MRT pass' );
+	assert.deepEqual( customCalls, [ true ], 'Custom MeshletMesh receives useMrt=true in 4-RT pass' );
+	assert.equal( dispatches.length, 2 );
+	assert.equal( dispatches[ 0 ].pipeline.colorFormats.length, 1, 'stdMeshlet binds 1-RT pipeline' );
+	assert.equal( dispatches[ 1 ].pipeline.colorFormats.length, 4, 'mrtMeshlet binds 4-RT MRT pipeline' );
+	assert.ok( ( dispatches[ 1 ].constants[ 63 ] >>> 16 ) > 0, 'mrtMeshlet encodes motion matrix SRV index in upper 16 bits of cullingFlags' );
+	assert.equal( renderer.info.render.calls, 4, '1 (std) + 1 (mrt) + 2 (custom)' );
+	assert.equal( renderer.info.render.triangles, 1 + 1 + 4200 );
+
+	stdMeshlet.dispose();
+	mrtMeshlet.dispose();
+	renderer.dispose();
 
 } );

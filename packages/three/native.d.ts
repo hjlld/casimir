@@ -2638,7 +2638,7 @@ export class MeshletMesh extends Object3D {
    * @param {{ frustumCulled?: boolean; coneCulling?: boolean; statistics?: boolean; indirectArgsBuffer?: BufferResource | null; indirectCountBuffer?: BufferResource | null; indirectMaxCommandCount?: number; }} [options] - Native tuning and limit overrides applied to the call.
    */
   constructor(asset: MeshletAsset, material?: MeshBasicMaterial | MeshStandardMaterial | HLSLMaterial, options?: {
-    frustumCulled?: boolean; coneCulling?: boolean; statistics?: boolean;
+    frustumCulled?: boolean; coneCulling?: boolean; splitLighting?: boolean; statistics?: boolean;
     indirectArgsBuffer?: BufferResource | null; indirectCountBuffer?: BufferResource | null;
     indirectMaxCommandCount?: number;
   });
@@ -2668,10 +2668,25 @@ export class MeshletMesh extends Object3D {
 
   coneCulling: boolean;
   /**
+   * Enables compiling a 4-RT MRT Split-Lighting mesh-shader pipeline variant.
+   */
+
+  splitLighting: boolean;
+  /**
    * Native indirect args buffer GPU resource used by MeshletMesh.
    */
 
   indirectArgsBuffer: BufferResource | null;
+  /**
+   * Reports whether this meshlet object has a compiled 4-RT MRT Split-Lighting pipeline variant.
+   * @returns {boolean} True when eligible to draw inside the 4-RT MRT Split-Lighting pass.
+   */
+  hasMrtVariant(): boolean;
+  /**
+   * Returns the effective triangle count reported to `renderer.info.render.triangles`.
+   * @returns {number} Triangle count.
+   */
+  getTriangleCount(): number;
   /**
    * Compiles the shader and pipeline resources required by MeshletMesh.
    * @param {NativeGpuDevice} device - Native Casimir GPU device that owns and executes the resource.
@@ -2679,6 +2694,14 @@ export class MeshletMesh extends Object3D {
    * @returns {Promise<this>}
    */
   compile(device: NativeGpuDevice, renderer?: NativeRenderer): Promise<this>;
+  /**
+   * Records direct or indirect mesh-shader dispatch with cluster culling.
+   * @param {BinaryCommandEncoder} encoder - Active command encoder.
+   * @param {PassRecordContext} frame - Camera, lights, scene, and texture resources.
+   * @param {boolean} [useMrt] - Whether to bind the 4-RT MRT Split-Lighting pipeline variant.
+   * @returns {this | { calls?: number; triangles?: number }} This meshlet object or optional draw statistics.
+   */
+  record(encoder: BinaryCommandEncoder, frame: PassRecordContext, useMrt?: boolean): this | { calls?: number; triangles?: number };
   /**
    * Returns the statistics async for MeshletMesh.
    * @param {NativeGpuDevice} [device] - Native Casimir GPU device that owns and executes the resource.

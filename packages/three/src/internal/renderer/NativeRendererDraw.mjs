@@ -3,6 +3,7 @@ import { depthClearOf } from './DepthConvention.mjs';
 import { builtinCullMode, builtinVariant, isBuiltinMaterial } from '../../renderer/BuiltinPipelines.mjs';
 import { prepareSpriteDraw } from '../../renderer/PrimitivePipelines.mjs';
 import { canNodeMaterialMrtSplit } from '../../tsl/HLSLNodeMrtHelper.mjs';
+import { attributeInstanceCount, isInstancedAttribute } from './NodeMaterialHelpers.mjs';
 
 export function rgba( color, alpha = 1 ) {
 
@@ -95,13 +96,15 @@ export function forwardPass( renderer, encoder, bucket ) {
 		for ( const object of bucketObjects ) {
 
 			const mat = firstVisibleMaterial( object.material );
+			const canMrtMeshlet = object.isMeshletMesh === true && frame.splitLightingActive === true &&
+				typeof object.hasMrtVariant === 'function' && object.hasMrtVariant() === true;
 			const canMrtNode = mat?.isNodeMaterial === true && frame.splitLightingActive === true &&
 				canNodeMaterialMrtSplit( mat ) && renderer.nodeMaterials?.hasMrtVariant?.( mat ) === true;
-			const canMrt = ! object.isMeshletMesh && mat && (
+			const canMrt = canMrtMeshlet || ( ! object.isMeshletMesh && mat && (
 				( isBasicRasterMaterial( mat ) && ! mat.isNodeMaterial && ! mat.isHLSLMaterial &&
 					! mat.isSpriteMaterial && ! mat.isMeshNormalMaterial && ! mat.isMeshDepthMaterial ) ||
 				canMrtNode
-			);
+			) );
 			if ( canMrt ) mrtObjects.push( object );
 			else customObjects.push( object );
 
@@ -379,9 +382,15 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 
 	if ( object.isMeshletMesh ) {
 
-		object.record( encoder, frame );
-		renderer.info.render.calls ++;
-		renderer.info.render.triangles += object.asset?.triangleCount ?? 0;
+		const result = object.record( encoder, frame, useMrt );
+		const calls = typeof result?.calls === 'number' ? result.calls : 1;
+		const triangles = typeof result?.triangles === 'number'
+			? result.triangles
+			: ( typeof object.getTriangleCount === 'function'
+				? object.getTriangleCount()
+				: ( object.asset?.triangleCount ?? 0 ) );
+		renderer.info.render.calls += calls;
+		renderer.info.render.triangles += triangles;
 		return;
 
 	}
@@ -565,9 +574,9 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 		let maxAttrInstances = Infinity;
 		for ( const attr of Object.values( object.geometry.attributes || {} ) ) {
 
-			if ( attr?.isInstancedBufferAttribute ) {
+			if ( isInstancedAttribute( attr ) ) {
 
-				const attrInstances = Math.max( 0, Math.floor( ( Number( attr.count ) || 0 ) * ( Number( attr.meshPerAttribute ) || 1 ) ) );
+				const attrInstances = attributeInstanceCount( attr );
 				if ( attrInstances < maxAttrInstances ) maxAttrInstances = attrInstances;
 
 			}

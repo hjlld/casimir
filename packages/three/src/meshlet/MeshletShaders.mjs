@@ -238,9 +238,164 @@ float4 PSMain(PixelInput input) : SV_TARGET {
 		return float4(result, baseColor.a * input.color.a);
 }`;
 
+const MESH_MRT = `
+${UNIFORMS}
+struct PackedVertex {
+		float4 position;
+		float4 normal;
+		float4 uv;
+};
+struct VertexOutput {
+		float4 position : SV_POSITION;
+		float3 worldPosition : TEXCOORD0;
+		float3 worldNormal : TEXCOORD1;
+		float2 uv : TEXCOORD2;
+		float4 color : COLOR0;
+		float4 stableClip : TEXCOORD3;
+		float4 prevStableClip : TEXCOORD4;
+};
+
+[outputtopology("triangle")]
+[numthreads(32, 1, 1)]
+void MSMain(in payload MeshPayload payload, uint meshletSlot : SV_GroupID,
+				uint thread : SV_GroupThreadID, out vertices VertexOutput vertices[64],
+				out indices uint3 triangles[124]) {
+		uint meshletIndex = payload.meshletIndices[meshletSlot];
+		StructuredBuffer<MeshletData> meshlets =
+		ResourceDescriptorHeap[NonUniformResourceIndex(meshletDataIndex)];
+		StructuredBuffer<PackedVertex> sourceVertices =
+		ResourceDescriptorHeap[NonUniformResourceIndex(vertexDataIndex)];
+		StructuredBuffer<uint> localVertices =
+		ResourceDescriptorHeap[NonUniformResourceIndex(vertexIndicesIndex)];
+		StructuredBuffer<uint> packedTriangles =
+		ResourceDescriptorHeap[NonUniformResourceIndex(triangleDataIndex)];
+		MeshletData meshlet = meshlets[meshletIndex];
+		uint motionSrv = (cullingFlags >> 16u) & 0xffffu;
+		float4x4 currStableVP = viewProj;
+		float4x4 prevStableVP = viewProj;
+		float4x4 prevModel = model;
+		if (motionSrv != 0u) {
+		StructuredBuffer<float4x4> motionMats =
+			ResourceDescriptorHeap[NonUniformResourceIndex(motionSrv)];
+		currStableVP = motionMats[0];
+		prevStableVP = motionMats[1];
+		prevModel = motionMats[2];
+		}
+		SetMeshOutputCounts(meshlet.vertexCount, meshlet.triangleCount);
+		for (uint i = thread; i < meshlet.vertexCount; i += 32u) {
+		uint globalIndex = localVertices[meshlet.vertexOffset + i];
+		PackedVertex source = sourceVertices[globalIndex];
+		float4 worldPosition = mul(model, source.position);
+		float4 prevWorldPosition = mul(prevModel, source.position);
+		VertexOutput output;
+		output.position = mul(viewProj, worldPosition);
+		output.worldPosition = worldPosition.xyz;
+		output.worldNormal = TransformWorldNormal(source.normal.xyz);
+		output.uv = source.uv.xy;
+		output.color = float4(1.0f, 1.0f, 1.0f, 1.0f);
+		output.stableClip = mul(currStableVP, worldPosition);
+		output.prevStableClip = mul(prevStableVP, prevWorldPosition);
+		vertices[i] = output;
+		}
+		for (uint i = thread; i < meshlet.triangleCount; i += 32u) {
+		uint packed = packedTriangles[meshlet.triangleOffset + i];
+		triangles[i] = uint3(packed & 0xffu, (packed >> 8u) & 0xffu,
+							(packed >> 16u) & 0xffu);
+		}
+}`;
+
+const PIXEL_MRT = `
+${UNIFORMS}
+SamplerState CasimirLinearWrapSampler : register(s0);
+struct PixelInput {
+		float4 position : SV_POSITION;
+		float3 worldPosition : TEXCOORD0;
+		float3 worldNormal : TEXCOORD1;
+		float2 uv : TEXCOORD2;
+		float4 color : COLOR0;
+		float4 stableClip : TEXCOORD3;
+		float4 prevStableClip : TEXCOORD4;
+};
+struct LightData {
+		float4 positionRange;
+		float4 directionIntensity;
+		float4 colorType;
+		float4 spot;
+};
+struct MrtOutput {
+		float4 color : SV_TARGET0;
+		float4 normalRoughness : SV_TARGET1;
+		float4 albedoMetallic : SV_TARGET2;
+		float2 motion : SV_TARGET3;
+};
+MrtOutput PSMain(PixelInput input) {
+		float2 uvFlip = input.uv;
+		float2 uvDx = ddx(uvFlip);
+		float2 uvDy = ddy(uvFlip);
+		float3 normal = normalize(input.worldNormal);
+		float3 view = normalize(cameraPos.xyz - input.worldPosition);
+		float3 base = baseColor.rgb * input.color.rgb;
+		float roughness = saturate(materialParams.x);
+		float metalness = saturate(materialParams.y);
+		float sampledAlpha = 1.0f;
+		if (baseMapIndex != 0u) {
+		Texture2D<float4> baseMap =
+			ResourceDescriptorHeap[NonUniformResourceIndex(baseMapIndex)];
+		float4 baseSample = baseMap.SampleGrad(CasimirLinearWrapSampler, uvFlip, uvDx, uvDy);
+		base *= baseSample.rgb;
+		sampledAlpha = baseSample.a;
+		}
+		clip(baseColor.a * input.color.a * sampledAlpha - emissive.w);
+		float2 currUv = input.stableClip.xy / max(input.stableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
+		float2 prevUv = input.prevStableClip.xy / max(input.prevStableClip.w, 1.0e-6f) * float2(0.5f, -0.5f) + 0.5f;
+		MrtOutput output;
+		output.motion = prevUv - currUv;
+		if (materialParams.z > 0.5f) {
+		output.color = float4(base, baseColor.a * input.color.a);
+		output.normalRoughness = float4(normal * 0.5f + 0.5f, -1.0f);
+		output.albedoMetallic = float4(saturate(base), 0.0f);
+		return output;
+		}
+		if (roughnessMapIndex != 0u) {
+		Texture2D<float4> roughnessMap =
+			ResourceDescriptorHeap[NonUniformResourceIndex(roughnessMapIndex)];
+		roughness *= roughnessMap.SampleGrad(CasimirLinearWrapSampler, uvFlip, uvDx, uvDy).r;
+		}
+		if (metalnessMapIndex != 0u) {
+		Texture2D<float4> metalnessMap =
+			ResourceDescriptorHeap[NonUniformResourceIndex(metalnessMapIndex)];
+		metalness *= metalnessMap.SampleGrad(CasimirLinearWrapSampler, uvFlip, uvDx, uvDy).r;
+		}
+		float3 result = emissive.rgb;
+		uint count = min(lightCount, 128u);
+		if (count > 0u && lightsIndex != 0u) {
+		StructuredBuffer<LightData> lights =
+			ResourceDescriptorHeap[NonUniformResourceIndex(lightsIndex)];
+		for (uint i = 0u; i < count; ++i) {
+		LightData light = lights[i];
+		float3 toLight = light.positionRange.xyz - input.worldPosition;
+		float distance = length(toLight);
+		float3 l = light.directionIntensity.xyz;
+		if (light.colorType.w > 0.5f) l = toLight / max(distance, 0.0001f);
+		float ndl = saturate(dot(normal, l));
+		float3 halfVector = normalize(l + view);
+		float ndh = saturate(dot(normal, halfVector));
+		float power = lerp(96.0f, 4.0f, roughness);
+		float specular = pow(ndh, power) * (0.04f + 0.96f * metalness);
+		result += light.colorType.rgb * light.directionIntensity.w * ndl *
+					(base * (1.0f - metalness) + specular);
+		}
+		}
+		output.color = float4(result, baseColor.a * input.color.a);
+		output.normalRoughness = float4(normal * 0.5f + 0.5f, max(roughness, 0.04f));
+		output.albedoMetallic = float4(saturate(base), metalness);
+		return output;
+}`;
 
 export const MESHLET_SHADER_SOURCES = Object.freeze( {
 	amplification: AMPLIFICATION,
 	mesh: MESH,
 	pixel: PIXEL,
+	meshMrt: MESH_MRT,
+	pixelMrt: PIXEL_MRT,
 } );

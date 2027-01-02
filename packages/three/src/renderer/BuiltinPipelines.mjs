@@ -48,7 +48,8 @@ export function builtinVariant( record ) {
 
 		const view = record.attributes.get( name );
 		if ( ! view ) return null;
-		const stream = vertexInputElement( semantic, slot ++, format, view, view.attribute?.isInstancedBufferAttribute ? 1 : 0 );
+		const stream = vertexInputElement( semantic, slot ++, format, view,
+			view.instance ? ( view.stepRate || 1 ) : ( view.attribute?.isInstancedBufferAttribute || view.attribute?.data?.isInstancedInterleavedBuffer ? 1 : 0 ) );
 		streams.push( stream ); return stream;
 
 	};

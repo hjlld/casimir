@@ -158,6 +158,7 @@ class BufferAttributeNode extends InputNode {
 
 			this.attribute = value;
 			this.usage = value.data.usage;
+			this.instanced = value.data?.isInstancedInterleavedBuffer === true;
 
 		}
 

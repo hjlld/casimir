@@ -55,6 +55,7 @@ export class MeshletMesh extends Object3D {
 		this.material = material;
 		this.frustumCulled = options.frustumCulled !== false;
 		this.coneCulling = options.coneCulling !== false;
+		this.splitLighting = options.splitLighting === true || material?.splitLighting === true;
 		this.indirectArgsBuffer = options.indirectArgsBuffer || null;
 		this.indirectMaxCommandCount = options.indirectMaxCommandCount || 1;
 		this.indirectCountBuffer = options.indirectCountBuffer || null;
@@ -63,6 +64,30 @@ export class MeshletMesh extends Object3D {
 		this._device = null;
 		this._statisticsBuffer = null;
 		this._statisticsIndex = 0;
+		this._motionBuffer = null;
+		this._motionSrvIndex = 0;
+		this._motionData = null;
+		this._previousModel = null;
+
+	}
+
+	/**
+		* Reports whether this meshlet object has a compiled 4-RT MRT Split-Lighting pipeline variant.
+		* @returns {boolean} True when eligible to draw inside the 4-RT MRT Split-Lighting pass.
+		*/
+	hasMrtVariant() {
+
+		return this._pipeline?.hasMrtVariant?.() === true;
+
+	}
+
+	/**
+		* Returns the effective triangle count reported to `renderer.info.render.triangles`.
+		* @returns {number} Triangle count.
+		*/
+	getTriangleCount() {
+
+		return this.asset?.triangleCount ?? 0;
 
 	}
 
@@ -90,8 +115,21 @@ export class MeshletMesh extends Object3D {
 
 			}
 
-			this._pipeline = new MeshletPipeline( device, this.asset, this.material, renderer );
+			this._pipeline = new MeshletPipeline( device, this.asset, this.material, renderer, {
+				splitLighting: this.splitLighting === true || this.material?.splitLighting === true,
+			} );
 			await this._pipeline.compile();
+			if ( this._pipeline.hasMrtVariant() ) {
+
+				this._motionBuffer = device.createBuffer( {
+					sizeBytes: 192, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+					structureStride: 64, bindless: true, label: 'Meshlet MRT motion matrices',
+				} );
+				this._motionSrvIndex = this._motionBuffer?.handle ? device.getDescriptorIndex( this._motionBuffer, 'srv' ) : 0;
+				this._motionData = new Float32Array( 48 );
+
+			}
+
 			return this;
 
 		} )();
@@ -111,12 +149,14 @@ export class MeshletMesh extends Object3D {
 		* Records direct or indirect mesh-shader dispatch with cluster culling.
 		* @param {import('@casimir-gpu/gpu').BinaryCommandEncoder} encoder - Command encoder.
 		* @param {import('@casimir-gpu/three').PassRecordContext} frame - Camera, lights, scene, and texture resources.
+		* @param {boolean} [useMrt=false] - Whether to bind the 4-RT MRT Split-Lighting pipeline variant.
 		* @returns {this} This meshlet object.
 		* @throws {Error} When compilation has not completed.
 		*/
-	record( encoder, frame ) {
+	record( encoder, frame, useMrt = false ) {
 
 		if ( ! this._pipeline?.pipeline ) throw new Error( 'MeshletMesh is not compiled' );
+		const activeMrt = useMrt === true && this.hasMrtVariant();
 		const asset = this.asset;
 		const srv = asset.srvIndices || asset.descriptors || {};
 		const camera = frame.camera;
@@ -124,9 +164,32 @@ export class MeshletMesh extends Object3D {
 		const position = camera.getWorldPosition( new Vector3() );
 		const base = colorRgb( this.material.color );
 		const emissive = colorRgb( this.material.emissive );
+		const viewProj = frame.viewProj || cameraMatrices( camera, isReversedZ( frame.renderer ) );
+		let motionSrv = 0;
+		if ( activeMrt && this._motionBuffer?.handle && this._motionData ) {
+
+			const currStable = frame.unjitteredViewProj || viewProj;
+			const prevStable = frame.previousUnjitteredViewProj || currStable;
+			const prevModel = this._previousModel || this.matrixWorld.elements;
+			this._motionData.set( currStable, 0 );
+			this._motionData.set( prevStable, 16 );
+			this._motionData.set( prevModel, 32 );
+			this._device?.writeBuffer( this._motionBuffer, 0, this._motionData );
+			motionSrv = this._motionSrvIndex & 0xffff;
+
+		}
+
+		if ( this.hasMrtVariant() ) {
+
+			if ( ! this._previousModel ) this._previousModel = new Float32Array( 16 );
+			this._previousModel.set( this.matrixWorld.elements );
+
+		}
+
+		const activePipeline = activeMrt ? this._pipeline.mrtPipeline : this._pipeline.pipeline;
 		const constants = this._pipeline.pack( {
 			model: this.matrixWorld.elements,
-			viewProj: cameraMatrices( camera, isReversedZ( frame.renderer ) ),
+			viewProj,
 			cameraPos: [ position.x, position.y, position.z, 1 ],
 			baseColor: [ ...base, this.material.opacity ?? 1 ],
 			materialParams: [ this.material.roughness ?? 1, this.material.metalness ?? 0,
@@ -144,12 +207,12 @@ export class MeshletMesh extends Object3D {
 			baseMapIndex: frame.textureIndexer?.( this.material.map ) ?? 0,
 			roughnessMapIndex: frame.textureIndexer?.( this.material.roughnessMap ) ?? 0,
 			metalnessMapIndex: frame.textureIndexer?.( this.material.metalnessMap ) ?? 0,
-			cullingFlags: ( this.frustumCulled ? 1 : 0 ) | ( this.coneCulling ? 2 : 0 ),
+			cullingFlags: ( this.frustumCulled ? 1 : 0 ) | ( this.coneCulling ? 2 : 0 ) | ( motionSrv << 16 ),
 		} );
 		if ( this.indirectArgsBuffer ) {
 
 			encoder.executeIndirect( {
-				kind: 'mesh', pipeline: this._pipeline.pipeline, argsBuffer: this.indirectArgsBuffer,
+				kind: 'mesh', pipeline: activePipeline, argsBuffer: this.indirectArgsBuffer,
 				maxCommandCount: this.indirectMaxCommandCount,
 				countBuffer: this.indirectCountBuffer || undefined, constants,
 			} );
@@ -157,7 +220,7 @@ export class MeshletMesh extends Object3D {
 		} else {
 
 			encoder.dispatchMesh( {
-				pipeline: this._pipeline.pipeline,
+				pipeline: activePipeline,
 				workgroups: [ Math.max( 1, Math.ceil( asset.meshletCount / 32 ) ), 1, 1 ], constants,
 			} );
 
@@ -248,8 +311,13 @@ export class MeshletMesh extends Object3D {
 
 		this._pipeline?.dispose();
 		if ( this._statisticsBuffer ) this._device?.destroy( this._statisticsBuffer );
+		if ( this._motionBuffer ) this._device?.destroy( this._motionBuffer );
 		this.asset.dispose();
 		this._statisticsBuffer = null;
+		this._motionBuffer = null;
+		this._motionSrvIndex = 0;
+		this._motionData = null;
+		this._previousModel = null;
 		this._pipeline = null;
 
 	}

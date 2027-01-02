@@ -18,19 +18,36 @@ function constantsFromReflection( reflection, values ) {
 
 }
 
+const MRT_SPLIT_COLOR_FORMATS = Object.freeze( [
+	GpuTextureFormat.RGBA16_FLOAT,
+	GpuTextureFormat.RGBA16_FLOAT,
+	GpuTextureFormat.RGBA8_UNORM,
+	GpuTextureFormat.RG16_FLOAT,
+] );
+
 /** Mesh-shader pipeline for meshlet amplification, culling, rasterization, and shading. */
 export class MeshletPipeline {
 
-	constructor( device, asset, material, renderer = null ) {
+	constructor( device, asset, material, renderer = null, options = {} ) {
 
 		this.device = device;
 		this.asset = asset;
 		this.material = material;
 		this.renderer = renderer;
+		this.splitLighting = options.splitLighting === true || material?.splitLighting === true;
 		this.shaders = null;
 		this.pipeline = null;
+		this.mrtShaders = null;
+		this.mrtPipeline = null;
 		this.reflection = null;
 		this._compiling = null;
+
+	}
+
+	/** Reports whether a 4-RT MRT Split-Lighting mesh pipeline variant is compiled and ready. */
+	hasMrtVariant() {
+
+		return Boolean( this.mrtPipeline?.handle );
 
 	}
 
@@ -88,20 +105,57 @@ export class MeshletPipeline {
 		this.reflection = device.getShaderReflection( amplification );
 		const errorBefore = Number( device.getLastError?.()?.seq ?? 0 );
 		const isTransparent = this.material?.transparent === true;
+		const depthCompare = resolveMaterialDepthFunc( this.material, this.renderer );
+		const cullMode = builtinCullMode( null, this.material );
 		this.pipeline = device.createMeshPipeline( {
 			asShader: amplification, meshShader: mesh, pixelShader: pixel,
 			colorFormats: [ GpuTextureFormat.RGBA16_FLOAT ],
 			depthFormat: GpuTextureFormat.D32_FLOAT,
 			depthWrite: this.material?.depthWrite ?? ! isTransparent,
-			depthCompare: resolveMaterialDepthFunc( this.material, this.renderer ), depthTest: true,
+			depthCompare, depthTest: true,
 			blendMode: isTransparent ? BlendMode.ALPHA : BlendMode.OPAQUE,
-			cullMode: builtinCullMode( null, this.material ),
+			cullMode,
 		} );
 		await waitNextFrame( device );
 		const lastError = device.getLastError?.();
 		if ( ! this.pipeline?.handle || Number( lastError?.seq ?? 0 ) > errorBefore ) {
 
 			throw new Error( `Meshlet pipeline creation failed${lastError?.message ? `: ${lastError.message}` : ''}` );
+
+		}
+
+		const customMrtSource = customPixel
+			? String( this.material.mrtPixelSource || this.material.mrtFragmentSource || '' ).trim()
+			: null;
+		const canBuildMrt = this.splitLighting === true && ! isTransparent &&
+			( ! customPixel || Boolean( customMrtSource ) );
+		if ( canBuildMrt ) {
+
+			const meshMrt = await makeShader( 'meshMrt', 'mesh', 'MSMain', 'ms_6_6' );
+			const pixelMrtSource = customPixel ? macroPrelude( this.material.defines ) + customMrtSource : null;
+			const pixelMrt = await makeShader( 'pixelMrt', 'fragment', pixelEntry, 'ps_6_6', 2021, pixelMrtSource );
+			const mrtErrorBefore = Number( device.getLastError?.()?.seq ?? 0 );
+			this.mrtPipeline = device.createMeshPipeline( {
+				asShader: amplification, meshShader: meshMrt, pixelShader: pixelMrt,
+				colorFormats: MRT_SPLIT_COLOR_FORMATS,
+				depthFormat: GpuTextureFormat.D32_FLOAT,
+				depthWrite: this.material?.depthWrite ?? true,
+				depthCompare, depthTest: true,
+				blendMode: BlendMode.OPAQUE,
+				cullMode,
+			} );
+			await waitNextFrame( device );
+			const mrtError = device.getLastError?.();
+			if ( ! this.mrtPipeline?.handle || Number( mrtError?.seq ?? 0 ) > mrtErrorBefore ) {
+
+				device.destroy( meshMrt );
+				device.destroy( pixelMrt );
+				this.mrtPipeline = null;
+				throw new Error( `Meshlet MRT pipeline creation failed${mrtError?.message ? `: ${mrtError.message}` : ''}` );
+
+			}
+
+			this.mrtShaders = { mesh: meshMrt, pixel: pixelMrt };
 
 		}
 
@@ -119,11 +173,16 @@ export class MeshletPipeline {
 
 		if ( ! this.device ) return;
 		this.device.destroy( this.pipeline );
+		this.device.destroy( this.mrtPipeline );
 		this.device.destroy( this.shaders?.amplification );
 		this.device.destroy( this.shaders?.mesh );
 		this.device.destroy( this.shaders?.pixel );
+		this.device.destroy( this.mrtShaders?.mesh );
+		this.device.destroy( this.mrtShaders?.pixel );
 		this.pipeline = null;
+		this.mrtPipeline = null;
 		this.shaders = null;
+		this.mrtShaders = null;
 
 	}
 
