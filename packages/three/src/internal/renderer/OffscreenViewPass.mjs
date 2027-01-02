@@ -1,4 +1,4 @@
-import { GpuTextureFormat, TextureUsage } from '@casimir-gpu/gpu';
+import { BarrierKind, BarrierResourceKind, GpuTextureFormat, ResourceState, TextureUsage } from '@casimir-gpu/gpu';
 import { Frustum, Matrix4, Sphere, Vector3 } from '../../math.mjs';
 import {
 	drawObject, isForwardObject, materialsAreTransparent, materialsAreVisible,
@@ -167,7 +167,13 @@ export function recordOffscreenView( renderer, encoder, scene, camera, options =
 
 		if ( ! isForwardObject( object ) || ! materialsAreVisible( object.material ) ) return;
 		if ( camera.layers && object.layers && ! camera.layers.test( object.layers ) ) return;
-		if ( object.frustumCulled !== false && ! object.isInstancedMesh && ! object.isSkinnedMesh &&
+		if ( object.frustumCulled !== false && object.isInstancedMesh &&
+			object.boundingSphere && Number.isFinite( object.boundingSphere.radius ) ) {
+
+			_worldSphere.copy( object.boundingSphere ).applyMatrix4( object.matrixWorld );
+			if ( ! _frustum.intersectsSphere( _worldSphere ) ) return;
+
+		} else if ( object.frustumCulled !== false && ! object.isInstancedMesh && ! object.isSkinnedMesh &&
 			object.geometry?.isBufferGeometry ) {
 
 			if ( ! object.geometry.boundingSphere ) object.geometry.computeBoundingSphere?.();
@@ -254,6 +260,27 @@ export function recordOffscreenView( renderer, encoder, scene, camera, options =
 		for ( const object of opaqueObjects ) drawObject( renderer, encoder, object, frame, false );
 		for ( const object of transparentObjects ) drawObject( renderer, encoder, object, frame, false );
 		encoder.endRenderPass();
+		if ( options.transitionToShaderRead !== false && explicitColors.length > 0 && typeof encoder.barrier === 'function' ) {
+
+			const barriers = [];
+			for ( const tex of explicitColors ) {
+
+				if ( tex?.handle ) {
+
+					barriers.push( {
+						kind: BarrierKind.TRANSITION,
+						resourceKind: BarrierResourceKind.TEXTURE,
+						resource: tex,
+						stateAfter: ResourceState.SHADER_READ_ALL,
+					} );
+
+				}
+
+			}
+
+			if ( barriers.length > 0 ) encoder.barrier( barriers );
+
+		}
 
 	} finally {
 

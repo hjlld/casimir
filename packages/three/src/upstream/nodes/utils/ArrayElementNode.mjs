@@ -105,6 +105,12 @@ class ArrayElementNode extends Node {
 
 		}
 
+		if ( builder.isMatrix?.( this.node.getNodeType( builder ) ) && typeof builder.generateMatrixElement === 'function' ) {
+
+			return builder.generateMatrixElement( nodeSnippet, indexSnippet, this.node.getNodeType( builder ) );
+
+		}
+
 		return `${ nodeSnippet }[ ${ indexSnippet } ]`;
 
 	}

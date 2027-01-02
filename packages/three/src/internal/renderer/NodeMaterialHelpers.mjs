@@ -89,7 +89,7 @@ export function hashSource( source ) {
 
 }
 
-function resolveInstanceBufferStream( attribute, geometry, object, inputSlot ) {
+function resolveInstanceBufferStream( attribute, geometry, object, inputSlot, sharedInstanceMatrixSlot = null ) {
 
 	const node = attribute.node;
 	const refProp = node?.isReferenceBufferAttributeNode ? node.referenceNode?.property : null;
@@ -98,11 +98,12 @@ function resolveInstanceBufferStream( attribute, geometry, object, inputSlot ) {
 		if ( ! geometry.instanceMatrix ) return null;
 		const floatOffset = Number( node?.bufferOffset ?? 0 );
 		const floatStride = Number( node?.bufferStride ?? 16 ) || 16;
+		const slot = sharedInstanceMatrixSlot !== null ? sharedInstanceMatrixSlot : inputSlot;
 		return {
 			semanticName: attribute.semanticName, semanticIndex: attribute.semanticIndex ?? 0,
-			format: VertexFormat.FLOAT4, inputSlot, alignedByteOffset: 0,
+			format: VertexFormat.FLOAT4, inputSlot: slot, alignedByteOffset: floatOffset * 4,
 			stride: floatStride * 4, stepRate: 1, attributeName: attribute.name,
-			sourceKind: 'instanceMatrix', bufferOffset: floatOffset * 4,
+			sourceKind: 'instanceMatrix', bufferOffset: 0,
 		};
 
 	}
@@ -127,25 +128,182 @@ function resolveInstanceBufferStream( attribute, geometry, object, inputSlot ) {
 export function streamsFor( builder, geometry, object = null ) {
 
 	builder._ensureBufferAttributeSemantics?.();
-	return builder.getAttributesArray().map( ( attribute, inputSlot ) => {
+	const interleavedSlots = new Map();
+	let instanceMatrixSlot = null;
+	let nextSlot = 0;
+	return builder.getAttributesArray().map( ( attribute ) => {
 
 		const attrName = attribute.sourceName ?? attribute.name;
 		const view = geometry.attributes.get( attrName );
 		if ( view ) {
 
+			const interleavedData = view.attribute?.isInterleavedBufferAttribute ? view.attribute.data : null;
+			if ( interleavedData ) {
+
+				let slot = interleavedSlots.get( interleavedData );
+				if ( slot === undefined ) {
+
+					slot = nextSlot ++;
+					interleavedSlots.set( interleavedData, slot );
+
+				}
+
+				return {
+					semanticName: attribute.semanticName, semanticIndex: attribute.semanticIndex ?? 0,
+					format: nodeVertexFormat( attribute.type, view.attribute ), inputSlot: slot,
+					alignedByteOffset: view.offset ?? 0,
+					stride: view.stride, stepRate: view.instance ? 1 : 0, attributeName: attrName,
+					interleaved: true,
+				};
+
+			}
+
+			const slot = nextSlot ++;
 			return {
 				semanticName: attribute.semanticName, semanticIndex: attribute.semanticIndex ?? 0,
-				format: nodeVertexFormat( attribute.type, view.attribute ), inputSlot, alignedByteOffset: 0,
+				format: nodeVertexFormat( attribute.type, view.attribute ), inputSlot: slot, alignedByteOffset: 0,
 				stride: view.stride, stepRate: view.instance ? 1 : 0, attributeName: attrName,
 			};
 
 		}
 
-		const instStream = resolveInstanceBufferStream( attribute, geometry, object, inputSlot );
-		if ( instStream ) return instStream;
+		const probe = resolveInstanceBufferStream( attribute, geometry, object, nextSlot, instanceMatrixSlot );
+		if ( probe ) {
+
+			if ( probe.sourceKind === 'instanceMatrix' ) {
+
+				if ( instanceMatrixSlot === null ) {
+
+					instanceMatrixSlot = nextSlot ++;
+					probe.inputSlot = instanceMatrixSlot;
+
+				}
+
+			} else {
+
+				probe.inputSlot = nextSlot ++;
+
+			}
+
+			return probe;
+
+		}
+
 		throw new Error( `NodeMaterial geometry is missing ${attrName}` );
 
 	} );
+
+}
+
+export function buildNodeVertexBuffers( streams, geometry ) {
+
+	const slotCount = streams.reduce( ( maxSlot, stream ) => Math.max( maxSlot, ( stream.inputSlot ?? 0 ) + 1 ), 0 );
+	const buffers = new Array( slotCount );
+	for ( const stream of streams ) {
+
+		const slot = stream.inputSlot ?? 0;
+		if ( buffers[ slot ] !== undefined ) continue;
+		if ( stream.sourceKind === 'instanceMatrix' ) {
+
+			if ( ! geometry.instanceMatrix ) throw new Error( 'NodeMaterial requires InstancedMesh instanceMatrix buffer' );
+			buffers[ slot ] = { buffer: geometry.instanceMatrix, offset: stream.bufferOffset ?? 0, stride: stream.stride };
+
+		} else if ( stream.sourceKind === 'instanceColor' ) {
+
+			if ( ! geometry.instanceColor ) throw new Error( 'NodeMaterial requires InstancedMesh instanceColor buffer' );
+			buffers[ slot ] = { buffer: geometry.instanceColor, offset: stream.bufferOffset ?? 0, stride: stream.stride };
+
+		} else {
+
+			const view = geometry.attributes.get( stream.attributeName );
+			if ( ! view ) throw new Error( `NodeMaterial requires geometry attribute ${stream.attributeName}` );
+			buffers[ slot ] = { buffer: view.resource, offset: stream.interleaved ? 0 : view.offset, stride: view.stride };
+
+		}
+
+	}
+
+	return buffers;
+
+}
+
+export function compactInputStreamSlots( inputStreams, reflectedInputs ) {
+
+	const filtered = inputStreams.filter( ( stream ) => reflectedInputs.length === 0 || reflectedInputs.some( ( input ) =>
+		String( input.semanticName || '' ).toUpperCase() === String( stream.semanticName ).toUpperCase() &&
+		Number( input.semanticIndex || 0 ) === stream.semanticIndex ) );
+	const slotRemap = new Map();
+	let compactSlot = 0;
+	return filtered.map( ( stream ) => {
+
+		const oldSlot = stream.inputSlot ?? 0;
+		let mappedSlot = slotRemap.get( oldSlot );
+		if ( mappedSlot === undefined ) {
+
+			mappedSlot = compactSlot ++;
+			slotRemap.set( oldSlot, mappedSlot );
+
+		}
+
+		return { ...stream, inputSlot: mappedSlot };
+
+	} );
+
+}
+
+export function drainRetiredResources( retired, device, info, currentFrame = null, gpuFrame = null, force = false ) {
+
+	if ( retired.length === 0 ) return;
+	if ( force === true || currentFrame === null || currentFrame === undefined ) {
+
+		for ( const entry of retired ) {
+
+			const resource = entry?.resource ?? entry;
+			if ( resource ) {
+
+				device.destroy( resource );
+				info.buffers = Math.max( 0, info.buffers - 1 );
+
+			}
+
+		}
+
+		retired.length = 0;
+		return;
+
+	}
+
+	const frame = Math.max( 0, Number( currentFrame ) || 0 );
+	const executed = Math.max( 0, Number( gpuFrame ?? device?.getAdapterInfo?.()?.framesExecuted ) || 0 );
+	for ( let index = retired.length - 1; index >= 0; index -- ) {
+
+		const entry = retired[ index ];
+		const resource = entry?.resource ?? entry;
+		if ( ! resource ) {
+
+			retired.splice( index, 1 );
+			continue;
+
+		}
+
+		if ( entry.afterFrame === null || entry.afterFrame === undefined ) {
+
+			entry.afterFrame = frame + 3;
+			entry.afterGpuFrame = executed > 0 ? executed + 3 : 0;
+			continue;
+
+		}
+
+		const gpuReady = ! entry.afterGpuFrame || executed >= entry.afterGpuFrame || frame >= entry.afterFrame + 120;
+		if ( frame >= entry.afterFrame && gpuReady ) {
+
+			device.destroy( resource );
+			info.buffers = Math.max( 0, info.buffers - 1 );
+			retired.splice( index, 1 );
+
+		}
+
+	}
 
 }
 
@@ -171,10 +329,29 @@ export function geometryLayoutSignature( attributes, hasInstanceMatrix = false, 
 
 	if ( ! attributes ) return 'none';
 	const parts = [];
+	const interleavedIds = new Map();
+	let nextInterleavedId = 0;
 	for ( const [ name, v ] of attributes ) {
 
-		const kind = v.attribute?.array?.constructor?.name || 'gpu';
-		parts.push( `${name}:${kind}:${v.itemSize}:${v.stride}:${v.attribute?.normalized ? 'n' : 'u'}:${v.instance ? 1 : 0}` );
+		const attr = v.attribute;
+		const array = attr?.isInterleavedBufferAttribute ? attr.data?.array : attr?.array;
+		const kind = array?.constructor?.name || 'gpu';
+		let groupTag = '';
+		if ( attr?.isInterleavedBufferAttribute && attr.data ) {
+
+			let id = interleavedIds.get( attr.data );
+			if ( id === undefined ) {
+
+				id = nextInterleavedId ++;
+				interleavedIds.set( attr.data, id );
+
+			}
+
+			groupTag = `:il${id}@${v.offset ?? 0}`;
+
+		}
+
+		parts.push( `${name}:${kind}:${v.itemSize}:${v.stride}:${attr?.normalized ? 'n' : 'u'}:${v.instance ? 1 : 0}${groupTag}` );
 
 	}
 

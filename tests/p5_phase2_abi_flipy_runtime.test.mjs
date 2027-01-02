@@ -212,10 +212,15 @@ test( 'Phase 2 (#4): NodeMaterialRuntime compiles and binds InstancedMesh with M
 	assert.equal( new Set( semKeys ).size, semKeys.length, `all input stream semantics must be unique, got ${semKeys.join( ',' )}` );
 	assert.ok( compiled.streams.some( ( s ) => s.stepRate === 1 && s.sourceKind === 'instanceMatrix' ), 'should bind instanceMatrix with stepRate=1' );
 
-	// Prepare draw should succeed with valid vertexBuffers covering all streams
+	// Prepare draw should succeed with coalesced vertexBuffers covering all unique inputSlots
 	const encoderState = { _uniforms: new WeakMap(), _uniformEntries: new Set() };
 	const draw = runtime.prepareDraw( encoderState, inst, mat, cache.getGeometry( inst ), { scene, camera, time: 0, deltaSeconds: 0.016 } );
-	assert.equal( draw.vertexBuffers.length, draw.vertexInputs.length );
+	const uniqueSlots = new Set( draw.vertexInputs.map( ( s ) => s.inputSlot ) );
+	assert.equal( draw.vertexBuffers.length, uniqueSlots.size );
+	const instStreams = draw.vertexInputs.filter( ( s ) => s.sourceKind === 'instanceMatrix' );
+	assert.equal( instStreams.length, 4 );
+	assert.equal( new Set( instStreams.map( ( s ) => s.inputSlot ) ).size, 1, 'instanceMatrix rows should coalesce onto one shared inputSlot' );
+	assert.deepEqual( instStreams.map( ( s ) => s.alignedByteOffset ).sort( ( a, b ) => a - b ), [ 0, 16, 32, 48 ] );
 
 } );
 

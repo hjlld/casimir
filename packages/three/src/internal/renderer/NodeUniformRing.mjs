@@ -1,8 +1,9 @@
 import { BufferUsage } from '@casimir-gpu/gpu';
+import { writeWithUploadRetry } from './ResourceUploadBackpressure.mjs';
 
 const RING_ALIGN = 256;
 const INITIAL_SLOT_BYTES = 64 * 1024;
-const RING_SLOTS = 4;
+const RING_SLOTS = 8;
 
 function align256( value ) {
 
@@ -32,6 +33,8 @@ export class NodeUniformRing {
 		this._slot = - 1;
 		this._base = 0;
 		this._staging = null;
+		this._retired = [];
+		this._submissionCount = 0;
 		this.cursor = 0;
 		this.active = false;
 		this.flushedDraws = 0;
@@ -39,10 +42,69 @@ export class NodeUniformRing {
 
 	}
 
+	_retireBuffer( buffer ) {
+
+		if ( ! buffer?.handle ) return;
+		const gpuFrame = Number( this.device?.getAdapterInfo?.()?.framesExecuted ) || 0;
+		this._retired.push( {
+			buffer,
+			afterSubmission: this._submissionCount + this._slotCount + 2,
+			afterGpuFrame: gpuFrame > 0 ? gpuFrame + 4 : 0,
+		} );
+
+	}
+
+	_drainRetired( force = false ) {
+
+		if ( this._retired.length === 0 ) return;
+		if ( force ) {
+
+			for ( const entry of this._retired ) {
+
+				if ( entry.buffer?.handle ) this.device.destroy( entry.buffer );
+
+			}
+
+			this._retired.length = 0;
+			return;
+
+		}
+
+		const gpuFrame = Number( this.device?.getAdapterInfo?.()?.framesExecuted ) || 0;
+		for ( let index = this._retired.length - 1; index >= 0; index -- ) {
+
+			const entry = this._retired[ index ];
+			const gpuReady = ! entry.afterGpuFrame || gpuFrame >= entry.afterGpuFrame ||
+				this._submissionCount >= entry.afterSubmission + 120;
+			if ( this._submissionCount >= entry.afterSubmission && gpuReady ) {
+
+				if ( entry.buffer?.handle ) this.device.destroy( entry.buffer );
+				this._retired.splice( index, 1 );
+
+			}
+
+		}
+
+	}
+
 	_ensureCapacity( requiredEndBytes ) {
 
 		const requiredSlotBytes = requiredEndBytes - this._base;
 		if ( this.buffer?.handle && requiredSlotBytes <= this._slotStride && requiredEndBytes <= this.capacity ) return;
+		const usedInSlot = Math.max( 0, this.cursor - this._base );
+		if ( this.buffer?.handle && this._staging && usedInSlot > 0 ) {
+
+			const oldSlice = this._staging.subarray( this._base, this.cursor );
+			if ( ! writeWithUploadRetry( this.device, () => this.device.writeBuffer( this.buffer, this._base, oldSlice ) ) ) {
+
+				throw new Error( 'NodeMaterial uniform ring upload failed during buffer growth' );
+
+			}
+
+			this.flushedBytes += usedInSlot;
+
+		}
+
 		let nextSlotStride = Math.max( INITIAL_SLOT_BYTES, this._slotStride );
 		while ( nextSlotStride < requiredSlotBytes ) nextSlotStride *= 2;
 		const nextCapacity = nextSlotStride * this._slotCount;
@@ -57,21 +119,14 @@ export class NodeUniformRing {
 
 		}
 
+		if ( this.buffer?.handle ) this._retireBuffer( this.buffer );
 		const nextStaging = new Uint8Array( nextCapacity );
-		const usedInSlot = Math.max( 0, this.cursor - this._base );
 		const nextBase = Math.max( 0, this._slot ) * nextSlotStride;
-		if ( this._staging && usedInSlot > 0 ) {
-
-			nextStaging.set( this._staging.subarray( this._base, this.cursor ), nextBase );
-
-		}
-
-		if ( this.buffer?.handle ) this.device.destroy( this.buffer );
 		this.buffer = nextBuffer;
 		this._slotStride = nextSlotStride;
 		this.capacity = nextCapacity;
 		this._base = nextBase;
-		this.cursor = nextBase + usedInSlot;
+		this.cursor = nextBase;
 		this._staging = nextStaging;
 
 	}
@@ -82,6 +137,8 @@ export class NodeUniformRing {
 	 */
 	beginFrame() {
 
+		this._submissionCount ++;
+		this._drainRetired( false );
 		this._slot = ( this._slot + 1 ) % this._slotCount;
 		this._base = this._slot * this._slotStride;
 		this.cursor = this._base;
@@ -129,28 +186,29 @@ export class NodeUniformRing {
 		this.active = false;
 		if ( uploaded <= 0 || ! this.buffer?.handle || ! this._staging ) {
 
-			this.flushedBytes = 0;
-			return 0;
+			return this.flushedBytes;
 
 		}
 
-		if ( ! this.device.writeBuffer( this.buffer, this._base, this._staging.subarray( this._base, this.cursor ) ) ) {
+		const slice = this._staging.subarray( this._base, this.cursor );
+		if ( ! writeWithUploadRetry( this.device, () => this.device.writeBuffer( this.buffer, this._base, slice ) ) ) {
 
 			throw new Error( 'NodeMaterial uniform ring upload failed' );
 
 		}
 
-		this.flushedBytes = uploaded;
-		return uploaded;
+		this.flushedBytes += uploaded;
+		return this.flushedBytes;
 
 	}
 
 	/**
-	 * Destroys the owned GPU ring buffer.
+	 * Destroys the owned GPU ring buffer and any retired ring buffers.
 	 * @returns {void}
 	 */
 	dispose() {
 
+		this._drainRetired( true );
 		if ( this.buffer?.handle ) this.device.destroy( this.buffer );
 		this.buffer = null;
 		this._staging = null;

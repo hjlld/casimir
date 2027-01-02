@@ -2,7 +2,7 @@ import {
 	BufferUsage,
 } from './cache-dependencies.mjs';
 import { TextureResourceStore } from './TextureResourceStore.mjs';
-import { resolveGeometryIndex } from '../internal/renderer/NodeMaterialHelpers.mjs';
+import { drainRetiredResources, resolveGeometryIndex } from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { GeometryMorphStore } from './GeometryMorphStore.mjs';
 import { uploadCacheBuffer } from './GpuBufferUpload.mjs';
 
@@ -177,7 +177,7 @@ export class GpuResourceCache {
 
 			}
 
-			for ( const resource of cached.resources ) this._retired.push( resource );
+			for ( const resource of cached.resources ) this._retire( resource );
 			variants.delete( family );
 
 		}
@@ -270,7 +270,7 @@ export class GpuResourceCache {
 
 				}
 
-				resource = interleaved.get( attribute.data ); offset += attribute.offset * ( attribute.data.array.BYTES_PER_ELEMENT || 4 );
+				resource = interleaved.get( attribute.data ); offset = ( attribute.byteOffset ?? 0 ) + attribute.offset * ( attribute.data.array.BYTES_PER_ELEMENT || 4 );
 
 			} else {
 
@@ -440,7 +440,7 @@ export class GpuResourceCache {
 		let entry = this._derived.get( skeleton );
 		if ( ! entry || entry.resource.sizeBytes !== bytes.byteLength ) {
 
-			if ( entry?.resource ) this._retired.push( entry.resource );
+			if ( entry?.resource ) this._retire( entry.resource );
 			const resource = this._buffer( { sizeBytes: bytes.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
 				structureStride: 64, bindless: true, label: 'skeleton matrices' } );
 			entry = { resource }; this._derived.set( skeleton, entry );
@@ -462,16 +462,23 @@ export class GpuResourceCache {
 
 	}
 
-	/** Releases retired geometry resources after the renderer has submitted its current frame. */
-	releaseRetired() {
+	_retire( resource ) {
 
-		for ( const resource of this._retired ) {
+		if ( ! resource ) return;
+		this._retired.push( { resource, afterFrame: null, afterGpuFrame: null } );
 
-			this.device.destroy( resource ); this.info.buffers = Math.max( 0, this.info.buffers - 1 );
+	}
 
-		}
+	/**
+	 * Releases retired geometry resources once in-flight frames have completed.
+	 * Calling with no arguments (or `force = true`) flushes immediately.
+	 * @param {number | null} [currentFrame=null] - Current renderer CPU frame index.
+	 * @param {number | null} [gpuFrame=null] - Current GPU framesExecuted count.
+	 * @param {boolean} [force=false] - Whether to bypass frame deferral.
+	 */
+	releaseRetired( currentFrame = null, gpuFrame = null, force = false ) {
 
-		this._retired.length = 0;
+		drainRetiredResources( this._retired, this.device, this.info, currentFrame, gpuFrame, force );
 
 	}
 	/**
@@ -591,7 +598,7 @@ export class GpuResourceCache {
 
 		if ( this._disposed ) return; this._disposed = true;
 		for ( const geometry of [ ...this._geometries.keys() ] ) this.releaseGeometry( geometry );
-		this.releaseRetired();
+		this.releaseRetired( null, null, true );
 		for ( const texture of [ ...this._textures.keys() ] ) this.releaseTexture( texture );
 		this._textureResources.dispose();
 		for ( const pipeline of this._pipelines.values() ) this.device.destroy( pipeline );

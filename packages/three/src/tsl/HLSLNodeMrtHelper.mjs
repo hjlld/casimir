@@ -115,14 +115,15 @@ export function emitMrtSplitShaders( builder, parts ) {
 
 	const fragmentResources = ( builder.uniforms.fragment || [] ).filter( ( uniform ) =>
 		uniform.type === 'buffer' || uniform.type === 'storageBuffer' || uniform.type === 'indirectStorageBuffer' )
-		.map( ( uniform ) => `${ builder._storageDescriptor( uniform.name )?.resource || 'RWByteAddressBuffer' } ${
+		.map( ( uniform ) => `\t${ builder._storageDescriptor( uniform.name )?.resource || 'RWByteAddressBuffer' } ${
 			uniform.name } = ResourceDescriptorHeap[ NonUniformResourceIndex( ${ uniform.name }_srvIndex ) ];` ).join( '\n' );
 
 	builder.vertexShader = `${ common }\nstruct CasimirVSInput {\n${ inputMembers }\n\tuint casimVertexIndex : SV_VertexID;\n\tuint casimInstanceIndex : SV_InstanceID;\n};\n` +
 		`struct CasimirVSOutput {\n\tfloat4 position : SV_Position;\n${ allVaryingMembers }\n};\n` +
-		`${ builder.getStructs( 'vertex' ) }\n${ vertexResources }\n${ builder.getCodes( 'vertex' ) }\n` +
+		`${ builder.getStructs( 'vertex' ) }\n${ builder.getCodes( 'vertex' ) }\n` +
 		`CasimirVSOutput VSMain( CasimirVSInput input ) {\n` +
 		`\tuint casimirVertexIndex = input.casimVertexIndex;\n\tuint casimirInstanceIndex = input.casimInstanceIndex;\n` +
+		`${ vertexResources }\n` +
 		`${ attributeCopies }\n${ varyingVariables }\n${ builder.getVars( 'vertex', true ) }\n${ vertex.code }\n` +
 		`\tCasimirVSOutput output;\n\toutput.position = ${ clipExpr };\n` +
 		`${ clipZRemap !== undefined ? clipZRemap : ( rawClipPosition ? '' : '\toutput.position.z = 0.5f * ( output.position.w - output.position.z );\n' ) }` +
@@ -132,9 +133,10 @@ export function emitMrtSplitShaders( builder, parts ) {
 
 	builder.fragmentShader = `${ common }\nstruct CasimirPSInput {\n\tfloat4 position : SV_Position;\n${ allVaryingMembers }\n\tbool casimirFrontFacing : SV_IsFrontFace;\n};\n` +
 		`struct CasimirPSOutput {\n\tfloat4 color : SV_Target0;\n\tfloat4 normalRoughness : SV_Target1;\n\tfloat4 albedoMetallic : SV_Target2;\n\tfloat2 motion : SV_Target3;\n};\n` +
-		`${ builder.getStructs( 'fragment' ) }\n${ fragmentResources }\n${ builder.getCodes( 'fragment' ) }\n` +
+		`${ builder.getStructs( 'fragment' ) }\n${ builder.getCodes( 'fragment' ) }\n` +
 		`CasimirPSOutput PSMain( CasimirPSInput input ) {\n` +
 		`\tfloat2 casimirFragCoord = input.position.xy;\n\tbool casimirFrontFacing = input.casimirFrontFacing;\n` +
+		`${ fragmentResources }\n` +
 		`${ varyingVariables }\n${ builder.getVars( 'fragment', true ) }\n${ fragment.code }\n` +
 		`\tfloat2 casimirCurrUv = input.casimirStableClip.xy / max( input.casimirStableClip.w, 1.0e-6f ) * float2( 0.5f, -0.5f ) + 0.5f;\n` +
 		`\tfloat2 casimirPrevUv = input.casimirPrevStableClip.xy / max( input.casimirPrevStableClip.w, 1.0e-6f ) * float2( 0.5f, -0.5f ) + 0.5f;\n` +

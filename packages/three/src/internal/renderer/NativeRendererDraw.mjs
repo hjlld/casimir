@@ -420,6 +420,9 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 		pipeline = prepared.pipeline; cbvHandles = prepared.cbvHandles; vertexInputs = prepared.vertexInputs;
 		cbvOffsets = prepared.cbvOffsets || null; cbvSizes = prepared.cbvSizes || null;
 		nodeVertexBuffers = prepared.vertexBuffers;
+		vertexBufferHandles = prepared.vertexBufferHandles || null;
+		vertexBufferOffsets = prepared.vertexBufferOffsets || null;
+		vertexBufferStrides = prepared.vertexBufferStrides || null;
 
 	} else if ( material.isHLSLMaterial ) {
 
@@ -556,9 +559,29 @@ export function drawObject( renderer, encoder, object, frame, useMrt = false ) {
 	}
 
 	const index = geometry.index;
-	const geoInstanceCount = object.geometry?.isInstancedBufferGeometry
-		? Math.max( 0, object.geometry.instanceCount ?? 0 )
-		: 1;
+	let geoInstanceCount = 1;
+	if ( object.geometry?.isInstancedBufferGeometry ) {
+
+		let maxAttrInstances = Infinity;
+		for ( const attr of Object.values( object.geometry.attributes || {} ) ) {
+
+			if ( attr?.isInstancedBufferAttribute ) {
+
+				const attrInstances = Math.max( 0, Math.floor( ( Number( attr.count ) || 0 ) * ( Number( attr.meshPerAttribute ) || 1 ) ) );
+				if ( attrInstances < maxAttrInstances ) maxAttrInstances = attrInstances;
+
+			}
+
+		}
+
+		const requested = object.geometry.instanceCount;
+		const resolved = requested === undefined || requested === Infinity
+			? ( Number.isFinite( maxAttrInstances ) ? maxAttrInstances : 0 )
+			: ( Number.isFinite( maxAttrInstances ) ? Math.min( requested, maxAttrInstances ) : requested );
+		geoInstanceCount = Math.max( 0, Math.floor( Number( resolved ) || 0 ) );
+
+	}
+
 	const instanceCount = object.isInstancedMesh ? Math.max( 0,
 		Math.min( object.count ?? 0, object.geometry?.instanceCount ?? Infinity ) ) : geoInstanceCount;
 	if ( ! index || ! instanceCount ) return;

@@ -1,5 +1,5 @@
 import {
-	BlendMode, BufferUsage, CBufferPacker, CullMode, GpuTextureFormat,
+	BlendMode, BufferUsage, CullMode, GpuTextureFormat,
 } from '@casimir-gpu/gpu';
 import { PerspectiveCamera } from '../upstream/cameras/PerspectiveCamera.mjs';
 import { AmbientLight } from '../upstream/lights/AmbientLight.mjs';
@@ -18,11 +18,15 @@ import { StorageBuffer } from './StorageBuffer.mjs';
 import { HLSLNodeBuilder } from '../tsl/HLSLNodeBuilder.mjs';
 import { canNodeMaterialMrtSplit } from '../tsl/HLSLNodeMrtHelper.mjs';
 import {
-	collectReadyNodeTargets, geometryLayoutSignature, hashSource, materialLayoutKey,
+	buildNodeVertexBuffers, collectReadyNodeTargets, compactInputStreamSlots,
+	geometryLayoutSignature, hashSource, materialLayoutKey,
 	mergeNodeMaterialReflections, nodeVertexFormat, packComputeRootConstants,
 	selectCompiledMaterialRecord, storeCompiledMaterialRecord, streamsFor, vectorValue,
 } from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { NodeUniformRing } from '../internal/renderer/NodeUniformRing.mjs';
+import {
+	compileFastNodeUniformPacker, packNodeUniformsFallback, runFastNodeUniformPack,
+} from '../internal/renderer/NodeMaterialFastPacker.mjs';
 
 export { mergeNodeMaterialReflections, nodeVertexFormat, packComputeRootConstants };
 import { waitNextFrame, waitShaderDiagnostic } from './UniformPacker.mjs';
@@ -58,6 +62,7 @@ export class NodeMaterialRuntime {
 		this.computePipelines = new WeakMap();
 		this._pendingComputes = [];
 		this._uniformRing = new NodeUniformRing( device );
+		this._vbDrawCache = new WeakMap();
 		this.compiledShaders = 0; this.recompilations = 0; this.computeDispatches = 0;
 
 	}
@@ -110,7 +115,7 @@ export class NodeMaterialRuntime {
 		const structural = hashSource( source );
 		const geometry = this.cache.getGeometry( object );
 		const inputStreams = streamsFor( builder, geometry, object );
-		const streamSig = inputStreams.map( ( s ) => `${s.semanticName}${s.semanticIndex}:${s.format}:${s.stride}:${s.stepMode ?? 0}` ).join( '|' );
+		const streamSig = inputStreams.map( ( s ) => `${s.semanticName}${s.semanticIndex}:${s.format}:${s.inputSlot}:${s.alignedByteOffset ?? 0}:${s.stride}:${s.stepRate ?? 0}` ).join( '|' );
 		const customFormats = Array.isArray( options.colorFormats ) && options.colorFormats.length > 0 ? options.colorFormats : null;
 		const depthFormat = options.depthFormat ?? GpuTextureFormat.D32_FLOAT;
 		const blendStates = Array.isArray( options.blendStates ) && options.blendStates.length > 0 ? options.blendStates : null;
@@ -128,9 +133,7 @@ export class NodeMaterialRuntime {
 			const reflectedInputs = this.device.getShaderReflection( vertexShader )?.inputs || [];
 			const vertexReflection = this.device.getShaderReflection( vertexShader );
 			const fragmentReflection = this.device.getShaderReflection( fragmentShader );
-			const streams = inputStreams.filter( ( stream ) => reflectedInputs.length === 0 || reflectedInputs.some( ( input ) =>
-				String( input.semanticName || '' ).toUpperCase() === String( stream.semanticName ).toUpperCase() &&
-				Number( input.semanticIndex || 0 ) === stream.semanticIndex ) ).map( ( stream, inputSlot ) => ( { ...stream, inputSlot } ) );
+			const streams = compactInputStreamSlots( inputStreams, reflectedInputs );
 			const errorBefore = Number( this.device.getLastError?.()?.seq ?? 0 );
 			const formatSpec = mrtSplit
 				? { colorFormats: MRT_SPLIT_COLOR_FORMATS }
@@ -308,62 +311,34 @@ export class NodeMaterialRuntime {
 
 	}
 
-	_pack( builder, object, material, scene, camera, frame ) {
+	_packFallback( builder, object, material, scene, camera, frame ) {
+
+		return packNodeUniformsFallback( this, builder, object, material, camera, frame );
+
+	}
+
+	_pack( builder, object, material, scene, camera, frame, active = null ) {
 
 		this._updateNodes( builder, object, material, scene, camera, frame );
-		const uniforms = {};
-		for ( const uniform of builder._getAllUniforms() ) {
+		if ( active ) {
 
-			if ( uniform.type === 'storageTexture' ) {
+			let fast = active._fastPacker;
+			if ( ! fast || fast.builder !== builder ) {
 
-				uniforms[ `${ uniform.name }_srvIndex` ] = this.cache.getDescriptorIndex( this.cache.ensureTexture( uniform.node.value ), 'uav' );
-
-			} else if ( uniform.type === 'texture' || uniform.type === 'depthTexture' || uniform.type === 'cubeTexture' ||
-				uniform.type === 'texture3D' ) {
-
-				uniforms[ `${ uniform.name }_srvIndex` ] = this.cache.getDescriptorIndex( this.cache.ensureTexture( uniform.node.value ), 'srv' );
-
-			} else if ( uniform.type === 'buffer' || uniform.type === 'storageBuffer' || uniform.type === 'indirectStorageBuffer' ) {
-
-				uniforms[ `${ uniform.name }_srvIndex` ] = this._bufferIndex( uniform );
-
-			} else {
-
-				uniforms[ uniform.name ] = vectorValue( uniform.node.value );
+				fast = compileFastNodeUniformPacker( builder, active.reflection );
+				fast.builder = builder;
+				active._fastPacker = fast;
 
 			}
 
-		}
-
-		const cameraPosition = camera?.getWorldPosition?.( new ( camera.position.constructor )() );
-		uniforms.cameraPosition = cameraPosition ? [ cameraPosition.x, cameraPosition.y, cameraPosition.z, 1 ] : [ 0, 0, 0, 1 ];
-		uniforms.time = Number( frame.time ?? uniforms.time ?? 0 );
-		uniforms.deltaTime = Number( frame.deltaSeconds ?? uniforms.deltaTime ?? 0 );
-		uniforms.lightsIndex = frame.lights?.srvIndex ?? 0; uniforms.lightCount = frame.lights?.count ?? 0;
-		const jx = material?.receiveJitter === false ? 0 : Number( frame.jitter?.[ 0 ] ) || 0;
-		const jy = material?.receiveJitter === false ? 0 : Number( frame.jitter?.[ 1 ] ) || 0;
-		const rw = Math.max( 1, Number( frame.renderWidth ?? this.renderer?.renderWidth ?? 1 ) );
-		const rh = Math.max( 1, Number( frame.renderHeight ?? this.renderer?.renderHeight ?? 1 ) );
-		uniforms.casimirJitter = ( jx || jy ) ? [ jx * 2 / rw, - jy * 2 / rh, jx, jy ] : [ 0, 0, 0, 0 ];
-		if ( builder.mrtSplitLighting === true ) {
-
-			uniforms.casimirCurrUnjitteredVP = frame.unjitteredViewProj || frame.viewProj;
-			uniforms.casimirPrevUnjitteredVP = frame.previousUnjitteredViewProj || frame.unjitteredViewProj || frame.viewProj;
-			uniforms.casimirPrevModelMatrix = this.renderer?._previousModels?.get( object ) || object.matrixWorld.elements;
+			return runFastNodeUniformPack( fast, this, builder, object, material, scene, camera, frame );
 
 		}
 
 		const cbuffer = builder.getUniforms();
 		if ( ! cbuffer.includes( 'CasimirNodeUniforms' ) ) return new Uint8Array( 0 );
 		if ( ! builder._reflection?.cbuffers?.some( ( entry ) => entry.name === 'CasimirNodeUniforms' ) ) return new Uint8Array( 256 );
-		const packer = new CBufferPacker( builder._reflection, { cbuffer: 'CasimirNodeUniforms', alignment: 256 } );
-		for ( const [ name, value ] of Object.entries( uniforms ) ) {
-
-			if ( value !== undefined && value !== null ) packer.set( name, value );
-
-		}
-
-		return packer.toUint8Array();
+		return this._packFallback( builder, object, material, scene, camera, frame );
 
 	}
 
@@ -475,7 +450,7 @@ export class NodeMaterialRuntime {
 		const layoutSig = this._geometryLayoutSignature( object, geometry );
 		const active = selectCompiledMaterialRecord( baseCompiled, layoutSig, layout, useMrt, frame, GpuTextureFormat.D32_FLOAT );
 		active.builder._reflection = active.reflection;
-		const bytes = this._pack( active.builder, object, material, frame.scene, frame.camera, frame );
+		const bytes = this._pack( active.builder, object, material, frame.scene, frame.camera, frame, active );
 		if ( active.builder.mrtSplitLighting === true && encoderState._previousModels ) {
 
 			let stored = encoderState._previousModels.get( object );
@@ -517,28 +492,33 @@ export class NodeMaterialRuntime {
 
 		}
 
-		const buffers = active.streams.map( ( stream ) => {
+		let geoCache = this._vbDrawCache.get( geometry );
+		if ( ! geoCache ) {
 
-			if ( stream.sourceKind === 'instanceMatrix' ) {
+			geoCache = new Map();
+			this._vbDrawCache.set( geometry, geoCache );
 
-				if ( ! geometry.instanceMatrix ) throw new Error( 'NodeMaterial requires InstancedMesh instanceMatrix buffer' );
-				return { buffer: geometry.instanceMatrix, offset: stream.bufferOffset ?? 0, stride: stream.stride };
+		}
 
-			}
+		let vbCached = geoCache.get( active.key );
+		if ( ! vbCached ) {
 
-			if ( stream.sourceKind === 'instanceColor' ) {
+			const vertexBuffers = buildNodeVertexBuffers( active.streams, geometry );
+			vbCached = {
+				vertexBuffers,
+				vertexBufferHandles: vertexBuffers.map( ( entry ) => entry.buffer ),
+				vertexBufferOffsets: vertexBuffers.map( ( entry ) => entry.offset ),
+				vertexBufferStrides: vertexBuffers.map( ( entry ) => entry.stride ),
+			};
+			geoCache.set( active.key, vbCached );
 
-				if ( ! geometry.instanceColor ) throw new Error( 'NodeMaterial requires InstancedMesh instanceColor buffer' );
-				return { buffer: geometry.instanceColor, offset: stream.bufferOffset ?? 0, stride: stream.stride };
+		}
 
-			}
-
-			const view = geometry.attributes.get( stream.attributeName );
-			if ( ! view ) throw new Error( `NodeMaterial requires geometry attribute ${stream.attributeName}` );
-			return { buffer: view.resource, offset: view.offset, stride: view.stride };
-
-		} );
-		return { pipeline: active.pipeline, cbvHandles, cbvOffsets, cbvSizes, vertexInputs: active.streams, vertexBuffers: buffers };
+		return {
+			pipeline: active.pipeline, cbvHandles, cbvOffsets, cbvSizes, vertexInputs: active.streams,
+			vertexBuffers: vbCached.vertexBuffers, vertexBufferHandles: vbCached.vertexBufferHandles,
+			vertexBufferOffsets: vbCached.vertexBufferOffsets, vertexBufferStrides: vbCached.vertexBufferStrides,
+		};
 
 	}
 

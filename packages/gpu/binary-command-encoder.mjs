@@ -166,8 +166,9 @@ export class BinaryCommandEncoder {
 	}
 
 	/**
-		* Zero-CPU GPU clear of a raw bindless UAV buffer.
-		* @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["clearUavUint"]>[0]} buffer - Raw bindless storage buffer.
+		* Zero-CPU GPU clear of a raw bindless UAV buffer (`usage` includes `BufferUsage.STORAGE`, `bindless: true`, and `structureStride === 0`).
+		* For structured buffers (`structureStride > 0`), use {@link BinaryCommandEncoder#clearBuffer} instead.
+		* @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["clearUavUint"]>[0]} buffer - Raw bindless storage buffer (`structureStride === 0`).
 		* @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["clearUavUint"]>[1]} [values] - Four uint32 clear values.
 		* @param {Parameters<import('@casimir-gpu/gpu').BinaryCommandEncoder["clearUavUint"]>[2]} [options] - Target queue hint.
 		* @returns {this} This encoder.

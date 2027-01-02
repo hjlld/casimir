@@ -2773,6 +2773,13 @@ export class AccelerationStructureManager {
    */
   markStructureDirty(scene?: Scene | null): this;
   /**
+   * Prewarms bottom-level acceleration structures in paced upload batches to prevent Frame 0 upload-ring saturation, then builds the scene TLAS.
+   * @param {Scene} scene - Root scene graph to prewarm.
+   * @param {{ batchSize?: number; maxUploadBytes?: number; onProgress?: (progress: { completed: number; total: number; object: Object3D }) => void; signal?: AbortSignal }} [options] - Batching, progress, and cancellation controls.
+   * @returns {Promise<AccelerationSceneRecord | null>} Promise resolving to the populated acceleration record or null.
+   */
+  prewarm(scene: Scene, options?: { batchSize?: number; maxUploadBytes?: number; onProgress?: (progress: { completed: number; total: number; object: Object3D }) => void; signal?: AbortSignal }): Promise<AccelerationSceneRecord | null>;
+  /**
    * Creates the required resource when it is not already present.
    * @param {Scene} scene - Root scene graph to render.
    * @param {BinaryCommandEncoder | { encoder?: BinaryCommandEncoder; queue?: 'direct' | 'compute' }} [options] - Native tuning and limit overrides applied to the call.

@@ -1,18 +1,17 @@
-import { TextureUsage, FloatType, RGBFormat } from './cache-dependencies.mjs';
+import { TextureUsage } from './cache-dependencies.mjs';
 import { EnvironmentMapCache, buildMipUploadChain, shouldGenerateMipmaps } from './MipmapAndIblGenerator.mjs';
 import { GpuIblCompute } from './GpuIblCompute.mjs';
 import { GpuMipmapCompute } from './GpuMipmapCompute.mjs';
 import { extractTextureBytes } from './TexturePixelExtractor.mjs';
 import { awaitTextureImageReady } from '../internal/renderer/NodeMaterialHelpers.mjs';
 import { recordUploadBytes, writeWithUploadRetry } from '../internal/renderer/ResourceUploadBackpressure.mjs';
+import {
+	buildArrayTextureUploads, extractSingleSliceBytes, needsRed8Expansion, resolveTextureFormat,
+} from '../internal/renderer/TextureUploadHelpers.mjs';
 
 function textureFormat( texture ) {
 
-	if ( texture.colorSpace === 'srgb' ) return 'rgba8unorm-srgb';
-	if ( texture.type === FloatType ) return 'rgba32float';
-	if ( texture.type === 1016 ) return texture.format === 1030 ? 'rg16float' : 'rgba16float';
-	if ( texture.format === RGBFormat ) return 'rgba8unorm';
-	return 'rgba8unorm';
+	return resolveTextureFormat( texture );
 
 }
 
@@ -117,27 +116,38 @@ export class TextureResourceStore {
 		const { width, height } = textureSize( texture );
 		if ( ! width || ! height ) throw new Error( 'Texture upload requires numeric width and height' );
 		const format = textureFormat( texture );
+		const bpp = bytesPerPixel( format );
 		const extraUsage = texture.isStorageTexture === true ? TextureUsage.STORAGE : 0;
-		if ( options.mipmapped !== false && shouldGenerateMipmaps( texture ) &&
+		if ( texture.isDataArrayTexture === true ) {
+
+			const depth = Math.max( 1, Math.floor( Number( texture.image?.depth ?? texture.depth ) || 1 ) );
+			const resource = device.createTexture( {
+				width, height, arrayLayers: depth, format, mipLevelCount: 1,
+				usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST | extraUsage,
+				bindless: true, label: texture.name || 'DataArrayTexture',
+			} );
+			if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create an array texture' );
+			const layers = buildArrayTextureUploads( texture, width, height, depth, format, bpp );
+			return layers.length > 0 ? this._upload( texture, resource, format, bpp, layers ) : this._store( texture, resource );
+
+		}
+
+		const isRed8 = needsRed8Expansion( texture, format );
+		if ( ! isRed8 && options.mipmapped !== false && shouldGenerateMipmaps( texture ) &&
 			width > 1 && height > 1 && MIP_FORMATS.has( format ) && this.gpuMips?.isPrepared( format ) ) {
 
 			return this._ensureGpuMipmapped( texture, format, width, height );
 
 		}
 
-		const mipChain = options.mipmapped === false ? null : buildMipUploadChain( texture, width, height, format );
+		const mipChain = isRed8 || options.mipmapped === false ? null : buildMipUploadChain( texture, width, height, format );
 		const resource = device.createTexture( { width, height, format, mipLevelCount: mipChain?.mipLevelCount ?? 1,
 			usage: TextureUsage.SAMPLED | TextureUsage.COPY_DST | extraUsage, bindless: true, label: texture.name || 'Texture' } );
 		if ( ! resource?.handle ) throw new Error( 'Native GPU failed to create a texture' );
-		const bpp = bytesPerPixel( format );
 		const uploads = mipChain?.levels;
 		if ( ! uploads ) {
 
-			const extracted = extractTextureBytes( texture, width, height, {
-				bytesPerPixel: bpp, ignoreFlipY: options.ignoreFlipY === true,
-			} );
-			const data = extracted ?? ( texture.image?.data ?? texture.image );
-			const bytes = data ? bytesOf( data ) : new Uint8Array();
+			const bytes = extractSingleSliceBytes( texture, width, height, format, bpp, options.ignoreFlipY === true );
 			if ( bytes.byteLength ) return this._upload( texture, resource, format, bpp,
 				[ { mipLevel: 0, width, height, data: bytes } ] );
 
@@ -191,7 +201,8 @@ export class TextureResourceStore {
 
 			const payload = bytesOf( upload.data );
 			if ( ! this._writeTexture( resource, {
-				mipLevel: upload.mipLevel, width: upload.width, height: upload.height, bytesPerRow: upload.width * bpp,
+				mipLevel: upload.mipLevel, arrayLayer: upload.arrayLayer || 0,
+				width: upload.width, height: upload.height, bytesPerRow: upload.width * bpp,
 			}, payload ) ) {
 
 				this.device.destroy( resource );
@@ -222,7 +233,7 @@ export class TextureResourceStore {
 		}
 
 		if ( ! this.gpuMips || texture?.isTexture !== true || texture.gpuResource ||
-			! shouldGenerateMipmaps( texture ) ) return this.ensureTexture( texture );
+			texture.isDataArrayTexture === true || ! shouldGenerateMipmaps( texture ) ) return this.ensureTexture( texture );
 		const { width, height } = textureSize( texture );
 		if ( width <= 1 || height <= 1 ) return this.ensureTexture( texture );
 		const format = textureFormat( texture );

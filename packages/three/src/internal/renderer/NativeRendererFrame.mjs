@@ -40,7 +40,14 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 	scene.traverseVisible( ( object ) => {
 
 		if ( ! isForwardObject( object ) || ! materialsAreVisible( object.material ) ) return;
-		if ( object.frustumCulled !== false && ! object.isInstancedMesh && ! object.isSkinnedMesh &&
+		if ( camera.layers && object.layers && ! camera.layers.test( object.layers ) ) return;
+		if ( object.frustumCulled !== false && object.isInstancedMesh &&
+			object.boundingSphere && Number.isFinite( object.boundingSphere.radius ) ) {
+
+			_worldSphere.copy( object.boundingSphere ).applyMatrix4( object.matrixWorld );
+			if ( ! _frustum.intersectsSphere( _worldSphere ) ) return;
+
+		} else if ( object.frustumCulled !== false && ! object.isInstancedMesh && ! object.isSkinnedMesh &&
 			! object.isMeshletMesh && object.geometry ) {
 
 			const posAttr = object.geometry.attributes?.position;
@@ -302,10 +309,10 @@ export function renderFrame( renderer, scene, camera, deltaSeconds, options ) {
 
 	}
 
-	renderer.cache.releaseRetired();
+	const gpuFrame = Number( renderer.device.getAdapterInfo?.()?.framesExecuted ) || 0;
+	renderer.cache.releaseRetired( renderer.info.render.frame, gpuFrame );
 	if ( renderer._retiredTargets.length > 0 ) {
 
-		const gpuFrame = Number( renderer.device.getAdapterInfo?.()?.framesExecuted ) || 0;
 		for ( let index = renderer._retiredTargets.length - 1; index >= 0; index -- ) {
 
 			const entry = renderer._retiredTargets[ index ];

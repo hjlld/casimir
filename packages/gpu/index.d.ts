@@ -2914,8 +2914,9 @@ export class BinaryCommandEncoder {
    */
   barrier(entries: ReadonlyArray<ResourceBarrierEntry>, options?: { queue?: 'direct' | 'compute' | 'async' | 0 | 1 }): this;
   /**
-   * Zero-CPU GPU clear of a raw bindless UAV buffer.
-   * @param {ResourceRef<BufferResource>} buffer - Raw bindless storage buffer.
+   * Zero-CPU GPU clear of a raw bindless UAV buffer (`BufferUsage.STORAGE`, `bindless: true`, `structureStride === 0`).
+   * For structured buffers (`structureStride > 0`), use `clearBuffer()` instead.
+   * @param {ResourceRef<BufferResource>} buffer - Raw bindless storage buffer (`structureStride === 0`).
    * @param {ReadonlyArray<number>} [values] - Four uint32 clear values.
    * @param {{ queue?: 'direct' | 'compute' | 'async' | 0 | 1 }} [options] - Target queue hint.
    * @returns {this} Returns this instance for method chaining.

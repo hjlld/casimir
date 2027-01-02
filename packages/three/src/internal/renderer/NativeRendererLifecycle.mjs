@@ -61,8 +61,10 @@ export function allocateRendererTargets( renderer ) {
 
 	if ( ! renderer.isNative || ! renderer._physicalSize ) return;
 	const [ displayWidth, displayHeight ] = renderer._physicalSize;
-	const width = Math.max( 1, Math.round( displayWidth * renderer.renderScale ) );
-	const height = Math.max( 1, Math.round( displayHeight * renderer.renderScale ) );
+	const rawWidth = Math.max( 1, Math.round( displayWidth * renderer.renderScale ) );
+	const rawHeight = Math.max( 1, Math.round( displayHeight * renderer.renderScale ) );
+	const width = renderer.renderScale < 1 && displayWidth >= 2 ? Math.max( 2, Math.min( displayWidth, rawWidth & ~ 1 ) ) : rawWidth;
+	const height = renderer.renderScale < 1 && displayHeight >= 2 ? Math.max( 2, Math.min( displayHeight, rawHeight & ~ 1 ) ) : rawHeight;
 	renderer.renderWidth = width; renderer.renderHeight = height;
 	renderer._lastPresentedTarget = null;
 	if ( renderer.allocateTargets === false ) return;

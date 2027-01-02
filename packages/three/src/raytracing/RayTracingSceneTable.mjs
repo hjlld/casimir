@@ -91,6 +91,9 @@ export class RayTracingSceneTable {
 		this._multiMaterialsSrv = 0;
 		this._multiMaterialsData = null;
 		this._multiSpans = new WeakMap();
+		this._lastAcceleration = null;
+		this._lastAccelerationVersion = - 1;
+		this._historySyncedVersion = - 1;
 
 	}
 
@@ -496,12 +499,29 @@ export class RayTracingSceneTable {
 
 			this.instances = [];
 			this.signature = 0;
+			this._lastAcceleration = null;
+			this._lastAccelerationVersion = - 1;
+			return this;
+
+		}
+
+		if ( this.buffer && acceleration._staticClean === true &&
+			this._lastAcceleration === acceleration &&
+			this._lastAccelerationVersion === acceleration._version ) {
+
 			return this;
 
 		}
 
 		const signature = this._signature( acceleration );
-		if ( this.buffer && signature === this.signature ) return this;
+		if ( this.buffer && signature === this.signature ) {
+
+			this._lastAcceleration = acceleration;
+			this._lastAccelerationVersion = acceleration._version ?? 0;
+			return this;
+
+		}
+
 		this._mapping = acceleration.mapping || null;
 		this._syncMultiMaterials( acceleration.instances );
 		const byteLength = acceleration.instances.length * WORDS * 4;
@@ -546,6 +566,9 @@ export class RayTracingSceneTable {
 		}
 
 		this.signature = signature;
+		this._lastAcceleration = acceleration;
+		this._lastAccelerationVersion = acceleration._version ?? 0;
+		this._historySyncedVersion = - 1;
 		return this;
 
 	}
@@ -556,12 +579,16 @@ export class RayTracingSceneTable {
 	/** Saves current transforms as history after the frame consumes the table. */
 	commitHistory() {
 
+		if ( this._lastAcceleration?._staticClean === true &&
+			this._historySyncedVersion === this._lastAccelerationVersion ) return;
 		for ( const slot of this._activeSlots ) {
 
 			const offset = slot * 12;
 			for ( let i = 0; i < 12; i ++ ) this._history[ offset + i ] = this._current[ offset + i ];
 
 		}
+
+		this._historySyncedVersion = this._lastAccelerationVersion;
 
 	}
 

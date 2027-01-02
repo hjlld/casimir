@@ -128,6 +128,19 @@ class AssignNode extends Node {
 
 		}
 
+		if ( this.targetNode.isArrayElementNode && builder.isMatrix?.( this.targetNode.node?.getNodeType?.( builder ) ) &&
+			typeof builder.generateMatrixColumnStore === 'function' ) {
+
+			const targetType = this.targetNode.getNodeType( builder );
+			const matrix = this.targetNode.node.build( builder );
+			const index = this.targetNode.indexNode.build( builder, 'uint' );
+			const source = sourceNode.build( builder, targetType );
+			builder.addLineFlowCode( builder.generateMatrixColumnStore( matrix, index, source, targetType ), this );
+			nodeData.propertyName = '';
+			return output === 'void' ? '' : source;
+
+		}
+
 		const target = targetNode.build( builder );
 		const targetType = targetNode.getNodeType( builder );
 

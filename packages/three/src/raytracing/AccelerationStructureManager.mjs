@@ -1,88 +1,11 @@
-import { BufferUsage, VertexFormat } from '@casimir-gpu/gpu';
+import {
+	buildGeometryDescriptor, ensureBlasIndices, ensureBlasVertices,
+	isRayTracingObject, mixHash, prewarmSceneBlases, writeWorldTransform,
+} from './AccelerationStructureHelpers.mjs';
 
 const IDENTITY = Object.freeze( [ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 ] );
 const sourceIds = new WeakMap();
 let nextSourceId = 1;
-
-function isRayTracingObject( object ) {
-
-	return object?.isMesh === true || object?.isMeshletMesh === true ||
-		typeof object?.getRayTracingGeometry === 'function';
-
-}
-
-const HASH_FLOAT = new Float32Array( 1 );
-const HASH_WORD = new Uint32Array( HASH_FLOAT.buffer );
-
-function signature( parts ) {
-
-	let hash = 2166136261;
-	const mix = ( value ) => {
-
-		const number = Number( value ) || 0;
-		HASH_FLOAT[ 0 ] = number;
-		hash ^= HASH_WORD[ 0 ]; hash = Math.imul( hash, 16777619 ) >>> 0;
-
-	};
-
-	for ( const part of parts ) {
-
-		if ( ArrayBuffer.isView( part ) || Array.isArray( part ) ) {
-
-			mix( part.length );
-			for ( let index = 0; index < part.length; index ++ ) mix( part[ index ] );
-
-		} else if ( typeof part === 'string' ) {
-
-			mix( part.length );
-			for ( let index = 0; index < part.length; index ++ ) mix( part.charCodeAt( index ) );
-
-		} else {
-
-			mix( part );
-
-		}
-
-	}
-
-	return hash;
-
-}
-
-function mixHash( hash, value ) {
-
-	HASH_FLOAT[ 0 ] = Number( value ) || 0;
-	hash ^= HASH_WORD[ 0 ];
-	return Math.imul( hash, 16777619 ) >>> 0;
-
-}
-
-function writeWorldTransform( target, parent, local = null, localOffset = 0 ) {
-
-	if ( ! local ) {
-
-		target[ 0 ] = parent[ 0 ]; target[ 1 ] = parent[ 4 ]; target[ 2 ] = parent[ 8 ]; target[ 3 ] = parent[ 12 ];
-		target[ 4 ] = parent[ 1 ]; target[ 5 ] = parent[ 5 ]; target[ 6 ] = parent[ 9 ]; target[ 7 ] = parent[ 13 ];
-		target[ 8 ] = parent[ 2 ]; target[ 9 ] = parent[ 6 ]; target[ 10 ] = parent[ 10 ]; target[ 11 ] = parent[ 14 ];
-		return;
-
-	}
-
-	for ( let row = 0; row < 3; row ++ ) {
-
-		for ( let column = 0; column < 4; column ++ ) {
-
-			target[ row * 4 + column ] =
-				parent[ row ] * local[ localOffset + column * 4 ] +
-				parent[ 4 + row ] * local[ localOffset + column * 4 + 1 ] +
-				parent[ 8 + row ] * local[ localOffset + column * 4 + 2 ] +
-				parent[ 12 + row ] * local[ localOffset + column * 4 + 3 ];
-
-		}
-
-	}
-
-}
 
 /** Manages DXR 1.1 bottom-level geometry and top-level scene acceleration structures. */
 export class AccelerationStructureManager {
@@ -102,6 +25,7 @@ export class AccelerationStructureManager {
 		this._updateMode = 'auto';
 		this._asyncBuild = false;
 		this._dirtyObjects = new WeakSet();
+		this._hasDirtyObjects = false;
 		this.stats = {
 			createBLAS: 0, updateBLAS: 0, createTLAS: 0, updateTLAS: 0,
 			blasResources: 0, tlasResources: 0,
@@ -141,7 +65,19 @@ export class AccelerationStructureManager {
 	 */
 	markDirty( object ) {
 
-		if ( object ) this._dirtyObjects.add( object );
+		if ( object ) {
+
+			this._dirtyObjects.add( object );
+			this._hasDirtyObjects = true;
+			for ( const s of this._liveScenes ) {
+
+				const rec = this.scenes.get( s );
+				if ( rec ) rec._staticClean = false;
+
+			}
+
+		}
+
 		return this;
 
 	}
@@ -156,14 +92,24 @@ export class AccelerationStructureManager {
 		if ( scene ) {
 
 			const rec = this.scenes.get( scene );
-			if ( rec ) rec._structureDirty = true;
+			if ( rec ) {
+
+				rec._structureDirty = true;
+				rec._staticClean = false;
+
+			}
 
 		} else {
 
 			for ( const s of this._liveScenes ) {
 
 				const rec = this.scenes.get( s );
-				if ( rec ) rec._structureDirty = true;
+				if ( rec ) {
+
+					rec._structureDirty = true;
+					rec._staticClean = false;
+
+				}
 
 			}
 
@@ -173,217 +119,33 @@ export class AccelerationStructureManager {
 
 	}
 
+	/**
+	 * Prewarms bottom-level acceleration structures in paced upload batches to prevent Frame 0 upload-ring saturation, then ensures the scene TLAS.
+	 * @param {Parameters<import('@casimir-gpu/three').AccelerationStructureManager["prewarm"]>[0]} scene - Scene or Object3D hierarchy.
+	 * @param {Parameters<import('@casimir-gpu/three').AccelerationStructureManager["prewarm"]>[1]} [options] - Batching, progress, and cancellation options.
+	 * @returns {ReturnType<import('@casimir-gpu/three').AccelerationStructureManager["prewarm"]>} Promise resolving to the acceleration record or null.
+	 */
+	prewarm( scene, options = {} ) {
+
+		return prewarmSceneBlases( this, scene, options );
+
+	}
+
 	_geometryDescriptor( object ) {
 
-		if ( typeof object.getRayTracingGeometry === 'function' ) {
-
-			const provided = object.getRayTracingGeometry();
-			if ( provided == null ) return null;
-			if ( ! provided.vertexBuffer || ! provided.vertexCount ) {
-
-				throw new Error( 'getRayTracingGeometry() must return a vertexBuffer and vertexCount' );
-
-			}
-
-			const indexBuffer = provided.indexBuffer ?? null;
-			const indexCount = Math.max( 0, Math.trunc( Number( provided.indexCount ?? provided.vertexCount ) || 0 ) );
-			return {
-				source: provided.source ?? object,
-				vertexBuffer: provided.vertexBuffer,
-				vertexCount: Math.max( 0, Math.trunc( Number( provided.vertexCount ) || 0 ) ),
-				vertexStride: Math.max( 12, Math.trunc( Number( provided.vertexStride ) || 12 ) ),
-				vertexByteOffset: Math.max( 0, Math.trunc( Number( provided.vertexByteOffset ) || 0 ) ),
-				indexBuffer,
-				indexCount,
-				indexByteOffset: Math.max( 0, Math.trunc( Number( provided.indexByteOffset ) || 0 ) ),
-				indexFormat: provided.indexFormat ?? ( indexBuffer ? 'uint32' : 'generated' ),
-				allowUpdate: provided.allowUpdate === true,
-				signature: provided.signature ?? signature( [
-					provided.version ?? 0, provided.vertexCount, indexCount,
-					provided.topologyVersion ?? 0,
-				] ),
-			};
-
-		}
-
-		if ( object.isMeshletMesh ) {
-
-			const asset = object.asset ?? object.geometry?.meshletAsset;
-			if ( ! asset?.gpuBuffers?.vertexData || ! asset?.gpuBuffers?.triangleIndices ) {
-
-				throw new Error( 'MeshletMesh must upload its MeshletAsset before ray tracing' );
-
-			}
-
-			const vertices = asset.gpuBuffers.vertexData;
-			const indices = asset.gpuBuffers.triangleIndices;
-			return {
-				source: asset,
-				vertexBuffer: vertices,
-				vertexCount: asset.vertexCount,
-				vertexStride: 48,
-				vertexByteOffset: 0,
-				indexBuffer: indices,
-				indexCount: asset.triangleCount * 3,
-				indexByteOffset: 0,
-				indexFormat: 'uint32',
-				allowUpdate: asset.options?.allowUpdate === true,
-				signature: signature( [
-					asset.version ?? 0, asset.vertexCount, asset.triangleCount,
-					asset.topologyVersion ?? asset.version ?? 0,
-				] ),
-			};
-
-		}
-
-		const record = this.cache.getGeometry( object );
-		const position = record.attributes.get( 'position' );
-		if ( ! position ) throw new Error( 'Ray tracing geometry requires a position attribute' );
-		const index = record.index;
-		const indexBuffer = index?.resource;
-		const indexCount = index?.count ?? position.count;
-		const indexByteOffset = index?.offset ?? 0;
-		const topology = object.geometry.userData?.allowUpdate === true ||
-		position.attribute?.gpuBuffer?.isStorageBuffer === true;
-		const posAttr = position.attribute;
-		const posArray = posAttr?.isInterleavedBufferAttribute ? posAttr.data?.array : posAttr?.array;
-		let vertexFormat = VertexFormat.FLOAT3;
-		let needsFloat32Unpack = false;
-		if ( posArray && ! ( posArray instanceof Float32Array ) ) {
-
-			if ( posArray instanceof Int16Array && posAttr.normalized === true && position.stride === 8 && ( position.offset & 1 ) === 0 ) {
-
-				vertexFormat = VertexFormat.SHORT4_SNORM;
-
-			} else if ( typeof Float16Array !== 'undefined' && posArray instanceof Float16Array && position.stride === 8 && ( position.offset & 1 ) === 0 ) {
-
-				vertexFormat = VertexFormat.HALF4;
-
-			} else {
-
-				needsFloat32Unpack = true;
-
-			}
-
-		} else if ( position.stride < 12 || ( position.stride & 3 ) !== 0 || ( position.offset & 3 ) !== 0 ) {
-
-			needsFloat32Unpack = true;
-
-		}
-
-		return {
-			source: object.geometry,
-			vertexBuffer: position.resource,
-			vertexAttribute: posAttr,
-			vertexFormat,
-			needsFloat32Unpack,
-			vertexCount: position.count,
-			vertexStride: position.stride,
-			vertexByteOffset: position.offset,
-			indexBuffer,
-			indexCount,
-			indexByteOffset,
-			indexFormat: index?.format ?? 'generated',
-			allowUpdate: topology,
-			signature: signature( [
-				position.attribute?.version ?? 0,
-				position.attribute?.gpuBuffer?.version ?? 0,
-				object.geometry.index?.attribute?.version ?? 0,
-				object.geometry.userData?.topologyVersion ?? 0,
-				position.count, indexCount,
-			] ),
-		};
+		return buildGeometryDescriptor( this.cache, object );
 
 	}
 
 	_ensureBlasVertices( descriptor, record ) {
 
-		if ( ! descriptor.needsFloat32Unpack ) {
-
-			return {
-				vertexBuffer: descriptor.vertexBuffer,
-				vertexStride: descriptor.vertexStride,
-				vertexByteOffset: descriptor.vertexByteOffset,
-				vertexFormat: descriptor.vertexFormat ?? VertexFormat.FLOAT3,
-			};
-
-		}
-
-		const attr = descriptor.vertexAttribute;
-		const count = descriptor.vertexCount;
-		const unpacked = new Float32Array( count * 3 );
-		for ( let i = 0; i < count; i ++ ) {
-
-			unpacked[ i * 3 ] = attr.getX( i );
-			unpacked[ i * 3 + 1 ] = attr.getY( i );
-			unpacked[ i * 3 + 2 ] = attr.getZ( i );
-
-		}
-
-		if ( ! record.generatedVertex || record.generatedVertex.sizeBytes < unpacked.byteLength ) {
-
-			if ( record.generatedVertex ) this.device.destroy( record.generatedVertex );
-			record.generatedVertex = this.device.createBuffer( {
-				sizeBytes: Math.max( unpacked.byteLength, 12 ),
-				usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
-				bindless: true,
-				label: 'Ray tracing unpacked positions',
-			} );
-
-		}
-
-		if ( ! record.generatedVertex?.handle || ! this.device.writeBuffer( record.generatedVertex, 0, unpacked ) ) {
-
-			throw new Error( 'Failed to upload unpacked ray tracing vertex buffer' );
-
-		}
-
-		return {
-			vertexBuffer: record.generatedVertex,
-			vertexStride: 12,
-			vertexByteOffset: 0,
-			vertexFormat: VertexFormat.FLOAT3,
-		};
+		return ensureBlasVertices( this.device, descriptor, record );
 
 	}
 
 	_ensureIndices( descriptor, record ) {
 
-		if ( descriptor.indexBuffer && descriptor.indexFormat === 'uint32' ) return descriptor.indexBuffer;
-		if ( ! record.generatedIndex ) {
-
-			const data = new Uint32Array( descriptor.indexCount );
-			const source = descriptor.indexBuffer
-				? descriptor.source?.index?.array : null;
-			if ( source ) {
-
-				data.set( source.subarray
-					? source.subarray( 0, data.length ) : Array.from( source ).slice( 0, data.length ) );
-
-			} else {
-
-				for ( let index = 0; index < data.length; index ++ ) data[ index ] = index;
-
-			}
-
-			const buffer = this.device.createBuffer( {
-				sizeBytes: data.byteLength,
-				usage: BufferUsage.INDEX | BufferUsage.COPY_DST,
-				bindless: true,
-				label: 'Ray tracing generated indices',
-			} );
-			if ( ! buffer?.handle || ! this.device.writeBuffer( buffer, 0, data ) ) {
-
-				if ( buffer ) this.device.destroy( buffer );
-				throw new Error( 'Failed to create ray tracing index buffer' );
-
-			}
-
-			record.generatedIndex = buffer;
-
-		}
-
-		return record.generatedIndex;
+		return ensureBlasIndices( this.device, descriptor, record );
 
 	}
 
@@ -511,7 +273,7 @@ export class AccelerationStructureManager {
 			blas: new Map(), tlas: null, instances: [], mapping: new Map(),
 			signature: 0, pendingEncoder: null, pendingQueue: 'direct', _instanceCount: 0,
 			_collectVisible: null, _visibleObjects: [], _slots: new WeakMap(),
-			_initialized: false, _structureDirty: true,
+			_initialized: false, _structureDirty: true, _allStatic: false, _staticClean: false, _version: 0,
 		};
 		this.scenes.set( scene, record );
 		this._liveScenes.add( scene );
@@ -520,11 +282,20 @@ export class AccelerationStructureManager {
 
 		if ( this._updateMode === 'manual' && record._initialized && ! record._structureDirty ) {
 
+			if ( record._allStatic && ! this._hasDirtyObjects ) {
+
+				record.pendingEncoder = null;
+				return record;
+
+			}
+
+			let anyTouched = false;
 			for ( const object of record._visibleObjects ) {
 
 				const isStatic = object.userData?.rtStatic === true;
 				const dirty = this._dirtyObjects.has( object );
 				if ( isStatic && ! dirty ) continue;
+				anyTouched = true;
 				if ( dirty ) this._dirtyObjects.delete( object );
 				object.updateWorldMatrix?.( false, false );
 				const slot = record._slots.get( object );
@@ -534,6 +305,8 @@ export class AccelerationStructureManager {
 
 			}
 
+			this._hasDirtyObjects = false;
+			record._staticClean = ! anyTouched && record._allStatic;
 			record.pendingEncoder = null;
 			return record;
 
@@ -550,10 +323,12 @@ export class AccelerationStructureManager {
 		scene.traverseVisible?.( record._collectVisible );
 		const objects = record._visibleObjects;
 		let instanceCount = 0;
+		let allStatic = objects.length > 0;
 		for ( const object of objects ) {
 
 			const prevSlot = record._slots.get( object );
 			const isStatic = object.userData?.rtStatic === true;
+			if ( ! isStatic ) allStatic = false;
 			const dirty = this._dirtyObjects.has( object );
 			if ( isStatic && ! dirty && prevSlot && prevSlot.start === instanceCount &&
 				record.instances[ instanceCount ]?.object === object && prevSlot.blasRecord?.blas ) {
@@ -577,6 +352,9 @@ export class AccelerationStructureManager {
 		record._instanceCount = instanceCount;
 		record._initialized = true;
 		record._structureDirty = false;
+		record._allStatic = allStatic;
+		record._staticClean = false;
+		this._hasDirtyObjects = false;
 		record.pendingEncoder = null;
 		record.objects = objects;
 		return record;
@@ -599,8 +377,18 @@ export class AccelerationStructureManager {
 			? options : options.encoder;
 		const queue = options?.queue === 'compute' ? 'compute'
 			: ( options?.queue === 'direct' ? 'direct' : ( this._asyncBuild ? 'compute' : 'direct' ) );
+		const existingRec = this.scenes.get( scene );
+		if ( this._updateMode === 'manual' && existingRec?.tlas && existingRec._initialized &&
+			! existingRec._structureDirty && existingRec._allStatic && ! this._hasDirtyObjects ) {
+
+			existingRec._staticClean = true;
+			return existingRec;
+
+		}
+
 		const record = this._collect( scene, encoder, queue ), instances = record.instances;
 		if ( ! instances.length ) return null;
+		if ( this._updateMode === 'manual' && record.tlas && record._staticClean ) return record;
 		let tlasSignature = 2166136261;
 		for ( let index = 0; index < instances.length; index ++ ) {
 
@@ -623,6 +411,7 @@ export class AccelerationStructureManager {
 			if ( ! record.tlas?.handle ) throw new Error( 'Native GPU failed to create a TLAS' );
 			this.stats.createTLAS ++;
 			this.stats.tlasResources ++;
+			record._version ++;
 
 		} else if ( record.signature !== tlasSignature ) {
 
@@ -631,11 +420,13 @@ export class AccelerationStructureManager {
 				: this.device.updateTLAS( record.tlas, instances );
 			if ( ! updated ) throw new Error( 'Native GPU failed to update a TLAS' );
 			this.stats.updateTLAS ++;
+			record._version ++;
 
 		}
 
 		record.signature = tlasSignature;
 		record.instances = instances;
+		record._staticClean = this._updateMode === 'manual' && record._allStatic;
 		for ( let index = 0; index < instances.length; index ++ ) {
 
 			const entry = instances[ index ], descriptor = entry.blasRecord?.descriptor ?? null;

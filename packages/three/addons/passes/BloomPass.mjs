@@ -46,8 +46,10 @@ export class BloomPass {
 		this.threshold = Number( options.threshold ?? 1 ); this.strength = Number( options.strength ?? 0.35 );
 		this.radius = Number( options.radius ?? 1 ); this.enabled = options.enabled !== false;
 		this.combine = options.combine !== false;
-		this.needsGBuffer = false; this.dependencies = [ 'TransparentForwardPass' ];
-		this._explicitDependencies = Array.isArray( options.dependencies ) && options.dependencies.length > 0;
+		const hasExplicitDeps = Array.isArray( options.dependencies ) && options.dependencies.length > 0;
+		this.needsGBuffer = false;
+		this.dependencies = hasExplicitDeps ? options.dependencies.slice() : [ 'TransparentForwardPass' ];
+		this._explicitDependencies = hasExplicitDeps;
 		this.device = null; this.renderer = null; this.pool = null; this._pipelines = null;
 		this._output = null; this._resources = null; this._registered = false; this._disposed = false;
 		this.bloomTexture = null;

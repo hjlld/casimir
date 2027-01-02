@@ -106,7 +106,9 @@ class JoinNode extends Node {
 
 		}
 
-		const snippet = `${ builder.getType( type ) }( ${ snippetValues.join( ', ' ) } )`;
+		const snippet = ( builder.isMatrix?.( type ) && typeof builder.generateMatrixConstructor === 'function' )
+			? builder.generateMatrixConstructor( type, snippetValues )
+			: `${ builder.getType( type ) }( ${ snippetValues.join( ', ' ) } )`;
 
 		return builder.format( snippet, type, output );
 
